@@ -2968,7 +2968,7 @@ while(qi<llen&&largc<16){
 while(qi<llen&&lfn[qi]==' ')qi++;
 if(qi>=llen)break;
 largv[largc++]=&largbuf[lb];
-while(qi<llen&&lfn[qi]!=' '&&lb<255)largbuf[lb++]=lfn[qi++];
+while(qi<llen&&lfn[qi]!=' '&&lb<255){char qc=lfn[qi];if(qc=='\''||qc=='"'){qi++;while(qi<llen&&lfn[qi]!=qc&&lb<255)largbuf[lb++]=lfn[qi++];if(qi<llen)qi++;}else largbuf[lb++]=lfn[qi++];}
 largbuf[lb++]=0;
 }
 efi_char16_t lwp[128];

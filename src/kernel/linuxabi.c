@@ -42,7 +42,8 @@ int64_t amni_linux_dispatch(uint64_t nr, uint64_t a0, uint64_t a1, uint64_t a2, 
         case 201: { uint64_t s=__builtin_ia32_rdtsc()/1000000000ull; if(a0)*(uint64_t*)(uintptr_t)a0=s; return (int64_t)s; }
         case 318: { uint8_t* b=(uint8_t*)(uintptr_t)a0; uint64_t s=__builtin_ia32_rdtsc()|1ull; for(uint64_t i=0;i<a1;i++){ s^=s<<13; s^=s>>7; s^=s<<17; b[i]=(uint8_t)s; } return (int64_t)a1; }
         case 102: case 104: case 107: case 108: return 0;
-        case 39: return 1;
+        case 39: case 111: case 112: case 121: case 124: return 1;
+        case 110: case 109: return 0;
         case 16: return 0;
         case 79: if(a0){ char* b=(char*)(uintptr_t)a0; b[0]='/'; b[1]=0; } return 2;
         case 89: return -22;

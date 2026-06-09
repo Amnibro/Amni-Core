@@ -32,4 +32,6 @@ done
 mkdir -p "$P/etc"; printf '/lib:/usr/lib\n' > "$P/etc/ld-musl-x86_64.path"
 printf 'const fs=require("fs");fs.writeSync(1,"amni-sync:"+(1+16)+"\\n");fs.writeFileSync("/amni_rt.txt","fs-roundtrip-"+(16+1));const back=fs.readFileSync("/amni_rt.txt","utf8");console.log("amni-fs:"+back);setTimeout(()=>{console.log("amni-timer:"+(16+1));},50);console.log("amni-node-js:"+(1+16));
 ' > "$P/thello.js"
+printf 'const http=require("http");console.log("amni-net-start");http.get("http://10.0.2.2:8099/",(res)=>{let d="";res.on("data",(c)=>{d+=c;});res.on("end",()=>{console.log("amni-http:"+res.statusCode+":len"+d.length);});}).on("error",(e)=>{console.log("amni-http-err:"+e.code);});
+' > "$P/thello_net.js"
 echo "fetch_node: staged node ($(stat -c%s "$P/usr/bin/node") bytes) + $(ls "$P/usr/lib" | wc -l) libs"

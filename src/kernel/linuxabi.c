@@ -67,7 +67,7 @@ int64_t amni_linux_dispatch(uint64_t nr, uint64_t a0, uint64_t a1, uint64_t a2, 
         case 217: return (g_lx_api&&g_lx_api->sys_read)?(int64_t)g_lx_api->sys_read((int)a0,(void*)(uintptr_t)a1,a2):0;
         case 262: { uint8_t* s=(uint8_t*)(uintptr_t)a2; const char* p=(const char*)(uintptr_t)a1; if(!s)return -2; int empty=(a3&0x1000ull)||!p||!p[0]; int64_t fz; if(empty){ fz=(g_lx_api&&g_lx_api->sys_fsize)?g_lx_api->sys_fsize((int)a0):-1; } else { if(!g_lx_api||!g_lx_api->sys_open)return -2; int64_t fd=g_lx_api->sys_open(p,0,0); if(fd<0)return -2; fz=g_lx_api->sys_fsize?g_lx_api->sys_fsize((int)fd):-1; if(g_lx_api->sys_close)g_lx_api->sys_close((int)fd); } for(int i=0;i<144;i++)s[i]=0; uint32_t md=fz==-2?0x4000u:(fz>=0?0x8000u:0x2000u); *(uint32_t*)(void*)(s+24)=md; if(fz>=0)*(int64_t*)(void*)(s+48)=fz; return 0; }
         case 4: case 6: { uint8_t* s=(uint8_t*)(uintptr_t)a1; const char* p=(const char*)(uintptr_t)a0; if(!s||!p||!g_lx_api||!g_lx_api->sys_open)return -2; int64_t fd=g_lx_api->sys_open(p,0,0); if(fd<0)return -2; int64_t fz=g_lx_api->sys_fsize?g_lx_api->sys_fsize((int)fd):-1; int64_t ino=(g_lx_api->sys_finode)?g_lx_api->sys_finode((int)fd):0; if(g_lx_api->sys_close)g_lx_api->sys_close((int)fd); for(int i=0;i<144;i++)s[i]=0; uint32_t md=fz==-2?0x41EDu:0x81EDu; *(uint32_t*)(void*)(s+24)=md; if(fz>=0)*(int64_t*)(void*)(s+48)=fz; *(uint64_t*)(void*)(s+0)=1; *(uint64_t*)(void*)(s+8)=(uint64_t)(ino>0?ino:(int64_t)1); return 0; }
-        case 59: { const char* p=(const char*)(uintptr_t)a0; char** av=(char**)(uintptr_t)a1; if(g_lx_execve&&p){ int r=g_lx_execve(p,av); return (int64_t)r; } return -13; }
+        case 59: { const char* p=(const char*)(uintptr_t)a0; char** av=(char**)(uintptr_t)a1; if(g_lx_clone_cur)return -13; if(g_lx_systrace&&g_lx_ser){ g_lx_ser('E'); for(int i=0;p[i]&&i<40;i++)g_lx_ser(p[i]); } if(g_lx_execve&&p){ int r=g_lx_execve(p,av); return (int64_t)r; } return -13; }
         case 269: { if(!a1)return 0; const char* p=(const char*)(uintptr_t)a1; if(g_lx_api&&g_lx_api->sys_open){ int64_t fd=g_lx_api->sys_open(p,0,0); if(fd<0)return -2; if(g_lx_api->sys_close)g_lx_api->sys_close((int)fd); return 0; } return 0; }
         case 72: return (g_lx_api&&g_lx_api->sys_fcntl)?g_lx_api->sys_fcntl((int)a0,(int)a1,(int)a2):0;
         case 35: return 0;
@@ -82,7 +82,9 @@ int64_t amni_linux_dispatch(uint64_t nr, uint64_t a0, uint64_t a1, uint64_t a2, 
         case 233: { uint32_t ev=0; uint64_t dt=0; if(a3){ const uint8_t* e=(const uint8_t*)(uintptr_t)a3; ev=*(const uint32_t*)(const void*)e; for(int b=0;b<8;b++)dt|=((uint64_t)e[4+b])<<(b*8); } return (g_lx_api&&g_lx_api->sys_epoll_ctl)?g_lx_api->sys_epoll_ctl((int)a0,(int)a1,(int)a2,ev,dt):0; }
         case 232: case 281: { if(g_lx_systrace&&g_lx_ser){ int pc=0; for(int k=0;k<LX_NTH;k++)if(g_lx_pend[k].used)pc++; g_lx_ser('P'); lxtr((uint64_t)pc); g_lx_ser('R'); lxtr(g_lx_ret_rip); } if(!g_lx_api||!g_lx_api->sys_epoll_wait)return 0; if(!g_lx_clone_cur||(int)a3==0)return g_lx_api->sys_epoll_wait((int)a0,(void*)(uintptr_t)a1,(int)a2,(int)a3); { int to=(int)a3,iter=0; for(;;){ int64_t n=g_lx_api->sys_epoll_wait((int)a0,(void*)(uintptr_t)a1,(int)a2,0); if(n!=0)return n; if(to>0&&++iter>(to>>1)+1)return 0; lx_park(); } } }
         case 41: return (g_lx_api&&g_lx_api->sys_socket)?g_lx_api->sys_socket((int)a0,(int)a1,(int)a2):-97;
-        case 54: case 55: return 0;
+        case 54: return 0;
+        case 55: { if(a3){ uint32_t n2=a4?*(uint32_t*)(uintptr_t)a4:4; if(n2>4)n2=4; for(uint32_t i=0;i<n2;i++)((uint8_t*)(uintptr_t)a3)[i]=0; if(a4)*(uint32_t*)(uintptr_t)a4=4; } return 0; }
+        case 51: case 52: { if(a1){ uint8_t* sa=(uint8_t*)(uintptr_t)a1; for(int i=0;i<16;i++)sa[i]=0; sa[0]=2; if(a2)*(uint32_t*)(uintptr_t)a2=16; } return 0; }
         case 42: { if(a1&&g_lx_api&&g_lx_api->sys_connect){ uint16_t fam,port; uint32_t ip; amni_linux_parse_sockaddr((const uint8_t*)(uintptr_t)a1,&fam,&port,&ip); if(fam!=2)return -97; return g_lx_api->sys_connect((int)a0,ip,port); } return -101; }
         case 44: return (g_lx_api&&g_lx_api->sys_sendto)?g_lx_api->sys_sendto((int)a0,(const void*)(uintptr_t)a1,a2,(const void*)(uintptr_t)a4):-38;
         case 45: return (g_lx_api&&g_lx_api->sys_recvfrom)?g_lx_api->sys_recvfrom((int)a0,(void*)(uintptr_t)a1,a2,(void*)(uintptr_t)a4):-38;
@@ -229,7 +231,7 @@ int amni_linux_run(uint64_t entry, uint8_t* stack_base, uint32_t stack_size, con
     }
     for(int i=0;i<16;i++)g_lx_random[i]=(uint8_t)__builtin_ia32_rdtsc();
     amni_linux_auxv_t za={0,0,0,entry}; const amni_linux_auxv_t* a=aux?aux:&za;
-    static const char* env[]={"PATH=/EFI/amni/programs","HOME=/","TERM=amni","USER=root","PWD=/EFI/amni/programs","SHELL=/EFI/amni/programs/amnish",0};
+    static const char* env[]={"PATH=/bin:/usr/bin:/EFI/amni/programs","HOME=/","TERM=amni","USER=root","PWD=/","SHELL=/bin/busybox",0};
     uint64_t argvp[33]; int n=(argc>0&&argv)?(argc>32?32:argc):0;
     for(int k=0;k<n;k++)argvp[k]=(uint64_t)(uintptr_t)argv[k];
     if(n==0){ argvp[0]=(uint64_t)(uintptr_t)"linux"; n=1; }
@@ -239,6 +241,23 @@ int amni_linux_run(uint64_t entry, uint8_t* stack_base, uint32_t stack_size, con
     uint64_t* sp=(uint64_t*)(uintptr_t)((((uint64_t)(uintptr_t)(stack_base+stack_size))-(uint64_t)used*8)&~0xFull);
     amni_linux_build_stack(sp,n,argvp,en,envp,a,g_lx_random);
     uint64_t nsp=(uint64_t)(uintptr_t)sp, ent=entry;
+    __asm__ volatile("cli\n\t movq %0,%%rsp\n\t xorq %%rbp,%%rbp\n\t jmpq *%1\n\t"::"r"(nsp),"r"(ent):"memory");
+    __builtin_unreachable();
+}
+void amni_linux_exec(uint64_t entry, uint8_t* stack_base, uint32_t stack_size, const amni_linux_auxv_t* aux, int argc, char** argv){
+    for(int i=0;i<16;i++)g_lx_random[i]=(uint8_t)__builtin_ia32_rdtsc();
+    amni_linux_auxv_t za={0,0,0,entry,0}; const amni_linux_auxv_t* a=aux?aux:&za;
+    static const char* env[]={"PATH=/bin:/usr/bin:/EFI/amni/programs","HOME=/","TERM=amni","USER=root","PWD=/","SHELL=/bin/busybox",0};
+    uint64_t argvp[33]; int n=(argc>0&&argv)?(argc>32?32:argc):0;
+    for(int k=0;k<n;k++)argvp[k]=(uint64_t)(uintptr_t)argv[k];
+    if(n==0){ argvp[0]=(uint64_t)(uintptr_t)"exec"; n=1; }
+    uint64_t envp[16]; int en=0;
+    for(en=0;env[en]&&en<15;en++)envp[en]=(uint64_t)(uintptr_t)env[en];
+    int used=1+n+1+en+1+16;
+    uint64_t* sp=(uint64_t*)(uintptr_t)((((uint64_t)(uintptr_t)(stack_base+stack_size))-(uint64_t)used*8)&~0xFull);
+    amni_linux_build_stack(sp,n,argvp,en,envp,a,g_lx_random);
+    uint64_t nsp=(uint64_t)(uintptr_t)sp, ent=entry;
+    g_lx_setfs=0;
     __asm__ volatile("cli\n\t movq %0,%%rsp\n\t xorq %%rbp,%%rbp\n\t jmpq *%1\n\t"::"r"(nsp),"r"(ent):"memory");
     __builtin_unreachable();
 }

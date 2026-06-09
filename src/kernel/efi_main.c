@@ -479,6 +479,32 @@ if(gBS->allocate_pages(0,EfiLoaderData,pages,&phys)!=EFI_SUCCESS)return 0;
 memset((void*)phys,0,pages*4096);
 return(void*)phys;
 }
+static int lx_execve_cb(const char* path, char** argv){
+if(!gFiles.initialized||!path)return -2;
+efi_char16_t wp[200];const char* pp=path;while(*pp=='/'||*pp=='.')pp++;
+const char* pfx="\\EFI\\amni\\programs\\";int wi=0;
+for(int k=0;pfx[k]&&wi<190;k++)wp[wi++]=(efi_char16_t)(unsigned char)pfx[k];
+for(int k=0;pp[k]&&wi<198;k++)wp[wi++]=(efi_char16_t)(pp[k]=='/'?'\\':(unsigned char)pp[k]);
+wp[wi]=0;
+uint8_t* ld=0;uint64_t lsz=0;
+if(!amni_efi_file_read(&gFiles,wp,&ld,&lsz))return -2;
+static amni_loaded_image_t eimg;
+if(!amni_elf_load(ld,(uint32_t)lsz,efi_alloc,&eimg))return -8;
+amni_linux_auxv_t eaux;amni_linux_auxv_from_elf(ld,eimg.load_base,eimg.entry_addr,&eaux);
+uint64_t jentry=eimg.entry_addr;
+if(eimg.info.has_interp){
+efi_char16_t iwp[200];const char* ip=eimg.info.interp;while(*ip=='/'||*ip=='.')ip++;
+int vi=0;for(int k=0;pfx[k]&&vi<190;k++)iwp[vi++]=(efi_char16_t)(unsigned char)pfx[k];
+for(int k=0;ip[k]&&vi<198;k++)iwp[vi++]=(efi_char16_t)(ip[k]=='/'?'\\':(unsigned char)ip[k]);
+iwp[vi]=0;
+uint8_t* idp=0;uint64_t isz=0;static amni_loaded_image_t iimg2;
+if(!(amni_efi_file_read(&gFiles,iwp,&idp,&isz)&&amni_elf_load(idp,(uint32_t)isz,efi_alloc,&iimg2)))return -8;
+eaux.at_base=iimg2.load_base;jentry=iimg2.entry_addr;
+}
+int eargc=0;if(argv)while(argv[eargc]&&eargc<32)eargc++;
+amni_linux_exec(jentry,eimg.stack_base,eimg.stack_size,&eaux,eargc,argv);
+return -8;
+}
 static void* efi_alloc_low(uint64_t size){
 uint64_t pages=(size+4095)/4096;
 efi_physical_address_t phys=0xFFFFFFFF;
@@ -2989,6 +3015,7 @@ gSyscallCtx.heap_base=0;gSyscallCtx.heap_end=0;gSyscallCtx.heap_size=0;gSyscallC
 amni_efi_syscalls_init(&gSyscallCtx,&gKernelApi);
 amni_linux_set_api(&gKernelApi);
 amni_efi_syscalls_set_pump(amni_linux_pump_threads);
+amni_linux_set_execve(lx_execve_cb);
 amni_linux_set_trace(ser_putc,limg.info.has_interp?1:0);
 amni_linux_auxv_t laux;amni_linux_auxv_from_elf(ld,limg.load_base,limg.entry_addr,&laux);
 uint64_t jentry=limg.entry_addr;int do_run=1;

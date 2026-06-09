@@ -398,6 +398,7 @@ void gfx_taskbar(gfx_ctx_t* c,efi_time_t* t){
 int32_t ty=(int32_t)c->h-GFX_TASKBAR_H;
 gfx_grad_v(c,0,ty,(int32_t)c->w,GFX_TASKBAR_H,gTH_tbA,gTH_tbB);
 gfx_fill(c,0,ty,(int32_t)c->w,1,gTH_accent);
+for(int gy=1;gy<=5;gy++)gfx_fill(c,0,ty+gy,(int32_t)c->w,1,gfx_blend(gTH_tbA,gTH_accent,(uint8_t)(46-gy*8)));
 int nw=0;for(int i=0;i<c->win_cnt;i++)if(c->wins[i].active)nw++;
 int32_t groupW=gTB_startW+(nw>0?6+(nw-1)*gTB_winSpace+gTB_winW:0);
 int32_t startX=gTH_center?((int32_t)c->w-groupW)/2:4;
@@ -465,17 +466,21 @@ void gfx_start_menu(gfx_ctx_t*c){
 if(c->menu_open!=GFX_MENU_START)return;
 static const char*items[]={"Terminal","System Info","Files","Benchmark","Settings","Notepad","Calculator","Task Manager","Image Viewer","Device Manager","Paint"};
 static const col_t dots[]={{80,180,100,0xFF},{220,140,80,0xFF},{60,200,220,0xFF},{200,100,200,0xFF},{200,60,140,0xFF},{180,180,45,0xFF},{220,200,60,0xFF},{40,140,220,0xFF},{160,80,200,0xFF},{80,160,80,0xFF},{220,100,60,0xFF}};
-int32_t n=GFX_APP_COUNT,mh=n*GFX_START_ITEM_H+10;
+int32_t n=GFX_APP_COUNT,mh=n*GFX_START_ITEM_H+10+GFX_START_HDR;
 int32_t mx=gTH_center?(gTB_startX+gTB_startW/2-GFX_START_W/2):6;
 if(mx<6)mx=6;if(mx+GFX_START_W>(int32_t)c->w-6)mx=(int32_t)c->w-GFX_START_W-6;
 int32_t my=(int32_t)c->h-GFX_TASKBAR_H-mh-4;
 gfx_shadow(c,mx,my,GFX_START_W,mh);
 gfx_fill_round(c,mx,my,GFX_START_W,mh,12,gfx_blend(gTH_winbody,COL_WHT,8),RC_ALL);
 gfx_rect_round(c,mx,my,GFX_START_W,mh,12,gfx_blend(gTH_winbody,gTH_accent,60),RC_ALL);
+gfx_fill_round(c,mx,my,GFX_START_W,GFX_START_HDR,12,gfx_blend(gTH_accent,COL_BLK,28),RC_TOP);
+gfx_fill(c,mx+1,my+GFX_START_HDR-1,GFX_START_W-2,1,gfx_blend(gTH_winbody,COL_BLK,40));
+gfx_str_ui(c,mx+16,my+(GFX_START_HDR-15)/2,"Amni-Core",COL_WHT);
 for(int i=0;i<n;i++){
-int32_t iy=my+5+i*GFX_START_ITEM_H;
+int32_t iy=my+5+GFX_START_HDR+i*GFX_START_ITEM_H;
 int32_t hov=(c->mx>=mx&&c->mx<mx+GFX_START_W&&c->my>=iy&&c->my<iy+GFX_START_ITEM_H)?1:0;
-(hov)?gfx_fill_round(c,mx+4,iy,GFX_START_W-8,GFX_START_ITEM_H,7,gfx_blend(gTH_winbody,gTH_accent,110),RC_ALL):(void)0;
+(hov)?gfx_fill_round(c,mx+4,iy,GFX_START_W-8,GFX_START_ITEM_H,7,gfx_blend(gTH_winbody,gTH_accent,135),RC_ALL):(void)0;
+(hov)?gfx_fill_round(c,mx+4,iy+5,3,GFX_START_ITEM_H-10,1,gTH_accent,RC_ALL):(void)0;
 gfx_draw_icon(c,mx+22,iy+GFX_START_ITEM_H/2,i,dots[i]);
 gfx_str_ui(c,mx+44,iy+(GFX_START_ITEM_H-14)/2,items[i],hov?COL_WHT:COL(205,212,228));
 }

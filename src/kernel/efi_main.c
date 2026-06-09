@@ -6637,14 +6637,14 @@ gG.menu_open=GFX_MENU_CTX;gG.ctx_x=gG.mx;gG.ctx_y=gG.my;
 if(ml_click(&gG)){
 if(gG.menu_open==GFX_MENU_START){
 extern int gTH_center;
-int32_t n=GFX_APP_COUNT,mh=n*GFX_START_ITEM_H+10;
+int32_t n=GFX_APP_COUNT,mh=n*GFX_START_ITEM_H+10+GFX_START_HDR;
 int32_t smx=gTH_center?(gTB_startX+gTB_startW/2-GFX_START_W/2):6;
 if(smx<6)smx=6;if(smx+GFX_START_W>(int32_t)gG.w-6)smx=(int32_t)gG.w-GFX_START_W-6;
 int32_t smy=(int32_t)gG.h-GFX_TASKBAR_H-mh-4;
 int clicked=0;
 if(gG.mx>=smx&&gG.mx<smx+GFX_START_W){
 for(int i=0;i<n;i++){
-int32_t iy=smy+5+i*GFX_START_ITEM_H;
+int32_t iy=smy+5+GFX_START_HDR+i*GFX_START_ITEM_H;
 if(gG.my>=iy&&gG.my<iy+GFX_START_ITEM_H){open_app(&gG,i);gG.menu_open=GFX_MENU_NONE;clicked=1;break;}
 }
 }

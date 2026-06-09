@@ -20,6 +20,7 @@ extern int mouse_active;
 #define GFX_MENU_WIN_CTX 3
 #define GFX_START_W 248
 #define GFX_START_ITEM_H 34
+#define GFX_START_HDR 34
 #define GFX_CTX_W 180
 #define GFX_CTX_ITEM_H 24
 #define GFX_APP_TERM 0

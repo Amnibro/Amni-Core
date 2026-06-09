@@ -114,6 +114,7 @@ Amni-Core is a revolutionary operating system designed to run primarily on GPU h
   - Primitives: Textures (`tex_t`), 8x8 bitmap fonts, gradients, lines, drop shadows.
   - Desktop Shell: Taskbar, Start Menu (8 apps), Right-click context menus, procedural wallpaper generator (deep-space, nebula).
   - System event log ring buffer.
+  - **Amni-orange premium refresh (v3.08.0):** the default theme (`gfx_set_theme` id==0 + init globals in gfx.c) is now warm Amni-orange (`gTH_accent=(255,140,40)`, warm-dark `tbA/tbB/title/winborder`) — orange propagates to the start button, window focus accent+border glow, desktop-icon highlights, taskbar accent line and cursor glow in one change. `render_bg` (efi_main.c) default gradient is a premium deep-warm `(22,17,30)→(7,5,11)` with an amber radial glow `(255,128,38)`; boot default `gWallpaperMode` moved `0→11` (premium aurora; animated waves preserved at mode 0 via `background waves`, new `background amni|premium|aurora`=11). `gfx_win_draw` title bars gained a top bevel highlight + bottom depth separator. Win11 (id==1) / NixOS (id==2) themes untouched. Verified via before/after screenshots (`build/ui_before.png`/`ui_after.png`); Start menu opened via injected click = hit-test/click map intact; boot_smoke green.
 
 ### 3.3 Networking Stack (`src/kernel/efi_main.c` / `src/networking/netstack.c`)
 - **Core Functions:**

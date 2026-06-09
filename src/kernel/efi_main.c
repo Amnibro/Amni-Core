@@ -90,7 +90,7 @@ uint8_t caps_lock=0;
 static uint8_t gTrayFs=0;     /* filesystem: 0=none, 1=mounted */
 /* Theme: 0=Amni, 1=Windows 11, 2=NixOS */
 static uint8_t gTheme=0;
-static int gWallpaperMode=0;
+static int gWallpaperMode=11;
 /* Notepad line numbers */
 static uint8_t gNpLineNums=1;
 /* Tooltip state */
@@ -3959,14 +3959,14 @@ gTheme=(uint8_t)nt;gfx_set_theme(nt);gWallpaperMode=(nt==0)?0:nt;gWpFromFile=0;
 term_puts(t,"Theme set to ");term_puts(t,nt==0?"Amni":nt==1?"Windows 11":"NixOS");term_putc(t,'\n');
 toast_show(nt==0?"Amni theme":nt==1?"Windows 11 theme":"NixOS rice theme");
 }else if(seq(low,"background")||seq(low,"bg")){
-term_puts(t,"Usage: background <name>\n  waves win11 nixos solid stars\n  ubuntu cyberpunk faroe iceland argentina hawaii rotate\n");
+term_puts(t,"Usage: background <name>\n  amni waves win11 nixos solid stars\n  ubuntu cyberpunk faroe iceland argentina hawaii rotate\n");
 }else if(starts(low,"background ")||starts(low,"bg ")){
 const char*a=low+(low[2]==' '?3:11);while(*a==' ')a++;
 int bm=-1;gBgRotate=0;
 if(seq(a,"rotate")||seq(a,"rotation")){gBgRotate=1;gBgRotIdx=0;bg_apply(gBgRotList[0]);toast_show("Backgrounds rotating");}
 else{
 if(seq(a,"ubuntu"))bm=5;else if(seq(a,"cyberpunk")||seq(a,"cyber"))bm=6;else if(seq(a,"faroe"))bm=7;else if(seq(a,"iceland"))bm=8;else if(seq(a,"argentina")||seq(a,"patagonia"))bm=9;else if(seq(a,"hawaii"))bm=10;
-else if(seq(a,"waves"))bm=0;else if(seq(a,"win11")||seq(a,"bloom"))bm=1;else if(seq(a,"nixos"))bm=2;else if(seq(a,"solid"))bm=3;else if(seq(a,"stars")||seq(a,"starfield"))bm=4;
+else if(seq(a,"waves"))bm=0;else if(seq(a,"win11")||seq(a,"bloom"))bm=1;else if(seq(a,"nixos"))bm=2;else if(seq(a,"solid"))bm=3;else if(seq(a,"stars")||seq(a,"starfield"))bm=4;else if(seq(a,"amni")||seq(a,"premium")||seq(a,"aurora"))bm=11;
 else if(*a>='0'&&*a<='9')bm=*a-'0';
 if(bm<0){term_puts(t,"Unknown background\n");}
 else{bg_apply(bm);toast_show("Background changed");}
@@ -5971,7 +5971,7 @@ int32_t W=(int32_t)c->w,H=(int32_t)c->h-GFX_TASKBAR_H;
 col_t top,bot,glow;int32_t gcx=W/2,gcy=H*2/5,R;
 if(gWallpaperMode==2){top=COL(30,30,46);bot=COL(17,17,27);glow=COL(203,166,247);R=380;}
 else if(gWallpaperMode==3){gfx_fill(c,0,0,W,H,COL(16,16,22));return;}
-else{top=COL(14,22,46);bot=COL(6,9,20);glow=COL(0,120,215);R=420;}
+else{top=COL(22,17,30);bot=COL(7,5,11);glow=COL(255,128,38);R=470;}
 gfx_grad_v(c,0,0,W,H,top,bot);
 int32_t R2=R*R;
 for(int32_t y=(gcy-R<0?0:gcy-R);y<gcy+R&&y<H;y++){

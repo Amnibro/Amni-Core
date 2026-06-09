@@ -16,11 +16,11 @@ return (col_t){
 (uint8_t)(bg.g+((fg.g-bg.g)*alpha)/255),
 (uint8_t)(bg.r+((fg.r-bg.r)*alpha)/255),0xFF};
 }
-col_t gTH_accent=COL(0,120,215);
-col_t gTH_tbA=COL(34,34,40),gTH_tbB=COL(22,22,26);
-col_t gTH_title=COL(30,60,120);
-col_t gTH_winbody=COL(18,18,22);
-col_t gTH_winborder=COL(80,80,100);
+col_t gTH_accent=COL(255,140,40);
+col_t gTH_tbA=COL(34,30,30),gTH_tbB=COL(20,17,17);
+col_t gTH_title=COL(42,36,40);
+col_t gTH_winbody=COL(18,17,20);
+col_t gTH_winborder=COL(96,76,66);
 col_t gTH_taskfg=COL(255,255,255);
 uint8_t gTH_id=0;
 int gTH_custombg=0;
@@ -31,7 +31,7 @@ gTH_id=(uint8_t)id;
 gTH_center=0;
 if(id==1){gTH_accent=COL(0,120,215);gTH_tbA=COL(43,43,49);gTH_tbB=COL(30,30,35);gTH_title=COL(48,52,60);gTH_winbody=COL(32,32,37);gTH_winborder=COL(90,96,110);gTH_taskfg=COL(240,240,245);}
 else if(id==2){gTH_accent=COL(203,166,247);gTH_tbA=COL(24,24,37);gTH_tbB=COL(17,17,27);gTH_title=COL(49,50,68);gTH_winbody=COL(30,30,46);gTH_winborder=COL(203,166,247);gTH_taskfg=COL(205,214,244);}
-else{gTH_accent=COL(0,120,215);gTH_tbA=COL(34,34,40);gTH_tbB=COL(22,22,26);gTH_title=COL(30,60,120);gTH_winbody=COL(18,18,22);gTH_winborder=COL(80,80,100);gTH_taskfg=COL(255,255,255);}
+else{gTH_accent=COL(255,140,40);gTH_tbA=COL(34,30,30);gTH_tbB=COL(20,17,17);gTH_title=COL(42,36,40);gTH_winbody=COL(18,17,20);gTH_winborder=COL(96,76,66);gTH_taskfg=COL(255,255,255);}
 }
 void gfx_init(gfx_ctx_t* c,struct efi_gop* gop,struct efi_simple_pointer* ptr,struct efi_boot_services* bs,struct efi_simple_text_input_protocol* in,struct efi_runtime_services* rt){
 c->gop=gop;c->ptr=ptr;c->bs=bs;c->in=in;c->rt=rt;
@@ -552,6 +552,8 @@ col_t tc=w->focused?gTH_title:gfx_blend(gTH_title,COL_BLK,90);
 gfx_fill_round(c,w->x,w->y,w->w,w->h,R,gTH_winbody,RC_ALL);
 gfx_fill_round(c,w->x,w->y,w->w,GFX_TITLEBAR_H,R,tc,RC_TOP);
 if(w->focused)gfx_fill_round(c,w->x,w->y,w->w,3,R,gTH_accent,RC_TOP);
+gfx_fill(c,w->x+1,w->y+5,w->w-2,1,gfx_blend(tc,COL_WHT,22));
+gfx_fill(c,w->x+1,w->y+GFX_TITLEBAR_H-1,w->w-2,1,gfx_blend(gTH_winbody,COL_BLK,50));
 gfx_str_ui(c,w->x+12,w->y+(GFX_TITLEBAR_H-15)/2,w->title,COL_WHT);
 int32_t bw=22,bh=18;
 int32_t cby=w->y+(GFX_TITLEBAR_H-bh)/2;

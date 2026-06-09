@@ -108,6 +108,15 @@ $CLANG -target x86_64-unknown-linux-elf \
     linuxpoll.c
 if [ $? -eq 0 ]; then echo "Built: $OUTDIR/linuxpoll"; else echo "linuxpoll build failed!"; fi
 
+echo "Building linuxgap (REAL Linux ELF -- Node-startup syscall gap-probe + timerfd/epoll demo)..."
+$CLANG -target x86_64-unknown-linux-elf \
+    -nostdlib -static-pie -fpie -ffreestanding \
+    -fno-stack-protector -fno-unwind-tables -fno-asynchronous-unwind-tables \
+    -fuse-ld=lld -e _start \
+    -mstackrealign -O2 -I. -o "$OUTDIR/linuxgap" \
+    linuxgap.c
+if [ $? -eq 0 ]; then echo "Built: $OUTDIR/linuxgap"; else echo "linuxgap build failed!"; fi
+
 echo "Building linuxwritev (REAL Linux ELF -- exercises writev/fstat/nanosleep)..."
 $CLANG -target x86_64-unknown-linux-elf \
     -nostdlib -static-pie -fpie -ffreestanding \

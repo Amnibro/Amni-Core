@@ -45,6 +45,8 @@ typedef struct {
     int64_t  (*sys_send)(int fd, const void* buf, uint64_t len);
     int64_t  (*sys_recv)(int fd, void* buf, uint64_t len);
     int64_t  (*sys_fcntl)(int fd, int cmd, int arg);
+    int64_t  (*sys_timerfd_create)(int clockid, int flags);
+    int64_t  (*sys_timerfd_settime)(int fd, int flags, const void* newval, void* oldval);
 } amni_kernel_api_t;
 
 /* Execute a loaded ELF image. Returns exit code (0+ for success, -1 for failure). */

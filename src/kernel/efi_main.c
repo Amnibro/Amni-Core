@@ -94,6 +94,8 @@ static int gWallpaperMode=11;
 static char gClaudeTranscript[8192]="Ready. Click 'Ask Claude' to greet the real Anthropic API over Amni-Core's own fail-closed TLS. With no key set you'll get a 401 (which proves the transport) -- drop a key in \\EFI\\amni\\programs\\claude.key for a real answer.";
 static int gClaudePending=0;
 static int gClaudeAsked=0;
+static char gClaudePrompt[512]="";
+static int gClaudePromptLen=0;
 /* Notepad line numbers */
 static uint8_t gNpLineNums=1;
 /* Tooltip state */
@@ -1764,6 +1766,15 @@ static uint8_t resp[16384];int got=amni_net_https_req(ip,443,"api.anthropic.com"
 if(got<0){const char*m=(got==-5)?"TLS chain REJECTED (fail-closed)":(got==-2)?"gateway ARP failed":(got==-3)?"no SYN-ACK":"request failed";int n=0;while(m[n]&&n<cap-1){out[n]=m[n];n++;}out[n]=0;return got;}
 resp[(got<(int)sizeof(resp))?got:(int)sizeof(resp)-1]=0;
 return claude_extract((const char*)resp,out,cap);
+}
+static void claude_chat_append(const char*q,const char*a){
+static char turn[4608];int n=0;const char*y="You: ";for(int i=0;y[i];i++)turn[n++]=y[i];
+for(int i=0;q[i]&&n<2000;i++)turn[n++]=q[i];turn[n++]='\n';
+const char*cl="Claude: ";for(int i=0;cl[i];i++)turn[n++]=cl[i];
+for(int i=0;a[i]&&n<4600;i++)turn[n++]=a[i];turn[n++]='\n';turn[n++]='\n';turn[n]=0;
+int cap=(int)sizeof(gClaudeTranscript);int cur=0;while(gClaudeTranscript[cur])cur++;
+if(cur+n>=cap){int keep=cap-n-1;if(keep<0)keep=0;int start=cur-keep;if(start<0)start=0;int j=0;for(int i=start;i<cur;i++)gClaudeTranscript[j++]=gClaudeTranscript[i];cur=j;gClaudeTranscript[cur]=0;}
+for(int i=0;i<n&&cur<cap-1;i++)gClaudeTranscript[cur++]=turn[i];gClaudeTranscript[cur]=0;
 }
 static int coop_fetch_tick(coop_task_t*tk){
 int phase=(int)tk->state[0];tk->state[1]++;int frames=(int)tk->state[1];
@@ -5344,9 +5355,13 @@ for(int i=0;gClaudeTranscript[i]&&row<maxrows;i++){char ch=gClaudeTranscript[i];
 if(ch=='\n'||lc>=maxc){line[lc]=0;gfx_str(c,bx0,cy+24+row*13,line,(col_t){222,226,236,0xFF},(col_t){0,0,0,0},1);row++;lc=0;if(ch=='\n')continue;}
 if(lc<159)line[lc++]=ch;}
 if(lc>0&&row<maxrows){line[lc]=0;gfx_str(c,bx0,cy+24+row*13,line,(col_t){222,226,236,0xFF},(col_t){0,0,0,0},1);}
+int32_t pfy=w->y+w->h-62,pfx=w->x+12,pfw=w->w-24;
+gfx_fill_round(c,pfx,pfy,pfw,22,5,(col_t){28,26,32,0xFF},RC_ALL);
+gfx_rect_round(c,pfx,pfy,pfw,22,5,gTH_accent,RC_ALL);
+{char pl[100];int pn=0;pl[pn++]='>';pl[pn++]=' ';int st2=gClaudePromptLen>86?gClaudePromptLen-86:0;for(int i=st2;gClaudePrompt[i]&&pn<96;i++)pl[pn++]=gClaudePrompt[i];if((c->frame_cnt/15)%2==0&&pn<98)pl[pn++]='_';pl[pn]=0;gfx_str(c,pfx+6,pfy+7,pl,(col_t){232,236,246,0xFF},(col_t){0,0,0,0},1);}
 int32_t abx=w->x+12,aby=w->y+w->h-32;
 gfx_button(c,abx,aby,108,24,gClaudePending?"Asking...":"Ask Claude",gTH_accent,(c->mx>=abx&&c->mx<abx+108&&c->my>=aby&&c->my<aby+24));
-gfx_str_ui(c,abx+122,aby+5,gClaudeAsked?"reached api.anthropic.com (drop claude.key for a real reply)":"click to greet Claude",(col_t){150,156,170,0xFF});
+gfx_str_ui(c,abx+122,aby+5,gClaudePromptLen>0?"Enter or click Ask to send":(gClaudeAsked?"type a message, then Enter / Ask":"click Ask to greet Claude"),(col_t){150,156,170,0xFF});
 break;}
 case 1:
 gfx_str(c,cx,cy,"== System Information ==",COL_LBLU,(col_t){0,0,0,0},1);
@@ -6028,8 +6043,8 @@ efi_time_t tm={0,0,0,0,0,0,0,0,0,0,0};
 if(c->rt)c->rt->get_time(&tm,0);
 if(gClaudePending){int cwi=-1;for(int i=0;i<c->win_cnt;i++)if(c->wins[i].active&&c->wins[i].app_id==GFX_APP_CLAUDE){cwi=i;break;}
 if(cwi<0){gClaudePending=0;}
-else if(!gNetUp){const char*m="Network is down -- open a Terminal and run 'dhcp' (then re-open Claude).";int n=0;while(m[n]){gClaudeTranscript[n]=m[n];n++;}gClaudeTranscript[n]=0;gClaudePending=0;}
-else{int st=claude_ask("Say hi from Amni-Core in one short sentence.",gClaudeTranscript,sizeof(gClaudeTranscript));gClaudeAsked=1;gClaudePending=0;(void)st;}}
+else if(!gNetUp){claude_chat_append(gClaudePromptLen>0?gClaudePrompt:"(greeting)","Network is down -- open a Terminal, run 'dhcp', then ask again.");gClaudePrompt[0]=0;gClaudePromptLen=0;gClaudePending=0;}
+else{const char*pr=gClaudePromptLen>0?gClaudePrompt:"Say hi from Amni-Core in one short sentence.";static char ans[4096];int st=claude_ask(pr,ans,sizeof(ans));(void)st;claude_chat_append(pr,ans);gClaudePrompt[0]=0;gClaudePromptLen=0;gClaudeAsked=1;gClaudePending=0;}}
 if(gBgRotate&&c->frame_cnt>0&&c->frame_cnt%720==0){gBgRotIdx=(gBgRotIdx+1)%6;bg_apply(gBgRotList[gBgRotIdx]);}
 /* Tooltip hover detection */
 {int icon=-1;int got_tip=0;
@@ -6585,9 +6600,15 @@ gG.wins[next].focused=1;gG.focus_idx=next;gfx_bring_front(&gG,next);
 }
 }else{
 int fw=gG.focus_idx;
-int is_text=(fw>=0&&gG.wins[fw].active&&(gG.wins[fw].app_id==GFX_APP_TERM||gG.wins[fw].app_id==GFX_APP_NOTEPAD));
+int is_text=(fw>=0&&gG.wins[fw].active&&(gG.wins[fw].app_id==GFX_APP_TERM||gG.wins[fw].app_id==GFX_APP_NOTEPAD||gG.wins[fw].app_id==GFX_APP_CLAUDE));
 if(is_text){
 if(gG.wins[fw].app_id==GFX_APP_TERM)term_key(&gTerm,key);
+else if(gG.wins[fw].app_id==GFX_APP_CLAUDE){
+unsigned cc=key.unicode_char;
+if(cc==0x08){if(gClaudePromptLen>0)gClaudePrompt[--gClaudePromptLen]=0;}
+else if(cc==0x0D||cc==0x0A){gClaudePending=1;}
+else if(cc>=32&&cc<127&&gClaudePromptLen<510){gClaudePrompt[gClaudePromptLen++]=(char)cc;gClaudePrompt[gClaudePromptLen]=0;}
+}
 else if(gG.wins[fw].app_id==GFX_APP_NOTEPAD){
 if(gNpFindActive){
 /* Find bar input */

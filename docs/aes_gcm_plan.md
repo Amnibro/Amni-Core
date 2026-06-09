@@ -28,4 +28,13 @@ right (NIST-vector verified), not faked.
    AES-GCM end-to-end; then `api.github.com/zen` over real AES-GCM by name.
 
 ## Status
-SCOPED, not started. Cert fail-closed validation (v2.92.0) shipped first.
+DONE (v2.93.0): src/kernel/aesgcm.c implements real AES-128 + GHASH + GCM, host-tested bit-exact vs
+FIPS-197 + GCM TC2/TC3/TC4 + tamper (tests/test_aesgcm.c). Wired into TLS (ClientHello offers
+0x1301+0x1303; wrap/unwrap + set_traffic_keys branch on cipher_suite). Verified live: jshttps
+fetched 3868 bytes through an openssl s_server restricted to TLS_AES_128_GCM_SHA256 (proves the
+record path); public hosts still work; all ChaCha tests green.
+
+REMAINING: `api.github.com` STILL fails to negotiate even with AES-128-GCM offered -> the gap is NOT
+only the cipher. Likely needs ALPN (h2/http/1.1), more supported_groups (secp256r1), or other
+ClientHello extensions. Next rung: add ALPN + secp256r1 group + diagnose GitHub's ServerHello/alert.
+

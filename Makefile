@@ -150,6 +150,7 @@ CORE_SRCS = \
 	$(KERNEL_DIR)/ntp.c \
 	$(KERNEL_DIR)/firewall.c \
 	$(KERNEL_DIR)/x509.c \
+	$(KERNEL_DIR)/aesgcm.c \
 	$(KERNEL_DIR)/syslog.c \
 	$(KERNEL_DIR)/inotify.c \
 	$(KERNEL_DIR)/screenshot.c \

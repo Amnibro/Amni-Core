@@ -16,20 +16,21 @@ $CLANG $CF tests/test_elf_run.c   src/kernel/loader_elf.c   src/kernel/exec.c -o
 $CLANG $CF tests/test_macho_run.c src/kernel/loader_macho.c src/kernel/exec.c -o build/test_macho_run.exe 2>/dev/null
 $CLANG $CF tests/test_pe_run.c src/kernel/loader_pe.c src/kernel/loader.c src/kernel/loader_elf.c src/kernel/loader_macho.c src/kernel/exec.c src/kernel/win32_thunks.c src/kernel/compat_win32.c -o build/test_pe_run.exe 2>/dev/null
 $CLANG $CF tests/test_chacha20poly1305.c src/kernel/chacha20poly1305.c -o build/test_cc20.exe 2>/dev/null
-$CLANG $CF tests/test_tls_aead.c src/networking/tls.c src/kernel/crypto.c src/kernel/x25519.c src/kernel/chacha20poly1305.c -o build/test_tls_aead.exe 2>/dev/null
-$CLANG $CF tests/test_tls_keysched.c src/networking/tls.c src/kernel/crypto.c src/kernel/x25519.c src/kernel/chacha20poly1305.c -o build/test_tls_keysched.exe 2>/dev/null
+$CLANG $CF tests/test_tls_aead.c src/networking/tls.c src/kernel/crypto.c src/kernel/x25519.c src/kernel/chacha20poly1305.c src/kernel/aesgcm.c -o build/test_tls_aead.exe 2>/dev/null
+$CLANG $CF tests/test_tls_keysched.c src/networking/tls.c src/kernel/crypto.c src/kernel/x25519.c src/kernel/chacha20poly1305.c src/kernel/aesgcm.c -o build/test_tls_keysched.exe 2>/dev/null
 $CLANG $CF tests/test_x25519.c src/kernel/x25519.c -o build/test_x25519.exe 2>/dev/null
-$CLANG $CF tests/test_tls_handshake.c src/networking/tls.c src/kernel/x25519.c src/kernel/crypto.c src/kernel/chacha20poly1305.c -o build/test_tls_handshake.exe 2>/dev/null
-$CLANG $CF tests/test_tls_transcript.c src/networking/tls.c src/kernel/x25519.c src/kernel/crypto.c src/kernel/chacha20poly1305.c -o build/test_tls_transcript.exe 2>/dev/null
-$CLANG $CF tests/test_tls_appsecrets.c src/networking/tls.c src/kernel/x25519.c src/kernel/crypto.c src/kernel/chacha20poly1305.c -o build/test_tls_appsecrets.exe 2>/dev/null
-$CLANG $CF tests/test_tls_record.c src/networking/tls.c src/kernel/x25519.c src/kernel/crypto.c src/kernel/chacha20poly1305.c -o build/test_tls_record.exe 2>/dev/null
-$CLANG $CF tests/test_tls_selftest.c src/networking/tls_selftest.c src/networking/tls.c src/kernel/x25519.c src/kernel/crypto.c src/kernel/chacha20poly1305.c -o build/test_tls_selftest.exe 2>/dev/null
+$CLANG $CF tests/test_tls_handshake.c src/networking/tls.c src/kernel/x25519.c src/kernel/crypto.c src/kernel/chacha20poly1305.c src/kernel/aesgcm.c -o build/test_tls_handshake.exe 2>/dev/null
+$CLANG $CF tests/test_tls_transcript.c src/networking/tls.c src/kernel/x25519.c src/kernel/crypto.c src/kernel/chacha20poly1305.c src/kernel/aesgcm.c -o build/test_tls_transcript.exe 2>/dev/null
+$CLANG $CF tests/test_tls_appsecrets.c src/networking/tls.c src/kernel/x25519.c src/kernel/crypto.c src/kernel/chacha20poly1305.c src/kernel/aesgcm.c -o build/test_tls_appsecrets.exe 2>/dev/null
+$CLANG $CF tests/test_tls_record.c src/networking/tls.c src/kernel/x25519.c src/kernel/crypto.c src/kernel/chacha20poly1305.c src/kernel/aesgcm.c -o build/test_tls_record.exe 2>/dev/null
+$CLANG $CF tests/test_tls_selftest.c src/networking/tls_selftest.c src/networking/tls.c src/kernel/x25519.c src/kernel/crypto.c src/kernel/chacha20poly1305.c src/kernel/aesgcm.c -o build/test_tls_selftest.exe 2>/dev/null
 $CLANG $CF tests/test_pm4_conformance.c src/kernel/pm4.c -o build/test_pm4.exe 2>/dev/null
 $CLANG $CF tests/test_amniscript.c src/kernel/amniscript.c -o build/test_amniscript.exe 2>/dev/null
 $CLANG $CF tests/test_seg32.c src/kernel/seg32.c -o build/test_seg32.exe 2>/dev/null
 $CLANG $CF tests/test_ksubstrate.c src/kernel/ksubstrate.c -o build/test_ksubstrate.exe 2>/dev/null
 $CLANG $CF tests/test_linuxabi.c src/kernel/linuxabi.c src/kernel/exec.c -o build/test_linuxabi.exe 2>/dev/null
 $CLANG $CF tests/test_x509.c src/kernel/x509.c -o build/test_x509.exe 2>/dev/null
+$CLANG $CF tests/test_aesgcm.c src/kernel/aesgcm.c -o build/test_aesgcm.exe 2>/dev/null
 echo "[focused] running ..."
 run build/test_elf_run.exe   build/hello.elf
 run build/test_macho_run.exe build/hellomac
@@ -53,6 +54,7 @@ run build/test_seg32.exe
 run build/test_ksubstrate.exe
 run build/test_linuxabi.exe
 run build/test_x509.exe
+run build/test_aesgcm.exe
 
 echo "[suite] building full kernel unit suite ..."
 CORE=$(sed -n '/^CORE_SRCS = /,/^TEST_SRCS/p' Makefile | grep -oE '\$\([A-Z_]+_DIR\)/[a-z0-9_]+\.c' | grep -v TESTS_DIR \

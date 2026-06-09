@@ -3,6 +3,7 @@
 #include "amni_core/chacha20poly1305.h"
 #include "amni_core/crypto.h"
 #include "amni_core/x25519.h"
+#include "amni_core/aesgcm.h"
 void amni_hkdf_extract(const uint8_t* salt, uint32_t salt_len, const uint8_t* ikm, uint32_t ikm_len, uint8_t prk[32]){
     uint8_t zeros[32]; const uint8_t* s=salt; uint32_t sl=salt_len;
     if(!salt||salt_len==0){ for(int i=0;i<32;i++)zeros[i]=0; s=zeros; sl=32; }
@@ -79,7 +80,8 @@ int amni_tls_build_client_hello(amni_tls_ctx_t* ctx, const char* sni, uint8_t* o
     wr_u16(out,&p,AMNI_TLS_LEGACY_VERSION);
     memcpy(out+p,ctx->client_random,AMNI_TLS_RANDOM_LEN);p+=AMNI_TLS_RANDOM_LEN;
     wr_u8(out,&p,0u);
-    wr_u16(out,&p,2u);
+    wr_u16(out,&p,4u);
+    wr_u16(out,&p,AMNI_TLS_CS_AES_128_GCM_SHA256);
     wr_u16(out,&p,AMNI_TLS_CS_CHACHA20_POLY1305_SHA256);
     wr_u8(out,&p,1u);
     wr_u8(out,&p,0u);
@@ -193,9 +195,10 @@ int amni_tls_application_secrets(amni_tls_ctx_t* ctx, const uint8_t transcript_h
 }
 void amni_tls_set_traffic_keys(amni_tls_ctx_t* ctx, const uint8_t send_secret[32], const uint8_t recv_secret[32]){
     if(!ctx)return;
-    amni_tls_expand_label(send_secret,"key",0,0,ctx->key_out,32);
+    uint16_t klen=ctx->cipher_suite==AMNI_TLS_CS_AES_128_GCM_SHA256?16u:32u;
+    amni_tls_expand_label(send_secret,"key",0,0,ctx->key_out,klen);
     amni_tls_expand_label(send_secret,"iv",0,0,ctx->iv_out,12);
-    amni_tls_expand_label(recv_secret,"key",0,0,ctx->key_in,32);
+    amni_tls_expand_label(recv_secret,"key",0,0,ctx->key_in,klen);
     amni_tls_expand_label(recv_secret,"iv",0,0,ctx->iv_in,12);
     ctx->seq_out=0;
     ctx->seq_in=0;
@@ -212,7 +215,8 @@ int amni_tls_wrap(amni_tls_ctx_t* ctx, uint8_t content_type, const uint8_t* plai
     for(uint32_t i=0;i<plen;i++)out[5u+i]=plain[i];
     out[5u+plen]=content_type;
     uint8_t nonce[12];tls_nonce(ctx->iv_out,ctx->seq_out,nonce);
-    amni_aead_chacha20poly1305_seal(ctx->key_out,nonce,out,5u,out+5u,inner,out+5u,out+5u+inner);
+    if(ctx->cipher_suite==AMNI_TLS_CS_AES_128_GCM_SHA256)amni_aes128_gcm_encrypt(ctx->key_out,nonce,out,5u,out+5u,inner,out+5u,out+5u+inner);
+    else amni_aead_chacha20poly1305_seal(ctx->key_out,nonce,out,5u,out+5u,inner,out+5u,out+5u+inner);
     *out_len=5u+rec_len;
     ctx->seq_out++;
     return 1;
@@ -224,7 +228,8 @@ int amni_tls_unwrap(amni_tls_ctx_t* ctx, const uint8_t* in, uint32_t in_len, uin
     uint32_t inner=(uint32_t)rec_len-AMNI_AEAD_TAG_LEN;
     if(inner>out_cap)return 0;
     uint8_t nonce[12];tls_nonce(ctx->iv_in,ctx->seq_in,nonce);
-    if(!amni_aead_chacha20poly1305_open(ctx->key_in,nonce,in,5u,in+5u,inner,in+5u+inner,out))return 0;
+    int ok=ctx->cipher_suite==AMNI_TLS_CS_AES_128_GCM_SHA256?amni_aes128_gcm_decrypt(ctx->key_in,nonce,in,5u,in+5u,inner,in+5u+inner,out):amni_aead_chacha20poly1305_open(ctx->key_in,nonce,in,5u,in+5u,inner,in+5u+inner,out);
+    if(!ok)return 0;
     *out_ct=out[inner-1u];
     *out_len=inner-1u;
     ctx->seq_in++;

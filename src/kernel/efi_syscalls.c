@@ -242,7 +242,7 @@ static void* efi_sys_mmap(void* addr, uint64_t len, int prot, int flags) {
     efi_physical_address_t phys = 0;
     efi_status_t s = g_syscall_ctx->bs->allocate_pages(0 /* AllocateAnyPages */,
                                                         EfiLoaderData, pages, &phys);
-    if (s != EFI_SUCCESS) return 0;
+    if (s != EFI_SUCCESS) return (void*)(uintptr_t)-12; /* -ENOMEM (not NULL) so musl sees a real error, not a map at 0 */
     memset((void*)phys, 0, pages * 4096);
     return (void*)phys;
 }
@@ -250,7 +250,7 @@ static void* efi_sys_mmap(void* addr, uint64_t len, int prot, int flags) {
 /* --- sys_mmap_fd: file-backed mmap for the Linux personality (ld.so maps libs) --- */
 static void* efi_sys_mmap_fd(void* addr, uint64_t len, int prot, int flags, int fd, uint64_t offset) {
     void* m = efi_sys_mmap(addr, len, prot, flags);
-    if (!m) return 0;
+    if (!m || (uint64_t)(uintptr_t)m >= (uint64_t)-4095) return m ? m : (void*)(uintptr_t)-12; /* propagate -errno from mmap */
     if ((flags & 0x20) || fd < 3 || fd >= EFI_NFD || !g_files[fd].used || g_files[fd].kind != FK_FILE || !g_files[fd].data) return m;
     uint64_t fsz = g_files[fd].size;
     if (offset < fsz) { uint64_t avail = fsz - offset, n = (avail < len) ? avail : len; memcpy(m, g_files[fd].data + offset, (size_t)n); }

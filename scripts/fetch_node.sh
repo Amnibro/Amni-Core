@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# Fetch stock Alpine Node + its shared-library closure and stage into build/efi_boot
+# for the dynamic-exec bring-up (binaries are NOT committed to git -- this reproduces them).
+# Usage: bash scripts/fetch_node.sh   (run AFTER scripts/build_all.sh, which rebuilds efi_boot)
+set -e
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+DL="$ROOT/build/node_dl"
+BASE="https://dl-cdn.alpinelinux.org/alpine/v3.21/main/x86_64"
+P="$ROOT/build/efi_boot/EFI/amni/programs"
+mkdir -p "$DL"; cd "$DL"
+if [ ! -f root/usr/bin/node ]; then
+  echo "fetch_node: downloading APKINDEX + nodejs + dep apks..."
+  curl -sL -o idx.tar.gz "$BASE/APKINDEX.tar.gz"; tar -xzf idx.tar.gz
+  NV=$(awk -v RS='' '/(^|\n)P:nodejs\n/' APKINDEX | grep -aoE "^V:[^ ]+" | head -1 | sed 's/^V://')
+  mkdir -p root; curl -sL -o nodejs.apk "$BASE/nodejs-$NV.apk"; tar -xzf nodejs.apk -C root
+  NEED="libada.so.2 libbrotlidec.so.1 libbrotlienc.so.1 libcares.so.2 libcrypto.so.3 libgcc_s.so.1 libicui18n.so.74 libicuuc.so.74 libnghttp2.so.14 libsimdjson.so.23 libsimdutf.so.11 libsqlite3.so.0 libssl.so.3 libstdc++.so.6 libz.so.1 libzstd.so.1"
+  for so in $NEED; do
+    pkg=$(awk -v RS='' -v S="so:$so=" 'index($0,S){print}' APKINDEX | grep -aoE "^P:[^ ]+" | head -1 | sed 's/^P://')
+    ver=$(awk -v RS='' -v PP="P:$pkg" 'index($0,PP"\n"){print}' APKINDEX | grep -aoE "^V:[^ ]+" | head -1 | sed 's/^V://')
+    [ -n "$pkg" ] && { curl -sL -o "$pkg.apk" "$BASE/$pkg-$ver.apk" && tar -xzf "$pkg.apk" -C root; }
+  done
+fi
+echo "fetch_node: staging node + libs (sonames) into $P ..."
+mkdir -p "$P/usr/bin" "$P/usr/lib"
+cp -f root/usr/bin/node "$P/usr/bin/node"
+for f in $(find root -name "lib*.so.*" -type f); do
+  base=$(basename "$f"); soname=$(echo "$base" | sed -E 's/(\.so\.[0-9]+)\..*/\1/')
+  cp -f "$f" "$P/usr/lib/$soname"
+done
+# musl default ld search path includes /usr/lib; also drop a config to be explicit
+mkdir -p "$P/etc"; printf '/lib:/usr/lib\n' > "$P/etc/ld-musl-x86_64.path"
+echo "fetch_node: staged node ($(stat -c%s "$P/usr/bin/node") bytes) + $(ls "$P/usr/lib" | wc -l) libs"

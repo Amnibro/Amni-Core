@@ -117,6 +117,15 @@ $CLANG -target x86_64-unknown-linux-elf \
     linuxgap.c
 if [ $? -eq 0 ]; then echo "Built: $OUTDIR/linuxgap"; else echo "linuxgap build failed!"; fi
 
+echo "Building linuxopen (ANY-binary PROBE: open/fstat/read/mmap/MAP_FIXED of staged shared libs)..."
+$CLANG -target x86_64-unknown-linux-elf \
+    -nostdlib -static-pie -fpie -ffreestanding \
+    -fno-stack-protector -fno-unwind-tables -fno-asynchronous-unwind-tables \
+    -fuse-ld=lld -e _start \
+    -mstackrealign -O2 -I. -o "$OUTDIR/linuxopen" \
+    linuxopen.c
+if [ $? -eq 0 ]; then echo "Built: $OUTDIR/linuxopen"; else echo "linuxopen build failed!"; fi
+
 echo "Building linuxmmap (ANY-binary PROBE: file-backed mmap(fd,offset) -- what ld.so needs)..."
 $CLANG -target x86_64-unknown-linux-elf \
     -nostdlib -static-pie -fpie -ffreestanding \

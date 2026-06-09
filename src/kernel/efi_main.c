@@ -5350,18 +5350,22 @@ int32_t bx0=w->x+10;
 gfx_str_ui(c,bx0,cy,"Claude  -  the real Anthropic API over Amni-Core's own fail-closed TLS",(col_t){255,178,96,0xFF});
 int32_t maxc=(w->w-28)/8;if(maxc<8)maxc=8;if(maxc>150)maxc=150;
 int32_t maxrows=(w->h-GFX_TITLEBAR_H-80)/13;if(maxrows<1)maxrows=1;
-char line[160];int lc=0,row=0;
+int total=0;{int tc=0;for(int i=0;gClaudeTranscript[i];i++){char ch=gClaudeTranscript[i];if(ch=='\r')continue;if(ch=='\n'||tc>=maxc){total++;tc=0;if(ch=='\n')continue;}tc++;}if(tc>0)total++;}
+int skip=total>maxrows?total-maxrows:0;
+{char line[160];int lc=0,lineno=0,row=0;
 for(int i=0;gClaudeTranscript[i]&&row<maxrows;i++){char ch=gClaudeTranscript[i];if(ch=='\r')continue;
-if(ch=='\n'||lc>=maxc){line[lc]=0;gfx_str(c,bx0,cy+24+row*13,line,(col_t){222,226,236,0xFF},(col_t){0,0,0,0},1);row++;lc=0;if(ch=='\n')continue;}
+if(ch=='\n'||lc>=maxc){if(lineno>=skip){line[lc]=0;gfx_str(c,bx0,cy+24+row*13,line,(col_t){222,226,236,0xFF},(col_t){0,0,0,0},1);row++;}lineno++;lc=0;if(ch=='\n')continue;}
 if(lc<159)line[lc++]=ch;}
-if(lc>0&&row<maxrows){line[lc]=0;gfx_str(c,bx0,cy+24+row*13,line,(col_t){222,226,236,0xFF},(col_t){0,0,0,0},1);}
+if(lc>0&&lineno>=skip&&row<maxrows){line[lc]=0;gfx_str(c,bx0,cy+24+row*13,line,(col_t){222,226,236,0xFF},(col_t){0,0,0,0},1);}}
 int32_t pfy=w->y+w->h-62,pfx=w->x+12,pfw=w->w-24;
 gfx_fill_round(c,pfx,pfy,pfw,22,5,(col_t){28,26,32,0xFF},RC_ALL);
 gfx_rect_round(c,pfx,pfy,pfw,22,5,gTH_accent,RC_ALL);
 {char pl[100];int pn=0;pl[pn++]='>';pl[pn++]=' ';int st2=gClaudePromptLen>86?gClaudePromptLen-86:0;for(int i=st2;gClaudePrompt[i]&&pn<96;i++)pl[pn++]=gClaudePrompt[i];if((c->frame_cnt/15)%2==0&&pn<98)pl[pn++]='_';pl[pn]=0;gfx_str(c,pfx+6,pfy+7,pl,(col_t){232,236,246,0xFF},(col_t){0,0,0,0},1);}
 int32_t abx=w->x+12,aby=w->y+w->h-32;
 gfx_button(c,abx,aby,108,24,gClaudePending?"Asking...":"Ask Claude",gTH_accent,(c->mx>=abx&&c->mx<abx+108&&c->my>=aby&&c->my<aby+24));
-gfx_str_ui(c,abx+122,aby+5,gClaudePromptLen>0?"Enter or click Ask to send":(gClaudeAsked?"type a message, then Enter / Ask":"click Ask to greet Claude"),(col_t){150,156,170,0xFF});
+int32_t clrx=abx+116;
+gfx_button(c,clrx,aby,70,24,"Clear",(col_t){70,64,72,0xFF},(c->mx>=clrx&&c->mx<clrx+70&&c->my>=aby&&c->my<aby+24));
+gfx_str_ui(c,clrx+82,aby+5,gClaudePromptLen>0?"Enter / Ask to send":(gClaudeAsked?"type a message, then Enter":"click Ask to greet"),(col_t){150,156,170,0xFF});
 break;}
 case 1:
 gfx_str(c,cx,cy,"== System Information ==",COL_LBLU,(col_t){0,0,0,0},1);
@@ -6802,6 +6806,7 @@ if(gfx_hit_btn(bx,by,bw,bh,gG.mx,gG.my)){calc_press(&gCalc,btc[bi]);break;}
 }else if(gG.wins[hit].app_id==GFX_APP_CLAUDE){
 win_t*clw=&gG.wins[hit];
 if(gfx_hit_btn(clw->x+12,clw->y+clw->h-32,108,24,gG.mx,gG.my)&&!gClaudePending){gClaudePending=1;}
+else if(gfx_hit_btn(clw->x+128,clw->y+clw->h-32,70,24,gG.mx,gG.my)){const char*m="Cleared. Type a message and press Enter (or Ask) to chat with Claude.";int n=0;while(m[n]){gClaudeTranscript[n]=m[n];n++;}gClaudeTranscript[n]=0;gClaudeAsked=0;gClaudePrompt[0]=0;gClaudePromptLen=0;}
 }else if(gG.wins[hit].app_id==GFX_APP_NOTEPAD){
 win_t*nw=&gG.wins[hit];
 if(gfx_hit_btn(nw->x+nw->w-76,nw->y+GFX_TITLEBAR_H+4,64,22,gG.mx,gG.my)){studio_run();}

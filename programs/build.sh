@@ -99,6 +99,15 @@ $CLANG -target x86_64-unknown-linux-elf \
     linuxjit.c
 if [ $? -eq 0 ]; then echo "Built: $OUTDIR/linuxjit"; else echo "linuxjit build failed!"; fi
 
+echo "Building linuxpoll (REAL Linux ELF -- multi-socket + non-blocking + epoll libuv-readiness)..."
+$CLANG -target x86_64-unknown-linux-elf \
+    -nostdlib -static-pie -fpie -ffreestanding \
+    -fno-stack-protector -fno-unwind-tables -fno-asynchronous-unwind-tables \
+    -fuse-ld=lld -e _start \
+    -mstackrealign -O2 -I. -o "$OUTDIR/linuxpoll" \
+    linuxpoll.c
+if [ $? -eq 0 ]; then echo "Built: $OUTDIR/linuxpoll"; else echo "linuxpoll build failed!"; fi
+
 echo "Building linuxwritev (REAL Linux ELF -- exercises writev/fstat/nanosleep)..."
 $CLANG -target x86_64-unknown-linux-elf \
     -nostdlib -static-pie -fpie -ffreestanding \

@@ -1,0 +1,21 @@
+# Checklist — v3.21.0 libuv-readiness rung (multi-socket + non-blocking + epoll-on-socket)
+
+- [x] Guardian council (5/5) + backups *.v3.21.0.bak (exec.h, efi_syscalls.h, efi_main.c, efi_syscalls.c, linuxabi.c, build.sh, build_all.sh)
+- [x] efi_main.c: replace single gSock with gSocks[NSOCK] state table + RX buffers; net_sock_demux (one pump, route by 4-tuple to owning slot, ACK in-order)
+- [x] efi_main.c: amni_net_sock_new(nb)/connect(sid)/send(sid)/recv(sid, EAGAIN if nb+empty)/poll(sid)/setnb(sid)/close(sid)
+- [x] efi_syscalls.h: ctx tcp_socket(nb)/tcp_connect(sid)/tcp_send(sid)/tcp_recv(sid)/tcp_poll(sid)/tcp_setnb(sid)/tcp_sclose(sid)
+- [x] efi_main.c: wire all 7 ctx fn-ptrs (~line 2948)
+- [x] efi_syscalls.c: socket() allocs kernel slot (pipe_idx=sid, SOCK_NONBLOCK), connect/send/recv/close pass sid; efi_sys_recv propagates -11 (stop masking); efi_sys_fcntl (F_SETFL O_NONBLOCK -> tcp_setnb); efi_fd_readable FK_SOCKET -> tcp_poll; api->sys_fcntl hook
+- [x] exec.h: amni_kernel_api_t += sys_fcntl
+- [x] linuxabi.c: case 72 fcntl -> sys_fcntl
+- [x] programs/linuxpoll.c (raw-syscall): 2 sockets, SOCK_NONBLOCK, epoll ADD both, connect, send GET, epoll_wait EPOLLIN, recv non-blocking (expect EAGAIN before data), print per-socket bytes
+- [x] programs/build.sh + scripts/build_all.sh staging for linuxpoll
+- [x] scripts/qpoll.ps1 (mirror qsock.ps1: host python http.server 8099 + net VM + dhcp + linux linuxpoll + serial)
+- [x] build_all (clean, kernel size noted; linuxpoll built+staged)
+- [x] run_tests (>=5399 + host tests PASS)
+- [x] boot_smoke PASS (autorun 4/4, 0 panics)
+- [x] Verify live (qpoll.ps1): EAGAIN returned? epoll fired EPOLLIN? both sockets delivered? — report HONESTLY
+- [x] docs/node_plan.md rung 1 follow-ups + rung 4 (libuv) status
+- [x] changelog + arch-map + memory + version bump 3.21.0
+- [x] refresh USB D: (build_all THEN copy)
+- [x] commit + push origin/master

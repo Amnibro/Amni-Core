@@ -44,6 +44,7 @@ typedef struct {
     int64_t  (*sys_connect)(int fd, uint32_t ip, uint16_t port);
     int64_t  (*sys_send)(int fd, const void* buf, uint64_t len);
     int64_t  (*sys_recv)(int fd, void* buf, uint64_t len);
+    int64_t  (*sys_fcntl)(int fd, int cmd, int arg);
 } amni_kernel_api_t;
 
 /* Execute a loaded ELF image. Returns exit code (0+ for success, -1 for failure). */

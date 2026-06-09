@@ -657,35 +657,46 @@ if(fl&0x01){ack+=1;net_send_tcp(ip,mac,sport,port,seq,ack,0x10,0,0);return(int)t
 if(total>=outcap)return(int)total;}
 if(!any)stall_ms(10);}
 return(int)total;}
-static struct{int used;uint8_t ip[4],mac[6];uint16_t sport,dport;uint32_t seq,ack;}gSock={0,{0},{0},0,0,0,0};
-int amni_net_sock_connect(const uint8_t ip[4],uint16_t port){
+#define NSOCK 8
+#define SRXCAP 8192
+static struct{int used,nonblock,finned;uint8_t ip[4],mac[6];uint16_t sport,dport;uint32_t seq,ack,rxlen,rxoff;uint8_t rx[SRXCAP];}gSocks[NSOCK];
+int amni_net_sock_new(int nonblock){for(int i=0;i<NSOCK;i++)if(!gSocks[i].used){memset(&gSocks[i],0,sizeof gSocks[i]);gSocks[i].used=1;gSocks[i].nonblock=nonblock?1:0;return i;}return -24;}
+void amni_net_sock_setnb(int sid,int nonblock){if(sid>=0&&sid<NSOCK&&gSocks[sid].used)gSocks[sid].nonblock=nonblock?1:0;}
+static void net_sock_demux(int budget){static uint8_t rb[1600];uint32_t rlen;for(int it=0;it<budget;it++){if(!net_recv(rb,sizeof(rb),&rlen))break;if(rlen<54)continue;if(rb[12]!=0x08||rb[13]!=0x00)continue;uint8_t*ip=rb+14;if(ip[9]!=6)continue;int ihl=(ip[0]&0x0F)*4;uint8_t*tcp=ip+ihl;uint16_t sp=(uint16_t)((tcp[0]<<8)|tcp[1]),dp=(uint16_t)((tcp[2]<<8)|tcp[3]);uint16_t iptot=(uint16_t)((ip[2]<<8)|ip[3]);int doff=(tcp[12]>>4)*4;uint8_t fl=tcp[13];uint32_t sq=((uint32_t)tcp[4]<<24)|((uint32_t)tcp[5]<<16)|((uint32_t)tcp[6]<<8)|tcp[7];const uint8_t*pl=tcp+doff;int pll=(int)iptot-ihl-doff;if(pll<0)pll=0;int sid=-1;for(int s=0;s<NSOCK;s++)if(gSocks[s].used&&memcmp(gSocks[s].ip,ip+12,4)==0&&gSocks[s].dport==sp&&gSocks[s].sport==dp){sid=s;break;}if(sid<0)continue;if(pll>0&&sq==gSocks[sid].ack){if(gSocks[sid].rxoff>0){uint32_t rem=gSocks[sid].rxlen-gSocks[sid].rxoff;for(uint32_t k=0;k<rem;k++)gSocks[sid].rx[k]=gSocks[sid].rx[gSocks[sid].rxoff+k];gSocks[sid].rxlen=rem;gSocks[sid].rxoff=0;}uint32_t room=SRXCAP-gSocks[sid].rxlen;uint32_t n=(uint32_t)pll;if(n>room)n=room;for(uint32_t k=0;k<n;k++)gSocks[sid].rx[gSocks[sid].rxlen+k]=pl[k];gSocks[sid].rxlen+=n;gSocks[sid].ack+=(uint32_t)pll;net_send_tcp(gSocks[sid].ip,gSocks[sid].mac,gSocks[sid].sport,gSocks[sid].dport,gSocks[sid].seq,gSocks[sid].ack,0x10,0,0);}if(fl&0x01){gSocks[sid].ack+=1;net_send_tcp(gSocks[sid].ip,gSocks[sid].mac,gSocks[sid].sport,gSocks[sid].dport,gSocks[sid].seq,gSocks[sid].ack,0x10,0,0);gSocks[sid].finned=1;}}}
+int amni_net_sock_connect(int sid,const uint8_t ip[4],uint16_t port){
+if(sid<0||sid>=NSOCK||!gSocks[sid].used)return -9;
 if(!gNetUp)return -101;
 net_drain_rx();
 uint8_t mac[6];int got=0;
 for(int i=0;i<80&&!got;i++){if(net_check_arp_reply(gGwIp,mac)){got=1;break;}net_send_arp(gGwIp);stall_ms(20);if(net_check_arp_reply(gGwIp,mac))got=1;}
 if(!got)return -101;
-uint16_t sport=next_sport();uint32_t seq=0x61B0+gIpId*7u;uint32_t ack=0;
+uint16_t sport=next_sport();uint32_t seq=0x61B0+gIpId*7u+(uint32_t)sid*131u;uint32_t ack=0;
 net_send_tcp(ip,mac,sport,port,seq,0,0x02,0,0);
 uint8_t fl;uint32_t sq,ak;const uint8_t*pl;int pll;static uint8_t rb[1600];int est=0;
 for(int i=0;i<400&&!est;i++){if(net_check_tcp(ip,port,sport,&fl,&sq,&ak,&pl,&pll,rb,sizeof(rb))){if((fl&0x12)==0x12){ack=sq+1;seq=seq+1;net_send_tcp(ip,mac,sport,port,seq,ack,0x10,0,0);est=1;}}else stall_ms(10);}
 if(!est)return -111;
-gSock.used=1;memcpy(gSock.ip,ip,4);memcpy(gSock.mac,mac,6);gSock.sport=sport;gSock.dport=port;gSock.seq=seq;gSock.ack=ack;
+memcpy(gSocks[sid].ip,ip,4);memcpy(gSocks[sid].mac,mac,6);gSocks[sid].sport=sport;gSocks[sid].dport=port;gSocks[sid].seq=seq;gSocks[sid].ack=ack;gSocks[sid].finned=0;gSocks[sid].rxlen=0;gSocks[sid].rxoff=0;
 return 0;}
-int amni_net_sock_send(const uint8_t*buf,uint32_t len){
-if(!gSock.used)return -9;
-uint32_t off=0;while(off<len){uint32_t chunk=len-off;if(chunk>1400)chunk=1400;net_send_tcp(gSock.ip,gSock.mac,gSock.sport,gSock.dport,gSock.seq,gSock.ack,0x18,buf+off,(uint16_t)chunk);gSock.seq+=chunk;off+=chunk;}
+int amni_net_sock_send(int sid,const uint8_t*buf,uint32_t len){
+if(sid<0||sid>=NSOCK||!gSocks[sid].used)return -9;
+uint32_t off=0;while(off<len){uint32_t chunk=len-off;if(chunk>1400)chunk=1400;net_send_tcp(gSocks[sid].ip,gSocks[sid].mac,gSocks[sid].sport,gSocks[sid].dport,gSocks[sid].seq,gSocks[sid].ack,0x18,buf+off,(uint16_t)chunk);gSocks[sid].seq+=chunk;off+=chunk;}
 return(int)len;}
-int amni_net_sock_recv(uint8_t*buf,uint32_t cap){
-if(!gSock.used)return -9;
+int amni_net_sock_recv(int sid,uint8_t*buf,uint32_t cap){
+if(sid<0||sid>=NSOCK||!gSocks[sid].used)return -9;
 if(cap==0)return 0;
-uint8_t fl;uint32_t sq,ak;const uint8_t*pl;int pll;static uint8_t rb[1600];
-for(int i=0;i<200;i++){int any=0;
-while(net_check_tcp(gSock.ip,gSock.dport,gSock.sport,&fl,&sq,&ak,&pl,&pll,rb,sizeof(rb))){any=1;
-if(pll>0&&sq==gSock.ack){uint32_t n=(uint32_t)pll;if(n>cap)n=cap;for(uint32_t k=0;k<n;k++)buf[k]=pl[k];gSock.ack+=(uint32_t)pll;net_send_tcp(gSock.ip,gSock.mac,gSock.sport,gSock.dport,gSock.seq,gSock.ack,0x10,0,0);return(int)n;}
-if(fl&0x01){gSock.ack+=1;net_send_tcp(gSock.ip,gSock.mac,gSock.sport,gSock.dport,gSock.seq,gSock.ack,0x10,0,0);gSock.used=0;return 0;}}
-if(!any)stall_ms(10);}
-return 0;}
-void amni_net_sock_close(void){if(gSock.used){net_send_tcp(gSock.ip,gSock.mac,gSock.sport,gSock.dport,gSock.seq,gSock.ack,0x11,0,0);gSock.used=0;}}
+int iters=gSocks[sid].nonblock?3:200;
+for(int i=0;i<iters&&gSocks[sid].rxlen<=gSocks[sid].rxoff&&!gSocks[sid].finned;i++){net_sock_demux(8);if(gSocks[sid].rxlen<=gSocks[sid].rxoff)stall_ms(gSocks[sid].nonblock?0:10);}
+uint32_t av=gSocks[sid].rxlen-gSocks[sid].rxoff;
+if(av==0)return gSocks[sid].finned?0:(gSocks[sid].nonblock?-11:0);
+uint32_t n=av<cap?av:cap;for(uint32_t k=0;k<n;k++)buf[k]=gSocks[sid].rx[gSocks[sid].rxoff+k];gSocks[sid].rxoff+=n;if(gSocks[sid].rxoff>=gSocks[sid].rxlen){gSocks[sid].rxoff=0;gSocks[sid].rxlen=0;}
+return(int)n;}
+int amni_net_sock_poll(int sid,int want){
+(void)want;if(sid<0||sid>=NSOCK||!gSocks[sid].used)return 0;
+net_sock_demux(8);
+if(gSocks[sid].rxlen<=gSocks[sid].rxoff&&!gSocks[sid].finned){stall_ms(2);net_sock_demux(8);}
+int m=4;if(gSocks[sid].rxlen>gSocks[sid].rxoff||gSocks[sid].finned)m|=1;
+return m;}
+void amni_net_sock_close(int sid){if(sid<0||sid>=NSOCK||!gSocks[sid].used)return;net_send_tcp(gSocks[sid].ip,gSocks[sid].mac,gSocks[sid].sport,gSocks[sid].dport,gSocks[sid].seq,gSocks[sid].ack,0x11,0,0);gSocks[sid].used=0;}
 int amni_net_dns_resolve(const char*host,uint8_t out_ip[4]){
 if(!gNetUp)return -1;
 uint8_t mac[6];int got=0;
@@ -2945,7 +2956,7 @@ if(!amni_elf_load(ld,(uint32_t)lsz,efi_alloc,&limg)){term_puts(t,"ELF load faile
 else{
 term_puts(t,"Loaded REAL Linux ELF, entry=");term_hex(t,limg.entry_addr);term_putc(t,'\n');
 gSyscallCtx.bs=gBS;gSyscallCtx.files=&gFiles;gSyscallCtx.term=(void*)t;gSyscallCtx.term_putc=term_putc_wrap;gSyscallCtx.ser_putc=ser_putc;
-gSyscallCtx.heap_base=0;gSyscallCtx.heap_end=0;gSyscallCtx.heap_size=0;gSyscallCtx.tcp_fetch=amni_net_tcp_fetch;gSyscallCtx.https_req=amni_net_https_req;gSyscallCtx.dns_resolve=amni_net_dns_resolve;gSyscallCtx.tcp_connect=amni_net_sock_connect;gSyscallCtx.tcp_send=amni_net_sock_send;gSyscallCtx.tcp_recv=amni_net_sock_recv;gSyscallCtx.tcp_sclose=amni_net_sock_close;
+gSyscallCtx.heap_base=0;gSyscallCtx.heap_end=0;gSyscallCtx.heap_size=0;gSyscallCtx.tcp_fetch=amni_net_tcp_fetch;gSyscallCtx.https_req=amni_net_https_req;gSyscallCtx.dns_resolve=amni_net_dns_resolve;gSyscallCtx.tcp_socket=amni_net_sock_new;gSyscallCtx.tcp_connect=amni_net_sock_connect;gSyscallCtx.tcp_send=amni_net_sock_send;gSyscallCtx.tcp_recv=amni_net_sock_recv;gSyscallCtx.tcp_poll=amni_net_sock_poll;gSyscallCtx.tcp_setnb=amni_net_sock_setnb;gSyscallCtx.tcp_sclose=amni_net_sock_close;
 amni_efi_syscalls_init(&gSyscallCtx,&gKernelApi);
 amni_linux_set_api(&gKernelApi);
 term_puts(t,"Running via Linux syscall ABI (SYSCALL/LSTAR)...\n");

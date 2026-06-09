@@ -225,10 +225,20 @@ static void efi_sys_exit(int code) {
 
 /* --- sys_mmap: allocate pages via EFI --- */
 static void* efi_sys_mmap(void* addr, uint64_t len, int prot, int flags) {
-    (void)addr; (void)prot; (void)flags;
+    (void)prot;
     if (!g_syscall_ctx || !g_syscall_ctx->bs || len == 0) return 0;
-
     uint64_t pages = (len + 4095) / 4096;
+    /* MAP_FIXED(0x10) with an address: ld.so places library segments at chosen addrs.
+       Honor the requested (page-aligned) address via AllocateAddress; if it's already
+       allocated (i.e. inside a region we previously handed out), reuse it in place.
+       Either way MAP_FIXED semantics discard prior content, so the region is zeroed
+       (a file-backed caller -- efi_sys_mmap_fd -- then memcpy's file data over it). */
+    if ((flags & 0x10) && addr) {
+        efi_physical_address_t phys = ((efi_physical_address_t)(uintptr_t)addr) & ~0xFFFull;
+        g_syscall_ctx->bs->allocate_pages(2 /* AllocateAddress */, EfiLoaderData, pages, &phys);
+        memset((void*)(uintptr_t)phys, 0, pages * 4096);
+        return (void*)(uintptr_t)phys;
+    }
     efi_physical_address_t phys = 0;
     efi_status_t s = g_syscall_ctx->bs->allocate_pages(0 /* AllocateAnyPages */,
                                                         EfiLoaderData, pages, &phys);

@@ -30,6 +30,11 @@ if [ -f programs/rootfs/lib/ld-musl-x86_64.so.1 ]; then
   cp -f programs/rootfs/lib/ld-musl-x86_64.so.1 build/efi_boot/EFI/amni/programs/lib/ld-musl-x86_64.so.1
   echo "  staged lib/ld-musl-x86_64.so.1 (real musl interpreter for dynamic ELFs)"
 fi
+if [ -f programs/rootfs/bin/busybox ]; then
+  mkdir -p build/efi_boot/EFI/amni/programs/bin
+  cp -f programs/rootfs/bin/busybox build/efi_boot/EFI/amni/programs/bin/busybox
+  echo "  staged bin/busybox (real stock Alpine busybox, dynamic musl ELF)"
+fi
 # default first-boot demo: run one program of each family (edit/delete on the USB to taste)
 printf '# Amni-Core startup script: run/wine/mac <file> from \\EFI\\amni\\programs\\\nrun hello.elf\nwine hellowin.exe\nmac hellomac\n' > build/efi_boot/EFI/amni/autorun.txt
 echo "  staged autorun.txt (first-boot demo)"

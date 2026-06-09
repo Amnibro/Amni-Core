@@ -2974,7 +2974,7 @@ largbuf[lb++]=0;
 efi_char16_t lwp[128];
 const efi_char16_t lpfx[]={'\\','E','F','I','\\','a','m','n','i','\\','p','r','o','g','r','a','m','s','\\',0};
 int lwi=0;for(int pi=0;lpfx[pi]&&lwi<108;pi++)lwp[lwi++]=lpfx[pi];
-for(int fi=0;largv[0][fi]&&lwi<126;fi++)lwp[lwi++]=(efi_char16_t)(unsigned char)largv[0][fi];
+{const char*lp=largv[0];while(*lp=='/'||*lp=='.')lp++;for(int fi=0;lp[fi]&&lwi<126;fi++)lwp[lwi++]=(efi_char16_t)(lp[fi]=='/'?'\\':(unsigned char)lp[fi]);}
 lwp[lwi]=0;
 term_puts(t,"Amni-Layer/Linux: loading ");term_puts(t,largv[0]);term_puts(t,"...\n");
 uint8_t*ld=0;uint64_t lsz=0;

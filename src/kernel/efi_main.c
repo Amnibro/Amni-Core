@@ -1675,7 +1675,7 @@ else idle=0;
 }
 return 1;
 }
-static int https_run_to(const char*method,const uint8_t*body,uint32_t bodylen,const char*xhdr,uint8_t*out,uint32_t outcap,uint32_t*outlen){
+static int https_run_to(const char*method,const uint8_t*body,uint32_t bodylen,const char*xhdr,int require_trust,uint8_t*out,uint32_t outcap,uint32_t*outlen){
 amni_tls_init(&gHttpsTls);
 uint8_t seed[64];https_seed(seed);
 amni_tls_set_x25519_priv(&gHttpsTls,seed);
@@ -1693,6 +1693,7 @@ int datev=now_ms?(gCert.not_before_ms<=now_ms&&now_ms<=gCert.not_after_ms):1;
 int reject=(now_ms&&!datev)||(isname&&!hm);
 amni_cert_t vchain[4];uint32_t vcc=gHttpsTls.chain_count<4u?gHttpsTls.chain_count:4u;for(uint32_t ci=0;ci<vcc;ci++){vchain[ci].der=gHttpsTls.server_chain+gHttpsTls.chain_off[ci];vchain[ci].len=gHttpsTls.chain_len[ci];}
 int trusted=vcc>0?amni_cert_verify_chain(vchain,(int)vcc,isname?gFetchHost:0,now_ms,amni_trust_roots,AMNI_TRUST_ROOT_COUNT):0;
+if(require_trust&&!trusted)reject=1;
 ser_puts("[tls] cert CN=");ser_puts(gCert.subject_cn[0]?gCert.subject_cn:"(none)");ser_puts(" issuer=");ser_puts(gCert.issuer_cn[0]?gCert.issuer_cn:"(none)");ser_puts(" chain=");ser_dec(vcc);ser_puts(isname?(hm?" host=OK":" host=MISMATCH"):" host=ip-skip");ser_puts(" dates=");ser_puts(now_ms?(datev?"valid":"EXPIRED/NYV"):"unchecked");ser_puts(trusted?" -> TRUSTED (chain verified to embedded root)\r\n":(reject?" -> REJECTED (fail-closed)\r\n":" -> accepted (chain UNVERIFIED: root not in store)\r\n"));
 if(!out){term_puts(&gTerm,"[tls] cert CN=");term_puts(&gTerm,gCert.subject_cn[0]?gCert.subject_cn:"(none)");term_puts(&gTerm,trusted?" -> TRUSTED (chain to embedded root)\n":(reject?" -> REJECTED (cert fail-closed)\n":" -> accepted (chain unverified)\n"));}
 if(reject)return -1;}
@@ -1724,8 +1725,8 @@ if(!out)term_puts(&gTerm,"\n[https complete]\n");
 if(outlen)*outlen=ol;
 return printed>0?1:0;
 }
-static int https_run(void){return https_run_to("GET",0,0,0,0,0,0);}
-int amni_net_https_req(const uint8_t ip[4],uint16_t port,const char*host,const char*path,const char*method,const uint8_t*body,uint32_t bodylen,const char*xhdr,uint8_t*out,uint32_t outcap){
+static int https_run(void){return https_run_to("GET",0,0,0,0,0,0,0);}
+int amni_net_https_req(const uint8_t ip[4],uint16_t port,const char*host,const char*path,const char*method,const uint8_t*body,uint32_t bodylen,const char*xhdr,int require_trust,uint8_t*out,uint32_t outcap){
 if(!gNetUp)return -1;
 net_drain_rx();
 uint8_t mac[6];int got=0;
@@ -1740,7 +1741,7 @@ uint8_t fl;uint32_t sq,ak;const uint8_t*pl;int pll;static uint8_t rb[1600];int e
 for(int i=0;i<400&&!est;i++){if(net_check_tcp(gFetchIp,gFetchDport,gFetchSp,&fl,&sq,&ak,&pl,&pll,rb,sizeof(rb))){if((fl&0x12)==0x12){gHttpsAck=sq+1;gHttpsSeq=seq+1;net_send_tcp(gFetchIp,gFetchMac,gFetchSp,gFetchDport,gHttpsSeq,gHttpsAck,0x10,0,0);est=1;}}else stall_ms(10);}
 if(!est)return -3;
 gHttpsRxHead=gHttpsRxTail=0;
-uint32_t ol=0;int hr=https_run_to(method,body,bodylen,xhdr,out,outcap,&ol);
+uint32_t ol=0;int hr=https_run_to(method,body,bodylen,xhdr,require_trust,out,outcap,&ol);
 return hr<0?-5:(int)ol;
 }
 static int coop_fetch_tick(coop_task_t*tk){

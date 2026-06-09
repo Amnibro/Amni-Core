@@ -1,0 +1,15 @@
+import { fetch, apiPost } from "./fetch.js";
+print("=== jstrust: opt-in fail-closed trust enforcement on Amni-Core ===");
+print("[1] postman-echo GET requireTrust=true (root ISRG X1, EMBEDDED) -> expect SUCCESS");
+var a = fetch("https://postman-echo.com/get", { requireTrust: true });
+print("  -> " + (a ? "SUCCESS status " + a.status : "REJECTED (open failed)"));
+print("[2] s3.amazonaws.com GET requireTrust=true (root Starfield G2, NOT embedded) -> expect REJECTED");
+var b = fetch("https://s3.amazonaws.com/", { requireTrust: true, retries: 1 });
+print("  -> " + (b ? "SUCCESS status " + b.status + " (UNEXPECTED -- should have been rejected)" : "REJECTED (open failed) -- FAIL-CLOSED WORKS!"));
+print("[3] s3.amazonaws.com GET default (no requireTrust, SAME host) -> expect SUCCESS (accept-with-warning)");
+var c = fetch("https://s3.amazonaws.com/", { retries: 2 });
+print("  -> " + (c ? "SUCCESS status " + c.status + " (cert received + accepted UNVERIFIED -- proves [2] reject was trust-policy, not connectivity)" : "FAILED"));
+print("[4] apiPost telemetry-client demo -> postman-echo /post (Bearer + JSON + requireTrust)");
+var d = apiPost("https://postman-echo.com/post", "amni-telemetry-token-17", { event: "boot", node: "amni-core", v: "3.02.0" });
+if (d) { try { var j = d.json(); print("  -> status " + d.status + " echoed auth=" + (j.headers && j.headers.authorization) + " data=" + JSON.stringify(j.data)); } catch (e) { print("  -> status " + d.status + " (parse note " + e + ")"); } } else print("  -> REJECTED");
+print("jstrust: verdict positive-requireTrust=" + (!!a) + " negative-rejected=" + (!b) + " default-accept=" + (!!c) + " apiPost=" + (!!d));

@@ -87,9 +87,9 @@ static int64_t efi_sys_open(const char* path, int flags, int mode) {
         g_files[fd].kind=FK_FILE; g_files[fd].mmaped=1; g_files[fd].data=buf; g_files[fd].size=(uint64_t)got; g_files[fd].pos=0; g_files[fd].cap=EFI_WCAP;
         return fd;
     }
-    if (path[0]=='a'&&path[1]=='m'&&path[2]=='n'&&path[3]=='i'&&path[4]=='s'&&path[5]==':'&&path[6]=='/'&&path[7]=='/') {
+    if (path[0]=='a'&&path[1]=='m'&&path[2]=='n'&&path[3]=='i'&&path[4]=='s'&&((path[5]==':'&&path[6]=='/'&&path[7]=='/')||(path[5]=='v'&&path[6]==':'&&path[7]=='/'&&path[8]=='/'))) {
         if (!g_syscall_ctx->https_req) return -2;
-        const char* p = path + 8; char host[80]; int hl=0; uint8_t ip[4]={0,0,0,0}; int oct=0, val=0, isname=0;
+        int require_trust = path[5]=='v'; const char* p = path + (require_trust?9:8); char host[80]; int hl=0; uint8_t ip[4]={0,0,0,0}; int oct=0, val=0, isname=0;
         while (*p && *p!=':' && *p!='/' && *p!='#') { if(hl<79)host[hl++]=*p; if(*p=='.'){ if(oct<3)ip[oct++]=(uint8_t)val; val=0; } else if(*p>='0'&&*p<='9') val=val*10+(*p-'0'); else isname=1; p++; } host[hl]=0; ip[oct]=(uint8_t)val;
         uint16_t port = 443; if (*p==':') { p++; port=0; while(*p>='0'&&*p<='9'){ port=(uint16_t)(port*10+(*p-'0')); p++; } }
         if (isname) { if(!g_syscall_ctx->dns_resolve) return -2; if(g_syscall_ctx->dns_resolve(host, ip)!=0) return -113; }
@@ -101,7 +101,7 @@ static int64_t efi_sys_open(const char* path, int flags, int mode) {
             else body=after;
             while (body[bodylen]) bodylen++; }
         uint8_t* buf = (uint8_t*)efi_sys_mmap(0, EFI_WCAP, 0, 0); if (!buf) return -12;
-        int got = g_syscall_ctx->https_req(ip, port, host, rpath, method, (const uint8_t*)body, bodylen, hdrbuf, buf, EFI_WCAP);
+        int got = g_syscall_ctx->https_req(ip, port, host, rpath, method, (const uint8_t*)body, bodylen, hdrbuf, require_trust, buf, EFI_WCAP);
         if (got < 0) { if (g_syscall_ctx->bs) g_syscall_ctx->bs->free_pages((efi_physical_address_t)buf, EFI_WCAP/4096); return got==-2 ? -113 : got==-3 ? -111 : got==-5 ? -71 : -101; }
         int fd = efi_fd_alloc(); if (fd < 0) { if (g_syscall_ctx->bs) g_syscall_ctx->bs->free_pages((efi_physical_address_t)buf, EFI_WCAP/4096); return fd; }
         g_files[fd].kind=FK_FILE; g_files[fd].mmaped=1; g_files[fd].data=buf; g_files[fd].size=(uint64_t)got; g_files[fd].pos=0; g_files[fd].cap=EFI_WCAP;

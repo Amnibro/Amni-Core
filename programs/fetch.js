@@ -1,7 +1,7 @@
 import * as std from "std";
 export function fetch(url, opts) {
     opts = opts || {};
-    var u = url.indexOf("https://") === 0 ? "amnis://" + url.substring(8) : url.indexOf("http://") === 0 ? "amni://" + url.substring(7) : url;
+    var u = url.indexOf("https://") === 0 ? (opts.requireTrust ? "amnisv://" : "amnis://") + url.substring(8) : url.indexOf("http://") === 0 ? "amni://" + url.substring(7) : url;
     var method = (opts.method || "GET").toUpperCase();
     if (method !== "GET" && opts.body != null) {
         var bodystr = typeof opts.body === "string" ? opts.body : JSON.stringify(opts.body);
@@ -33,4 +33,10 @@ export function fetch(url, opts) {
         body: body,
         json: function () { return JSON.parse(body); }
     };
+}
+export function apiPost(url, token, obj) {
+    var headers = { "Content-Type": "application/json" };
+    if (token) headers["Authorization"] = "Bearer " + token;
+    var r = fetch(url, { method: "POST", body: obj, headers: headers, requireTrust: true });
+    return r ? { status: r.status, headers: r.headers, body: r.body, json: function () { return JSON.parse(r.body); } } : null;
 }

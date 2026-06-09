@@ -1,0 +1,27 @@
+# Checklist — v3.02.0 Harden Trust + Embed Roots + Fail-Closed Opt-In
+
+- [x] Scan architecture-map + ROADMAP
+- [x] Confirm github top intermediate issuer = USERTrust ECC; example.com tops at AAA Certificate Services
+- [x] Extract usertrust_ecc.der (659B) + aaa_ca.der (1078B) from host CA bundle
+- [x] Regenerate trust_roots.h -> 9 roots {rsa,ec,isrg_x1,globalsign,digicert,isrg_x2,gts_r4,usertrust_ecc,aaa}
+- [x] efi_syscalls.h: https_req fn-ptr += int require_trust
+- [x] efi_main.c: https_run_to signature += int require_trust; if(require_trust&&!trusted)reject=1
+- [x] efi_main.c: https_run() wrapper updated (require_trust=0)
+- [x] efi_main.c: amni_net_https_req signature += require_trust; passes it to https_run_to
+- [x] efi_syscalls.c: detect amnisv:// (require_trust=1) vs amnis:// (0); pass require_trust to https_req
+- [x] fetch.js: opts.requireTrust -> https:// maps to amnisv://
+- [x] fetch.js: apiPost(url,token,obj) helper (Bearer+JSON+requireTrust)
+- [x] Guardian council (5/5 approve)
+- [x] Backups *.v3.02.0.bak
+- [x] build_all (clean, 642048 bytes)
+- [x] run_tests (5399/0 + all host tests PASS)
+- [x] boot_smoke PASS (autorun 4/4, 0 panics)
+- [x] Verify live: jsapi.js -> github (USERTrust ECC) + example.com + jsonplaceholder ALL TRUSTED, 200
+- [x] Verify live: requireTrust postman-echo (TRUSTED) -> SUCCESS 200
+- [x] Verify live: requireTrust s3.amazonaws.com (Starfield G2, not embedded) -> REJECTED (fail-closed); same host no-flag -> accepted 307 (proves trust-policy not connectivity)
+- [x] Verify live bonus: apiPost telemetry client -> Bearer echoed, 200
+- [x] changelog + arch-map (memory below)
+- [x] version bump -> 3.02.0 (changelog)
+- [ ] memory update
+- [ ] refresh USB D: (build_all THEN copy BOOTX64.EFI)
+- [ ] commit + push origin/master

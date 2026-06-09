@@ -1776,6 +1776,12 @@ int cap=(int)sizeof(gClaudeTranscript);int cur=0;while(gClaudeTranscript[cur])cu
 if(cur+n>=cap){int keep=cap-n-1;if(keep<0)keep=0;int start=cur-keep;if(start<0)start=0;int j=0;for(int i=start;i<cur;i++)gClaudeTranscript[j++]=gClaudeTranscript[i];cur=j;gClaudeTranscript[cur]=0;}
 for(int i=0;i<n&&cur<cap-1;i++)gClaudeTranscript[cur++]=turn[i];gClaudeTranscript[cur]=0;
 }
+static int claude_set_key(const char*k){
+efi_char16_t kp[64];const efi_char16_t kpfx[]={'\\','E','F','I','\\','a','m','n','i','\\','p','r','o','g','r','a','m','s','\\','c','l','a','u','d','e','.','k','e','y',0};
+int ki=0;for(int i=0;kpfx[i];i++)kp[ki++]=kpfx[i];kp[ki]=0;
+int kl=0;while(k[kl])kl++;
+return amni_efi_file_write(&gFiles,kp,(const uint8_t*)k,(uint64_t)kl)?kl:-1;
+}
 static int coop_fetch_tick(coop_task_t*tk){
 int phase=(int)tk->state[0];tk->state[1]++;int frames=(int)tk->state[1];
 if(phase==0){
@@ -2831,8 +2837,9 @@ t->len=0;
 }else if(starts(low,"claude ")||seq(low,"claude")){
 const char*pr=c+6;while(*pr==' ')pr++;
 if(!*pr)pr="Say hi from Amni-Core in one short sentence.";
-if(!gNetUp){term_puts(t,"claude: network down -- run 'dhcp' first\n");}
-else{static char cans[4096];term_puts(t,"claude: asking api.anthropic.com over fail-closed TLS...\n");int st=claude_ask(pr,cans,sizeof(cans));term_puts(t,(st==200)?"claude: ":(st==401)?"claude (no/invalid key -- setkey via jsclaudecli.js or drop \\EFI\\amni\\programs\\claude.key): ":"claude (error): ");term_puts(t,cans);term_putc(t,'\n');}
+if(pr[0]=='/'&&pr[1]=='k'&&pr[2]=='e'&&pr[3]=='y'&&pr[4]==' '){const char*k=pr+5;while(*k==' ')k++;int kw=claude_set_key(k);term_puts(t,kw>=0?"claude: key saved to \\EFI\\amni\\programs\\claude.key -- now 'claude <message>' for a real answer\n":"claude: key write FAILED\n");}
+else if(!gNetUp){term_puts(t,"claude: network down -- run 'dhcp' first\n");}
+else{static char cans[4096];term_puts(t,"claude: asking api.anthropic.com over fail-closed TLS...\n");int st=claude_ask(pr,cans,sizeof(cans));term_puts(t,(st==200)?"claude: ":(st==401)?"claude (no/invalid key -- 'claude /key sk-ant-...' or drop \\EFI\\amni\\programs\\claude.key): ":"claude (error): ");term_puts(t,cans);term_putc(t,'\n');}
 }else if(seq(low,"date")){
 efi_time_t tm={0,0,0,0,0,0,0,0,0,0,0};
 if(gG.rt)gG.rt->get_time(&tm,0);
@@ -6048,6 +6055,10 @@ if(c->rt)c->rt->get_time(&tm,0);
 if(gClaudePending){int cwi=-1;for(int i=0;i<c->win_cnt;i++)if(c->wins[i].active&&c->wins[i].app_id==GFX_APP_CLAUDE){cwi=i;break;}
 if(cwi<0){gClaudePending=0;}
 else if(!gNetUp){claude_chat_append(gClaudePromptLen>0?gClaudePrompt:"(greeting)","Network is down -- open a Terminal, run 'dhcp', then ask again.");gClaudePrompt[0]=0;gClaudePromptLen=0;gClaudePending=0;}
+else if(gClaudePrompt[0]=='/'&&gClaudePrompt[1]=='k'&&gClaudePrompt[2]=='e'&&gClaudePrompt[3]=='y'&&gClaudePrompt[4]==' '){
+const char*k=gClaudePrompt+5;while(*k==' ')k++;int kw=claude_set_key(k);
+static char cf[128];int n=0;const char*m1=kw>=0?"[key saved: ":"[key write FAILED (";for(int i=0;m1[i];i++)cf[n++]=m1[i];int v=kw>=0?kw:0;char nb[8];int ni=0;if(!v)nb[ni++]='0';else{char tb[8];int ti=0;while(v){tb[ti++]=(char)('0'+v%10);v/=10;}while(ti)nb[ni++]=tb[--ti];}for(int i=0;i<ni;i++)cf[n++]=nb[i];const char*m2=kw>=0?" chars -> claude.key). Now type a message to chat with the real Claude.":")]";for(int i=0;m2[i];i++)cf[n++]=m2[i];cf[n]=0;
+claude_chat_append("/key (hidden)",cf);gClaudePrompt[0]=0;gClaudePromptLen=0;gClaudeAsked=1;gClaudePending=0;}
 else{const char*pr=gClaudePromptLen>0?gClaudePrompt:"Say hi from Amni-Core in one short sentence.";static char ans[4096];int st=claude_ask(pr,ans,sizeof(ans));(void)st;claude_chat_append(pr,ans);gClaudePrompt[0]=0;gClaudePromptLen=0;gClaudeAsked=1;gClaudePending=0;}}
 if(gBgRotate&&c->frame_cnt>0&&c->frame_cnt%720==0){gBgRotIdx=(gBgRotIdx+1)%6;bg_apply(gBgRotList[gBgRotIdx]);}
 /* Tooltip hover detection */

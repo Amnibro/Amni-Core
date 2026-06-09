@@ -37,7 +37,7 @@ function Key([string]$qcode){ Ev('{"execute":"input-send-event","arguments":{"ev
 ClickAt 44 1420
 ClickAt 120 1374
 Drain 9000
-foreach($ch in $Msg.ToCharArray()){ if($ch -eq ' '){Key 'spc'}elseif($ch -match '[a-z0-9]'){Key "$ch"} }
+foreach($ch in $Msg.ToCharArray()){ if($ch -eq ' '){Key 'spc'}elseif($ch -eq '/'){Key 'slash'}elseif($ch -eq '-'){Key 'minus'}elseif($ch -match '[a-z0-9]'){Key "$ch"} }
 Key 'ret'
 Drain 12000
 $qw.WriteLine('{"execute":"screendump","arguments":{"filename":"'+($png -replace '\\','/')+'","format":"png"}}'); Start-Sleep -Seconds 2; $qc.Close()

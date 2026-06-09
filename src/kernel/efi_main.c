@@ -1675,9 +1675,16 @@ if(!out)term_puts(&gTerm,"[https] TLS 1.3 handshake (ChaCha20-Poly1305)...\n");
 if(amni_tls_client_handshake(&gHttpsTls,gFetchHost,0,https_send,https_recv)!=1){if(!out)term_puts(&gTerm,"[https] handshake FAILED (how far: see above)\n");return -1;}
 if(!out)term_puts(&gTerm,"[https] handshake OK -- encrypted\n");
 if(gHttpsTls.server_cert_len>0){static amni_x509_ctx_t gXc;static amni_x509_cert_t gCert;amni_x509_ctx_init(&gXc);
-if(amni_x509_parse(&gXc,gHttpsTls.server_cert,gHttpsTls.server_cert_len,&gCert)){int hm=amni_x509_host_matches(&gCert,gFetchHost);
-ser_puts("[tls] cert CN=");ser_puts(gCert.subject_cn[0]?gCert.subject_cn:"(none)");ser_puts(" issuer=");ser_puts(gCert.issuer_cn[0]?gCert.issuer_cn:"(none)");ser_puts(" SANs=");ser_dec(gCert.san_count);ser_puts(hm?" host-match=YES":" host-match=NO");ser_puts(" (leaf parsed; chain-trust pending)\r\n");
-if(!out){term_puts(&gTerm,"[tls] cert CN=");term_puts(&gTerm,gCert.subject_cn[0]?gCert.subject_cn:"(none)");term_puts(&gTerm,hm?" host-match=YES (leaf parsed; chain not yet trusted)\n":" host-match=NO (leaf parsed; chain not yet trusted)\n");}}
+if(amni_x509_parse(&gXc,gHttpsTls.server_cert,gHttpsTls.server_cert_len,&gCert)){
+int isname=0;for(int i=0;gFetchHost[i];i++){char ch=gFetchHost[i];if(!((ch>='0'&&ch<='9')||ch=='.'))isname=1;}
+int hm=amni_x509_host_matches(&gCert,gFetchHost);
+efi_time_t nt={0,0,0,0,0,0,0,0,0,0,0};uint64_t now_ms=0;
+if(gRT&&gRT->get_time(&nt,0)==0&&nt.year>=2020)now_ms=amni_x509_epoch_ms(nt.year,nt.month,nt.day,nt.hour,nt.minute,nt.second);
+int datev=now_ms?(gCert.not_before_ms<=now_ms&&now_ms<=gCert.not_after_ms):1;
+int reject=(now_ms&&!datev)||(isname&&!hm);
+ser_puts("[tls] cert CN=");ser_puts(gCert.subject_cn[0]?gCert.subject_cn:"(none)");ser_puts(" issuer=");ser_puts(gCert.issuer_cn[0]?gCert.issuer_cn:"(none)");ser_puts(" SANs=");ser_dec(gCert.san_count);ser_puts(isname?(hm?" host=OK":" host=MISMATCH"):" host=ip-skip");ser_puts(" dates=");ser_puts(now_ms?(datev?"valid":"EXPIRED/NYV"):"unchecked(no-clock)");ser_puts(reject?" -> REJECTED (fail-closed; chain-sig pending)\r\n":" -> accepted (chain-sig pending)\r\n");
+if(!out){term_puts(&gTerm,"[tls] cert CN=");term_puts(&gTerm,gCert.subject_cn[0]?gCert.subject_cn:"(none)");term_puts(&gTerm,reject?" -> REJECTED (cert fail-closed)\n":" -> accepted (leaf verified; chain pending)\n");}
+if(reject)return -1;}
 else{ser_puts("[tls] cert parse FAILED\r\n");if(!out)term_puts(&gTerm,"[tls] cert parse failed\n");}}
 char req[640];int rl=0;const char*m=method&&*method?method:"GET";while(*m)req[rl++]=*m++;req[rl++]=' ';
 for(int i=0;gFetchPath[i]&&rl<300;i++)req[rl++]=gFetchPath[i];

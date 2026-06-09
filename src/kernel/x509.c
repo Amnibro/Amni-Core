@@ -11,6 +11,14 @@ static int read_len(const uint8_t* p, uint32_t avail, uint32_t* out_len, uint32_
     *out_len=v;*out_consumed=1u+nbytes;
     return 1;
 }
+uint64_t amni_x509_epoch_ms(uint32_t year,uint32_t mo,uint32_t da,uint32_t hh,uint32_t mi,uint32_t se){
+    static const uint32_t md[12]={31,28,31,30,31,30,31,31,30,31,30,31};
+    uint64_t days=0;
+    for(uint32_t y=1970;y<year;y++){int leap=((y%4==0&&y%100!=0)||y%400==0)?1:0;days+=leap?366u:365u;}
+    for(uint32_t m=1;m<mo;m++){uint32_t d=md[m-1];if(m==2){int leap=((year%4==0&&year%100!=0)||year%400==0)?1:0;if(leap)d=29;}days+=d;}
+    days+=da-1u;
+    return (days*86400ull+hh*3600ull+mi*60ull+se)*1000ull;
+}
 static int parse_utc(const uint8_t* s, uint32_t len, uint64_t* out_ms){
     if(len!=13u||s[12]!='Z')return 0;
     for(uint32_t i=0;i<12;i++)if(s[i]<'0'||s[i]>'9')return 0;
@@ -22,19 +30,7 @@ static int parse_utc(const uint8_t* s, uint32_t len, uint64_t* out_ms){
     uint32_t mi=(s[8]-'0')*10u+(s[9]-'0');
     uint32_t se=(s[10]-'0')*10u+(s[11]-'0');
     if(mo<1u||mo>12u||da<1u||da>31u||hh>23u||mi>59u||se>60u)return 0;
-    static const uint32_t md[12]={31,28,31,30,31,30,31,31,30,31,30,31};
-    uint64_t days=0;
-    for(uint32_t y=1970;y<year;y++){
-        int leap=((y%4==0&&y%100!=0)||y%400==0)?1:0;
-        days+=leap?366u:365u;
-    }
-    for(uint32_t m=1;m<mo;m++){
-        uint32_t d=md[m-1];
-        if(m==2){int leap=((year%4==0&&year%100!=0)||year%400==0)?1:0;if(leap)d=29;}
-        days+=d;
-    }
-    days+=da-1u;
-    *out_ms=(days*86400ull+hh*3600ull+mi*60ull+se)*1000ull;
+    *out_ms=amni_x509_epoch_ms(year,mo,da,hh,mi,se);
     return 1;
 }
 static int copy_str(char* dst, uint32_t cap, const uint8_t* src, uint32_t len){

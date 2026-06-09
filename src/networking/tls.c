@@ -292,8 +292,15 @@ int amni_tls_client_handshake(amni_tls_ctx_t* ctx, const char* sni, void* io, am
         }else{
             if(g_tls_hs[0]==AMNI_TLS_HS_CERTIFICATE){
                 uint32_t o=4u; uint32_t cctx=g_tls_hs[o]; o+=1u+cctx; o+=3u;
-                if(o+3u<=full){ uint32_t cl=((uint32_t)g_tls_hs[o]<<16)|((uint32_t)g_tls_hs[o+1]<<8)|g_tls_hs[o+2]; o+=3u;
-                    if(cl>0u&&cl<=sizeof(ctx->server_cert)&&o+cl<=full){ memcpy(ctx->server_cert,g_tls_hs+o,cl); ctx->server_cert_len=cl; } }
+                ctx->chain_count=0; uint32_t wo=0;
+                while(o+3u<=full && ctx->chain_count<4u){
+                    uint32_t cl=((uint32_t)g_tls_hs[o]<<16)|((uint32_t)g_tls_hs[o+1]<<8)|g_tls_hs[o+2]; o+=3u;
+                    if(cl==0u||o+cl>full)break;
+                    if(wo+cl<=sizeof(ctx->server_chain)){ memcpy(ctx->server_chain+wo,g_tls_hs+o,cl); ctx->chain_off[ctx->chain_count]=wo; ctx->chain_len[ctx->chain_count]=cl; ctx->chain_count++; wo+=cl; }
+                    o+=cl;
+                    if(o+2u>full)break; uint32_t el=((uint32_t)g_tls_hs[o]<<8)|g_tls_hs[o+1]; o+=2u+el;
+                }
+                if(ctx->chain_count>0u&&ctx->chain_len[0]<=sizeof(ctx->server_cert)){ memcpy(ctx->server_cert,ctx->server_chain+ctx->chain_off[0],ctx->chain_len[0]); ctx->server_cert_len=ctx->chain_len[0]; }
             }
             amni_tls_transcript_update(ctx,g_tls_hs,full);
         }

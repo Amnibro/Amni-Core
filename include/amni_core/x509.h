@@ -37,4 +37,5 @@ int amni_x509_signature(const uint8_t* der, uint32_t len, const uint8_t** sig, u
 int amni_x509_rsa_pubkey(const uint8_t* der, uint32_t len, const uint8_t** n, uint32_t* n_len, const uint8_t** e, uint32_t* e_len);
 int amni_x509_ec_pubkey(const uint8_t* der, uint32_t len, uint8_t x[32], uint8_t y[32]);
 int amni_x509_ecdsa_sig(const uint8_t* sig, uint32_t sig_len, uint8_t r[32], uint8_t s[32]);
+int amni_x509_sigalg(const uint8_t* der, uint32_t len);
 #endif

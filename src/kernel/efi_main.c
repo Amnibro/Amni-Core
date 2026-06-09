@@ -8,6 +8,8 @@
 #include"amni_core/crypto.h"
 #include"amni_core/tls.h"
 #include"amni_core/x509.h"
+#include"amni_core/certverify.h"
+#include"amni_core/trust_roots.h"
 #include"amni_core/ksubstrate.h"
 #include"amni_core/linuxabi.h"
 #include"amni_core/efi_file.h"
@@ -1689,8 +1691,11 @@ efi_time_t nt={0,0,0,0,0,0,0,0,0,0,0};uint64_t now_ms=0;
 if(gRT&&gRT->get_time(&nt,0)==0&&nt.year>=2020)now_ms=amni_x509_epoch_ms(nt.year,nt.month,nt.day,nt.hour,nt.minute,nt.second);
 int datev=now_ms?(gCert.not_before_ms<=now_ms&&now_ms<=gCert.not_after_ms):1;
 int reject=(now_ms&&!datev)||(isname&&!hm);
-ser_puts("[tls] cert CN=");ser_puts(gCert.subject_cn[0]?gCert.subject_cn:"(none)");ser_puts(" issuer=");ser_puts(gCert.issuer_cn[0]?gCert.issuer_cn:"(none)");ser_puts(" SANs=");ser_dec(gCert.san_count);ser_puts(isname?(hm?" host=OK":" host=MISMATCH"):" host=ip-skip");ser_puts(" dates=");ser_puts(now_ms?(datev?"valid":"EXPIRED/NYV"):"unchecked(no-clock)");ser_puts(reject?" -> REJECTED (fail-closed; chain-sig pending)\r\n":" -> accepted (chain-sig pending)\r\n");
-if(!out){term_puts(&gTerm,"[tls] cert CN=");term_puts(&gTerm,gCert.subject_cn[0]?gCert.subject_cn:"(none)");term_puts(&gTerm,reject?" -> REJECTED (cert fail-closed)\n":" -> accepted (leaf verified; chain pending)\n");}
+amni_cert_t vchain[4];uint32_t vcc=gHttpsTls.chain_count<4u?gHttpsTls.chain_count:4u;for(uint32_t ci=0;ci<vcc;ci++){vchain[ci].der=gHttpsTls.server_chain+gHttpsTls.chain_off[ci];vchain[ci].len=gHttpsTls.chain_len[ci];}
+amni_cert_t vroots[2]={{amni_root_rsa_der,amni_root_rsa_der_len},{amni_root_ec_der,amni_root_ec_der_len}};
+int trusted=vcc>0?amni_cert_verify_chain(vchain,(int)vcc,isname?gFetchHost:0,now_ms,vroots,2):0;
+ser_puts("[tls] cert CN=");ser_puts(gCert.subject_cn[0]?gCert.subject_cn:"(none)");ser_puts(" issuer=");ser_puts(gCert.issuer_cn[0]?gCert.issuer_cn:"(none)");ser_puts(" chain=");ser_dec(vcc);ser_puts(isname?(hm?" host=OK":" host=MISMATCH"):" host=ip-skip");ser_puts(" dates=");ser_puts(now_ms?(datev?"valid":"EXPIRED/NYV"):"unchecked");ser_puts(trusted?" -> TRUSTED (chain verified to embedded root)\r\n":(reject?" -> REJECTED (fail-closed)\r\n":" -> accepted (chain UNVERIFIED: root not in store)\r\n"));
+if(!out){term_puts(&gTerm,"[tls] cert CN=");term_puts(&gTerm,gCert.subject_cn[0]?gCert.subject_cn:"(none)");term_puts(&gTerm,trusted?" -> TRUSTED (chain to embedded root)\n":(reject?" -> REJECTED (cert fail-closed)\n":" -> accepted (chain unverified)\n"));}
 if(reject)return -1;}
 else{ser_puts("[tls] cert parse FAILED\r\n");if(!out)term_puts(&gTerm,"[tls] cert parse failed\n");}}
 char req[640];int rl=0;const char*m=method&&*method?method:"GET";while(*m)req[rl++]=*m++;req[rl++]=' ';

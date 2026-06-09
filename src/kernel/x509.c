@@ -147,6 +147,19 @@ int amni_x509_ecdsa_sig(const uint8_t* sig, uint32_t sig_len, uint8_t r[32], uin
     for(int i=0;i<32;i++)r[i]=0;for(uint32_t i=0;i<rl;i++)r[32-rl+i]=rb[i];p+=fh+fb;rem-=fh+fb;
     if(!der_field(p,rem,0x02,&fh,&fb))return 0;const uint8_t* sv=p+fh;uint32_t sl=fb;while(sl>0&&sv[0]==0x00){sv++;sl--;}if(sl>32)return 0;
     for(int i=0;i<32;i++)s[i]=0;for(uint32_t i=0;i<sl;i++)s[32-sl+i]=sv[i];return 1;}
+int amni_x509_sigalg(const uint8_t* der, uint32_t len){
+    uint32_t oh,ob;if(!der_field(der,len,0x30,&oh,&ob))return 0;
+    const uint8_t* p=der+oh;uint32_t rem=ob,fh,fb;
+    if(!der_field(p,rem,0x30,&fh,&fb))return 0;p+=fh+fb;rem-=fh+fb;
+    if(!der_field(p,rem,0x30,&fh,&fb))return 0;
+    const uint8_t* a=p+fh;uint32_t al=fb,oih,oib;
+    if(!der_field(a,al,0x06,&oih,&oib))return 0;
+    const uint8_t* oid=a+oih;
+    static const uint8_t rsa[9]={0x2A,0x86,0x48,0x86,0xF7,0x0D,0x01,0x01,0x0B};
+    static const uint8_t ec[8]={0x2A,0x86,0x48,0xCE,0x3D,0x04,0x03,0x02};
+    if(oib==9u&&memcmp(oid,rsa,9)==0)return 1;
+    if(oib==8u&&memcmp(oid,ec,8)==0)return 2;
+    return 0;}
 void amni_x509_ctx_init(amni_x509_ctx_t* ctx){if(ctx)memset(ctx,0,sizeof(*ctx));}
 int amni_x509_parse(amni_x509_ctx_t* ctx, const uint8_t* der, uint32_t len, amni_x509_cert_t* out){
     if(!ctx||!der||!out)return 0;

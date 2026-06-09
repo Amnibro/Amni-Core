@@ -52,6 +52,10 @@ typedef struct{
     amni_sha256_ctx_t transcript;
     uint8_t server_cert[4096];
     uint32_t server_cert_len;
+    uint8_t server_chain[8192];
+    uint32_t chain_off[4];
+    uint32_t chain_len[4];
+    uint32_t chain_count;
 }amni_tls_ctx_t;
 void amni_tls_init(amni_tls_ctx_t* ctx);
 int amni_tls_set_client_random(amni_tls_ctx_t* ctx, const uint8_t rnd[32]);

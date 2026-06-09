@@ -25,6 +25,10 @@ typedef struct {
     int (*tcp_fetch)(const uint8_t ip[4], uint16_t port, const uint8_t* req, uint32_t reqlen, uint8_t* out, uint32_t outcap);
     int (*https_req)(const uint8_t ip[4], uint16_t port, const char* host, const char* path, const char* method, const uint8_t* body, uint32_t bodylen, const char* xhdr, int require_trust, uint8_t* out, uint32_t outcap);
     int (*dns_resolve)(const char* host, uint8_t out_ip[4]);
+    int (*tcp_connect)(const uint8_t ip[4], uint16_t port);
+    int (*tcp_send)(const uint8_t* buf, uint32_t len);
+    int (*tcp_recv)(uint8_t* buf, uint32_t cap);
+    void (*tcp_sclose)(void);
 } amni_efi_syscall_ctx_t;
 
 /* Initialize syscall context and populate kernel API table */

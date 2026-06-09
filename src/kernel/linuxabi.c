@@ -59,7 +59,9 @@ int64_t amni_linux_dispatch(uint64_t nr, uint64_t a0, uint64_t a1, uint64_t a2, 
         case 232: case 281: return (g_lx_api&&g_lx_api->sys_epoll_wait)?g_lx_api->sys_epoll_wait((int)a0,(void*)(uintptr_t)a1,(int)a2):0;
         case 41: return (g_lx_api&&g_lx_api->sys_socket)?g_lx_api->sys_socket((int)a0,(int)a1,(int)a2):-97;
         case 54: case 55: return 0;
-        case 42: { if(a1){ uint16_t fam,port; uint32_t ip; amni_linux_parse_sockaddr((const uint8_t*)(uintptr_t)a1,&fam,&port,&ip); (void)fam;(void)port;(void)ip; } return -101; }
+        case 42: { if(a1&&g_lx_api&&g_lx_api->sys_connect){ uint16_t fam,port; uint32_t ip; amni_linux_parse_sockaddr((const uint8_t*)(uintptr_t)a1,&fam,&port,&ip); if(fam!=2)return -97; return g_lx_api->sys_connect((int)a0,ip,port); } return -101; }
+        case 44: return (g_lx_api&&g_lx_api->sys_send)?g_lx_api->sys_send((int)a0,(const void*)(uintptr_t)a1,a2):-38;
+        case 45: return (g_lx_api&&g_lx_api->sys_recv)?g_lx_api->sys_recv((int)a0,(void*)(uintptr_t)a1,a2):-38;
         case 63: { if(a0){ char* u=(char*)(uintptr_t)a0; for(int i=0;i<390;i++)u[i]=0; static const char f[6][16]={"Linux","amni-core","5.15.0-amni","#1 Amni-Core","x86_64","(none)"}; for(int k=0;k<6;k++){ char* d=u+k*65; for(int j=0;j<15&&f[k][j];j++)d[j]=f[k][j]; } } return 0; }
         case 202: return 0;
         case 99: { if(a0){ uint8_t* s=(uint8_t*)(uintptr_t)a0; for(int i=0;i<112;i++)s[i]=0; } return 0; }

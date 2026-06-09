@@ -1,0 +1,23 @@
+# Node arc — running REAL Claude Code on Amni-Core (on the maintainer's subscription)
+
+**Direction (the maintainer, 2026-06-09):** the x-api-key Claude chat (v3.02–v3.18) is the trusted-transport FOUNDATION, not the goal. The goal is the **actual Claude Code app (Node.js CLI) running on Amni-Core**, authenticating with **the maintainer's subscription** (Claude Code's own OAuth login) — **not** pay-as-you-go API keys. We run the *real app*; we do **not** reimplement the subscription protocol.
+
+## Why Node
+Claude Code is a Node.js CLI (distributed as JS, needs Node ≥18). To run it we need a real **Node runtime (V8 + libuv + Node API surface)** on the Linux personality. Claude Code then does its own subscription auth.
+
+## Foundation already in place
+- Linux personality runs **real static-musl ELFs** (QuickJS, a full JS engine, runs via `linux qjs`).
+- From-scratch DNS + TCP + TLS 1.3 + crypto; epoll/eventfd/pipe/timers; deferred clone threads + futex; ~48 syscalls; file I/O; getrandom; clock_gettime; uname.
+
+## Rungs (in order)
+1. **Raw POSIX TCP sockets** (`socket`/`connect`/`send`/`recv`/`close`) backed by the in-kernel TCP — Node does its own networking over real sockets. **← v3.19.0 (this rung):** single active socket, synchronous (pumps the net loop like tcp_fetch). DONE/verifying via `programs/linuxsock.c` raw-socket HTTP GET.
+   - Follow-ups: multiple concurrent sockets (per-fd state table), non-blocking + O_NONBLOCK + integrate with epoll for libuv, getaddrinfo (or DNS via our resolver), `getpeername`/`getsockname`.
+2. **Executable-page `mmap`** for V8 JIT (`PROT_EXEC` writable→executable), OR commit to `node --jitless` (interpreter-only, no exec pages — slower but avoids the W^X/JIT work). Decide jitless-first.
+3. **Obtain/build a static-musl Node.** The big climb: V8 is a huge C++ build (python+ninja, hours, ~10GB). Options: cross-build static musl Node via zig/clang, or a prebuilt static musl Node. Until then, gap-probe with smaller V8/Node test binaries.
+4. **libuv** — primitives exist (epoll/eventfd/pipe/timers/threads); wire what real libuv hits (uv__io poll, signalfd, etc.).
+5. **Node's crypto/TLS** — Node bundles its own OpenSSL/BoringSSL; runs over our raw TCP sockets (it does TLS itself). Needs entropy (getrandom — have).
+6. **TUI + login** — raw terminal mode (termios/ioctl TCGETS/TCSETS), ANSI; Claude Code's device-code/`--print` non-interactive login flow so the subscription auth completes.
+7. **Run real Claude Code** → it logs into the subscription itself → Claude on Amni-Core, no pay-as-you-go.
+
+## Honest status
+This is a multi-iteration climb with quiet substrate stretches before Node starts. Every rung reports exactly what it achieves; nothing is faked. Foundation is real, so it's a climb, not a wall.

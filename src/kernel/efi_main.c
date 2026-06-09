@@ -657,6 +657,35 @@ if(fl&0x01){ack+=1;net_send_tcp(ip,mac,sport,port,seq,ack,0x10,0,0);return(int)t
 if(total>=outcap)return(int)total;}
 if(!any)stall_ms(10);}
 return(int)total;}
+static struct{int used;uint8_t ip[4],mac[6];uint16_t sport,dport;uint32_t seq,ack;}gSock={0,{0},{0},0,0,0,0};
+int amni_net_sock_connect(const uint8_t ip[4],uint16_t port){
+if(!gNetUp)return -101;
+net_drain_rx();
+uint8_t mac[6];int got=0;
+for(int i=0;i<80&&!got;i++){if(net_check_arp_reply(gGwIp,mac)){got=1;break;}net_send_arp(gGwIp);stall_ms(20);if(net_check_arp_reply(gGwIp,mac))got=1;}
+if(!got)return -101;
+uint16_t sport=next_sport();uint32_t seq=0x61B0+gIpId*7u;uint32_t ack=0;
+net_send_tcp(ip,mac,sport,port,seq,0,0x02,0,0);
+uint8_t fl;uint32_t sq,ak;const uint8_t*pl;int pll;static uint8_t rb[1600];int est=0;
+for(int i=0;i<400&&!est;i++){if(net_check_tcp(ip,port,sport,&fl,&sq,&ak,&pl,&pll,rb,sizeof(rb))){if((fl&0x12)==0x12){ack=sq+1;seq=seq+1;net_send_tcp(ip,mac,sport,port,seq,ack,0x10,0,0);est=1;}}else stall_ms(10);}
+if(!est)return -111;
+gSock.used=1;memcpy(gSock.ip,ip,4);memcpy(gSock.mac,mac,6);gSock.sport=sport;gSock.dport=port;gSock.seq=seq;gSock.ack=ack;
+return 0;}
+int amni_net_sock_send(const uint8_t*buf,uint32_t len){
+if(!gSock.used)return -9;
+uint32_t off=0;while(off<len){uint32_t chunk=len-off;if(chunk>1400)chunk=1400;net_send_tcp(gSock.ip,gSock.mac,gSock.sport,gSock.dport,gSock.seq,gSock.ack,0x18,buf+off,(uint16_t)chunk);gSock.seq+=chunk;off+=chunk;}
+return(int)len;}
+int amni_net_sock_recv(uint8_t*buf,uint32_t cap){
+if(!gSock.used)return -9;
+if(cap==0)return 0;
+uint8_t fl;uint32_t sq,ak;const uint8_t*pl;int pll;static uint8_t rb[1600];
+for(int i=0;i<200;i++){int any=0;
+while(net_check_tcp(gSock.ip,gSock.dport,gSock.sport,&fl,&sq,&ak,&pl,&pll,rb,sizeof(rb))){any=1;
+if(pll>0&&sq==gSock.ack){uint32_t n=(uint32_t)pll;if(n>cap)n=cap;for(uint32_t k=0;k<n;k++)buf[k]=pl[k];gSock.ack+=(uint32_t)pll;net_send_tcp(gSock.ip,gSock.mac,gSock.sport,gSock.dport,gSock.seq,gSock.ack,0x10,0,0);return(int)n;}
+if(fl&0x01){gSock.ack+=1;net_send_tcp(gSock.ip,gSock.mac,gSock.sport,gSock.dport,gSock.seq,gSock.ack,0x10,0,0);gSock.used=0;return 0;}}
+if(!any)stall_ms(10);}
+return 0;}
+void amni_net_sock_close(void){if(gSock.used){net_send_tcp(gSock.ip,gSock.mac,gSock.sport,gSock.dport,gSock.seq,gSock.ack,0x11,0,0);gSock.used=0;}}
 int amni_net_dns_resolve(const char*host,uint8_t out_ip[4]){
 if(!gNetUp)return -1;
 uint8_t mac[6];int got=0;
@@ -2916,7 +2945,7 @@ if(!amni_elf_load(ld,(uint32_t)lsz,efi_alloc,&limg)){term_puts(t,"ELF load faile
 else{
 term_puts(t,"Loaded REAL Linux ELF, entry=");term_hex(t,limg.entry_addr);term_putc(t,'\n');
 gSyscallCtx.bs=gBS;gSyscallCtx.files=&gFiles;gSyscallCtx.term=(void*)t;gSyscallCtx.term_putc=term_putc_wrap;gSyscallCtx.ser_putc=ser_putc;
-gSyscallCtx.heap_base=0;gSyscallCtx.heap_end=0;gSyscallCtx.heap_size=0;gSyscallCtx.tcp_fetch=amni_net_tcp_fetch;gSyscallCtx.https_req=amni_net_https_req;gSyscallCtx.dns_resolve=amni_net_dns_resolve;
+gSyscallCtx.heap_base=0;gSyscallCtx.heap_end=0;gSyscallCtx.heap_size=0;gSyscallCtx.tcp_fetch=amni_net_tcp_fetch;gSyscallCtx.https_req=amni_net_https_req;gSyscallCtx.dns_resolve=amni_net_dns_resolve;gSyscallCtx.tcp_connect=amni_net_sock_connect;gSyscallCtx.tcp_send=amni_net_sock_send;gSyscallCtx.tcp_recv=amni_net_sock_recv;gSyscallCtx.tcp_sclose=amni_net_sock_close;
 amni_efi_syscalls_init(&gSyscallCtx,&gKernelApi);
 amni_linux_set_api(&gKernelApi);
 term_puts(t,"Running via Linux syscall ABI (SYSCALL/LSTAR)...\n");

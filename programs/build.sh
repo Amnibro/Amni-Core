@@ -81,6 +81,15 @@ $CLANG -target x86_64-unknown-linux-elf \
     linuxnet.c
 if [ $? -eq 0 ]; then echo "Built: $OUTDIR/linuxnet"; else echo "linuxnet build failed!"; fi
 
+echo "Building linuxsock (REAL Linux ELF -- raw POSIX socket connect/send/recv over the in-kernel TCP)..."
+$CLANG -target x86_64-unknown-linux-elf \
+    -nostdlib -static-pie -fpie -ffreestanding \
+    -fno-stack-protector -fno-unwind-tables -fno-asynchronous-unwind-tables \
+    -fuse-ld=lld -e _start \
+    -mstackrealign -O2 -I. -o "$OUTDIR/linuxsock" \
+    linuxsock.c
+if [ $? -eq 0 ]; then echo "Built: $OUTDIR/linuxsock"; else echo "linuxsock build failed!"; fi
+
 echo "Building linuxwritev (REAL Linux ELF -- exercises writev/fstat/nanosleep)..."
 $CLANG -target x86_64-unknown-linux-elf \
     -nostdlib -static-pie -fpie -ffreestanding \

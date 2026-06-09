@@ -41,6 +41,9 @@ typedef struct {
     int64_t  (*sys_epoll_ctl)(int epfd, int op, int fd, uint32_t events, uint64_t data);
     int64_t  (*sys_epoll_wait)(int epfd, void* out, int maxevents);
     int64_t  (*sys_socket)(int domain, int type, int proto);
+    int64_t  (*sys_connect)(int fd, uint32_t ip, uint16_t port);
+    int64_t  (*sys_send)(int fd, const void* buf, uint64_t len);
+    int64_t  (*sys_recv)(int fd, void* buf, uint64_t len);
 } amni_kernel_api_t;
 
 /* Execute a loaded ELF image. Returns exit code (0+ for success, -1 for failure). */

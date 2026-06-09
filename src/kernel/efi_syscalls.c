@@ -23,6 +23,9 @@ static int efi_fd_readable(int fd){ if(fd<3||fd>=EFI_NFD||!g_files[fd].used)retu
 static int efi_fd_alloc(void){ for(int i=3;i<EFI_NFD;i++)if(!g_files[i].used){ for(int j=0;j<128;j++)g_files[i].wpath[j]=0; g_files[i].used=1; g_files[i].writing=0; g_files[i].isdir=0; g_files[i].kind=FK_FILE; g_files[i].mmaped=0; g_files[i].evcount=0; g_files[i].pipe_idx=-1; g_files[i].data=0; g_files[i].size=0; g_files[i].pos=0; g_files[i].cap=0; return i; } return -24; }
 static int64_t efi_sys_eventfd(uint64_t initval){ int fd=efi_fd_alloc(); if(fd<0)return fd; g_files[fd].kind=FK_EVENTFD; g_files[fd].evcount=initval; return fd; }
 static int64_t efi_sys_socket(int domain, int type, int proto){ (void)proto; if(domain!=2)return -97; int fd=efi_fd_alloc(); if(fd<0)return fd; g_files[fd].kind=FK_SOCKET; g_files[fd].evcount=(uint64_t)type; return fd; }
+static int64_t efi_sys_connect(int fd, uint32_t ip, uint16_t port){ if(fd<3||fd>=EFI_NFD||!g_files[fd].used||g_files[fd].kind!=FK_SOCKET)return -88; if(!g_syscall_ctx||!g_syscall_ctx->tcp_connect)return -101; uint8_t a[4]={(uint8_t)(ip>>24),(uint8_t)(ip>>16),(uint8_t)(ip>>8),(uint8_t)ip}; return g_syscall_ctx->tcp_connect(a,port); }
+static int64_t efi_sys_send(int fd, const void* buf, uint64_t len){ if(fd<3||fd>=EFI_NFD||!g_files[fd].used||g_files[fd].kind!=FK_SOCKET||!buf)return -88; if(!g_syscall_ctx||!g_syscall_ctx->tcp_send)return -32; int s=g_syscall_ctx->tcp_send((const uint8_t*)buf,(uint32_t)len); return s<0?-32:(int64_t)s; }
+static int64_t efi_sys_recv(int fd, void* buf, uint64_t len){ if(fd<3||fd>=EFI_NFD||!g_files[fd].used||g_files[fd].kind!=FK_SOCKET||!buf)return -88; if(!g_syscall_ctx||!g_syscall_ctx->tcp_recv)return 0; int r=g_syscall_ctx->tcp_recv((uint8_t*)buf,(uint32_t)len); return r<0?0:(int64_t)r; }
 static int64_t efi_sys_epoll(void){ int ep=-1; for(int i=0;i<EFI_NEP;i++)if(!g_epolls[i].used){ep=i;break;} if(ep<0)return -24; int fd=efi_fd_alloc(); if(fd<0)return fd; g_files[fd].kind=FK_EPOLL; g_files[fd].pipe_idx=ep; for(int j=0;j<EFI_NINT;j++)g_epolls[ep].in[j].used=0; g_epolls[ep].used=1; return fd; }
 static int64_t efi_sys_epoll_ctl(int epfd, int op, int fd, uint32_t events, uint64_t data){ if(epfd<3||epfd>=EFI_NFD||!g_files[epfd].used||g_files[epfd].kind!=FK_EPOLL)return -9; int ep=g_files[epfd].pipe_idx; if(ep<0||ep>=EFI_NEP||!g_epolls[ep].used)return -9; if(op==1){ for(int j=0;j<EFI_NINT;j++)if(!g_epolls[ep].in[j].used){ g_epolls[ep].in[j].used=1; g_epolls[ep].in[j].fd=fd; g_epolls[ep].in[j].events=events; g_epolls[ep].in[j].data=data; return 0; } return -28; } if(op==3){ for(int j=0;j<EFI_NINT;j++)if(g_epolls[ep].in[j].used&&g_epolls[ep].in[j].fd==fd){ g_epolls[ep].in[j].events=events; g_epolls[ep].in[j].data=data; return 0; } return -2; } if(op==2){ for(int j=0;j<EFI_NINT;j++)if(g_epolls[ep].in[j].used&&g_epolls[ep].in[j].fd==fd){ g_epolls[ep].in[j].used=0; return 0; } return -2; } return -22; }
 static int64_t efi_sys_epoll_wait(int epfd, void* out, int maxevents){ if(epfd<3||epfd>=EFI_NFD||!g_files[epfd].used||g_files[epfd].kind!=FK_EPOLL||!out)return -9; int ep=g_files[epfd].pipe_idx; if(ep<0||ep>=EFI_NEP||!g_epolls[ep].used)return -9; uint8_t* o=(uint8_t*)out; int n=0; for(int j=0;j<EFI_NINT&&n<maxevents;j++){ if(g_epolls[ep].in[j].used&&efi_fd_readable(g_epolls[ep].in[j].fd)){ uint8_t* e=o+(uint64_t)n*12; *(uint32_t*)(void*)(e+0)=1u; uint64_t d=g_epolls[ep].in[j].data; for(int b=0;b<8;b++)e[4+b]=(uint8_t)(d>>(b*8)); n++; } } return n; }
@@ -32,6 +35,7 @@ static int64_t efi_sys_pipe(int* fds){ if(!fds)return -14; int pi; for(pi=0;pi<E
 static uint64_t efi_sys_write(int fd, const void* buf, uint64_t len) {
     if (fd >= 3 && fd < EFI_NFD && g_files[fd].used && buf) {
         if (g_files[fd].kind == FK_EVENTFD) { if (len >= 8) { g_files[fd].evcount += *(const uint64_t*)buf; return 8; } return (uint64_t)-22; }
+        if (g_files[fd].kind == FK_SOCKET) { if (g_syscall_ctx && g_syscall_ctx->tcp_send) { int s = g_syscall_ctx->tcp_send((const uint8_t*)buf, (uint32_t)len); return s < 0 ? (uint64_t)-32 : (uint64_t)s; } return (uint64_t)-32; }
         if (g_files[fd].kind == FK_PIPE_W) { int pi = g_files[fd].pipe_idx; if (pi < 0 || !g_pipes[pi].used) return 0; uint64_t room = 4096 - g_pipes[pi].wpos, n = len < room ? len : room; for (uint64_t i = 0; i < n; i++) g_pipes[pi].buf[g_pipes[pi].wpos + i] = ((const uint8_t*)buf)[i]; g_pipes[pi].wpos += n; return n; }
         if (g_files[fd].writing) {
             uint64_t room = g_files[fd].cap - g_files[fd].size, n = len < room ? len : room;
@@ -155,7 +159,9 @@ static int64_t efi_sys_close(int fd) {
             if (pi >= 0 && pi < EFI_NPIPE && g_pipes[pi].used && --g_pipes[pi].refs <= 0) g_pipes[pi].used = 0;
         } else if (g_files[fd].kind == FK_EPOLL) {
             int ep = g_files[fd].pipe_idx; if (ep >= 0 && ep < EFI_NEP) g_epolls[ep].used = 0;
-        } else if (g_files[fd].kind == FK_EVENTFD || g_files[fd].kind == FK_SOCKET) {
+        } else if (g_files[fd].kind == FK_SOCKET) {
+            if (g_syscall_ctx && g_syscall_ctx->tcp_sclose) g_syscall_ctx->tcp_sclose();
+        } else if (g_files[fd].kind == FK_EVENTFD) {
             /* no backing buffer */
         } else if (g_files[fd].mmaped) {
             if (g_syscall_ctx && g_syscall_ctx->bs && g_files[fd].data) g_syscall_ctx->bs->free_pages((efi_physical_address_t)g_files[fd].data, (g_files[fd].cap + 4095) / 4096);
@@ -188,6 +194,7 @@ static int64_t efi_sys_fsize(int fd) {
 static uint64_t efi_sys_read(int fd, void* buf, uint64_t len) {
     if (fd >= 3 && fd < EFI_NFD && g_files[fd].used && buf) {
         if (g_files[fd].kind == FK_EVENTFD) { if (len >= 8) { *(uint64_t*)buf = g_files[fd].evcount; g_files[fd].evcount = 0; return 8; } return (uint64_t)-22; }
+        if (g_files[fd].kind == FK_SOCKET) { if (g_syscall_ctx && g_syscall_ctx->tcp_recv) { int r = g_syscall_ctx->tcp_recv((uint8_t*)buf, (uint32_t)len); return r < 0 ? 0 : (uint64_t)r; } return 0; }
         if (g_files[fd].kind == FK_PIPE_R) { int pi = g_files[fd].pipe_idx; if (pi < 0 || !g_pipes[pi].used) return 0; uint64_t avail = g_pipes[pi].wpos - g_pipes[pi].rpos, n = len < avail ? len : avail; for (uint64_t i = 0; i < n; i++) ((uint8_t*)buf)[i] = g_pipes[pi].buf[g_pipes[pi].rpos + i]; g_pipes[pi].rpos += n; return n; }
         if (g_files[fd].kind == FK_FILE) { uint64_t avail = g_files[fd].size - g_files[fd].pos, n = len < avail ? len : avail; if (n) memcpy(buf, g_files[fd].data + g_files[fd].pos, n); g_files[fd].pos += n; return n; }
     }
@@ -276,4 +283,7 @@ void amni_efi_syscalls_init(amni_efi_syscall_ctx_t* ctx, amni_kernel_api_t* api)
     api->sys_epoll_ctl = efi_sys_epoll_ctl;
     api->sys_epoll_wait = efi_sys_epoll_wait;
     api->sys_socket = efi_sys_socket;
+    api->sys_connect = efi_sys_connect;
+    api->sys_send = efi_sys_send;
+    api->sys_recv = efi_sys_recv;
 }

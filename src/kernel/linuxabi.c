@@ -82,7 +82,7 @@ int64_t amni_linux_dispatch(uint64_t nr, uint64_t a0, uint64_t a1, uint64_t a2, 
         case 233: { uint32_t ev=0; uint64_t dt=0; if(a3){ const uint8_t* e=(const uint8_t*)(uintptr_t)a3; ev=*(const uint32_t*)(const void*)e; for(int b=0;b<8;b++)dt|=((uint64_t)e[4+b])<<(b*8); } return (g_lx_api&&g_lx_api->sys_epoll_ctl)?g_lx_api->sys_epoll_ctl((int)a0,(int)a1,(int)a2,ev,dt):0; }
         case 232: case 281: { if(g_lx_systrace&&g_lx_ser){ int pc=0; for(int k=0;k<LX_NTH;k++)if(g_lx_pend[k].used)pc++; g_lx_ser('P'); lxtr((uint64_t)pc); g_lx_ser('R'); lxtr(g_lx_ret_rip); } if(!g_lx_api||!g_lx_api->sys_epoll_wait)return 0; if(!g_lx_clone_cur||(int)a3==0)return g_lx_api->sys_epoll_wait((int)a0,(void*)(uintptr_t)a1,(int)a2,(int)a3); { int to=(int)a3,iter=0; for(;;){ int64_t n=g_lx_api->sys_epoll_wait((int)a0,(void*)(uintptr_t)a1,(int)a2,0); if(n!=0)return n; if(to>0&&++iter>(to>>1)+1)return 0; lx_park(); } } }
         case 41: return (g_lx_api&&g_lx_api->sys_socket)?g_lx_api->sys_socket((int)a0,(int)a1,(int)a2):-97;
-        case 54: return 0;
+        case 54: case 48: return 0;
         case 55: { if(a3){ uint32_t n2=a4?*(uint32_t*)(uintptr_t)a4:4; if(n2>4)n2=4; for(uint32_t i=0;i<n2;i++)((uint8_t*)(uintptr_t)a3)[i]=0; if(a4)*(uint32_t*)(uintptr_t)a4=4; } return 0; }
         case 51: case 52: { if(a1){ uint8_t* sa=(uint8_t*)(uintptr_t)a1; for(int i=0;i<16;i++)sa[i]=0; sa[0]=2; if(a2)*(uint32_t*)(uintptr_t)a2=16; } return 0; }
         case 42: { if(a1&&g_lx_api&&g_lx_api->sys_connect){ uint16_t fam,port; uint32_t ip; amni_linux_parse_sockaddr((const uint8_t*)(uintptr_t)a1,&fam,&port,&ip); if(fam!=2)return -97; return g_lx_api->sys_connect((int)a0,ip,port); } return -101; }

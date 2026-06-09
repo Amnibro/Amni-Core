@@ -479,6 +479,24 @@ if(gBS->allocate_pages(0,EfiLoaderData,pages,&phys)!=EFI_SUCCESS)return 0;
 memset((void*)phys,0,pages*4096);
 return(void*)phys;
 }
+static void ser_putc(char c);
+static void* efi_alloc_at(uint64_t addr, uint64_t size){
+uint64_t pages=(size+4095)/4096;
+efi_physical_address_t phys=addr;
+efi_status_t st=gBS->allocate_pages(2,EfiLoaderData,pages,&phys);
+if(st!=EFI_SUCCESS){
+const char* m="[fixalloc FAIL addr=";
+while(*m)ser_putc(*m++);
+for(int sh=60;sh>=0;sh-=4)ser_putc("0123456789abcdef"[(addr>>sh)&15]);
+m=" pages=";while(*m)ser_putc(*m++);
+for(int sh=28;sh>=0;sh-=4)ser_putc("0123456789abcdef"[(pages>>sh)&15]);
+m=" st=";while(*m)ser_putc(*m++);
+for(int sh=28;sh>=0;sh-=4)ser_putc("0123456789abcdef"[(st>>sh)&15]);
+ser_putc(']');ser_putc('\n');
+return 0;
+}
+return(void*)phys;
+}
 static int lx_execve_cb(const char* path, char** argv){
 if(!gFiles.initialized||!path)return -2;
 efi_char16_t wp[200];const char* pp=path;while(*pp=='/'||*pp=='.')pp++;
@@ -3003,6 +3021,7 @@ int lwi=0;for(int pi=0;lpfx[pi]&&lwi<108;pi++)lwp[lwi++]=lpfx[pi];
 {const char*lp=largv[0];while(*lp=='/'||*lp=='.')lp++;for(int fi=0;lp[fi]&&lwi<126;fi++)lwp[lwi++]=(efi_char16_t)(lp[fi]=='/'?'\\':(unsigned char)lp[fi]);}
 lwp[lwi]=0;
 term_puts(t,"Amni-Layer/Linux: loading ");term_puts(t,largv[0]);term_puts(t,"...\n");
+amni_elf_set_fixed_alloc(efi_alloc_at);
 uint8_t*ld=0;uint64_t lsz=0;
 if(!amni_efi_file_read(&gFiles,lwp,&ld,&lsz)){term_puts(t,"File not found\n");}
 else{
@@ -3016,6 +3035,7 @@ amni_efi_syscalls_init(&gSyscallCtx,&gKernelApi);
 amni_linux_set_api(&gKernelApi);
 amni_efi_syscalls_set_pump(amni_linux_pump_threads);
 amni_linux_set_execve(lx_execve_cb);
+amni_elf_set_fixed_alloc(efi_alloc_at);
 amni_linux_set_trace(ser_putc,limg.info.has_interp?1:0);
 amni_linux_auxv_t laux;amni_linux_auxv_from_elf(ld,limg.load_base,limg.entry_addr,&laux);
 uint64_t jentry=limg.entry_addr;int do_run=1;

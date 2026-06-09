@@ -34,4 +34,14 @@ printf 'const fs=require("fs");fs.writeSync(1,"amni-sync:"+(1+16)+"\\n");fs.writ
 ' > "$P/thello.js"
 printf 'const http=require("http");console.log("amni-net-start");http.get("http://10.0.2.2:8099/",(res)=>{let d="";res.on("data",(c)=>{d+=c;});res.on("end",()=>{console.log("amni-http:"+res.statusCode+":len"+d.length);});}).on("error",(e)=>{console.log("amni-http-err:"+e.code);});
 ' > "$P/thello_net.js"
+CC="$ROOT/build/claude_code_stage"
+if [ ! -f "$CC/musl/package/claude" ]; then
+  echo "fetch_node: downloading @anthropic-ai/claude-code-linux-x64-musl (the REAL native Claude Code)..."
+  mkdir -p "$CC"; cd "$CC"
+  TGZ=$(curl -sL "https://registry.npmjs.org/@anthropic-ai/claude-code-linux-x64-musl/latest" | python -c "import sys,json;print(json.load(sys.stdin)['dist']['tarball'])")
+  curl -sL -o claude-musl.tgz "$TGZ"
+  mkdir -p musl; tar -xzf claude-musl.tgz -C musl
+fi
+cp -f "$CC/musl/package/claude" "$P/usr/bin/claude"
+echo "fetch_node: staged REAL Claude Code ($(stat -c%s "$P/usr/bin/claude") bytes, linux-x64-musl ET_EXEC)"
 echo "fetch_node: staged node ($(stat -c%s "$P/usr/bin/node") bytes) + $(ls "$P/usr/lib" | wc -l) libs"

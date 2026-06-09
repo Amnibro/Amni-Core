@@ -217,6 +217,8 @@ int amni_loader_parse_elf(const uint8_t* data, uint32_t size, amni_loaded_binary
 #define ALIGN_UP(x, a) (((x) + (a) - 1) & ~((a) - 1))
 #define DEFAULT_STACK_SIZE (64u * 1024u)
 
+static void* (*g_fixed_alloc)(uint64_t addr, uint64_t size) = 0;
+void amni_elf_set_fixed_alloc(void* (*f)(uint64_t, uint64_t)) { g_fixed_alloc = f; }
 int amni_elf_load(const uint8_t* data, uint32_t size, amni_alloc_fn alloc, amni_loaded_image_t* out) {
     if (!data || !out || !alloc || size < ELF_HDR_SIZE) return 0;
     memset(out, 0, sizeof(*out));
@@ -245,10 +247,21 @@ int amni_elf_load(const uint8_t* data, uint32_t size, amni_alloc_fn alloc, amni_
     if (min_vaddr >= max_vaddr) return 0;
 
     /* Allocate memory for all segments */
-    uint64_t total_size = ALIGN_UP(max_vaddr - min_vaddr, PAGE_SIZE);
-    uint8_t* mem = (uint8_t*)alloc(total_size);
-    if (!mem) return 0;
-    memset(mem, 0, total_size);
+    uint8_t* mem; uint64_t total_size;
+    if (!out->info.is_pie) {
+        uint64_t astart = min_vaddr & ~0xFFFull;
+        total_size = ALIGN_UP(max_vaddr - astart, PAGE_SIZE);
+        if (!g_fixed_alloc) return 0;
+        mem = (uint8_t*)g_fixed_alloc(astart, total_size);
+        if (!mem) return 0;
+        memset(mem, 0, total_size);
+        min_vaddr = astart;
+    } else {
+        total_size = ALIGN_UP(max_vaddr - min_vaddr, PAGE_SIZE);
+        mem = (uint8_t*)alloc(total_size);
+        if (!mem) return 0;
+        memset(mem, 0, total_size);
+    }
 
     uint64_t load_base = (uint64_t)mem;
     uint64_t base_offset = min_vaddr; /* subtract this from vaddrs */

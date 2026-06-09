@@ -5,7 +5,7 @@ amni_efi_syscall_ctx_t* g_syscall_ctx = 0;
 
 /* --- File descriptor table: file/dir/write + event-loop primitives (eventfd/pipe/epoll) --- */
 #define EFI_NFD 16
-#define EFI_WCAP (64*1024)
+#define EFI_WCAP (256*1024)
 #define FK_FILE 0
 #define FK_EVENTFD 3
 #define FK_PIPE_R 4

@@ -1,4 +1,4 @@
-import http.server, ssl, sys
+import http.server, ssl, sys, socketserver
 port = int(sys.argv[1]) if len(sys.argv) > 1 else 8443
 cert = sys.argv[2] if len(sys.argv) > 2 else "build/tlsnet/cert.pem"
 key = sys.argv[3] if len(sys.argv) > 3 else "build/tlsnet/key.pem"
@@ -14,14 +14,27 @@ class H(http.server.BaseHTTPRequestHandler):
     def do_POST(self):
         n = int(self.headers.get('Content-Length', 0) or 0)
         self._echo(self.rfile.read(n) if n else b'')
+    def _big(self, n):
+        head = b'{"size":%d,"pad":"' % n
+        tail = b'"}'
+        fill = n - len(head) - len(tail)
+        out = head + (b'a' * (fill if fill > 0 else 0)) + tail
+        self.send_response(200)
+        self.send_header('Content-Type', 'application/json')
+        self.send_header('Content-Length', str(len(out)))
+        self.send_header('Connection', 'close')
+        self.end_headers()
+        self.wfile.write(out)
     def do_GET(self):
-        self._echo(b'"GET ok"')
+        self._big(100000) if self.path.startswith('/big') else self._echo(b'"GET ok"')
     def log_message(self, *a):
         sys.stderr.write("[tls-echo] %s %s\n" % (self.command, self.path))
 ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
 ctx.minimum_version = ssl.TLSVersion.TLSv1_3
 ctx.load_cert_chain(cert, key)
-httpd = http.server.HTTPServer(('127.0.0.1', port), H)
+class TS(socketserver.ThreadingMixIn, http.server.HTTPServer):
+    daemon_threads = True
+httpd = TS(('127.0.0.1', port), H)
 httpd.socket = ctx.wrap_socket(httpd.socket, server_side=True)
 sys.stderr.write("[tls-echo] listening on 127.0.0.1:%d (TLS 1.3)\n" % port)
 httpd.serve_forever()

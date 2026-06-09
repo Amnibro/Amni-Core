@@ -1,0 +1,22 @@
+# Checklist — v3.04.0 Deterministic fail-closed negative + larger responses + continuous telemetry
+
+- [x] Scan architecture-map + ROADMAP; find EFI_WCAP (was 64KB) + recv loop
+- [x] EFI_WCAP 64KB -> 256KB (efi_syscalls.c)
+- [x] Generate fresh self-signed UNTRUSTED cert (build/untrusted/untrusted.{crt,key}, CN=untrusted.amni.local self-signed)
+- [x] tls_echo_server.py: add /big path (exact 100000-byte body + Content-Length)
+- [x] programs/jsuntrust.js ([1] requireTrust REJECT, [2] default accept, [3] /big 100KB complete)
+- [x] programs/jsheartbeat.js (3 apiPost telemetry beats to postman-echo over fail-closed)
+- [x] scripts/quntrust_js.ps1 (local untrusted server + VM) + scripts/qheartbeat_js.ps1
+- [x] Add jsuntrust.js + jsheartbeat.js to build_all.sh curated list
+- [x] Guardian council (5/5 approve)
+- [x] Backups *.v3.04.0.bak
+- [x] build_all (clean, 644096 bytes)
+- [x] run_tests (5399/0 + all host tests PASS)
+- [x] boot_smoke PASS (autorun 4/4, 0 panics)
+- [x] Verify live (CONCLUSIVE): jsuntrust.js [1] [tls] cert CN=untrusted.amni.local self-signed dates=valid -> REJECTED (fail-closed), open failed; [2] SAME host no-flag -> accepted UNVERIFIED 200 (cert received both = trust-policy not connectivity); [3] /big -> body.length=100000 complete=true json.size=100000 (256KB EFI_WCAP). Needed tls_echo_server.py -> ThreadingHTTPServer (single-thread hung on the rejected conn)
+- [x] Verify live: jsheartbeat.js -> 3/3 telemetry beats, each postman-echo TRUSTED 200 over fail-closed TLS
+- [~] Note: postman-echo data={} echo (cosmetic) = duplicate Content-Type header (caller opts.headers + https_run_to both add it); bodies arrive intact (v2.89 local echo + Claude auth-error proof). Scoped refinement: dedup Content-Type in fetch.js/https_run_to (don't risk working path now)
+- [x] changelog + arch-map + memory
+- [x] version bump -> 3.04.0
+- [x] refresh USB D:
+- [x] commit + push origin/master

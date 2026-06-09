@@ -66,7 +66,7 @@ int64_t amni_linux_dispatch(uint64_t nr, uint64_t a0, uint64_t a1, uint64_t a2, 
         case 293: case 22: return (g_lx_api&&g_lx_api->sys_pipe)?g_lx_api->sys_pipe((int*)(uintptr_t)a0):-38;
         case 291: case 213: return (g_lx_api&&g_lx_api->sys_epoll)?g_lx_api->sys_epoll():-38;
         case 233: { uint32_t ev=0; uint64_t dt=0; if(a3){ const uint8_t* e=(const uint8_t*)(uintptr_t)a3; ev=*(const uint32_t*)(const void*)e; for(int b=0;b<8;b++)dt|=((uint64_t)e[4+b])<<(b*8); } return (g_lx_api&&g_lx_api->sys_epoll_ctl)?g_lx_api->sys_epoll_ctl((int)a0,(int)a1,(int)a2,ev,dt):0; }
-        case 232: case 281: return (g_lx_api&&g_lx_api->sys_epoll_wait)?g_lx_api->sys_epoll_wait((int)a0,(void*)(uintptr_t)a1,(int)a2):0;
+        case 232: case 281: return (g_lx_api&&g_lx_api->sys_epoll_wait)?g_lx_api->sys_epoll_wait((int)a0,(void*)(uintptr_t)a1,(int)a2,(int)a3):0;
         case 41: return (g_lx_api&&g_lx_api->sys_socket)?g_lx_api->sys_socket((int)a0,(int)a1,(int)a2):-97;
         case 54: case 55: return 0;
         case 42: { if(a1&&g_lx_api&&g_lx_api->sys_connect){ uint16_t fam,port; uint32_t ip; amni_linux_parse_sockaddr((const uint8_t*)(uintptr_t)a1,&fam,&port,&ip); if(fam!=2)return -97; return g_lx_api->sys_connect((int)a0,ip,port); } return -101; }

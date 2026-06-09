@@ -16,7 +16,7 @@ static int64_t mock_pipe(int* fds){ if(fds){fds[0]=6;fds[1]=7;} return 0; }
 static int64_t mock_epoll(void){ return 8; }
 static int g_ep_op,g_ep_fd; static uint32_t g_ep_ev; static uint64_t g_ep_data;
 static int64_t mock_epctl(int epfd,int op,int fd,uint32_t ev,uint64_t data){ (void)epfd; g_ep_op=op; g_ep_fd=fd; g_ep_ev=ev; g_ep_data=data; return 0; }
-static int64_t mock_epwait(int epfd,void* out,int max){ (void)epfd;(void)max; if(out){ uint8_t* o=(uint8_t*)out; *(uint32_t*)o=1; uint64_t d=0xCAFEull; for(int b=0;b<8;b++)o[4+b]=(uint8_t)(d>>(b*8)); } return 1; }
+static int64_t mock_epwait(int epfd,void* out,int max,int timeout){ (void)epfd;(void)max;(void)timeout; if(out){ uint8_t* o=(uint8_t*)out; *(uint32_t*)o=1; uint64_t d=0xCAFEull; for(int b=0;b<8;b++)o[4+b]=(uint8_t)(d>>(b*8)); } return 1; }
 static int64_t mock_socket(int d,int t,int p){ (void)d;(void)t;(void)p; return 9; }
 static amni_kernel_api_t mock;
 int main(void){

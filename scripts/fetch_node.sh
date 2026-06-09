@@ -30,4 +30,6 @@ for f in $(find root -name "lib*.so.*" -type f); do
 done
 # musl default ld search path includes /usr/lib; also drop a config to be explicit
 mkdir -p "$P/etc"; printf '/lib:/usr/lib\n' > "$P/etc/ld-musl-x86_64.path"
+printf 'console.log("amni-node-js:"+(1+16));
+' > "$P/thello.js"
 echo "fetch_node: staged node ($(stat -c%s "$P/usr/bin/node") bytes) + $(ls "$P/usr/lib" | wc -l) libs"

@@ -90,6 +90,15 @@ $CLANG -target x86_64-unknown-linux-elf \
     linuxsock.c
 if [ $? -eq 0 ]; then echo "Built: $OUTDIR/linuxsock"; else echo "linuxsock build failed!"; fi
 
+echo "Building linuxjit (REAL Linux ELF -- exec-from-mmap / V8-JIT feasibility probe)..."
+$CLANG -target x86_64-unknown-linux-elf \
+    -nostdlib -static-pie -fpie -ffreestanding \
+    -fno-stack-protector -fno-unwind-tables -fno-asynchronous-unwind-tables \
+    -fuse-ld=lld -e _start \
+    -mstackrealign -O2 -I. -o "$OUTDIR/linuxjit" \
+    linuxjit.c
+if [ $? -eq 0 ]; then echo "Built: $OUTDIR/linuxjit"; else echo "linuxjit build failed!"; fi
+
 echo "Building linuxwritev (REAL Linux ELF -- exercises writev/fstat/nanosleep)..."
 $CLANG -target x86_64-unknown-linux-elf \
     -nostdlib -static-pie -fpie -ffreestanding \

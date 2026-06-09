@@ -22,6 +22,6 @@
 - [x] Verify live bonus: apiPost telemetry client -> Bearer echoed, 200
 - [x] changelog + arch-map (memory below)
 - [x] version bump -> 3.02.0 (changelog)
-- [ ] memory update
-- [ ] refresh USB D: (build_all THEN copy BOOTX64.EFI)
-- [ ] commit + push origin/master
+- [x] memory update (project_amni_core_os.md secure-transport arc)
+- [x] refresh USB D: (kernel 642048 bytes + jstrust.js staged)
+- [x] commit + push origin/master (b24e331..bcde28d)

@@ -12,7 +12,7 @@ Claude Code is a Node.js CLI (distributed as JS, needs Node ≥18). To run it we
 ## Rungs (in order)
 1. **Raw POSIX TCP sockets** (`socket`/`connect`/`send`/`recv`/`close`) backed by the in-kernel TCP — Node does its own networking over real sockets. **← v3.19.0 (this rung):** single active socket, synchronous (pumps the net loop like tcp_fetch). DONE/verifying via `programs/linuxsock.c` raw-socket HTTP GET.
    - Follow-ups: multiple concurrent sockets (per-fd state table), non-blocking + O_NONBLOCK + integrate with epoll for libuv, getaddrinfo (or DNS via our resolver), `getpeername`/`getsockname`.
-2. **Executable-page `mmap`** for V8 JIT (`PROT_EXEC` writable→executable), OR commit to `node --jitless` (interpreter-only, no exec pages — slower but avoids the W^X/JIT work). Decide jitless-first.
+2. **Executable-page `mmap`** for V8 JIT. **DONE/VERIFIED (v3.20.0):** `programs/linuxjit.c` mmap'd a R|W|X page, wrote `mov eax,17; ret`, called it → returned 17. UEFI boot-services memory is identity-mapped with no NX, so `efi_sys_mmap`'s `EfiLoaderData` pages are already executable — **V8 JIT codegen is feasible, NO `node --jitless` needed.** No kernel change required.
 3. **Obtain/build a static-musl Node.** The big climb: V8 is a huge C++ build (python+ninja, hours, ~10GB). Options: cross-build static musl Node via zig/clang, or a prebuilt static musl Node. Until then, gap-probe with smaller V8/Node test binaries.
 4. **libuv** — primitives exist (epoll/eventfd/pipe/timers/threads); wire what real libuv hits (uv__io poll, signalfd, etc.).
 5. **Node's crypto/TLS** — Node bundles its own OpenSSL/BoringSSL; runs over our raw TCP sockets (it does TLS itself). Needs entropy (getrandom — have).

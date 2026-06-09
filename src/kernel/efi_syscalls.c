@@ -13,6 +13,7 @@ amni_efi_syscall_ctx_t* g_syscall_ctx = 0;
 #define FK_EPOLL 6
 #define FK_SOCKET 7
 #define FK_TIMERFD 8
+#define FK_UDP 9
 #define EFI_NPIPE 8
 static void* efi_sys_mmap(void* addr, uint64_t len, int prot, int flags);
 static struct { int used; int writing; int isdir; int kind; int mmaped; uint64_t evcount; int pipe_idx; uint8_t* data; uint64_t size; uint64_t pos; uint64_t cap; efi_char16_t wpath[128]; } g_files[EFI_NFD];
@@ -23,10 +24,12 @@ static struct { int used; struct { int used; int fd; uint32_t events; uint64_t d
 static int efi_fd_readable(int fd){ if(fd<3||fd>=EFI_NFD||!g_files[fd].used)return 0; if(g_files[fd].kind==FK_EVENTFD)return g_files[fd].evcount>0; if(g_files[fd].kind==FK_PIPE_R){int pi=g_files[fd].pipe_idx; return pi>=0&&g_pipes[pi].used&&g_pipes[pi].wpos>g_pipes[pi].rpos;} if(g_files[fd].kind==FK_SOCKET)return (g_syscall_ctx&&g_syscall_ctx->tcp_poll&&(g_syscall_ctx->tcp_poll(g_files[fd].pipe_idx,1)&1))?1:0; if(g_files[fd].kind==FK_TIMERFD)return (g_files[fd].evcount!=0&&__builtin_ia32_rdtsc()>=g_files[fd].evcount)?1:0; if(g_files[fd].kind==FK_FILE)return 1; return 0; }
 static int efi_fd_alloc(void){ for(int i=3;i<EFI_NFD;i++)if(!g_files[i].used){ for(int j=0;j<128;j++)g_files[i].wpath[j]=0; g_files[i].used=1; g_files[i].writing=0; g_files[i].isdir=0; g_files[i].kind=FK_FILE; g_files[i].mmaped=0; g_files[i].evcount=0; g_files[i].pipe_idx=-1; g_files[i].data=0; g_files[i].size=0; g_files[i].pos=0; g_files[i].cap=0; return i; } return -24; }
 static int64_t efi_sys_eventfd(uint64_t initval){ int fd=efi_fd_alloc(); if(fd<0)return fd; g_files[fd].kind=FK_EVENTFD; g_files[fd].evcount=initval; return fd; }
-static int64_t efi_sys_socket(int domain, int type, int proto){ (void)proto; if(domain!=2)return -97; int fd=efi_fd_alloc(); if(fd<0)return fd; g_files[fd].kind=FK_SOCKET; g_files[fd].evcount=(uint64_t)type; int nb=(type&0x800)?1:0; g_files[fd].pipe_idx=(g_syscall_ctx&&g_syscall_ctx->tcp_socket)?g_syscall_ctx->tcp_socket(nb):-1; return fd; }
+static int64_t efi_sys_socket(int domain, int type, int proto){ (void)proto; if(domain!=2)return -97; int fd=efi_fd_alloc(); if(fd<0)return fd; g_files[fd].evcount=(uint64_t)type; int base=type&0xff, nb=(type&0x800)?1:0; if(base==2){ g_files[fd].kind=FK_UDP; g_files[fd].pipe_idx=(g_syscall_ctx&&g_syscall_ctx->udp_socket)?g_syscall_ctx->udp_socket():-1; } else { g_files[fd].kind=FK_SOCKET; g_files[fd].pipe_idx=(g_syscall_ctx&&g_syscall_ctx->tcp_socket)?g_syscall_ctx->tcp_socket(nb):-1; } return fd; }
 static int64_t efi_sys_connect(int fd, uint32_t ip, uint16_t port){ if(fd<3||fd>=EFI_NFD||!g_files[fd].used||g_files[fd].kind!=FK_SOCKET)return -88; if(!g_syscall_ctx||!g_syscall_ctx->tcp_connect)return -101; uint8_t a[4]={(uint8_t)(ip>>24),(uint8_t)(ip>>16),(uint8_t)(ip>>8),(uint8_t)ip}; return g_syscall_ctx->tcp_connect(g_files[fd].pipe_idx,a,port); }
 static int64_t efi_sys_send(int fd, const void* buf, uint64_t len){ if(fd<3||fd>=EFI_NFD||!g_files[fd].used||g_files[fd].kind!=FK_SOCKET||!buf)return -88; if(!g_syscall_ctx||!g_syscall_ctx->tcp_send)return -32; int s=g_syscall_ctx->tcp_send(g_files[fd].pipe_idx,(const uint8_t*)buf,(uint32_t)len); return s<0?-32:(int64_t)s; }
 static int64_t efi_sys_recv(int fd, void* buf, uint64_t len){ if(fd<3||fd>=EFI_NFD||!g_files[fd].used||g_files[fd].kind!=FK_SOCKET||!buf)return -88; if(!g_syscall_ctx||!g_syscall_ctx->tcp_recv)return 0; int r=g_syscall_ctx->tcp_recv(g_files[fd].pipe_idx,(uint8_t*)buf,(uint32_t)len); return (int64_t)r; }
+static int64_t efi_sys_sendto(int fd, const void* buf, uint64_t len, const void* addr){ if(fd<3||fd>=EFI_NFD||!g_files[fd].used||!buf)return -88; if(g_files[fd].kind==FK_UDP){ if(!g_syscall_ctx||!g_syscall_ctx->udp_sendto||!addr)return -22; const uint8_t* a=(const uint8_t*)addr; uint16_t port=(uint16_t)((a[2]<<8)|a[3]); uint32_t ip=((uint32_t)a[4]<<24)|((uint32_t)a[5]<<16)|((uint32_t)a[6]<<8)|a[7]; int s=g_syscall_ctx->udp_sendto(g_files[fd].pipe_idx,ip,port,(const uint8_t*)buf,(uint32_t)len); return s<0?(int64_t)s:(int64_t)s; } if(g_files[fd].kind==FK_SOCKET){ if(!g_syscall_ctx||!g_syscall_ctx->tcp_send)return -32; int s=g_syscall_ctx->tcp_send(g_files[fd].pipe_idx,(const uint8_t*)buf,(uint32_t)len); return s<0?-32:(int64_t)s; } return -88; }
+static int64_t efi_sys_recvfrom(int fd, void* buf, uint64_t len, void* addr){ if(fd<3||fd>=EFI_NFD||!g_files[fd].used||!buf)return -88; if(g_files[fd].kind==FK_UDP){ if(!g_syscall_ctx||!g_syscall_ctx->udp_recvfrom)return 0; uint32_t ip=0; uint16_t port=0; int r=g_syscall_ctx->udp_recvfrom(g_files[fd].pipe_idx,(uint8_t*)buf,(uint32_t)len,&ip,&port); if(r>0&&addr){ uint8_t* a=(uint8_t*)addr; for(int i=0;i<16;i++)a[i]=0; a[0]=2; a[2]=(uint8_t)(port>>8); a[3]=(uint8_t)port; a[4]=(uint8_t)(ip>>24); a[5]=(uint8_t)(ip>>16); a[6]=(uint8_t)(ip>>8); a[7]=(uint8_t)ip; } return (int64_t)r; } if(g_files[fd].kind==FK_SOCKET){ if(!g_syscall_ctx||!g_syscall_ctx->tcp_recv)return 0; int r=g_syscall_ctx->tcp_recv(g_files[fd].pipe_idx,(uint8_t*)buf,(uint32_t)len); return (int64_t)r; } return -88; }
 static int64_t efi_sys_fcntl(int fd, int cmd, int arg){ if(fd<3||fd>=EFI_NFD||!g_files[fd].used)return -9; if(cmd==4){ if(g_files[fd].kind==FK_SOCKET&&g_syscall_ctx&&g_syscall_ctx->tcp_setnb)g_syscall_ctx->tcp_setnb(g_files[fd].pipe_idx,(arg&0x800)?1:0); return 0; } return 0; }
 static int64_t efi_sys_timerfd_create(int clockid, int flags){ (void)clockid;(void)flags; int fd=efi_fd_alloc(); if(fd<0)return fd; g_files[fd].kind=FK_TIMERFD; g_files[fd].evcount=0; g_files[fd].size=0; return fd; }
 static int64_t efi_sys_timerfd_settime(int fd, int flags, const void* newval, void* oldval){ (void)flags; if(fd<3||fd>=EFI_NFD||!g_files[fd].used||g_files[fd].kind!=FK_TIMERFD||!newval)return -9; const uint64_t* t=(const uint64_t*)newval; uint64_t iv=t[0]*1000000000ull+t[1], vv=t[2]*1000000000ull+t[3]; if(oldval){ uint64_t* o=(uint64_t*)oldval; for(int i=0;i<4;i++)o[i]=0; } g_files[fd].size=iv; g_files[fd].evcount=vv?(__builtin_ia32_rdtsc()+vv):0; return 0; }
@@ -65,7 +68,7 @@ static int efi_path_wide(const char* path, efi_char16_t* wp) {
     const efi_char16_t pfx[] = {'\\','E','F','I','\\','a','m','n','i','\\','p','r','o','g','r','a','m','s','\\',0};
     int wi = 0; for (int i = 0; pfx[i] && wi < 108; i++) wp[wi++] = pfx[i];
     int suf = 0;
-    for (int i = 0; p[i] && wi < 126; i++) { wp[wi++] = (efi_char16_t)(unsigned char)p[i]; suf = 1; }
+    for (int i = 0; p[i] && wi < 126; i++) { wp[wi++] = (efi_char16_t)(p[i]=='/'?'\\':(unsigned char)p[i]); suf = 1; }
     if (!suf && wi > 0 && wp[wi - 1] == '\\') wi--;
     wp[wi] = 0; return wi;
 }
@@ -165,6 +168,8 @@ static int64_t efi_sys_close(int fd) {
             int ep = g_files[fd].pipe_idx; if (ep >= 0 && ep < EFI_NEP) g_epolls[ep].used = 0;
         } else if (g_files[fd].kind == FK_SOCKET) {
             if (g_syscall_ctx && g_syscall_ctx->tcp_sclose) g_syscall_ctx->tcp_sclose(g_files[fd].pipe_idx);
+        } else if (g_files[fd].kind == FK_UDP) {
+            if (g_syscall_ctx && g_syscall_ctx->udp_close) g_syscall_ctx->udp_close(g_files[fd].pipe_idx);
         } else if (g_files[fd].kind == FK_EVENTFD) {
             /* no backing buffer */
         } else if (g_files[fd].mmaped) {
@@ -294,4 +299,6 @@ void amni_efi_syscalls_init(amni_efi_syscall_ctx_t* ctx, amni_kernel_api_t* api)
     api->sys_fcntl = efi_sys_fcntl;
     api->sys_timerfd_create = efi_sys_timerfd_create;
     api->sys_timerfd_settime = efi_sys_timerfd_settime;
+    api->sys_sendto = efi_sys_sendto;
+    api->sys_recvfrom = efi_sys_recvfrom;
 }

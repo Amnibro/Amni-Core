@@ -14,9 +14,14 @@ echo "[3/3] Assembling build/efi_boot/ ..."
 rm -rf build/efi_boot
 mkdir -p build/efi_boot/EFI/BOOT build/efi_boot/EFI/amni/programs
 cp -f build/BOOTX64.EFI build/efi_boot/EFI/BOOT/BOOTX64.EFI
-for f in hello.elf linuxhello linuxhello2 linuxauxv linuxwritev linuxnet linuxsock linuxjit linuxpoll linuxgap linuxget hellomusl muslcat muslwrite musltool muslthread muslthreads musldir muslstat musleventfd muslepoll qjs hello.js jstest.js jsasync.js jsfile.js mathmod.js jsmain.js jstool.js util.js store.js app.js jscli.js jsfetch.js jshttps.js jspost.js fetch.js jsname.js jsfetchapi.js jsapi.js jsgh.js jsisrg.js jstel.js jstrust.js jsclaude.js jsuntrust.js jsheartbeat.js jsstream.js jsclaudecli.js hello.txt hellowin.exe wincalc.exe winfile.exe winio2.exe winmsvc.exe winenv.exe wincon2.exe winhello_gui.exe winmsg_gui.exe winpaint_gui.exe win32hi.exe win32gui.exe hellomac; do
+for f in hello.elf linuxhello linuxhello2 linuxauxv linuxwritev linuxnet linuxsock linuxjit linuxpoll linuxgap linuxudp linuxget hellomusl muslcat muslwrite musltool muslthread muslthreads musldir muslstat musleventfd muslepoll qjs hello.js jstest.js jsasync.js jsfile.js mathmod.js jsmain.js jstool.js util.js store.js app.js jscli.js jsfetch.js jshttps.js jspost.js fetch.js jsname.js jsfetchapi.js jsapi.js jsgh.js jsisrg.js jstel.js jstrust.js jsclaude.js jsuntrust.js jsheartbeat.js jsstream.js jsclaudecli.js hello.txt hellowin.exe wincalc.exe winfile.exe winio2.exe winmsvc.exe winenv.exe wincon2.exe winhello_gui.exe winmsg_gui.exe winpaint_gui.exe win32hi.exe win32gui.exe hellomac; do
   [ -f "build/$f" ] && cp -f "build/$f" "build/efi_boot/EFI/amni/programs/$f" && echo "  staged $f"
 done
+# stage /etc/resolv.conf + /etc/hosts for guest getaddrinfo (guest path /etc/X maps to \EFI\amni\programs\etc\X)
+mkdir -p build/efi_boot/EFI/amni/programs/etc
+printf 'nameserver 10.0.2.3\n' > build/efi_boot/EFI/amni/programs/etc/resolv.conf
+printf '127.0.0.1 localhost\n10.0.2.15 amni-core\n' > build/efi_boot/EFI/amni/programs/etc/hosts
+echo "  staged etc/resolv.conf + etc/hosts (guest /etc for getaddrinfo)"
 # default first-boot demo: run one program of each family (edit/delete on the USB to taste)
 printf '# Amni-Core startup script: run/wine/mac <file> from \\EFI\\amni\\programs\\\nrun hello.elf\nwine hellowin.exe\nmac hellomac\n' > build/efi_boot/EFI/amni/autorun.txt
 echo "  staged autorun.txt (first-boot demo)"

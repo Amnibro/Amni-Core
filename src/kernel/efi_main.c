@@ -697,6 +697,35 @@ if(gSocks[sid].rxlen<=gSocks[sid].rxoff&&!gSocks[sid].finned){stall_ms(2);net_so
 int m=4;if(gSocks[sid].rxlen>gSocks[sid].rxoff||gSocks[sid].finned)m|=1;
 return m;}
 void amni_net_sock_close(int sid){if(sid<0||sid>=NSOCK||!gSocks[sid].used)return;net_send_tcp(gSocks[sid].ip,gSocks[sid].mac,gSocks[sid].sport,gSocks[sid].dport,gSocks[sid].seq,gSocks[sid].ack,0x11,0,0);gSocks[sid].used=0;}
+#define NUDP 4
+static struct{int used,nonblock,havemac;uint16_t sport;uint8_t mac[6];}gUdps[NUDP];
+int amni_net_udp_new(void){for(int i=0;i<NUDP;i++)if(!gUdps[i].used){memset(&gUdps[i],0,sizeof gUdps[i]);gUdps[i].used=1;gUdps[i].sport=(uint16_t)(49200u+((g_conn_seq++)&0x3FFu));return i;}return -24;}
+static int amni_net_udp_mac(int sid){if(gUdps[sid].havemac)return 1;uint8_t mac[6];int got=0;for(int i=0;i<80&&!got;i++){if(net_check_arp_reply(gGwIp,mac)){got=1;break;}net_send_arp(gGwIp);stall_ms(20);if(net_check_arp_reply(gGwIp,mac))got=1;}if(got){memcpy(gUdps[sid].mac,mac,6);gUdps[sid].havemac=1;}return got;}
+int amni_net_udp_sendto(int sid,uint32_t ip,uint16_t port,const uint8_t*buf,uint32_t len){
+if(sid<0||sid>=NUDP||!gUdps[sid].used)return -9;
+if(!gNetUp)return -101;
+if(!amni_net_udp_mac(sid))return -101;
+uint8_t dip[4]={(uint8_t)(ip>>24),(uint8_t)(ip>>16),(uint8_t)(ip>>8),(uint8_t)ip};
+net_send_udp(dip,gUdps[sid].mac,gUdps[sid].sport,port,buf,(uint16_t)len);
+return(int)len;}
+int amni_net_udp_recvfrom(int sid,uint8_t*buf,uint32_t cap,uint32_t*oip,uint16_t*oport){
+if(sid<0||sid>=NUDP||!gUdps[sid].used)return -9;
+static uint8_t rb[1536];uint32_t rlen;int iters=gUdps[sid].nonblock?3:200;
+for(int it=0;it<iters;it++){int any=0;
+while(net_recv(rb,sizeof(rb),&rlen)){any=1;
+if(rlen<42||rb[12]!=0x08||rb[13]!=0x00)continue;
+uint8_t*ip=rb+14;if(ip[9]!=17)continue;
+int ihl=(ip[0]&0x0F)*4;uint8_t*udp=ip+ihl;
+uint16_t sp=(uint16_t)((udp[0]<<8)|udp[1]),dp=(uint16_t)((udp[2]<<8)|udp[3]);
+if(dp!=gUdps[sid].sport)continue;
+uint16_t ulen=(uint16_t)((udp[4]<<8)|udp[5]);int plen=(int)ulen-8;if(plen<0)plen=0;
+uint32_t n=(uint32_t)plen;if(n>cap)n=cap;for(uint32_t k=0;k<n;k++)buf[k]=udp[8+k];
+if(oip)*oip=((uint32_t)ip[12]<<24)|((uint32_t)ip[13]<<16)|((uint32_t)ip[14]<<8)|ip[15];
+if(oport)*oport=sp;
+return(int)n;}
+if(!any)stall_ms(gUdps[sid].nonblock?0:10);}
+return gUdps[sid].nonblock?-11:0;}
+void amni_net_udp_close(int sid){if(sid>=0&&sid<NUDP&&gUdps[sid].used)gUdps[sid].used=0;}
 int amni_net_dns_resolve(const char*host,uint8_t out_ip[4]){
 if(!gNetUp)return -1;
 uint8_t mac[6];int got=0;
@@ -2956,7 +2985,7 @@ if(!amni_elf_load(ld,(uint32_t)lsz,efi_alloc,&limg)){term_puts(t,"ELF load faile
 else{
 term_puts(t,"Loaded REAL Linux ELF, entry=");term_hex(t,limg.entry_addr);term_putc(t,'\n');
 gSyscallCtx.bs=gBS;gSyscallCtx.files=&gFiles;gSyscallCtx.term=(void*)t;gSyscallCtx.term_putc=term_putc_wrap;gSyscallCtx.ser_putc=ser_putc;
-gSyscallCtx.heap_base=0;gSyscallCtx.heap_end=0;gSyscallCtx.heap_size=0;gSyscallCtx.tcp_fetch=amni_net_tcp_fetch;gSyscallCtx.https_req=amni_net_https_req;gSyscallCtx.dns_resolve=amni_net_dns_resolve;gSyscallCtx.tcp_socket=amni_net_sock_new;gSyscallCtx.tcp_connect=amni_net_sock_connect;gSyscallCtx.tcp_send=amni_net_sock_send;gSyscallCtx.tcp_recv=amni_net_sock_recv;gSyscallCtx.tcp_poll=amni_net_sock_poll;gSyscallCtx.tcp_setnb=amni_net_sock_setnb;gSyscallCtx.tcp_sclose=amni_net_sock_close;
+gSyscallCtx.heap_base=0;gSyscallCtx.heap_end=0;gSyscallCtx.heap_size=0;gSyscallCtx.tcp_fetch=amni_net_tcp_fetch;gSyscallCtx.https_req=amni_net_https_req;gSyscallCtx.dns_resolve=amni_net_dns_resolve;gSyscallCtx.tcp_socket=amni_net_sock_new;gSyscallCtx.tcp_connect=amni_net_sock_connect;gSyscallCtx.tcp_send=amni_net_sock_send;gSyscallCtx.tcp_recv=amni_net_sock_recv;gSyscallCtx.tcp_poll=amni_net_sock_poll;gSyscallCtx.tcp_setnb=amni_net_sock_setnb;gSyscallCtx.tcp_sclose=amni_net_sock_close;gSyscallCtx.udp_socket=amni_net_udp_new;gSyscallCtx.udp_sendto=amni_net_udp_sendto;gSyscallCtx.udp_recvfrom=amni_net_udp_recvfrom;gSyscallCtx.udp_close=amni_net_udp_close;
 amni_efi_syscalls_init(&gSyscallCtx,&gKernelApi);
 amni_linux_set_api(&gKernelApi);
 term_puts(t,"Running via Linux syscall ABI (SYSCALL/LSTAR)...\n");

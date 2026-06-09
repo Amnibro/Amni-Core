@@ -60,8 +60,8 @@ int64_t amni_linux_dispatch(uint64_t nr, uint64_t a0, uint64_t a1, uint64_t a2, 
         case 41: return (g_lx_api&&g_lx_api->sys_socket)?g_lx_api->sys_socket((int)a0,(int)a1,(int)a2):-97;
         case 54: case 55: return 0;
         case 42: { if(a1&&g_lx_api&&g_lx_api->sys_connect){ uint16_t fam,port; uint32_t ip; amni_linux_parse_sockaddr((const uint8_t*)(uintptr_t)a1,&fam,&port,&ip); if(fam!=2)return -97; return g_lx_api->sys_connect((int)a0,ip,port); } return -101; }
-        case 44: return (g_lx_api&&g_lx_api->sys_send)?g_lx_api->sys_send((int)a0,(const void*)(uintptr_t)a1,a2):-38;
-        case 45: return (g_lx_api&&g_lx_api->sys_recv)?g_lx_api->sys_recv((int)a0,(void*)(uintptr_t)a1,a2):-38;
+        case 44: return (g_lx_api&&g_lx_api->sys_sendto)?g_lx_api->sys_sendto((int)a0,(const void*)(uintptr_t)a1,a2,(const void*)(uintptr_t)a4):-38;
+        case 45: return (g_lx_api&&g_lx_api->sys_recvfrom)?g_lx_api->sys_recvfrom((int)a0,(void*)(uintptr_t)a1,a2,(void*)(uintptr_t)a4):-38;
         case 283: return (g_lx_api&&g_lx_api->sys_timerfd_create)?g_lx_api->sys_timerfd_create((int)a0,(int)a1):-38;
         case 286: return (g_lx_api&&g_lx_api->sys_timerfd_settime)?g_lx_api->sys_timerfd_settime((int)a0,(int)a1,(const void*)(uintptr_t)a2,(void*)(uintptr_t)a3):-38;
         case 289: return ((int64_t)a0>=0)?(int64_t)a0:((g_lx_api&&g_lx_api->sys_eventfd)?g_lx_api->sys_eventfd(0):-38);

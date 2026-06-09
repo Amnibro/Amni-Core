@@ -1,0 +1,21 @@
+# Checklist — v3.23.0 UDP datagram sockets + real DNS + guest subdir paths
+
+- [x] Guardian council (5/5) + backups *.v3.23.0.bak (exec.h, efi_syscalls.h, efi_main.c, efi_syscalls.c, linuxabi.c, build.sh, build_all.sh)
+- [x] efi_main.c: gUdps[4] UDP slot table; amni_net_udp_new/sendto(ip,port)/recvfrom(out ip,port)/close over net_send_udp + net_recv UDP demux by our sport; ARP gateway MAC
+- [x] efi_main.c: wire ctx udp_socket/udp_sendto/udp_recvfrom/udp_close
+- [x] efi_syscalls.h: ctx += udp_socket/udp_sendto/udp_recvfrom/udp_close
+- [x] exec.h: amni_kernel_api_t += sys_sendto, sys_recvfrom
+- [x] efi_syscalls.c: FK_UDP; socket() type&0xff==2 -> FK_UDP+udp_socket, else FK_SOCKET+tcp_socket; efi_sys_sendto/recvfrom branch by kind (TCP ignores addr=connected, UDP parses sockaddr_in); close FK_UDP -> udp_close; api hooks
+- [x] efi_syscalls.c: efi_path_wide convert '/' -> '\\' in suffix (guest subdir/absolute paths resolve)
+- [x] linuxabi.c: case 44 sendto -> sys_sendto(fd,buf,len,a4); case 45 recvfrom -> sys_recvfrom(fd,buf,len,a4)
+- [x] programs/linuxudp.c (raw-syscall): socket SOCK_DGRAM -> sendto DNS query for api.anthropic.com to 10.0.2.3:53 -> recvfrom -> print bytes + parsed A record; ALSO open("/etc/resolv.conf")+read -> print (proves path fix + staging)
+- [x] programs/build.sh + scripts/build_all.sh staging for linuxudp + etc/resolv.conf + etc/hosts
+- [x] scripts/qudp.ps1 (net VM + dhcp + linux linuxudp, serial)
+- [x] build_all (clean, kernel size noted; linuxudp + etc/* staged)
+- [x] run_tests (>=5399 + host tests PASS, incl test_linuxabi)
+- [x] boot_smoke PASS (autorun 4/4, 0 panics)
+- [x] Verify live (qudp.ps1): sendto reached DNS? recvfrom real answer? A record parsed? resolv.conf read? — report HONESTLY; note remaining getaddrinfo glue
+- [x] docs/node_plan.md rung 4 + getaddrinfo note
+- [x] changelog + arch-map + memory + version bump 3.23.0
+- [x] refresh USB D: (build_all THEN copy)
+- [x] commit + push origin/master

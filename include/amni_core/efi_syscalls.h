@@ -32,6 +32,10 @@ typedef struct {
     int (*tcp_poll)(int sid, int want);
     void (*tcp_setnb)(int sid, int nonblock);
     void (*tcp_sclose)(int sid);
+    int (*udp_socket)(void);
+    int (*udp_sendto)(int sid, uint32_t ip, uint16_t port, const uint8_t* buf, uint32_t len);
+    int (*udp_recvfrom)(int sid, uint8_t* buf, uint32_t cap, uint32_t* out_ip, uint16_t* out_port);
+    void (*udp_close)(int sid);
 } amni_efi_syscall_ctx_t;
 
 /* Initialize syscall context and populate kernel API table */

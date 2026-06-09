@@ -1,0 +1,23 @@
+# Checklist — v3.03.0 Reach the REAL Claude endpoint + AWS broadening + claudeReq
+
+- [x] Scan architecture-map + ROADMAP
+- [x] Inspect api.anthropic.com chain (openssl) -> Google WE1 -> GTS Root R4 (top signed by GlobalSign, ALREADY embedded -> no new root needed for Claude)
+- [x] Extract Amazon Root CA 1 (837B) + Starfield Services Root G2 (1011B) from CA bundle
+- [x] trust_roots.h -> 11 roots (added amazon_ca1 + starfield_g2)
+- [x] fetch.js: claudeReq(model,messages,key,maxTokens) helper (x-api-key + anthropic-version + requireTrust)
+- [x] programs/jsclaude.js (POST api.anthropic.com/v1/messages over amnisv://)
+- [x] jstrust.js: negative -> untrusted-root.badssl.com; add [4] s3 AWS-broadening proof
+- [x] scripts/qclaude_js.ps1 runner
+- [x] jsclaude.js added to build_all.sh curated list
+- [x] Guardian council (5/5 approve)
+- [x] Backups *.v3.03.0.bak
+- [x] build_all (clean, 644096 bytes -- +2048 = 2 embedded roots)
+- [x] run_tests (5399/0 + all host tests PASS)
+- [x] boot_smoke PASS (autorun 4/4, 0 panics)
+- [x] Verify live: jsclaude.js -> api.anthropic.com issuer=WE1 chain=3 -> TRUSTED + status 401 authentication_error "invalid x-api-key" + real request_id req_011CbsWxfqCTZ1Nuu7vTF2DX, parsed JSON, over amnisv:// fail-closed (CONCLUSIVE)
+- [x] Verify live: jstrust.js [4] s3.amazonaws.com + requireTrust -> TRUSTED 307 (was REJECTED in v3.02 -> broadening CONCLUSIVE); [1] postman-echo TRUSTED 200; [5] apiPost Bearer echoed 200
+- [~] jstrust.js [2]/[3] badssl negative INCONCLUSIVE this run (host didn't complete handshake, no cert line); fail-closed stays proven from v3.02 s3 same-host control + unchanged logic + this run's s3 REJECTED->TRUSTED flip (gate is root-driven). Scope: a LOCAL openssl s_server w/ an untrusted cert = deterministic same-run negative (docs follow-up)
+- [x] changelog + arch-map + memory
+- [x] version bump -> 3.03.0
+- [x] refresh USB D:
+- [x] commit + push origin/master

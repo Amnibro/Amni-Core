@@ -40,3 +40,9 @@ export function apiPost(url, token, obj) {
     var r = fetch(url, { method: "POST", body: obj, headers: headers, requireTrust: true });
     return r ? { status: r.status, headers: r.headers, body: r.body, json: function () { return JSON.parse(r.body); } } : null;
 }
+export function claudeReq(model, messages, key, maxTokens) {
+    var headers = { "x-api-key": key || "", "anthropic-version": "2023-06-01", "content-type": "application/json" };
+    var body = { model: model || "claude-opus-4-8", max_tokens: maxTokens || 64, messages: messages };
+    var r = fetch("https://api.anthropic.com/v1/messages", { method: "POST", body: body, headers: headers, requireTrust: true, retries: 1 });
+    return r ? { status: r.status, headers: r.headers, body: r.body, json: function () { return JSON.parse(r.body); } } : null;
+}

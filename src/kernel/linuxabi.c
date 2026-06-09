@@ -28,7 +28,7 @@ int64_t amni_linux_dispatch(uint64_t nr, uint64_t a0, uint64_t a1, uint64_t a2, 
         case 0: return (g_lx_api&&g_lx_api->sys_read)?(int64_t)g_lx_api->sys_read((int)a0,(void*)(uintptr_t)a1,a2):0;
         case 60: case 231: g_lx_exited=1; g_lx_code=(int)a0; return 0;
         case 12: return (g_lx_api&&g_lx_api->sys_brk)?(int64_t)(uintptr_t)g_lx_api->sys_brk((void*)(uintptr_t)a0):0;
-        case 9: return (g_lx_api&&g_lx_api->sys_mmap)?(int64_t)(uintptr_t)g_lx_api->sys_mmap((void*)(uintptr_t)a0,a1,(int)a2,(int)a3):(int64_t)-12;
+        case 9: return (g_lx_api&&g_lx_api->sys_mmap_fd)?(int64_t)(uintptr_t)g_lx_api->sys_mmap_fd((void*)(uintptr_t)a0,a1,(int)a2,(int)a3,(int)a4,a5):((g_lx_api&&g_lx_api->sys_mmap)?(int64_t)(uintptr_t)g_lx_api->sys_mmap((void*)(uintptr_t)a0,a1,(int)a2,(int)a3):(int64_t)-12);
         case 11: return 0;
         case 158: if(a0==0x1002ull){ g_lx_fsbase=a1; g_lx_setfs=1; } return 0;
         case 218: return 1;

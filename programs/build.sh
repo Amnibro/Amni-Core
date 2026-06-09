@@ -117,6 +117,15 @@ $CLANG -target x86_64-unknown-linux-elf \
     linuxgap.c
 if [ $? -eq 0 ]; then echo "Built: $OUTDIR/linuxgap"; else echo "linuxgap build failed!"; fi
 
+echo "Building linuxmmap (ANY-binary PROBE: file-backed mmap(fd,offset) -- what ld.so needs)..."
+$CLANG -target x86_64-unknown-linux-elf \
+    -nostdlib -static-pie -fpie -ffreestanding \
+    -fno-stack-protector -fno-unwind-tables -fno-asynchronous-unwind-tables \
+    -fuse-ld=lld -e _start \
+    -mstackrealign -O2 -I. -o "$OUTDIR/linuxmmap" \
+    linuxmmap.c
+if [ $? -eq 0 ]; then echo "Built: $OUTDIR/linuxmmap"; else echo "linuxmmap build failed!"; fi
+
 echo "Building linuxudp (REAL Linux ELF -- SOCK_DGRAM UDP socket + real DNS)..."
 $CLANG -target x86_64-unknown-linux-elf \
     -nostdlib -static-pie -fpie -ffreestanding \

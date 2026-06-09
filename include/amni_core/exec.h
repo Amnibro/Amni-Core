@@ -29,6 +29,7 @@ typedef struct {
     uint64_t (*sys_read)(int fd, void* buf, uint64_t len);
     void     (*sys_exit)(int code);
     void*    (*sys_mmap)(void* addr, uint64_t len, int prot, int flags);
+    void*    (*sys_mmap_fd)(void* addr, uint64_t len, int prot, int flags, int fd, uint64_t offset);
     int      (*sys_munmap)(void* addr, uint64_t len);
     void*    (*sys_brk)(void* addr);
     int64_t  (*sys_open)(const char* path, int flags, int mode);

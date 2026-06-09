@@ -312,12 +312,14 @@ int32_t bx=c->icon_x[i],by=c->icon_y[i];
 if(c->icon_drag==i)continue; /* skip dragged icon, draw it last on top */
 if(c->mx>=bx-4&&c->mx<bx+GFX_ICON_SZ+4&&c->my>=by-4&&c->my<by+GFX_ICON_SZ+16)
 c->hover_icon=(int8_t)i;
-(c->hover_icon==i)?gfx_fill_round(c,bx-6,by-6,GFX_ICON_SZ+12,GFX_ICON_SZ+24,8,gfx_blend(gTH_winbody,gTH_accent,50),RC_ALL):(void)0;
+(c->hover_icon==i)?gfx_fill_round(c,bx-8,by-8,GFX_ICON_SZ+16,GFX_ICON_SZ+28,12,gfx_blend(gTH_winbody,gTH_accent,38),RC_ALL):(void)0;
+(c->hover_icon==i)?gfx_fill_round(c,bx-6,by-6,GFX_ICON_SZ+12,GFX_ICON_SZ+24,10,gfx_blend(gTH_winbody,gTH_accent,82),RC_ALL):(void)0;
 gfx_fill_round(c,bx,by,GFX_ICON_SZ,GFX_ICON_SZ,8,gfx_blend(gTH_winbody,gTH_accent,30),RC_ALL);
-gfx_rect_round(c,bx,by,GFX_ICON_SZ,GFX_ICON_SZ,8,gfx_blend(gTH_accent,COL_WHT,40),RC_ALL);
+gfx_rect_round(c,bx,by,GFX_ICON_SZ,GFX_ICON_SZ,8,gfx_blend(gTH_accent,COL_WHT,55),RC_ALL);
 gfx_draw_icon(c,bx+GFX_ICON_SZ/2,by+GFX_ICON_SZ/2,i,COL_LGRN);
 int32_t tw=gfx_str_ui_w(names[i]);
-gfx_str_ui(c,bx+GFX_ICON_SZ/2-tw/2,by+GFX_ICON_SZ+4,names[i],COL(205,216,240));
+gfx_str_ui(c,bx+GFX_ICON_SZ/2-tw/2+1,by+GFX_ICON_SZ+5,names[i],COL(6,8,12));
+gfx_str_ui(c,bx+GFX_ICON_SZ/2-tw/2,by+GFX_ICON_SZ+4,names[i],(c->hover_icon==i)?COL_WHT:COL(235,239,248));
 }
 /* Draw dragged icon on top with slight transparency effect */
 if(c->icon_drag>=0&&c->icon_drag<GFX_APP_COUNT){

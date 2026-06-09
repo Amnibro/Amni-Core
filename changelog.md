@@ -1,5 +1,13 @@
 # Changelog
 
+## Version 3.11.0 - Pillar 3 (UI/UX): desktop icon polish (label legibility + hover glow) (2026-06-09)
+- **Premium polish #4 (desktop icons, `gfx_desktop`): icon labels now have a drop-shadow + brighter text for legibility over the bright wallpaper, a 2-layer elevated orange hover glow, and a crisper tile border. No icon moved — the click hit-test (which reads `c->icon_x/icon_y[]`) is unchanged.**
+- **Label legibility:** each label draws a dark shadow at +1,+1 (`COL(6,8,12)`) then the label brighter on top (`COL(235,239,248)`, full white on hover) — pops over the orange-glow wallpaper where the old light-blue-grey was washed out.
+- **Elevated hover glow:** the single hover highlight became two concentric rounded fills (soft outer `blend 38` + bright inner `blend 82`) behind the hovered icon. Tile border brightened (accent→white `55`).
+- **Verified LIVE** (`scripts/qshot.ps1` → `build/ui_v311_after.png`): icon labels render sharper/more legible, tiles crisper; boot_smoke green. Honest: a refined/subtle polish (the dramatic wins were v3.08 orange / v3.09 header).
+- **UI-pillar assessment:** after four UI iterations (v3.08–v3.11) the headline visual wins are banked — orange theme, premium wallpaper, glass taskbar, branded Start menu, elevated window chrome, polished icons. Further pure-cosmetic tweaks are incremental. **Proposed next direction (defaulting to it): a GUI "Claude chat" app window** — a real desktop app (prompt field + scrolling response area) that calls the proven `claudeReq` over fail-closed TLS, key-ready — combining the UI pillar with the coding/north-star pillar. (the maintainer can instead pick the Node-runtime arc, or drop a key for the live 200.)
+- Verification: LIVE in-VM screenshot + hermetic suite **5,399 passed, 0 failed** + all host KATs PASS; EFI image builds (647680 bytes); boot smoke PASS (autorun 4/4); USB D: refreshed. Touched: `src/kernel/gfx.c` (gfx_desktop only). Repo: committed + pushed to PRIVATE github.com/Amnibro/Amni-Core. Backups: `backups/gfx.c.v3.11.0.bak`.
+
 ## Version 3.10.0 - Pillar 3 (UI/UX): elevated window focus + chrome polish (2026-06-09)
 - **🎉 Premium polish #3 (window chrome, all in `gfx_win_draw`): a subtle gradient sheen on title bars, an elevated double focus ring (brighter orange inner + soft outer glow), and hover glow on the min/max/close titlebar buttons.**
 - **Title gradient sheen:** the flat title fill now gets a `gfx_grad_v` overlay (top `gfx_blend(tc,COL_WHT,24)` → `tc`) between the rounded corners, under the orange accent strip — a soft lit gradient instead of a flat slab.

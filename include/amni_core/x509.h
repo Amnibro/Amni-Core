@@ -30,4 +30,5 @@ typedef struct{
 }amni_x509_ctx_t;
 void amni_x509_ctx_init(amni_x509_ctx_t* ctx);
 int amni_x509_parse(amni_x509_ctx_t* ctx, const uint8_t* der, uint32_t len, amni_x509_cert_t* out);
+int amni_x509_host_matches(const amni_x509_cert_t* cert, const char* host);
 #endif

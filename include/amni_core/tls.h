@@ -10,6 +10,7 @@
 #define AMNI_TLS_HS_CLIENT_HELLO 1u
 #define AMNI_TLS_HS_SERVER_HELLO 2u
 #define AMNI_TLS_HS_ENCRYPTED_EXT 8u
+#define AMNI_TLS_HS_CERTIFICATE 11u
 #define AMNI_TLS_HS_FINISHED 20u
 #define AMNI_TLS_CS_AES_128_GCM_SHA256 0x1301u
 #define AMNI_TLS_CS_AES_256_GCM_SHA384 0x1302u
@@ -49,6 +50,8 @@ typedef struct{
     uint8_t key_in[32];
     uint8_t iv_in[12];
     amni_sha256_ctx_t transcript;
+    uint8_t server_cert[4096];
+    uint32_t server_cert_len;
 }amni_tls_ctx_t;
 void amni_tls_init(amni_tls_ctx_t* ctx);
 int amni_tls_set_client_random(amni_tls_ctx_t* ctx, const uint8_t rnd[32]);

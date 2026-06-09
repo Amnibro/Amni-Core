@@ -7,6 +7,7 @@
 #include"amni_core/qcrypto.h"
 #include"amni_core/crypto.h"
 #include"amni_core/tls.h"
+#include"amni_core/x509.h"
 #include"amni_core/ksubstrate.h"
 #include"amni_core/linuxabi.h"
 #include"amni_core/efi_file.h"
@@ -619,12 +620,14 @@ static void nl(void){p((efi_char16_t*)L"\r\n");}
 static void set_color(uint64_t attr){gOut->set_attribute(gOut,attr);}
 static void p_col(uint64_t attr,efi_char16_t* s){set_color(attr);p(s);}
 static void stall_ms(uint64_t ms){gBS->stall(ms*1000);}
+static uint16_t g_conn_seq=0;
+static uint16_t next_sport(void){return (uint16_t)(49152u+((g_conn_seq++)&0x3FFFu));}
 int amni_net_tcp_fetch(const uint8_t ip[4],uint16_t port,const uint8_t*req,uint32_t reqlen,uint8_t*out,uint32_t outcap){
 if(!gNetUp)return -1;
 uint8_t mac[6];int got=0;
 for(int i=0;i<80&&!got;i++){if(net_check_arp_reply(gGwIp,mac)){got=1;break;}net_send_arp(gGwIp);stall_ms(20);if(net_check_arp_reply(gGwIp,mac))got=1;}
 if(!got)return -2;
-uint16_t sport=49234;uint32_t seq=0x51A0+gIpId*7u;uint32_t ack=0;
+uint16_t sport=next_sport();uint32_t seq=0x51A0+gIpId*7u;uint32_t ack=0;
 net_send_tcp(ip,mac,sport,port,seq,0,0x02,0,0);
 uint8_t fl;uint32_t sq,ak;const uint8_t*pl;int pll;static uint8_t rbuf[1600];int est=0;
 for(int i=0;i<400&&!est;i++){if(net_check_tcp(ip,port,sport,&fl,&sq,&ak,&pl,&pll,rbuf,sizeof(rbuf))){if((fl&0x12)==0x12){ack=sq+1;seq=seq+1;net_send_tcp(ip,mac,sport,port,seq,ack,0x10,0,0);est=1;}}else stall_ms(10);}
@@ -1670,7 +1673,12 @@ amni_tls_set_x25519_priv(&gHttpsTls,seed);
 amni_tls_set_client_random(&gHttpsTls,seed+32);
 if(!out)term_puts(&gTerm,"[https] TLS 1.3 handshake (ChaCha20-Poly1305)...\n");
 if(amni_tls_client_handshake(&gHttpsTls,gFetchHost,0,https_send,https_recv)!=1){if(!out)term_puts(&gTerm,"[https] handshake FAILED (how far: see above)\n");return -1;}
-if(!out)term_puts(&gTerm,"[https] handshake OK -- encrypted (cert NOT verified)\n");
+if(!out)term_puts(&gTerm,"[https] handshake OK -- encrypted\n");
+if(gHttpsTls.server_cert_len>0){static amni_x509_ctx_t gXc;static amni_x509_cert_t gCert;amni_x509_ctx_init(&gXc);
+if(amni_x509_parse(&gXc,gHttpsTls.server_cert,gHttpsTls.server_cert_len,&gCert)){int hm=amni_x509_host_matches(&gCert,gFetchHost);
+ser_puts("[tls] cert CN=");ser_puts(gCert.subject_cn[0]?gCert.subject_cn:"(none)");ser_puts(" issuer=");ser_puts(gCert.issuer_cn[0]?gCert.issuer_cn:"(none)");ser_puts(" SANs=");ser_dec(gCert.san_count);ser_puts(hm?" host-match=YES":" host-match=NO");ser_puts(" (leaf parsed; chain-trust pending)\r\n");
+if(!out){term_puts(&gTerm,"[tls] cert CN=");term_puts(&gTerm,gCert.subject_cn[0]?gCert.subject_cn:"(none)");term_puts(&gTerm,hm?" host-match=YES (leaf parsed; chain not yet trusted)\n":" host-match=NO (leaf parsed; chain not yet trusted)\n");}}
+else{ser_puts("[tls] cert parse FAILED\r\n");if(!out)term_puts(&gTerm,"[tls] cert parse failed\n");}}
 char req[640];int rl=0;const char*m=method&&*method?method:"GET";while(*m)req[rl++]=*m++;req[rl++]=' ';
 for(int i=0;gFetchPath[i]&&rl<300;i++)req[rl++]=gFetchPath[i];
 const char*h1=" HTTP/1.0\r\nHost: ";while(*h1)req[rl++]=*h1++;
@@ -1703,7 +1711,7 @@ if(!gNetUp)return -1;
 uint8_t mac[6];int got=0;
 for(int i=0;i<80&&!got;i++){if(net_check_arp_reply(gGwIp,mac)){got=1;break;}net_send_arp(gGwIp);stall_ms(20);if(net_check_arp_reply(gGwIp,mac))got=1;}
 if(!got)return -2;
-memcpy(gFetchIp,ip,4);memcpy(gFetchMac,mac,6);gFetchSp=49234;gFetchDport=port;
+memcpy(gFetchIp,ip,4);memcpy(gFetchMac,mac,6);gFetchSp=next_sport();gFetchDport=port;
 int hi=0;while(host[hi]&&hi<79){gFetchHost[hi]=host[hi];hi++;}gFetchHost[hi]=0;
 int pp=0;while(path[pp]&&pp<159){gFetchPath[pp]=path[pp];pp++;}gFetchPath[pp]=0;
 uint32_t seq=0x71C0+gIpId*7u;

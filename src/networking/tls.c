@@ -284,7 +284,14 @@ int amni_tls_client_handshake(amni_tls_ctx_t* ctx, const char* sni, void* io, am
             if(memcmp(exp,g_tls_hs+4,32)!=0)return 0;
             amni_tls_transcript_update(ctx,g_tls_hs,full);
             got_fin=1;
-        }else amni_tls_transcript_update(ctx,g_tls_hs,full);
+        }else{
+            if(g_tls_hs[0]==AMNI_TLS_HS_CERTIFICATE){
+                uint32_t o=4u; uint32_t cctx=g_tls_hs[o]; o+=1u+cctx; o+=3u;
+                if(o+3u<=full){ uint32_t cl=((uint32_t)g_tls_hs[o]<<16)|((uint32_t)g_tls_hs[o+1]<<8)|g_tls_hs[o+2]; o+=3u;
+                    if(cl>0u&&cl<=sizeof(ctx->server_cert)&&o+cl<=full){ memcpy(ctx->server_cert,g_tls_hs+o,cl); ctx->server_cert_len=cl; } }
+            }
+            amni_tls_transcript_update(ctx,g_tls_hs,full);
+        }
         uint32_t rem=hslen-full;
         for(uint32_t i=0;i<rem;i++)g_tls_hs[i]=g_tls_hs[full+i];
         hslen=rem;

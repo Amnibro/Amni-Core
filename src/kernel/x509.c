@@ -59,6 +59,43 @@ static int find_cn_in_name(const uint8_t* p, uint32_t len, char* out, uint32_t c
     }
     return 0;
 }
+static void find_sans(const uint8_t* p, uint32_t len, amni_x509_cert_t* out){
+    static const uint8_t oid_san[5]={0x06,0x03,0x55,0x1D,0x11};
+    uint32_t i=0;
+    while(i+5u<len){
+        if(memcmp(p+i,oid_san,5)==0){
+            uint32_t j=i+5u;
+            if(j<len&&p[j]==0x01u){uint32_t bl=0u,bc=0u;if(read_len(p+j+1,len-j-1,&bl,&bc))j+=1u+bc+bl;}
+            if(j<len&&p[j]==0x04u){
+                uint32_t ol=0u,oc=0u;if(!read_len(p+j+1,len-j-1,&ol,&oc))return;j+=1u+oc;
+                if(j<len&&p[j]==0x30u){
+                    uint32_t gl=0u,gc=0u;if(!read_len(p+j+1,len-j-1,&gl,&gc))return;uint32_t g=j+1u+gc;uint32_t gend=g+gl;if(gend>len)gend=len;
+                    while(g+1u<gend&&out->san_count<AMNI_X509_SAN_MAX){
+                        uint8_t t=p[g];uint32_t nl=0u,nc=0u;if(!read_len(p+g+1,gend-g-1,&nl,&nc))break;
+                        if(t==0x82u)copy_str(out->sans[out->san_count++],AMNI_X509_CN_MAX,p+g+1u+nc,nl);
+                        g+=1u+nc+nl;
+                    }
+                }
+            }
+            return;
+        }
+        i++;
+    }
+}
+static int ci_streq(const char* a, const char* b){
+    uint32_t i=0;
+    for(;a[i]&&b[i];i++){char ca=a[i],cb=b[i];if(ca>='A'&&ca<='Z')ca=(char)(ca+32);if(cb>='A'&&cb<='Z')cb=(char)(cb+32);if(ca!=cb)return 0;}
+    return a[i]==b[i];
+}
+static int name_match(const char* pat, const char* host){
+    if(pat[0]=='*'&&pat[1]=='.'){const char* hd=host;while(*hd&&*hd!='.')hd++;return *hd=='.'?ci_streq(pat+1,hd):0;}
+    return ci_streq(pat,host);
+}
+int amni_x509_host_matches(const amni_x509_cert_t* cert, const char* host){
+    if(!cert||!host||!host[0])return 0;
+    for(uint32_t i=0;i<cert->san_count;i++)if(name_match(cert->sans[i],host))return 1;
+    return cert->subject_cn[0]?name_match(cert->subject_cn,host):0;
+}
 void amni_x509_ctx_init(amni_x509_ctx_t* ctx){if(ctx)memset(ctx,0,sizeof(*ctx));}
 int amni_x509_parse(amni_x509_ctx_t* ctx, const uint8_t* der, uint32_t len, amni_x509_cert_t* out){
     if(!ctx||!der||!out)return 0;
@@ -120,6 +157,7 @@ int amni_x509_parse(amni_x509_ctx_t* ctx, const uint8_t* der, uint32_t len, amni
             find_cn_in_name(tbs+off+1+sub_hdr,sub_len,out->subject_cn,AMNI_X509_CN_MAX);
         }
     }
+    find_sans(tbs,tbs_len,out);
     out->valid=1u;
     ctx->parsed++;
     return 1;

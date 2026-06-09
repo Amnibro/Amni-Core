@@ -29,6 +29,7 @@ $CLANG $CF tests/test_amniscript.c src/kernel/amniscript.c -o build/test_amniscr
 $CLANG $CF tests/test_seg32.c src/kernel/seg32.c -o build/test_seg32.exe 2>/dev/null
 $CLANG $CF tests/test_ksubstrate.c src/kernel/ksubstrate.c -o build/test_ksubstrate.exe 2>/dev/null
 $CLANG $CF tests/test_linuxabi.c src/kernel/linuxabi.c src/kernel/exec.c -o build/test_linuxabi.exe 2>/dev/null
+$CLANG $CF tests/test_x509.c src/kernel/x509.c -o build/test_x509.exe 2>/dev/null
 echo "[focused] running ..."
 run build/test_elf_run.exe   build/hello.elf
 run build/test_macho_run.exe build/hellomac
@@ -51,6 +52,7 @@ run build/test_amniscript.exe
 run build/test_seg32.exe
 run build/test_ksubstrate.exe
 run build/test_linuxabi.exe
+run build/test_x509.exe
 
 echo "[suite] building full kernel unit suite ..."
 CORE=$(sed -n '/^CORE_SRCS = /,/^TEST_SRCS/p' Makefile | grep -oE '\$\([A-Z_]+_DIR\)/[a-z0-9_]+\.c' | grep -v TESTS_DIR \

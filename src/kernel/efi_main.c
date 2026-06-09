@@ -1745,6 +1745,23 @@ gHttpsRxHead=gHttpsRxTail=0;
 uint32_t ol=0;int hr=https_run_to(method,body,bodylen,xhdr,require_trust,out,outcap,&ol);
 return hr<0?-5:(int)ol;
 }
+static int claude_json_escape(const char*s,char*o,int cap){int n=0;for(int i=0;s[i]&&n<cap-3;i++){char ch=s[i];if(ch=='"'||ch=='\\'){o[n++]='\\';o[n++]=ch;}else if(ch=='\n'){o[n++]='\\';o[n++]='n';}else if(ch=='\t'){o[n++]='\\';o[n++]='t';}else if((unsigned char)ch>=32)o[n++]=ch;}o[n]=0;return n;}
+static int claude_build_body(const char*prompt,char*out,int cap){static char esc[1024];claude_json_escape(prompt,esc,sizeof(esc));const char*a="{\"model\":\"claude-opus-4-8\",\"max_tokens\":256,\"messages\":[{\"role\":\"user\",\"content\":\"";const char*b="\"}]}";int n=0;for(int i=0;a[i]&&n<cap-1;i++)out[n++]=a[i];for(int i=0;esc[i]&&n<cap-1;i++)out[n++]=esc[i];for(int i=0;b[i]&&n<cap-1;i++)out[n++]=b[i];out[n]=0;return n;}
+static int claude_find(const char*resp,const char*key,char*out,int cap){int kl=0;while(key[kl])kl++;for(int i=0;resp[i];i++){int j=0;while(j<kl&&resp[i+j]==key[j])j++;if(j==kl){const char*p=resp+i+kl;int n=0;while(*p&&*p!='"'&&n<cap-1){if(*p=='\\'&&p[1]){p++;char e=*p;out[n++]=(e=='n')?'\n':(e=='t')?'\t':e;p++;}else out[n++]=*p++;}out[n]=0;return 1;}}return 0;}
+static int claude_extract(const char*resp,char*out,int cap){if(claude_find(resp,"\"text\":\"",out,cap))return 200;if(claude_find(resp,"\"message\":\"",out,cap))return 401;int n=0;for(int i=0;resp[i]&&n<cap-1;i++)out[n++]=resp[i];out[n]=0;return 0;}
+static int claude_ask(const char*prompt,char*out,int cap){
+efi_char16_t kp[64];const efi_char16_t kpfx[]={'\\','E','F','I','\\','a','m','n','i','\\','p','r','o','g','r','a','m','s','\\','c','l','a','u','d','e','.','k','e','y',0};
+int ki=0;for(int i=0;kpfx[i];i++)kp[ki++]=kpfx[i];kp[ki]=0;
+static char key[256];key[0]=0;uint8_t*kd=0;uint64_t ks=0;
+if(amni_efi_file_read(&gFiles,kp,&kd,&ks)&&kd){int n=0;for(uint64_t i=0;i<ks&&n<255;i++){char ch=(char)kd[i];if(ch=='\r'||ch=='\n'||ch==' ')break;key[n++]=ch;}key[n]=0;}
+uint8_t ip[4];if(amni_net_dns_resolve("api.anthropic.com",ip)!=0){const char*m="DNS resolve failed for api.anthropic.com";int n=0;while(m[n]&&n<cap-1){out[n]=m[n];n++;}out[n]=0;return -1;}
+static char xhdr[384];int xn=0;const char*h1="x-api-key: ";for(int i=0;h1[i];i++)xhdr[xn++]=h1[i];for(int i=0;key[i]&&xn<320;i++)xhdr[xn++]=key[i];const char*h2="\r\nanthropic-version: 2023-06-01\r\ncontent-type: application/json";for(int i=0;h2[i];i++)xhdr[xn++]=h2[i];xhdr[xn]=0;
+static char body[1280];int bl=claude_build_body(prompt,body,sizeof(body));
+static uint8_t resp[16384];int got=amni_net_https_req(ip,443,"api.anthropic.com","/v1/messages","POST",(const uint8_t*)body,(uint32_t)bl,xhdr,1,resp,sizeof(resp)-1);
+if(got<0){const char*m=(got==-5)?"TLS chain REJECTED (fail-closed)":(got==-2)?"gateway ARP failed":(got==-3)?"no SYN-ACK":"request failed";int n=0;while(m[n]&&n<cap-1){out[n]=m[n];n++;}out[n]=0;return got;}
+resp[(got<(int)sizeof(resp))?got:(int)sizeof(resp)-1]=0;
+return claude_extract((const char*)resp,out,cap);
+}
 static int coop_fetch_tick(coop_task_t*tk){
 int phase=(int)tk->state[0];tk->state[1]++;int frames=(int)tk->state[1];
 if(phase==0){
@@ -2797,6 +2814,11 @@ term_puts(t,"Integer: done  Check: ");term_dec(t,acc%1000000);term_putc(t,'\n');
 term_puts(t,"Amni-Core GPU OS v0.17.0\nUEFI x86_64 | LLVM/Clang\n");
 }else if(seq(low,"clear")){
 t->len=0;
+}else if(starts(low,"claude ")||seq(low,"claude")){
+const char*pr=c+6;while(*pr==' ')pr++;
+if(!*pr)pr="Say hi from Amni-Core in one short sentence.";
+if(!gNetUp){term_puts(t,"claude: network down -- run 'dhcp' first\n");}
+else{static char cans[4096];term_puts(t,"claude: asking api.anthropic.com over fail-closed TLS...\n");int st=claude_ask(pr,cans,sizeof(cans));term_puts(t,(st==200)?"claude: ":(st==401)?"claude (no/invalid key -- setkey via jsclaudecli.js or drop \\EFI\\amni\\programs\\claude.key): ":"claude (error): ");term_puts(t,cans);term_putc(t,'\n');}
 }else if(seq(low,"date")){
 efi_time_t tm={0,0,0,0,0,0,0,0,0,0,0};
 if(gG.rt)gG.rt->get_time(&tm,0);

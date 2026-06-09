@@ -92,6 +92,38 @@ int amni_x509_host_matches(const amni_x509_cert_t* cert, const char* host){
     for(uint32_t i=0;i<cert->san_count;i++)if(name_match(cert->sans[i],host))return 1;
     return cert->subject_cn[0]?name_match(cert->subject_cn,host):0;
 }
+static int der_field(const uint8_t* p, uint32_t rem, uint8_t tag, uint32_t* hdr, uint32_t* body){
+    if(rem<2u||p[0]!=tag)return 0;uint32_t l,h;if(!read_len(p+1,rem-1,&l,&h))return 0;if(1u+h+l>rem)return 0;*hdr=1u+h;*body=l;return 1;}
+int amni_x509_tbs(const uint8_t* der, uint32_t len, const uint8_t** tbs, uint32_t* tbs_len){
+    uint32_t oh,ob;if(!der_field(der,len,0x30,&oh,&ob))return 0;
+    const uint8_t* p=der+oh;uint32_t th,tb;if(!der_field(p,ob,0x30,&th,&tb))return 0;
+    *tbs=p;*tbs_len=th+tb;return 1;}
+int amni_x509_signature(const uint8_t* der, uint32_t len, const uint8_t** sig, uint32_t* sig_len){
+    uint32_t oh,ob;if(!der_field(der,len,0x30,&oh,&ob))return 0;
+    const uint8_t* p=der+oh;uint32_t rem=ob,fh,fb;
+    if(!der_field(p,rem,0x30,&fh,&fb))return 0;p+=fh+fb;rem-=fh+fb;
+    if(!der_field(p,rem,0x30,&fh,&fb))return 0;p+=fh+fb;rem-=fh+fb;
+    if(!der_field(p,rem,0x03,&fh,&fb))return 0;if(fb<2u)return 0;
+    *sig=p+fh+1u;*sig_len=fb-1u;return 1;}
+int amni_x509_rsa_pubkey(const uint8_t* der, uint32_t len, const uint8_t** n, uint32_t* n_len, const uint8_t** e, uint32_t* e_len){
+    const uint8_t* tbs;uint32_t tl;if(!amni_x509_tbs(der,len,&tbs,&tl))return 0;
+    uint32_t th,tb;if(!der_field(tbs,tl,0x30,&th,&tb))return 0;
+    const uint8_t* p=tbs+th;uint32_t rem=tb,fh,fb;
+    if(rem>0&&p[0]==0xA0){if(!der_field(p,rem,0xA0,&fh,&fb))return 0;p+=fh+fb;rem-=fh+fb;}
+    for(int skip=0;skip<5;skip++){uint8_t tag=skip==0?0x02:0x30;if(!der_field(p,rem,tag,&fh,&fb))return 0;p+=fh+fb;rem-=fh+fb;}
+    uint32_t sh,sb;if(!der_field(p,rem,0x30,&sh,&sb))return 0;
+    const uint8_t* sp=p+sh;uint32_t sr=sb;
+    if(!der_field(sp,sr,0x30,&fh,&fb))return 0;sp+=fh+fb;sr-=fh+fb;
+    if(!der_field(sp,sr,0x03,&fh,&fb))return 0;if(fb<2u)return 0;
+    const uint8_t* bs=sp+fh+1u;uint32_t br=fb-1u;
+    if(!der_field(bs,br,0x30,&fh,&fb))return 0;
+    const uint8_t* rp=bs+fh;uint32_t rr=fb;
+    uint32_t mh,mb;if(!der_field(rp,rr,0x02,&mh,&mb))return 0;
+    const uint8_t* mod=rp+mh;uint32_t modl=mb;while(modl>0&&mod[0]==0x00){mod++;modl--;}
+    *n=mod;*n_len=modl;rp+=mh+mb;rr-=mh+mb;
+    uint32_t eh,eb;if(!der_field(rp,rr,0x02,&eh,&eb))return 0;
+    const uint8_t* ex=rp+eh;uint32_t exl=eb;while(exl>0&&ex[0]==0x00){ex++;exl--;}
+    *e=ex;*e_len=exl;return 1;}
 void amni_x509_ctx_init(amni_x509_ctx_t* ctx){if(ctx)memset(ctx,0,sizeof(*ctx));}
 int amni_x509_parse(amni_x509_ctx_t* ctx, const uint8_t* der, uint32_t len, amni_x509_cert_t* out){
     if(!ctx||!der||!out)return 0;

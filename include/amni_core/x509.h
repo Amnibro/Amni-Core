@@ -32,4 +32,7 @@ void amni_x509_ctx_init(amni_x509_ctx_t* ctx);
 int amni_x509_parse(amni_x509_ctx_t* ctx, const uint8_t* der, uint32_t len, amni_x509_cert_t* out);
 int amni_x509_host_matches(const amni_x509_cert_t* cert, const char* host);
 uint64_t amni_x509_epoch_ms(uint32_t year, uint32_t mo, uint32_t da, uint32_t hh, uint32_t mi, uint32_t se);
+int amni_x509_tbs(const uint8_t* der, uint32_t len, const uint8_t** tbs, uint32_t* tbs_len);
+int amni_x509_signature(const uint8_t* der, uint32_t len, const uint8_t** sig, uint32_t* sig_len);
+int amni_x509_rsa_pubkey(const uint8_t* der, uint32_t len, const uint8_t** n, uint32_t* n_len, const uint8_t** e, uint32_t* e_len);
 #endif

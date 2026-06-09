@@ -9,10 +9,10 @@ function tryGet(url, marker) {
     return r;
 }
 print("=== jsapi: real public HTTPS calls from JavaScript on Amni-Core ===");
+var c = tryGet("https://api.github.com/zen", null);
 var a = tryGet("https://example.com/", "Example Domain");
 var b = tryGet("https://jsonplaceholder.typicode.com/todos/1", '"id"');
-var c = tryGet("https://api.github.com/zen", null);
-print("jsapi: results -- example.com=" + (!!a) + " jsonplaceholder=" + (!!b) + " github=" + (!!c));
+print("jsapi: results -- github=" + (!!c) + " example.com=" + (!!a) + " jsonplaceholder=" + (!!b));
 if (b) {
     try { var j = b.json(); print("jsapi: parsed JSON from a real API -> id=" + j.id + " completed=" + j.completed + " title=" + JSON.stringify(j.title)); } catch (e) { print("jsapi: JSON parse note: " + e); }
 }

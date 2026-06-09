@@ -34,7 +34,9 @@ FIPS-197 + GCM TC2/TC3/TC4 + tamper (tests/test_aesgcm.c). Wired into TLS (Clien
 fetched 3868 bytes through an openssl s_server restricted to TLS_AES_128_GCM_SHA256 (proves the
 record path); public hosts still work; all ChaCha tests green.
 
-REMAINING: `api.github.com` STILL fails to negotiate even with AES-128-GCM offered -> the gap is NOT
-only the cipher. Likely needs ALPN (h2/http/1.1), more supported_groups (secp256r1), or other
-ClientHello extensions. Next rung: add ALPN + secp256r1 group + diagnose GitHub's ServerHello/alert.
+RESOLVED (v2.94.0): api.github.com works! The "gap" was NEVER the cipher/ALPN/group -- openssl
+s_client mimicking our exact profile (x25519+AES-128-GCM) negotiates GitHub cleanly with no HRR.
+The real bug was net_send not reclaiming SNP TX buffers (TX ring filled after ~2 connections,
+breaking the 3rd). Fixed with net_tx_reclaim (get_status). AES-128-GCM (v2.93) is what unlocked
+GitHub. Verified: jsapi.js fetches GitHub + example.com + jsonplaceholder all 200 in one run.
 

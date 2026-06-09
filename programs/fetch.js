@@ -4,7 +4,9 @@ export function fetch(url, opts) {
     var u = url.indexOf("https://") === 0 ? "amnis://" + url.substring(8) : url.indexOf("http://") === 0 ? "amni://" + url.substring(7) : url;
     var method = (opts.method || "GET").toUpperCase();
     if (method !== "GET" && opts.body != null) u = u + "#" + (typeof opts.body === "string" ? opts.body : JSON.stringify(opts.body));
-    var f = std.open(u, "r");
+    var tries = opts.retries != null ? opts.retries : 3;
+    var f = null;
+    for (var attempt = 0; attempt < tries && !f; attempt++) f = std.open(u, "r");
     if (!f) return null;
     var raw = f.readAsString();
     f.close();

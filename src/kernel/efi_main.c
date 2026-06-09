@@ -115,10 +115,15 @@ if(d&&o==3){ip[o]=(uint8_t)v;return 1;}return 0;}
 /* Forward declarations for ARP cache */
 static void arp_cache_put(const uint8_t ip[4],const uint8_t mac[6]);
 static int arp_cache_get(const uint8_t ip[4],uint8_t out_mac[6]);
-/* Send raw Ethernet frame via SNP */
+/* Send raw Ethernet frame via SNP; recycle completed TX buffers via get_status.
+   SNP queues transmits async -- without reclaiming them the TX ring fills and
+   transmit() starts failing, which broke the 3rd+ connection in a program run. */
+static void net_tx_reclaim(void){uint32_t ints=0;void*tx=0;for(int i=0;i<64;i++){if(gSNP->get_status(gSNP,&ints,&tx)!=EFI_SUCCESS)break;if(!tx)break;tx=0;}}
 static int net_send(const uint8_t*pkt,uint32_t len){
 if(!gNetUp||!gSNP)return 0;
+net_tx_reclaim();
 efi_status_t s=gSNP->transmit(gSNP,0,(uint64_t)len,(void*)pkt,0,0,0);
+if(s!=EFI_SUCCESS){for(int r=0;r<512;r++){uint32_t ii=0;void*tx=0;gSNP->get_status(gSNP,&ii,&tx);}s=gSNP->transmit(gSNP,0,(uint64_t)len,(void*)pkt,0,0,0);}
 return(s==EFI_SUCCESS)?1:0;
 }
 /* Receive raw Ethernet frame via SNP (non-blocking) */
@@ -622,8 +627,10 @@ static void p_col(uint64_t attr,efi_char16_t* s){set_color(attr);p(s);}
 static void stall_ms(uint64_t ms){gBS->stall(ms*1000);}
 static uint16_t g_conn_seq=0;
 static uint16_t next_sport(void){return (uint16_t)(49152u+((g_conn_seq++)&0x3FFFu));}
+static void net_drain_rx(void){uint8_t b[1600];uint32_t l;for(int i=0;i<128;i++){if(!net_recv(b,sizeof(b),&l))break;}}
 int amni_net_tcp_fetch(const uint8_t ip[4],uint16_t port,const uint8_t*req,uint32_t reqlen,uint8_t*out,uint32_t outcap){
 if(!gNetUp)return -1;
+net_drain_rx();
 uint8_t mac[6];int got=0;
 for(int i=0;i<80&&!got;i++){if(net_check_arp_reply(gGwIp,mac)){got=1;break;}net_send_arp(gGwIp);stall_ms(20);if(net_check_arp_reply(gGwIp,mac))got=1;}
 if(!got)return -2;
@@ -1715,6 +1722,7 @@ return printed>0?1:0;
 static int https_run(void){return https_run_to("GET",0,0,0,0,0);}
 int amni_net_https_req(const uint8_t ip[4],uint16_t port,const char*host,const char*path,const char*method,const uint8_t*body,uint32_t bodylen,uint8_t*out,uint32_t outcap){
 if(!gNetUp)return -1;
+net_drain_rx();
 uint8_t mac[6];int got=0;
 for(int i=0;i<80&&!got;i++){if(net_check_arp_reply(gGwIp,mac)){got=1;break;}net_send_arp(gGwIp);stall_ms(20);if(net_check_arp_reply(gGwIp,mac))got=1;}
 if(!got)return -2;

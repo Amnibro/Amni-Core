@@ -1,6 +1,19 @@
 # Node arc — running REAL Claude Code on Amni-Core (on the maintainer's subscription)
 
-**Direction (the maintainer, 2026-06-09):** the x-api-key Claude chat (v3.02–v3.18) is the trusted-transport FOUNDATION, not the goal. The goal is the **actual Claude Code app (Node.js CLI) running on Amni-Core**, authenticating with **the maintainer's subscription** (Claude Code's own OAuth login) — **not** pay-as-you-go API keys. We run the *real app*; we do **not** reimplement the subscription protocol.
+**Direction (the maintainer, 2026-06-09):** the x-api-key Claude chat (v3.02–v3.18) is the trusted-transport FOUNDATION, not the goal. We run the *real app* on **the maintainer's subscription** (its own OAuth login) — **not** pay-as-you-go API keys, and we do **not** reimplement the subscription protocol.
+
+**TARGET CORRECTED (the maintainer, 2026-06-09, via AskUserQuestion): the destination is the full Claude DESKTOP GUI app, not just the CLI.** Claude Desktop is an **Electron** app = **Node.js (V8) main process + a full Chromium browser engine (Blink renderer + GPU compositing) + a window surface**. So the Node arc below is the FIRST LEG (Electron's main process IS Node — none of it is wasted), the **real Claude Code CLI on the subscription is a WAYPOINT** that proves Node + OAuth, and the **Chromium render engine wired into our GOP/GPU compositor is the heavy rung after Node**. Sequencing: Node runtime → Claude Code CLI waypoint (subscription OAuth proven) → Chromium/Blink render layer → Electron ties them together → real Claude Desktop window on the subscription. The Chromium layer is large and honestly scoped (not hand-waved); the substrate rungs below serve both Node and Chromium.
+
+## GENERALIZED DIRECTIVE (the maintainer, 2026-06-09) — supersedes any browser/render shortcut
+**"No skipping corners. Find the best path to allow ANY Linux or ANY Windows executable to natively run on Amni-Core with minimal bloat or secondary ops."** Rendering claude.ai in a browser was rejected (loses Claude Code + the app's dispatch + advanced functions). The goal is a **general native-binary-compatibility layer**; then the real Claude Code + Claude Desktop binaries just run.
+
+**Architecture = native CPU execution + faithful OS-ABI personalities, no instruction emulation / no secondary translation** (the lean, "no-corners" way):
+- **Linux = WSL1 model:** run *unmodified* ELFs, translate the Linux **syscall ABI** (our `linuxabi.c`). CPU runs the real code; only syscalls are serviced.
+- **Windows = Wine model:** run *native* PEs, implement the **Win32/NT API** (our PE loader + `win32_thunks.c`). "Not an emulator."
+
+**Highest-leverage gap → DYNAMIC LINKING (Linux).** Today only *static* musl ELFs run; almost every real binary (stock Node, coreutils, Claude Code deps) is **glibc-dynamic** needing `ld-linux.so`. Unlock = support the dynamic loader (run `ld-linux.so` as the ELF interpreter; honor its `mmap`/`openat`/`mprotect`/`mprotect` of shared objects) + broaden the glibc syscall surface → **ANY dynamically-linked Linux binary**.
+
+**Sequence (no corners):** (1) Linux dynamic linker → run a *stock* dynamically-linked ELF unmodified; (2) broaden glibc syscalls (the `linuxgap` radar shows what each binary wants); (3) stock **Node** (glibc) → **Claude Code**; in parallel grow Win32/NT (kernel32/ntdll → user32/gdi32 → fiber message loop) → the real **Claude Desktop** binary runs as itself. "ANY" is reached by *coverage*; every binary verified for real, never faked.
 
 ## Why Node
 Claude Code is a Node.js CLI (distributed as JS, needs Node ≥18). To run it we need a real **Node runtime (V8 + libuv + Node API surface)** on the Linux personality. Claude Code then does its own subscription auth.

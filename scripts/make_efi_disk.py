@@ -1,0 +1,72 @@
+import struct,sys,os,random,shutil
+BPS=512;SPC=4;CS=BPS*SPC;RESERVED=1;NFATS=2;ROOTENT=512;FATSEC=128
+def to83(name,is_dir):
+    base,ext=(name,'') if is_dir or '.' not in name else name.rsplit('.',1)
+    return (base.upper()[:8].ljust(8)+ext.upper()[:3].ljust(3)).encode('ascii')
+def de(n11,attr,clust,sz):
+    e=bytearray(32);e[0:11]=n11;e[11]=attr
+    struct.pack_into('<H',e,26,clust&0xFFFF);struct.pack_into('<I',e,28,sz);return e
+def mk(src,out,mb=32):
+    ts=mb*1024*1024//BPS;rds=(ROOTENT*32+BPS-1)//BPS
+    dss=RESERVED+NFATS*FATSEC+rds;tc=(ts-dss)//SPC
+    img=bytearray(ts*BPS);fat=[0]*(tc+2);fat[0]=0xFFF8;fat[1]=0xFFFF;nf=[2]
+    def alloc():
+        c=nf[0];nf[0]+=1
+        if c>=tc+2:raise RuntimeError('image full')
+        return c
+    def coff(c):return (dss+(c-2)*SPC)*BPS
+    def wfile(data):
+        if not data:return 0
+        n=(len(data)+CS-1)//CS;cl=[alloc() for _ in range(n)]
+        for i,c in enumerate(cl):
+            fat[c]=cl[i+1] if i<n-1 else 0xFFFF
+            o=coff(c);ch=data[i*CS:(i+1)*CS];img[o:o+len(ch)]=ch
+        return cl[0]
+    def wdir(path,parent,is_root):
+        self_c=0 if is_root else alloc()
+        ent=bytearray() if is_root else de(b'.          ',0x10,self_c,0)+de(b'..         ',0x10,parent,0)
+        for ch in sorted(os.listdir(path)):
+            if ch=='NvVars':continue
+            cp=os.path.join(path,ch)
+            if os.path.isdir(cp):ent=ent+de(to83(ch,True),0x10,wdir(cp,self_c,False),0)
+            else:
+                d=open(cp,'rb').read();ent=ent+de(to83(ch,False),0x20,wfile(d),len(d))
+        if is_root:
+            ro=(RESERVED+NFATS*FATSEC)*BPS
+            if len(ent)>ROOTENT*32:raise RuntimeError('root dir overflow')
+            img[ro:ro+len(ent)]=ent
+        else:
+            need=max(1,(len(ent)+CS-1)//CS);cl=[self_c]+[alloc() for _ in range(need-1)]
+            for i,c in enumerate(cl):
+                fat[c]=cl[i+1] if i<need-1 else 0xFFFF
+                o=coff(c);ck=ent[i*CS:(i+1)*CS];img[o:o+len(ck)]=ck
+        return self_c
+    bs=bytearray(BPS);bs[0:3]=b'\xEB\x3C\x90';bs[3:11]=b'AMNICORE'
+    struct.pack_into('<H',bs,11,BPS);bs[13]=SPC
+    struct.pack_into('<H',bs,14,RESERVED);bs[16]=NFATS
+    struct.pack_into('<H',bs,17,ROOTENT);struct.pack_into('<H',bs,19,0)
+    bs[21]=0xF8;struct.pack_into('<H',bs,22,FATSEC)
+    struct.pack_into('<H',bs,24,32);struct.pack_into('<H',bs,26,64)
+    struct.pack_into('<I',bs,28,0);struct.pack_into('<I',bs,32,ts)
+    bs[36]=0x80;bs[38]=0x29;struct.pack_into('<I',bs,39,random.randint(0,0xFFFFFFFF))
+    bs[43:54]=b'AMNI-CORE  ';bs[54:62]=b'FAT16   ';bs[510]=0x55;bs[511]=0xAA;img[0:BPS]=bs
+    wdir(src,0,True)
+    f1=RESERVED*BPS;f2=(RESERVED+FATSEC)*BPS
+    for i,v in enumerate(fat):
+        struct.pack_into('<H',img,f1+i*2,v);struct.pack_into('<H',img,f2+i*2,v)
+    with open(out,'wb') as f:f.write(img)
+    print(f"Created {out}: {mb}MB FAT16, {nf[0]-2} clusters used, mirrored {src}")
+if __name__=='__main__':
+    root=os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    stage=os.path.join(root,'build','efi_boot')
+    out=sys.argv[1] if len(sys.argv)>1 else os.path.join(root,'build','amni_efi.img')
+    boot_dst=os.path.join(stage,'EFI','BOOT','BOOTX64.EFI')
+    os.makedirs(os.path.dirname(boot_dst),exist_ok=True)
+    boot_src=os.path.join(root,'build','BOOTX64.EFI')
+    os.path.exists(boot_src) and shutil.copy(boot_src,boot_dst)
+    prog=os.path.join(stage,'EFI','amni','programs');os.makedirs(prog,exist_ok=True)
+    hello=os.path.join(root,'build','hello.elf')
+    os.path.exists(hello) and shutil.copy(hello,os.path.join(prog,'hello.elf'))
+    hwin=os.path.join(root,'build','hellowin.exe')
+    os.path.exists(hwin) and shutil.copy(hwin,os.path.join(prog,'hellowin.exe'))
+    mk(stage,out)

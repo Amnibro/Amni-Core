@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# Build the bootable OS + all guest programs and assemble the EFI boot tree
+# under build/efi_boot/ (what both the VM launchers and the USB imager consume).
+set -euo pipefail
+cd "$(dirname "$0")/.."
+echo "[1/3] Building kernel -> BOOTX64.EFI ..."
+bash scripts/build_efi.sh
+echo "[2/3] Building guest programs (ELF / PE / Mach-O) ..."
+( cd programs && OUTDIR=../build bash build.sh >/dev/null 2>&1 && echo "  hello.elf ok" ) || echo "  [WARN] hello.elf build failed"
+( cd programs && OUTDIR=../build bash build_win.sh >/dev/null 2>&1 && echo "  hellowin.exe / wincalc.exe ok" ) || echo "  [WARN] win programs build failed"
+( cd programs && OUTDIR=../build bash build_mac.sh >/dev/null 2>&1 && echo "  hellomac ok" ) || echo "  [WARN] hellomac build failed"
+cp -f programs/*.js build/ 2>/dev/null && echo "  copied JS sources -> build/"
+echo "[3/3] Assembling build/efi_boot/ ..."
+rm -rf build/efi_boot
+mkdir -p build/efi_boot/EFI/BOOT build/efi_boot/EFI/amni/programs
+cp -f build/BOOTX64.EFI build/efi_boot/EFI/BOOT/BOOTX64.EFI
+for f in hello.elf linuxhello linuxhello2 linuxauxv linuxwritev linuxnet linuxget hellomusl muslcat muslwrite musltool muslthread muslthreads musldir muslstat musleventfd muslepoll qjs hello.js jstest.js jsasync.js jsfile.js mathmod.js jsmain.js jstool.js util.js store.js app.js jscli.js jsfetch.js jshttps.js jspost.js fetch.js jsname.js jsfetchapi.js hello.txt hellowin.exe wincalc.exe winfile.exe winio2.exe winmsvc.exe winenv.exe wincon2.exe winhello_gui.exe winmsg_gui.exe winpaint_gui.exe win32hi.exe win32gui.exe hellomac; do
+  [ -f "build/$f" ] && cp -f "build/$f" "build/efi_boot/EFI/amni/programs/$f" && echo "  staged $f"
+done
+# default first-boot demo: run one program of each family (edit/delete on the USB to taste)
+printf '# Amni-Core startup script: run/wine/mac <file> from \\EFI\\amni\\programs\\\nrun hello.elf\nwine hellowin.exe\nmac hellomac\n' > build/efi_boot/EFI/amni/autorun.txt
+echo "  staged autorun.txt (first-boot demo)"
+echo "OK: build/efi_boot/ ready"
+echo "  \\EFI\\BOOT\\BOOTX64.EFI  $(stat -c%s build/efi_boot/EFI/BOOT/BOOTX64.EFI) bytes"
+ls -1 build/efi_boot/EFI/amni/programs/ | sed 's/^/  program: /'

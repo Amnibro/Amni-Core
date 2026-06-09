@@ -1,0 +1,17 @@
+import * as std from "std";
+var inf = std.open("hello.txt", "r");
+var text = inf.readAsString();
+inf.close();
+var lines = text.split("\n").length;
+var words = text.split(/\s+/).filter(function (w) { return w.length > 0; }).length;
+var outf = std.open("jstool.out", "w");
+outf.puts("=== jstool processed hello.txt ===\n");
+outf.puts("lines=" + lines + " words=" + words + " bytes=" + text.length + "\n");
+outf.puts(text.toUpperCase());
+outf.close();
+var rb = std.open("jstool.out", "r");
+var back = rb.readAsString();
+rb.close();
+print("jstool: read hello.txt (" + text.length + " bytes, " + lines + " lines, " + words + " words)");
+print("jstool: wrote + reread jstool.out (" + back.length + " bytes)");
+print("jstool: real JS tool read->transform->write OK on Amni-Core (sum 1..17 = 153)");

@@ -1,0 +1,183 @@
+#!/bin/bash
+# Build test programs for Amni-Core
+# Requires: clang with x86_64 ELF target support
+
+CLANG="${CLANG:-clang}"
+OUTDIR="${OUTDIR:-../build}"
+
+echo "Building hello.elf (static-PIE — required: efi_alloc uses AllocateAnyPages, loader relocates ET_DYN only)..."
+$CLANG -target x86_64-unknown-linux-elf \
+    -nostdlib -static-pie -fpie -ffreestanding \
+    -fno-stack-protector -fno-unwind-tables -fno-asynchronous-unwind-tables \
+    -fuse-ld=lld -e _start \
+    -O2 -I. -o "$OUTDIR/hello.elf" \
+    crt0_amni.c hello.c
+
+if [ $? -eq 0 ]; then
+    SIZE=$(stat -f%z "$OUTDIR/hello.elf" 2>/dev/null || stat -c%s "$OUTDIR/hello.elf" 2>/dev/null)
+    echo "Built: $OUTDIR/hello.elf ($SIZE bytes)"
+else
+    echo "Build failed!"
+    exit 1
+fi
+
+echo "Building linuxhello (REAL Linux syscall-ABI ELF -- raw syscall, no crt0)..."
+$CLANG -target x86_64-unknown-linux-elf \
+    -nostdlib -static-pie -fpie -ffreestanding \
+    -fno-stack-protector -fno-unwind-tables -fno-asynchronous-unwind-tables \
+    -fuse-ld=lld -e _start \
+    -mstackrealign -O2 -I. -o "$OUTDIR/linuxhello" \
+    linuxhello.c
+if [ $? -eq 0 ]; then
+    SIZE=$(stat -f%z "$OUTDIR/linuxhello" 2>/dev/null || stat -c%s "$OUTDIR/linuxhello" 2>/dev/null)
+    echo "Built: $OUTDIR/linuxhello ($SIZE bytes)"
+else
+    echo "linuxhello build failed!"
+fi
+
+echo "Building linuxhello2 (REAL Linux ELF -- exercises brk/arch_prctl/clock_gettime/getrandom)..."
+$CLANG -target x86_64-unknown-linux-elf \
+    -nostdlib -static-pie -fpie -ffreestanding \
+    -fno-stack-protector -fno-unwind-tables -fno-asynchronous-unwind-tables \
+    -fuse-ld=lld -e _start \
+    -mstackrealign -O2 -I. -o "$OUTDIR/linuxhello2" \
+    linuxhello2.c
+if [ $? -eq 0 ]; then
+    SIZE=$(stat -f%z "$OUTDIR/linuxhello2" 2>/dev/null || stat -c%s "$OUTDIR/linuxhello2" 2>/dev/null)
+    echo "Built: $OUTDIR/linuxhello2 ($SIZE bytes)"
+else
+    echo "linuxhello2 build failed!"
+fi
+
+echo "Building linuxauxv (REAL Linux ELF -- crt0-style _start parses argc/argv/envp/auxv + uname/futex)..."
+$CLANG -target x86_64-unknown-linux-elf \
+    -nostdlib -static-pie -fpie -ffreestanding \
+    -fno-stack-protector -fno-unwind-tables -fno-asynchronous-unwind-tables \
+    -fuse-ld=lld -e _start \
+    -mstackrealign -O2 -I. -o "$OUTDIR/linuxauxv" \
+    linuxauxv.c
+if [ $? -eq 0 ]; then
+    SIZE=$(stat -f%z "$OUTDIR/linuxauxv" 2>/dev/null || stat -c%s "$OUTDIR/linuxauxv" 2>/dev/null)
+    echo "Built: $OUTDIR/linuxauxv ($SIZE bytes)"
+else
+    echo "linuxauxv build failed!"
+fi
+
+echo "Building linuxget (REAL Linux ELF -- open amni:// HTTP fetch via the OS net stack)..."
+$CLANG -target x86_64-unknown-linux-elf \
+    -nostdlib -static-pie -fpie -ffreestanding \
+    -fno-stack-protector -fno-unwind-tables -fno-asynchronous-unwind-tables \
+    -fuse-ld=lld -e _start \
+    -mstackrealign -O2 -I. -o "$OUTDIR/linuxget" \
+    linuxget.c
+if [ $? -eq 0 ]; then echo "Built: $OUTDIR/linuxget"; else echo "linuxget build failed!"; fi
+
+echo "Building linuxnet (REAL Linux ELF -- socket()/connect() socket-layer probe)..."
+$CLANG -target x86_64-unknown-linux-elf \
+    -nostdlib -static-pie -fpie -ffreestanding \
+    -fno-stack-protector -fno-unwind-tables -fno-asynchronous-unwind-tables \
+    -fuse-ld=lld -e _start \
+    -mstackrealign -O2 -I. -o "$OUTDIR/linuxnet" \
+    linuxnet.c
+if [ $? -eq 0 ]; then echo "Built: $OUTDIR/linuxnet"; else echo "linuxnet build failed!"; fi
+
+echo "Building linuxwritev (REAL Linux ELF -- exercises writev/fstat/nanosleep)..."
+$CLANG -target x86_64-unknown-linux-elf \
+    -nostdlib -static-pie -fpie -ffreestanding \
+    -fno-stack-protector -fno-unwind-tables -fno-asynchronous-unwind-tables \
+    -fuse-ld=lld -e _start \
+    -mstackrealign -O2 -I. -o "$OUTDIR/linuxwritev" \
+    linuxwritev.c
+if [ $? -eq 0 ]; then
+    SIZE=$(stat -f%z "$OUTDIR/linuxwritev" 2>/dev/null || stat -c%s "$OUTDIR/linuxwritev" 2>/dev/null)
+    echo "Built: $OUTDIR/linuxwritev ($SIZE bytes)"
+else
+    echo "linuxwritev build failed!"
+fi
+
+ZIG="${ZIG:-/c/Users/antho/scoop/shims/zig.exe}"
+if [ -f "$ZIG" ] || command -v "$ZIG" >/dev/null 2>&1; then
+    echo "Building hellomusl (REAL static-PIE musl libc binary via zig cc -- printf/puts)..."
+    "$ZIG" cc -target x86_64-linux-musl -fPIE -pie -O2 -o "$OUTDIR/hellomusl" hellomusl.c
+    if [ $? -eq 0 ]; then
+        SIZE=$(stat -f%z "$OUTDIR/hellomusl" 2>/dev/null || stat -c%s "$OUTDIR/hellomusl" 2>/dev/null)
+        echo "Built: $OUTDIR/hellomusl ($SIZE bytes) [ET_DYN static-PIE musl]"
+    else
+        echo "hellomusl build failed!"
+    fi
+    echo "Building muslcat (REAL static-PIE musl libc binary -- open/read/close real file I/O)..."
+    "$ZIG" cc -target x86_64-linux-musl -fPIE -pie -O2 -o "$OUTDIR/muslcat" muslcat.c
+    if [ $? -eq 0 ]; then
+        SIZE=$(stat -f%z "$OUTDIR/muslcat" 2>/dev/null || stat -c%s "$OUTDIR/muslcat" 2>/dev/null)
+        echo "Built: $OUTDIR/muslcat ($SIZE bytes) [ET_DYN static-PIE musl]"
+    else
+        echo "muslcat build failed!"
+    fi
+    echo "Building muslwrite (REAL static-PIE musl libc binary -- open O_CREAT/write/read-back)..."
+    "$ZIG" cc -target x86_64-linux-musl -fPIE -pie -O2 -o "$OUTDIR/muslwrite" muslwrite.c
+    if [ $? -eq 0 ]; then
+        SIZE=$(stat -f%z "$OUTDIR/muslwrite" 2>/dev/null || stat -c%s "$OUTDIR/muslwrite" 2>/dev/null)
+        echo "Built: $OUTDIR/muslwrite ($SIZE bytes) [ET_DYN static-PIE musl]"
+    else
+        echo "muslwrite build failed!"
+    fi
+    echo "Building musltool (REAL static-PIE musl libc -- getenv+time+read+transform+write chain)..."
+    "$ZIG" cc -target x86_64-linux-musl -fPIE -pie -O2 -o "$OUTDIR/musltool" musltool.c
+    if [ $? -eq 0 ]; then
+        SIZE=$(stat -f%z "$OUTDIR/musltool" 2>/dev/null || stat -c%s "$OUTDIR/musltool" 2>/dev/null)
+        echo "Built: $OUTDIR/musltool ($SIZE bytes) [ET_DYN static-PIE musl]"
+    else
+        echo "musltool build failed!"
+    fi
+    echo "Building muslthread (Node-gap PROBE: pthread_create -> clone/futex; expected to need clone)..."
+    "$ZIG" cc -target x86_64-linux-musl -fPIE -pie -O2 -o "$OUTDIR/muslthread" muslthread.c
+    if [ $? -eq 0 ]; then
+        SIZE=$(stat -f%z "$OUTDIR/muslthread" 2>/dev/null || stat -c%s "$OUTDIR/muslthread" 2>/dev/null)
+        echo "Built: $OUTDIR/muslthread ($SIZE bytes) [ET_DYN static-PIE musl]"
+    else
+        echo "muslthread build failed!"
+    fi
+    echo "Building musldir (REAL static-PIE musl libc -- opendir/readdir directory listing)..."
+    "$ZIG" cc -target x86_64-linux-musl -fPIE -pie -O2 -o "$OUTDIR/musldir" musldir.c
+    if [ $? -eq 0 ]; then
+        SIZE=$(stat -f%z "$OUTDIR/musldir" 2>/dev/null || stat -c%s "$OUTDIR/musldir" 2>/dev/null)
+        echo "Built: $OUTDIR/musldir ($SIZE bytes) [ET_DYN static-PIE musl]"
+    else
+        echo "musldir build failed!"
+    fi
+    echo "Building muslstat (REAL static-PIE musl libc -- stat() by path over the OS FS)..."
+    "$ZIG" cc -target x86_64-linux-musl -fPIE -pie -O2 -o "$OUTDIR/muslstat" muslstat.c
+    if [ $? -eq 0 ]; then
+        SIZE=$(stat -f%z "$OUTDIR/muslstat" 2>/dev/null || stat -c%s "$OUTDIR/muslstat" 2>/dev/null)
+        echo "Built: $OUTDIR/muslstat ($SIZE bytes) [ET_DYN static-PIE musl]"
+    else
+        echo "muslstat build failed!"
+    fi
+    echo "Building muslthreads (REAL static-PIE musl libc -- 3 pthreads + mutex)..."
+    "$ZIG" cc -target x86_64-linux-musl -fPIE -pie -O2 -o "$OUTDIR/muslthreads" muslthreads.c
+    if [ $? -eq 0 ]; then
+        SIZE=$(stat -f%z "$OUTDIR/muslthreads" 2>/dev/null || stat -c%s "$OUTDIR/muslthreads" 2>/dev/null)
+        echo "Built: $OUTDIR/muslthreads ($SIZE bytes) [ET_DYN static-PIE musl]"
+    else
+        echo "muslthreads build failed!"
+    fi
+    echo "Building musleventfd (REAL static-PIE musl libc -- eventfd + pipe event-loop primitives)..."
+    "$ZIG" cc -target x86_64-linux-musl -fPIE -pie -O2 -o "$OUTDIR/musleventfd" musleventfd.c
+    if [ $? -eq 0 ]; then
+        SIZE=$(stat -f%z "$OUTDIR/musleventfd" 2>/dev/null || stat -c%s "$OUTDIR/musleventfd" 2>/dev/null)
+        echo "Built: $OUTDIR/musleventfd ($SIZE bytes) [ET_DYN static-PIE musl]"
+    else
+        echo "musleventfd build failed!"
+    fi
+    echo "Building muslepoll (REAL static-PIE musl libc -- epoll readiness, libuv-style loop step)..."
+    "$ZIG" cc -target x86_64-linux-musl -fPIE -pie -O2 -o "$OUTDIR/muslepoll" muslepoll.c
+    if [ $? -eq 0 ]; then
+        SIZE=$(stat -f%z "$OUTDIR/muslepoll" 2>/dev/null || stat -c%s "$OUTDIR/muslepoll" 2>/dev/null)
+        echo "Built: $OUTDIR/muslepoll ($SIZE bytes) [ET_DYN static-PIE musl]"
+    else
+        echo "muslepoll build failed!"
+    fi
+else
+    echo "zig not found ($ZIG) -- skipping hellomusl/muslcat (real musl libc) builds"
+fi
+cp -f hello.txt "$OUTDIR/hello.txt" && echo "Staged data file: hello.txt"

@@ -1,0 +1,40 @@
+typedef unsigned int UINT;
+typedef unsigned long DWORD;
+typedef unsigned int ULL;
+__declspec(dllimport) long __stdcall DefWindowProcA(void*, UINT, ULL, ULL);
+__declspec(dllimport) unsigned short __stdcall RegisterClassA(const void*);
+__declspec(dllimport) void* __stdcall CreateWindowExA(DWORD, const char*, const char*, DWORD, int, int, int, int, void*, void*, void*, void*);
+__declspec(dllimport) int __stdcall ShowWindow(void*, int);
+__declspec(dllimport) void* __stdcall BeginPaint(void*, void*);
+__declspec(dllimport) int __stdcall EndPaint(void*, void*);
+__declspec(dllimport) void* __stdcall CreateSolidBrush(DWORD);
+__declspec(dllimport) int __stdcall FillRect(void*, const int*, void*);
+__declspec(dllimport) DWORD __stdcall SetTextColor(void*, DWORD);
+__declspec(dllimport) int __stdcall TextOutA(void*, int, int, const char*, int);
+__declspec(dllimport) int __stdcall Rectangle(void*, int, int, int, int);
+__declspec(dllimport) void __stdcall ExitProcess(UINT);
+typedef struct { void* hdc; int fErase; int rc[4]; int fRestore; int fIncUpdate; char rgb[32]; } PAINTSTRUCT;
+typedef struct { UINT style; void* wndproc; int ce; int we; void* inst; void* icon; void* cursor; void* bg; const char* menu; const char* cls; } WNDCLASSA;
+static long __stdcall WndProc(void* h, UINT m, ULL w, ULL l) { return DefWindowProcA(h, m, w, l); }
+void mainCRTStartup(void) {
+    WNDCLASSA wc;
+    for (unsigned i = 0; i < sizeof(wc); i++) ((char*)&wc)[i] = 0;
+    wc.wndproc = (void*)WndProc;
+    wc.cls = "Amni32Cls";
+    RegisterClassA(&wc);
+    void* h = CreateWindowExA(0, "Amni32Cls", "32-bit Win32 GUI on Amni-Core", 0x00CF0000u, 160, 120, 480, 330, 0, 0, 0, 0);
+    ShowWindow(h, 5);
+    PAINTSTRUCT ps;
+    void* hdc = BeginPaint(h, &ps);
+    int rc[4] = {12, 10, 340, 52};
+    FillRect(hdc, rc, CreateSolidBrush(0x0080C060u));
+    SetTextColor(hdc, 0x00701810u);
+    TextOutA(hdc, 24, 22, "A 32-bit (i386) Win32 GUI app!", 30);
+    SetTextColor(hdc, 0x00205020u);
+    TextOutA(hdc, 16, 74, "user32 + gdi32 via compat-mode trampolines", 43);
+    Rectangle(hdc, 12, 104, 410, 158);
+    SetTextColor(hdc, 0x00303030u);
+    TextOutA(hdc, 26, 124, "PE32/i386 -> 32->64 stdcall -> Amni gfx", 39);
+    EndPaint(h, &ps);
+    ExitProcess(0);
+}

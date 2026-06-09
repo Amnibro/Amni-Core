@@ -1,0 +1,56 @@
+#ifndef AMNI_CORE_EXEC_H
+#define AMNI_CORE_EXEC_H
+#include <stdint.h>
+#include "amni_core/loader.h"
+#if defined(__x86_64__) || defined(_M_X64)
+#define AMNI_SYSV __attribute__((sysv_abi))
+#else
+#define AMNI_SYSV
+#endif
+
+/* Freestanding setjmp/longjmp for x86_64 */
+typedef struct {
+    uint64_t rbx, rbp, r12, r13, r14, r15, rsp, rip;
+} amni_jmpbuf_t;
+
+/* Returns 0 on initial call, non-zero (val) when longjmp is called.
+   sysv_abi: the naked bodies hardcode SysV arg registers (RDI/RSI), so callers
+   (Win64 kernel) must be told to marshal args there — otherwise buf is garbage. */
+AMNI_SYSV int  amni_setjmp(amni_jmpbuf_t* buf);
+AMNI_SYSV void amni_longjmp(amni_jmpbuf_t* buf, int val);
+
+/* Kernel API table passed to loaded binaries in RDI (SysV ABI) */
+#define AMNI_API_VERSION 1u
+
+typedef struct {
+    uint32_t version;
+    uint32_t table_size;
+    uint64_t (*sys_write)(int fd, const void* buf, uint64_t len);
+    uint64_t (*sys_read)(int fd, void* buf, uint64_t len);
+    void     (*sys_exit)(int code);
+    void*    (*sys_mmap)(void* addr, uint64_t len, int prot, int flags);
+    int      (*sys_munmap)(void* addr, uint64_t len);
+    void*    (*sys_brk)(void* addr);
+    int64_t  (*sys_open)(const char* path, int flags, int mode);
+    int64_t  (*sys_close)(int fd);
+    int64_t  (*sys_lseek)(int fd, int64_t off, int whence);
+    int64_t  (*sys_fsize)(int fd);
+    int64_t  (*sys_eventfd)(uint64_t initval);
+    int64_t  (*sys_pipe)(int* fds);
+    int64_t  (*sys_epoll)(void);
+    int64_t  (*sys_epoll_ctl)(int epfd, int op, int fd, uint32_t events, uint64_t data);
+    int64_t  (*sys_epoll_wait)(int epfd, void* out, int maxevents);
+    int64_t  (*sys_socket)(int domain, int type, int proto);
+} amni_kernel_api_t;
+
+/* Execute a loaded ELF image. Returns exit code (0+ for success, -1 for failure). */
+int amni_exec_elf(amni_loaded_image_t* image, amni_kernel_api_t* api);
+
+typedef struct amni_nt_ctx_t amni_nt_ctx_t;
+int amni_exec_pe(amni_loaded_image_t* image, amni_nt_ctx_t* ctx);
+
+/* Terminate a running PE: longjmp back to amni_exec_pe with the given exit code.
+   Used by the kernel32 ExitProcess thunk. */
+void amni_exec_exit(int code);
+
+#endif

@@ -1,0 +1,14 @@
+import * as std from "std";
+var path = "jsout.txt";
+var f = std.open(path, "w");
+f.puts("Rao! This file was written by JavaScript running on Amni-Core.\n");
+var s = 0; for (var i = 1; i <= 17; i++) s += i;
+f.puts("sum 1..17 = " + s + " (written from JS)\n");
+f.close();
+print("jsfile: wrote '" + path + "' from JavaScript via std.open(\"w\")");
+var g = std.open(path, "r");
+var content = g.readAsString();
+g.close();
+print("jsfile: ---- read back from JS ----");
+print(content);
+print("jsfile: JS file I/O round-trip " + (content.indexOf("153") >= 0 ? "ALL OK -- JavaScript reads+writes real files" : "FAILED"));

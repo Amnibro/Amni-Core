@@ -1,0 +1,25 @@
+# Checklist — Native Mach-O Execution + SysV Guest ABI (v2.1.4) — COMPLETE
+
+- [x] Backup originals (exec.c, loader_macho.c, loader.h, efi_main.c, exec.h) → backups/*.v2.1.3.bak
+- [x] exec.h: add `AMNI_SYSV` macro (`__attribute__((sysv_abi))`)
+- [x] exec.c: SysV trampolines (write/read/exit/mmap/munmap/brk) forwarding to Win64 kernel api
+- [x] exec.c: amni_exec_elf builds + passes the SysV guest table to the guest entry
+- [x] exec.c/exec.h: amni_setjmp/amni_longjmp declared sysv_abi (asm hardcodes RDI/RSI) — REAL bug fix
+- [x] exec.c: SysV entry alignment `subq $8,%rsp` (crt0 _start is call-entry, RSP%16==8)
+- [x] loader_macho.c: amni_macho_load() — alloc, copy segments (skip __PAGEZERO), zero BSS, stack, LC_MAIN entry
+- [x] loader.h: prototype amni_macho_load
+- [x] efi_main.c: `mac <file>` shell command (mirror `run`); help + tab-completion (+ documented `wine`)
+- [x] programs/crt0_mac.c + hello_mac.c + build_mac.sh
+- [x] tests/test_macho_run.c (load+exec real Mach-O, capture output) — PASS
+- [x] tests/test_elf_run.c (prove SysV ABI fix on ELF leg) — PASS (first host verification of Linux leg)
+- [x] Build guest hellomac (4296 B) + hello.elf (2408 B) on host
+- [x] Run test_macho_run → output matches, exit 0 — PASS
+- [x] Run test_elf_run → output matches, exit 0 — PASS
+- [x] EFI build stays green (scripts/build_efi.sh → BOOTX64.EFI 438784 B)
+- [x] Re-run test_pe_run → wine path NOT regressed — PASS
+- [x] Regressions: test_pe_reloc, test_pe_imports, test_pm4_conformance — all PASS
+- [x] Update changelog.md (v2.1.4) with honest scope
+- [x] Update architecture-map.md header + loader/exec section
+- [x] run_vm.bat builds + stages hellomac into \EFI\amni\programs\
+- [ ] Pending user verification: boot QEMU (run_vm.bat), `mac hellomac` → expect the two lines + exit 0
+- [ ] Deferred: VBox image (make_efi_disk.py) auto-stages whatever is in build/efi_boot, so hellomac rides along; confirm on next VBox boot

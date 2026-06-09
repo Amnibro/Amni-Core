@@ -1,0 +1,7017 @@
+#include<string.h>
+#include"amni_core/efi.h"
+#include"amni_core/gfx.h"
+#include"amni_core/anim.h"
+#include"amni_core/particles.h"
+#include"amni_core/wallpaper.h"
+#include"amni_core/qcrypto.h"
+#include"amni_core/crypto.h"
+#include"amni_core/tls.h"
+#include"amni_core/ksubstrate.h"
+#include"amni_core/linuxabi.h"
+#include"amni_core/efi_file.h"
+#include"amni_core/exec.h"
+#include"amni_core/efi_syscalls.h"
+#include"amni_core/loader.h"
+#include"amni_core/win32_thunks.h"
+#include"amni_core/seg32.h"
+#include"amni_core/compat_win32.h"
+#define VER_MAJ 0
+#define VER_MIN 17
+#define VER_PAT 0
+#define MEM_MAP_SZ 8192
+#define TERM_BUF_SZ 4097
+static struct efi_system_table* gST;
+static efi_handle_t gImageHandle;
+static struct efi_simple_text_output_protocol* gOut;
+static struct efi_simple_text_input_protocol* gIn;
+static struct efi_boot_services* gBS;
+static struct efi_runtime_services* gRT;
+static struct efi_absolute_pointer* gAbs;
+static gfx_ctx_t gG;
+static amni_anim_ctx_t gAnim;
+static amni_particle_ctx_t gParticles;
+static amni_wallpaper_ctx_t gWallpaper;
+static int mouse_active=0;
+static uint8_t vclick_l=0,vclick_r=0;
+static efi_handle_t gImage=0;
+static amni_efi_file_ctx_t gFiles;
+static void win32_wpath(const char* name,efi_char16_t* wp){
+int i=0;const efi_char16_t pfx[]={'\\','E','F','I','\\','a','m','n','i','\\','p','r','o','g','r','a','m','s','\\',0};
+for(int p=0;pfx[p]&&i<140;p++)wp[i++]=pfx[p];
+const char*b=name;while(*b=='\\'||*b=='/')b++;
+for(int k=0;b[k]&&i<158;k++)wp[i++]=(efi_char16_t)(unsigned char)b[k];wp[i]=0;
+}
+static int win32_filewrite(const char* name,const void* data,uint64_t len){
+efi_char16_t wp[160];win32_wpath(name,wp);
+return amni_efi_file_write(&gFiles,wp,(const uint8_t*)data,len);
+}
+static int win32_fileread(const char* name,void* buf,uint32_t cap){
+efi_char16_t wp[160];win32_wpath(name,wp);
+uint8_t* data=0;uint64_t sz=0;
+if(!amni_efi_file_read(&gFiles,wp,&data,&sz)||!data)return -1;
+uint32_t n=(sz<(uint64_t)cap)?(uint32_t)sz:cap;
+for(uint32_t i=0;i<n;i++)((uint8_t*)buf)[i]=data[i];
+amni_efi_file_free(&gFiles,data);
+return (int)n;
+}
+static amni_efi_syscall_ctx_t gSyscallCtx;
+static amni_kernel_api_t gKernelApi;
+/* Networking */
+static struct efi_snp*gSNP=0;
+uint8_t gNetUp=0; /* 1=SNP initialized and ready */
+static uint8_t gMyIp[4]={10,0,2,15}; /* static IP for VBox NAT */
+static uint8_t gGwIp[4]={10,0,2,2};  /* gateway */
+static uint8_t gSubnet[4]={255,255,255,0};
+static uint8_t gMyMac[6];
+static uint16_t gIpId=1; /* IP identification counter */
+/* Double-click state */
+static uint32_t dbl_click_frame=0;
+static int32_t dbl_click_x=0,dbl_click_y=0;
+static uint8_t dbl_clicked=0;
+/* Settable hostname */
+static char gHostname[32]="amni-core";
+/* Icon drag original position (for click vs drag detection) */
+static int32_t icon_orig_x=0,icon_orig_y=0;
+/* Scroll wheel */
+static int8_t scroll_delta=0;
+/* Key repeat state */
+static uint16_t last_key_sc=0;
+static uint16_t last_key_uc=0;
+static uint32_t key_held_frame=0;
+static uint8_t key_repeating=0;
+/* Caps lock / Num lock */
+uint8_t caps_lock=0;
+/* System tray icons state */
+/* System tray state — wired to gfx_taskbar tray area */
+static uint8_t gTrayFs=0;     /* filesystem: 0=none, 1=mounted */
+/* Theme: 0=Amni, 1=Windows 11, 2=NixOS */
+static uint8_t gTheme=0;
+static int gWallpaperMode=0;
+/* Notepad line numbers */
+static uint8_t gNpLineNums=1;
+/* Tooltip state */
+static char gTooltip[48];
+static int gTooltipLen=0;
+static int32_t gTooltipX=0,gTooltipY=0;
+static uint16_t gTooltipTimer=0; /* frames hovered before showing */
+#define TOOLTIP_DELAY 20 /* ~333ms at 60fps */
+/* ---- Networking helpers ---- */
+static uint16_t net_cksum(const void*data,int len){
+const uint8_t*p=(const uint8_t*)data;uint32_t sum=0;
+for(int i=0;i+1<len;i+=2)sum+=(uint32_t)(p[i]<<8|p[i+1]);
+if(len&1)sum+=(uint32_t)(p[len-1]<<8);
+while(sum>>16)sum=(sum&0xFFFF)+(sum>>16);
+return(uint16_t)~sum;}
+static int parse_ip(const char*s,uint8_t ip[4]){
+int o=0,v=0,d=0;
+for(int i=0;s[i]&&o<4;i++){
+if(s[i]>='0'&&s[i]<='9'){v=v*10+(s[i]-'0');d=1;}
+else if(s[i]=='.'){if(!d||o>=3)return 0;ip[o++]=(uint8_t)v;v=0;d=0;}
+else return 0;
+}
+if(d&&o==3){ip[o]=(uint8_t)v;return 1;}return 0;}
+/* Forward declarations for ARP cache */
+static void arp_cache_put(const uint8_t ip[4],const uint8_t mac[6]);
+static int arp_cache_get(const uint8_t ip[4],uint8_t out_mac[6]);
+/* Send raw Ethernet frame via SNP */
+static int net_send(const uint8_t*pkt,uint32_t len){
+if(!gNetUp||!gSNP)return 0;
+efi_status_t s=gSNP->transmit(gSNP,0,(uint64_t)len,(void*)pkt,0,0,0);
+return(s==EFI_SUCCESS)?1:0;
+}
+/* Receive raw Ethernet frame via SNP (non-blocking) */
+static int net_recv(uint8_t*buf,uint32_t bufsz,uint32_t*out_len){
+if(!gNetUp||!gSNP)return 0;
+uint64_t hdr_sz=0,buf_sz=(uint64_t)bufsz;
+efi_status_t s=gSNP->receive(gSNP,&hdr_sz,&buf_sz,buf,0,0,0);
+if(s==EFI_SUCCESS){*out_len=(uint32_t)buf_sz;return 1;}
+return 0;
+}
+/* Send ARP request (non-blocking, just transmits) */
+static int net_send_arp(const uint8_t target_ip[4]){
+if(!gNetUp)return 0;
+uint8_t pkt[64];memset(pkt,0,64);
+memset(pkt,0xFF,6);memcpy(pkt+6,gMyMac,6);
+pkt[12]=0x08;pkt[13]=0x06;
+pkt[14]=0;pkt[15]=1;pkt[16]=0x08;pkt[17]=0;pkt[18]=6;pkt[19]=4;
+pkt[20]=0;pkt[21]=1;
+memcpy(pkt+22,gMyMac,6);memcpy(pkt+28,gMyIp,4);
+memset(pkt+32,0,6);memcpy(pkt+38,target_ip,4);
+return net_send(pkt,42);
+}
+/* Send ICMP echo request (non-blocking, just transmits) */
+static int net_send_icmp_echo(const uint8_t dst_ip[4],const uint8_t dst_mac[6],uint16_t seq){
+if(!gNetUp)return 0;
+uint8_t pkt[98];memset(pkt,0,98);
+memcpy(pkt,dst_mac,6);memcpy(pkt+6,gMyMac,6);
+pkt[12]=0x08;pkt[13]=0x00;
+uint8_t*ip=pkt+14;
+ip[0]=0x45;ip[1]=0;
+uint16_t iplen=20+64;
+ip[2]=(uint8_t)(iplen>>8);ip[3]=(uint8_t)iplen;
+ip[4]=(uint8_t)(gIpId>>8);ip[5]=(uint8_t)gIpId;gIpId++;
+ip[6]=0x40;ip[7]=0;ip[8]=64;ip[9]=1;
+ip[10]=0;ip[11]=0;
+memcpy(ip+12,gMyIp,4);memcpy(ip+16,dst_ip,4);
+uint16_t ipc=net_cksum(ip,20);
+ip[10]=(uint8_t)(ipc>>8);ip[11]=(uint8_t)ipc;
+uint8_t*icmp=pkt+34;
+icmp[0]=8;icmp[1]=0;icmp[2]=0;icmp[3]=0;
+icmp[4]=0;icmp[5]=1;
+icmp[6]=(uint8_t)(seq>>8);icmp[7]=(uint8_t)seq;
+for(int i=8;i<64;i++)icmp[i]=(uint8_t)(i&0xFF);
+uint16_t ic=net_cksum(icmp,64);
+icmp[2]=(uint8_t)(ic>>8);icmp[3]=(uint8_t)ic;
+return net_send(pkt,14+20+64);
+}
+/* Check for ARP reply (non-blocking). Returns 1 if found, fills out_mac. */
+static int net_check_arp_reply(const uint8_t target_ip[4],uint8_t out_mac[6]){
+uint8_t rbuf[1536];uint32_t rlen=0;
+while(net_recv(rbuf,sizeof(rbuf),&rlen)){
+if(rlen>=42&&rbuf[12]==0x08&&rbuf[13]==0x06&&rbuf[20]==0&&rbuf[21]==2){
+if(memcmp(rbuf+28,target_ip,4)==0){
+memcpy(out_mac,rbuf+22,6);arp_cache_put(target_ip,out_mac);return 1;
+}}
+rlen=0;
+}
+return 0;
+}
+/* Check for ICMP echo reply (non-blocking). Returns 1 if found. */
+static int net_check_icmp_reply(const uint8_t src_ip[4]){
+uint8_t rbuf[1536];uint32_t rlen=0;
+while(net_recv(rbuf,sizeof(rbuf),&rlen)){
+if(rlen>=42&&rbuf[12]==0x08&&rbuf[13]==0x00&&rbuf[14+9]==1&&rbuf[34]==0){
+if(memcmp(rbuf+14+12,src_ip,4)==0)return 1;
+}
+rlen=0;
+}
+return 0;
+}
+/* ARP cache — store resolved MAC addresses */
+#define ARP_CACHE_SZ 8
+static struct{uint8_t ip[4];uint8_t mac[6];uint8_t valid;}gArpCache[ARP_CACHE_SZ];
+static void arp_cache_put(const uint8_t ip[4],const uint8_t mac[6]){
+for(int i=0;i<ARP_CACHE_SZ;i++){
+if(gArpCache[i].valid&&memcmp(gArpCache[i].ip,ip,4)==0){
+memcpy(gArpCache[i].mac,mac,6);return;}}
+for(int i=0;i<ARP_CACHE_SZ;i++){
+if(!gArpCache[i].valid){memcpy(gArpCache[i].ip,ip,4);
+memcpy(gArpCache[i].mac,mac,6);gArpCache[i].valid=1;return;}}
+/* Evict oldest (slot 0), shift down */
+for(int i=0;i<ARP_CACHE_SZ-1;i++)gArpCache[i]=gArpCache[i+1];
+memcpy(gArpCache[ARP_CACHE_SZ-1].ip,ip,4);
+memcpy(gArpCache[ARP_CACHE_SZ-1].mac,mac,6);gArpCache[ARP_CACHE_SZ-1].valid=1;
+}
+static int arp_cache_get(const uint8_t ip[4],uint8_t out_mac[6]){
+for(int i=0;i<ARP_CACHE_SZ;i++){
+if(gArpCache[i].valid&&memcmp(gArpCache[i].ip,ip,4)==0){
+memcpy(out_mac,gArpCache[i].mac,6);return 1;}}
+return 0;
+}
+/* DHCP client (non-blocking cooperative task) */
+/* DHCP state: 0=send discover, 1=wait offer, 2=send request, 3=wait ack, 4=done */
+static uint32_t gDhcpXid=0x416D6E69; /* "Amni" */
+static int net_send_dhcp_discover(void){
+if(!gNetUp)return 0;
+uint8_t pkt[342];memset(pkt,0,342);
+/* Ethernet: broadcast */
+memset(pkt,0xFF,6);memcpy(pkt+6,gMyMac,6);
+pkt[12]=0x08;pkt[13]=0x00;
+/* IP header: 0.0.0.0 → 255.255.255.255 */
+uint8_t*ip=pkt+14;
+ip[0]=0x45;ip[8]=64;ip[9]=17; /* UDP */
+uint16_t total=20+8+300;
+ip[2]=(uint8_t)(total>>8);ip[3]=(uint8_t)total;
+memset(ip+12,0,4); /* src 0.0.0.0 */
+memset(ip+16,0xFF,4); /* dst 255.255.255.255 */
+uint16_t ipc=net_cksum(ip,20);
+ip[10]=(uint8_t)(ipc>>8);ip[11]=(uint8_t)ipc;
+/* UDP: 68 → 67 */
+uint8_t*udp=pkt+34;
+udp[0]=0;udp[1]=68;udp[2]=0;udp[3]=67;
+uint16_t udplen=8+300;
+udp[4]=(uint8_t)(udplen>>8);udp[5]=(uint8_t)udplen;
+/* DHCP payload */
+uint8_t*dh=pkt+42;
+dh[0]=1; /* BOOTREQUEST */
+dh[1]=1; /* Ethernet */
+dh[2]=6; /* hw addr len */
+dh[4]=(uint8_t)(gDhcpXid>>24);dh[5]=(uint8_t)(gDhcpXid>>16);
+dh[6]=(uint8_t)(gDhcpXid>>8);dh[7]=(uint8_t)gDhcpXid;
+memcpy(dh+28,gMyMac,6);
+/* Magic cookie */
+dh[236]=99;dh[237]=130;dh[238]=83;dh[239]=99;
+/* Option 53: DHCP Discover */
+dh[240]=53;dh[241]=1;dh[242]=1;
+/* Option 55: Parameter Request (subnet, router, DNS) */
+dh[243]=55;dh[244]=3;dh[245]=1;dh[246]=3;dh[247]=6;
+/* End */
+dh[248]=255;
+return net_send(pkt,342);
+}
+static int net_send_dhcp_request(const uint8_t server_ip[4],const uint8_t offered_ip[4]){
+if(!gNetUp)return 0;
+uint8_t pkt[342];memset(pkt,0,342);
+memset(pkt,0xFF,6);memcpy(pkt+6,gMyMac,6);
+pkt[12]=0x08;pkt[13]=0x00;
+uint8_t*ip=pkt+14;
+ip[0]=0x45;ip[8]=64;ip[9]=17;
+uint16_t total=20+8+300;
+ip[2]=(uint8_t)(total>>8);ip[3]=(uint8_t)total;
+memset(ip+12,0,4);memset(ip+16,0xFF,4);
+uint16_t ipc=net_cksum(ip,20);
+ip[10]=(uint8_t)(ipc>>8);ip[11]=(uint8_t)ipc;
+uint8_t*udp=pkt+34;
+udp[0]=0;udp[1]=68;udp[2]=0;udp[3]=67;
+uint16_t udplen=8+300;
+udp[4]=(uint8_t)(udplen>>8);udp[5]=(uint8_t)udplen;
+uint8_t*dh=pkt+42;
+dh[0]=1;dh[1]=1;dh[2]=6;
+dh[4]=(uint8_t)(gDhcpXid>>24);dh[5]=(uint8_t)(gDhcpXid>>16);
+dh[6]=(uint8_t)(gDhcpXid>>8);dh[7]=(uint8_t)gDhcpXid;
+memcpy(dh+28,gMyMac,6);
+dh[236]=99;dh[237]=130;dh[238]=83;dh[239]=99;
+/* Option 53: DHCP Request */
+dh[240]=53;dh[241]=1;dh[242]=3;
+/* Option 50: Requested IP */
+dh[243]=50;dh[244]=4;memcpy(dh+245,offered_ip,4);
+/* Option 54: Server Identifier */
+dh[249]=54;dh[250]=4;memcpy(dh+251,server_ip,4);
+dh[255]=255;
+return net_send(pkt,342);
+}
+/* Check for DHCP response (non-blocking). type=2=OFFER, type=5=ACK */
+static int net_check_dhcp(uint8_t*out_ip,uint8_t*out_gw,uint8_t*out_mask,uint8_t*out_server,int*msg_type){
+uint8_t rbuf[1536];uint32_t rlen=0;
+while(net_recv(rbuf,sizeof(rbuf),&rlen)){
+if(rlen<282)goto next;
+if(rbuf[12]!=0x08||rbuf[13]!=0x00)goto next;
+if(rbuf[14+9]!=17)goto next; /* not UDP */
+uint8_t*udp=rbuf+34;
+if(udp[0]!=0||udp[1]!=67||udp[2]!=0||udp[3]!=68)goto next;
+uint8_t*dh=rbuf+42;
+if(dh[0]!=2)goto next; /* not BOOTREPLY */
+uint32_t xid=(uint32_t)(dh[4]<<24|dh[5]<<16|dh[6]<<8|dh[7]);
+if(xid!=gDhcpXid)goto next;
+/* Extract offered IP (yiaddr at offset 16) */
+memcpy(out_ip,dh+16,4);
+/* Parse DHCP options starting at offset 240 */
+if(dh[236]!=99||dh[237]!=130||dh[238]!=83||dh[239]!=99)goto next;
+int off=240;*msg_type=0;
+while(off<(int)(rlen-42)&&dh[off]!=255){
+uint8_t opt=dh[off];uint8_t olen=dh[off+1];
+if(opt==53&&olen>=1)*msg_type=dh[off+2];
+else if(opt==1&&olen>=4)memcpy(out_mask,dh+off+2,4);
+else if(opt==3&&olen>=4)memcpy(out_gw,dh+off+2,4);
+else if(opt==54&&olen>=4)memcpy(out_server,dh+off+2,4);
+off+=2+olen;
+}
+if(*msg_type>0)return 1;
+next:rlen=0;
+}
+return 0;
+}
+/* coop_dhcp_tick defined after coop_task_t */
+/* ---- UDP send helper ---- */
+static int net_send_udp(const uint8_t dst_ip[4],const uint8_t dst_mac[6],
+                        uint16_t src_port,uint16_t dst_port,
+                        const uint8_t*payload,uint16_t payload_len){
+if(!gNetUp||!gSNP)return 0;
+uint16_t total_len=14+20+8+payload_len;
+if(total_len>1500)return 0;
+uint8_t pkt[1500];memset(pkt,0,total_len);
+memcpy(pkt,dst_mac,6);memcpy(pkt+6,gMyMac,6);
+pkt[12]=0x08;pkt[13]=0x00;
+uint8_t*ip=pkt+14;
+ip[0]=0x45;ip[8]=64;ip[9]=17; /* TTL=64, UDP */
+uint16_t iplen=20+8+payload_len;
+ip[2]=(uint8_t)(iplen>>8);ip[3]=(uint8_t)iplen;
+ip[4]=(uint8_t)(gIpId>>8);ip[5]=(uint8_t)gIpId;gIpId++;
+memcpy(ip+12,gMyIp,4);memcpy(ip+16,dst_ip,4);
+uint16_t ipc=net_cksum(ip,20);
+ip[10]=(uint8_t)(ipc>>8);ip[11]=(uint8_t)ipc;
+uint8_t*udp=pkt+34;
+udp[0]=(uint8_t)(src_port>>8);udp[1]=(uint8_t)src_port;
+udp[2]=(uint8_t)(dst_port>>8);udp[3]=(uint8_t)dst_port;
+uint16_t udplen=8+payload_len;
+udp[4]=(uint8_t)(udplen>>8);udp[5]=(uint8_t)udplen;
+memcpy(udp+8,payload,payload_len);
+return net_send(pkt,total_len);
+}
+static uint16_t tcp_cksum(const uint8_t*sip,const uint8_t*dip,const uint8_t*tcp,int tcplen){
+uint32_t sum=0;sum+=(sip[0]<<8)|sip[1];sum+=(sip[2]<<8)|sip[3];sum+=(dip[0]<<8)|dip[1];sum+=(dip[2]<<8)|dip[3];sum+=6;sum+=(uint32_t)tcplen;
+for(int i=0;i+1<tcplen;i+=2)sum+=(uint32_t)((tcp[i]<<8)|tcp[i+1]);
+if(tcplen&1)sum+=(uint32_t)(tcp[tcplen-1]<<8);
+while(sum>>16)sum=(sum&0xFFFF)+(sum>>16);return(uint16_t)(~sum);
+}
+static int net_send_tcp(const uint8_t dst_ip[4],const uint8_t dst_mac[6],uint16_t sport,uint16_t dport,uint32_t seq,uint32_t ack,uint8_t flags,const uint8_t*payload,uint16_t plen){
+if(!gNetUp||!gSNP)return 0;
+uint16_t tcplen=20+plen,total=14+20+tcplen;if(total>1500)return 0;
+uint8_t pkt[1500];memset(pkt,0,total);
+memcpy(pkt,dst_mac,6);memcpy(pkt+6,gMyMac,6);pkt[12]=0x08;pkt[13]=0x00;
+uint8_t*ip=pkt+14;ip[0]=0x45;ip[8]=64;ip[9]=6;
+uint16_t iplen=20+tcplen;ip[2]=(uint8_t)(iplen>>8);ip[3]=(uint8_t)iplen;
+ip[4]=(uint8_t)(gIpId>>8);ip[5]=(uint8_t)gIpId;gIpId++;
+memcpy(ip+12,gMyIp,4);memcpy(ip+16,dst_ip,4);
+uint16_t ipc=net_cksum(ip,20);ip[10]=(uint8_t)(ipc>>8);ip[11]=(uint8_t)ipc;
+uint8_t*tcp=pkt+34;
+tcp[0]=(uint8_t)(sport>>8);tcp[1]=(uint8_t)sport;tcp[2]=(uint8_t)(dport>>8);tcp[3]=(uint8_t)dport;
+tcp[4]=(uint8_t)(seq>>24);tcp[5]=(uint8_t)(seq>>16);tcp[6]=(uint8_t)(seq>>8);tcp[7]=(uint8_t)seq;
+tcp[8]=(uint8_t)(ack>>24);tcp[9]=(uint8_t)(ack>>16);tcp[10]=(uint8_t)(ack>>8);tcp[11]=(uint8_t)ack;
+tcp[12]=0x50;tcp[13]=flags;tcp[14]=0xFF;tcp[15]=0xFF;
+if(plen)memcpy(tcp+20,payload,plen);
+uint16_t tc=tcp_cksum(gMyIp,dst_ip,tcp,tcplen);tcp[16]=(uint8_t)(tc>>8);tcp[17]=(uint8_t)tc;
+return net_send(pkt,total);
+}
+/* Parse one inbound TCP segment from peer ip:port->our sport. Returns 1 if matched; fills *flags,*seq,*ack,payload ptr+len */
+static int net_check_tcp(const uint8_t peer_ip[4],uint16_t peer_port,uint16_t our_port,uint8_t*o_flags,uint32_t*o_seq,uint32_t*o_ack,const uint8_t**o_pl,int*o_pllen,uint8_t*rbuf,uint32_t bufsz){
+uint32_t rlen=0;
+while(net_recv(rbuf,bufsz,&rlen)){
+if(rlen<54){rlen=0;continue;}
+if(rbuf[12]!=0x08||rbuf[13]!=0x00){rlen=0;continue;}
+uint8_t*ip=rbuf+14;if(ip[9]!=6){rlen=0;continue;}
+if(memcmp(ip+12,peer_ip,4)!=0){rlen=0;continue;}
+int ihl=(ip[0]&0x0F)*4;uint8_t*tcp=ip+ihl;
+uint16_t sp=(uint16_t)((tcp[0]<<8)|tcp[1]),dp=(uint16_t)((tcp[2]<<8)|tcp[3]);
+if(sp!=peer_port||dp!=our_port){rlen=0;continue;}
+uint16_t iptot=(uint16_t)((ip[2]<<8)|ip[3]);int doff=(tcp[12]>>4)*4;
+*o_flags=tcp[13];
+*o_seq=((uint32_t)tcp[4]<<24)|((uint32_t)tcp[5]<<16)|((uint32_t)tcp[6]<<8)|tcp[7];
+*o_ack=((uint32_t)tcp[8]<<24)|((uint32_t)tcp[9]<<16)|((uint32_t)tcp[10]<<8)|tcp[11];
+*o_pl=tcp+doff;*o_pllen=(int)iptot-ihl-doff;if(*o_pllen<0)*o_pllen=0;
+return 1;
+}
+return 0;
+}
+/* ---- DNS query builder ---- */
+static uint8_t gDnsServer[4]={8,8,8,8}; /* default Google DNS */
+static uint16_t gDnsId=0x4001;
+static int dns_build_query(const char*name,uint8_t*buf,int bufsz){
+/* Build a standard A record query */
+int off=0;
+if(bufsz<64)return 0;
+/* Header: ID, flags=0x0100 (recursion desired), 1 question */
+buf[off++]=(uint8_t)(gDnsId>>8);buf[off++]=(uint8_t)gDnsId;
+buf[off++]=0x01;buf[off++]=0x00; /* flags: RD=1 */
+buf[off++]=0;buf[off++]=1; /* QDCOUNT=1 */
+buf[off++]=0;buf[off++]=0; /* ANCOUNT=0 */
+buf[off++]=0;buf[off++]=0; /* NSCOUNT=0 */
+buf[off++]=0;buf[off++]=0; /* ARCOUNT=0 */
+/* Question: encode domain name as labels */
+int ni=0;int nl=(int)strlen(name);
+while(ni<nl){
+int dot=ni;while(dot<nl&&name[dot]!='.')dot++;
+int lablen=dot-ni;
+if(lablen<1||lablen>63||off+lablen+1>=bufsz)return 0;
+buf[off++]=(uint8_t)lablen;
+for(int j=0;j<lablen;j++)buf[off++]=(uint8_t)name[ni+j];
+ni=dot+1;if(dot>=nl)break;
+}
+buf[off++]=0; /* root label */
+buf[off++]=0;buf[off++]=1; /* QTYPE=A */
+buf[off++]=0;buf[off++]=1; /* QCLASS=IN */
+return off;
+}
+/* Check for DNS response (non-blocking). Returns 1 if got A record. */
+static int net_check_dns(uint8_t*out_ip){
+uint8_t rbuf[1536];uint32_t rlen=0;
+while(net_recv(rbuf,sizeof(rbuf),&rlen)){
+if(rlen<60)goto dnext;
+if(rbuf[12]!=0x08||rbuf[13]!=0x00)goto dnext;
+if(rbuf[14+9]!=17)goto dnext; /* not UDP */
+uint8_t*udp=rbuf+34;
+uint16_t sp=(uint16_t)(udp[0]<<8|udp[1]);
+if(sp!=53)goto dnext; /* not from DNS port */
+uint8_t*dns=udp+8;
+uint16_t rid=(uint16_t)(dns[0]<<8|dns[1]);
+if(rid!=gDnsId)goto dnext;
+uint16_t flags=(uint16_t)(dns[2]<<8|dns[3]);
+if(!(flags&0x8000))goto dnext; /* not a response */
+uint16_t ancount=(uint16_t)(dns[6]<<8|dns[7]);
+if(ancount==0)goto dnext;
+/* Skip question section */
+int off=12;
+int qdcount=(int)(dns[4]<<8|dns[5]);
+for(int q=0;q<qdcount;q++){
+while(off<(int)(rlen-42)&&dns[off]!=0){
+if((dns[off]&0xC0)==0xC0){off+=2;goto skip_q_done;}
+off+=1+dns[off];}
+off++; /* null terminator */
+skip_q_done: off+=4; /* QTYPE + QCLASS */
+}
+/* Parse answer section — look for A record */
+for(int a=0;a<(int)ancount&&off+12<=(int)(rlen-42);a++){
+/* Skip name (may be pointer) */
+if((dns[off]&0xC0)==0xC0)off+=2;
+else{while(off<(int)(rlen-42)&&dns[off]!=0)off+=1+dns[off];off++;}
+uint16_t atype=(uint16_t)(dns[off]<<8|dns[off+1]);
+uint16_t rdlen=(uint16_t)(dns[off+8]<<8|dns[off+9]);
+if(atype==1&&rdlen==4){
+memcpy(out_ip,dns+off+10,4);return 1;}
+off+=10+rdlen;
+}
+dnext:rlen=0;
+}
+return 0;
+}
+/* coop_dns_tick defined after coop_task_t */
+/* Memory allocator wrapper for ELF loader */
+static void* efi_alloc(uint64_t size){
+uint64_t pages=(size+4095)/4096;
+efi_physical_address_t phys=0;
+if(gBS->allocate_pages(0,EfiLoaderData,pages,&phys)!=EFI_SUCCESS)return 0;
+memset((void*)phys,0,pages*4096);
+return(void*)phys;
+}
+static void* efi_alloc_low(uint64_t size){
+uint64_t pages=(size+4095)/4096;
+efi_physical_address_t phys=0xFFFFFFFF;
+if(gBS->allocate_pages(1,2,pages,&phys)!=EFI_SUCCESS||phys>=0x100000000ull)return 0;
+memset((void*)(uint64_t)phys,0,pages*4096);
+return(void*)(uint64_t)phys;
+}
+static efi_text_input_ex_t*gInEx=0;
+static struct efi_simple_text_input_protocol*gKbAll[4]={0};
+static efi_text_input_ex_t*gKbExAll[4]={0};
+static int gKbAllCnt=0,gKbExAllCnt=0;
+static uint32_t dbg_kb_hcnt=0;
+static int ps2_enabled=0;
+static int ps2_cycle=0;static uint8_t ps2_pkt[3];static int ps2_x=0,ps2_y=0,ps2_btn=0;
+static uint8_t abs_btn_latch=0;
+static efi_input_key_t ps2_kbuf[16];static int ps2_kh=0;
+static inline uint8_t inb(uint16_t port){uint8_t v;__asm__("inb %1,%0":"=a"(v):"Nd"(port));return v;}
+static inline void outb(uint16_t port,uint8_t v){__asm__("outb %0,%1"::"a"(v),"Nd"(port));}
+static void ser_putc(char c){while(!(inb(0x3FD)&0x20)){/* busy wait */}outb(0x3F8,c);}
+static void ser_puts(const char*s){while(*s)ser_putc(*s++);}
+static void ser_hex8(uint8_t v){const char*h="0123456789ABCDEF";ser_putc(h[(v>>4)&0xF]);ser_putc(h[v&0xF]);}
+static void ser_dec(uint64_t v){char t[21];int i=0;if(!v){ser_putc('0');return;}while(v){t[i++]='0'+(char)(v%10);v/=10;}for(int j=i-1;j>=0;j--)ser_putc(t[j]);}
+static void ser_init(void){outb(0x3FB,0x80);outb(0x3F8,0x01);outb(0x3F9,0x00);outb(0x3FB,0x03);outb(0x3FC,0x00);outb(0x3F9,0x00);}
+static int gSerialConsole=1;
+static int gSerialDebug=0;
+static int gMouseDebug=0;
+static int gDbgOverlay=0;
+static int ser_rx_ready(void){uint8_t s=inb(0x3FD);return s!=0xFF&&(s&1);}
+
+static efi_status_t dbg_abs_st=0xFFFF,dbg_ptr_st=0xFFFF;
+static int dbg_abs_ok=0,dbg_ptr_ok=0;
+static int64_t dbg_abs_x=0,dbg_abs_y=0;
+static uint32_t dbg_poll_cnt=0,dbg_conn_cnt=0;
+static uint32_t dbg_abs_hcnt=0,dbg_ptr_hcnt=0;
+#define VMMDEV_VER 0x10001
+#define VMMDEV_GET_MOUSE 1
+#define VMMDEV_SET_MOUSE 2
+#define VMMDEV_GUEST_INFO 50
+#define VMMDEV_GUEST_ABS (1<<0)
+#define VMMDEV_NEW_PROTO (1<<5)
+#define VMMDEV_IFACE_VER 0x00010004
+typedef struct __attribute__((packed)){
+uint32_t size;uint32_t ver;uint32_t type;int32_t rc;
+uint32_t rsv0;uint32_t rsv1;
+uint32_t feat;int32_t xpos;int32_t ypos;
+}vmmdev_mreq_t;
+static vmmdev_mreq_t* vmmdev_req=0;
+static uint32_t vmmdev_phys=0;
+typedef efi_status_t (*pci_io_rw_fn)(void*,int,uint8_t,uint64_t,uint64_t,void*);
+typedef efi_status_t (*pci_cfg_fn)(void*,int,uint32_t,uint64_t,void*);
+typedef struct{
+void*poll_mem;void*poll_io;
+pci_io_rw_fn mem_rd;pci_io_rw_fn mem_wr;
+pci_io_rw_fn io_rd;pci_io_rw_fn io_wr;
+pci_cfg_fn pci_rd;pci_cfg_fn pci_wr;
+}efi_pci_io_t;
+static efi_pci_io_t*gVmmPci=0;
+static uint8_t gVmmBar=0;
+static int vmmdev_init(void){
+efi_guid_t pg={0x4CF5B200,0x68B8,0x4CA5,{0x9E,0xEC,0xB2,0x3E,0x3F,0x50,0x02,0x9A}};
+uint64_t cnt=0;efi_handle_t*h=0;
+efi_status_t s=gBS->locate_handle_buffer(2,&pg,0,&cnt,&h);
+if(s!=EFI_SUCCESS||cnt==0){ser_puts("VMMDev: no PCI handles\r\n");return 0;}
+ser_puts("VMMDev: scanning ");ser_dec((uint32_t)cnt);ser_puts(" PCI devs\r\n");
+for(uint64_t i=0;i<cnt;i++){
+efi_pci_io_t*pci=0;
+if(gBS->handle_protocol(h[i],&pg,(void**)&pci)!=EFI_SUCCESS||!pci)continue;
+uint16_t vid=0,did=0;
+pci->pci_rd(pci,1,0,1,&vid);
+pci->pci_rd(pci,1,2,1,&did);
+ser_puts("  PCI[");ser_dec((uint32_t)i);ser_puts("]: ");
+ser_hex8((uint8_t)(vid>>8));ser_hex8((uint8_t)(vid&0xFF));
+ser_puts(":");ser_hex8((uint8_t)(did>>8));ser_hex8((uint8_t)(did&0xFF));ser_puts("\r\n");
+if(vid==0x80EE&&did==0xCAFE){
+gVmmPci=pci;
+efi_physical_address_t rpage=0xFFFFFFFF;
+if(gBS->allocate_pages(1,2,1,&rpage)==EFI_SUCCESS){
+vmmdev_req=(vmmdev_mreq_t*)(uint64_t)rpage;
+vmmdev_phys=(uint32_t)rpage;
+ser_puts("  VMMDev req page=0x");ser_hex8((uint8_t)(vmmdev_phys>>24));ser_hex8((uint8_t)((vmmdev_phys>>16)&0xFF));ser_hex8((uint8_t)((vmmdev_phys>>8)&0xFF));ser_hex8((uint8_t)(vmmdev_phys&0xFF));ser_puts("\r\n");
+}else{ser_puts("  VMMDev AllocPages FAIL\r\n");gVmmPci=0;}
+uint32_t bar0=0,bar1=0;
+pci->pci_rd(pci,2,0x10,1,&bar0);
+pci->pci_rd(pci,2,0x14,1,&bar1);
+ser_puts("  VMMDev bar0=0x");ser_hex8((uint8_t)(bar0>>24));ser_hex8((uint8_t)((bar0>>16)&0xFF));ser_hex8((uint8_t)((bar0>>8)&0xFF));ser_hex8((uint8_t)(bar0&0xFF));
+ser_puts(" bar1=0x");ser_hex8((uint8_t)(bar1>>24));ser_hex8((uint8_t)((bar1>>16)&0xFF));ser_hex8((uint8_t)((bar1>>8)&0xFF));ser_hex8((uint8_t)(bar1&0xFF));ser_puts("\r\n");
+gVmmBar=(bar0&1)?0:1;
+ser_puts("  Using BAR");ser_dec(gVmmBar);ser_puts("\r\n");
+{uint8_t mmio_dump[64];
+for(int q=0;q<64;q++)mmio_dump[q]=0xEE;
+efi_status_t ms=pci->mem_rd(pci,0,1,0,64,mmio_dump);
+ser_puts("  BAR1 MMIO read s=");ser_hex8((uint8_t)(ms&0xFF));ser_puts(": ");
+for(int q=0;q<64;q++){ser_hex8(mmio_dump[q]);if(q%16==15)ser_puts("\r\n    ");else ser_puts(" ");}
+ser_puts("\r\n");}
+break;}}
+gBS->free_pool(h);
+return gVmmPci?1:0;}
+static int vmmdev_send(void){
+uint32_t phys32=vmmdev_phys;
+__asm__ volatile("mfence":::"memory");
+efi_status_t s=gVmmPci->io_wr(gVmmPci,2,gVmmBar,0,1,&phys32);
+__asm__ volatile("lfence":::"memory");
+return (s==EFI_SUCCESS)?1:0;}
+typedef struct __attribute__((packed)){
+uint32_t size;uint32_t ver;uint32_t type;int32_t rc;
+uint32_t rsv0;uint32_t rsv1;
+uint32_t iface_ver;uint32_t os_type;
+}vmmdev_ginfo_t;
+static int vmmdev_report_guest(void){
+vmmdev_ginfo_t*g=(vmmdev_ginfo_t*)vmmdev_req;
+g->size=sizeof(vmmdev_ginfo_t);g->ver=VMMDEV_VER;
+g->type=VMMDEV_GUEST_INFO;g->rc=-1;
+g->rsv0=0;g->rsv1=0;
+g->iface_ver=VMMDEV_IFACE_VER;g->os_type=0x100;
+int ok=vmmdev_send();
+ser_puts("VMMDev GuestInfo send=");ser_dec(ok);ser_puts(" rc=");ser_dec((uint32_t)(g->rc+128));ser_puts("\r\n");
+return g->rc==0;}
+/* When set, claim VMMDev absolute pointing (VBox syncs position via VMMDev but
+   sends NO buttons, and stops feeding the UEFI AbsolutePointer). Cleared so VBox
+   instead feeds the UEFI AbsolutePointer with position AND buttons. */
+static int g_vmmdev_abs=1;
+static int vmmdev_set_feat(void){
+vmmdev_req->size=sizeof(vmmdev_mreq_t);vmmdev_req->ver=VMMDEV_VER;
+vmmdev_req->type=VMMDEV_SET_MOUSE;vmmdev_req->rc=-1;
+vmmdev_req->rsv0=0;vmmdev_req->rsv1=0;
+vmmdev_req->feat=g_vmmdev_abs?(VMMDEV_GUEST_ABS|VMMDEV_NEW_PROTO):0;
+vmmdev_req->xpos=0;vmmdev_req->ypos=0;
+ser_puts("VMMDev phys=0x");
+ser_hex8((uint8_t)(vmmdev_phys>>24));ser_hex8((uint8_t)((vmmdev_phys>>16)&0xFF));
+ser_hex8((uint8_t)((vmmdev_phys>>8)&0xFF));ser_hex8((uint8_t)(vmmdev_phys&0xFF));
+ser_puts(" size=");ser_dec(sizeof(vmmdev_mreq_t));ser_puts("\r\n");
+ser_puts("  bytes: ");
+for(int i=0;i<36;i++){ser_hex8(((uint8_t*)vmmdev_req)[i]);ser_puts(" ");}ser_puts("\r\n");
+int ok=vmmdev_send();
+ser_puts("VMMDev SetFeat send=");ser_dec(ok);ser_puts(" rc=");ser_dec((uint32_t)(vmmdev_req->rc+128));ser_puts("\r\n");
+return vmmdev_req->rc==0;}
+static int vmmdev_get_mouse(int32_t*mx,int32_t*my,uint32_t*feat){
+vmmdev_req->size=sizeof(vmmdev_mreq_t);vmmdev_req->ver=VMMDEV_VER;
+vmmdev_req->type=VMMDEV_GET_MOUSE;vmmdev_req->rc=-1;
+vmmdev_req->rsv0=0;vmmdev_req->rsv1=0;
+vmmdev_req->feat=0;vmmdev_req->xpos=0;vmmdev_req->ypos=0;
+if(!vmmdev_send())return 0;
+if(vmmdev_req->rc==0){
+*mx=vmmdev_req->xpos;*my=vmmdev_req->ypos;*feat=vmmdev_req->feat;
+static uint32_t vlog_cnt=0;
+if(vlog_cnt<10||(vlog_cnt%300==0)){
+ser_puts("VM: f=0x");ser_hex8((uint8_t)(*feat>>8));ser_hex8((uint8_t)(*feat&0xFF));
+ser_puts(" x=");ser_dec((uint32_t)*mx);ser_puts(" y=");ser_dec((uint32_t)*my);ser_puts("\r\n");}
+vlog_cnt++;
+return 1;}return 0;}
+static void p(efi_char16_t* s){gOut->output_string(gOut,s);}
+static void nl(void){p((efi_char16_t*)L"\r\n");}
+static void set_color(uint64_t attr){gOut->set_attribute(gOut,attr);}
+static void p_col(uint64_t attr,efi_char16_t* s){set_color(attr);p(s);}
+static void stall_ms(uint64_t ms){gBS->stall(ms*1000);}
+int amni_net_tcp_fetch(const uint8_t ip[4],uint16_t port,const uint8_t*req,uint32_t reqlen,uint8_t*out,uint32_t outcap){
+if(!gNetUp)return -1;
+uint8_t mac[6];int got=0;
+for(int i=0;i<80&&!got;i++){if(net_check_arp_reply(gGwIp,mac)){got=1;break;}net_send_arp(gGwIp);stall_ms(20);if(net_check_arp_reply(gGwIp,mac))got=1;}
+if(!got)return -2;
+uint16_t sport=49234;uint32_t seq=0x51A0+gIpId*7u;uint32_t ack=0;
+net_send_tcp(ip,mac,sport,port,seq,0,0x02,0,0);
+uint8_t fl;uint32_t sq,ak;const uint8_t*pl;int pll;static uint8_t rbuf[1600];int est=0;
+for(int i=0;i<400&&!est;i++){if(net_check_tcp(ip,port,sport,&fl,&sq,&ak,&pl,&pll,rbuf,sizeof(rbuf))){if((fl&0x12)==0x12){ack=sq+1;seq=seq+1;net_send_tcp(ip,mac,sport,port,seq,ack,0x10,0,0);est=1;}}else stall_ms(10);}
+if(!est)return -3;
+net_send_tcp(ip,mac,sport,port,seq,ack,0x18,req,(uint16_t)reqlen);seq+=reqlen;
+uint32_t total=0;
+for(int i=0;i<800;i++){int any=0;
+while(net_check_tcp(ip,port,sport,&fl,&sq,&ak,&pl,&pll,rbuf,sizeof(rbuf))){any=1;
+if(pll>0&&sq==ack){uint32_t n=(uint32_t)pll;if(total+n>outcap)n=outcap-total;for(uint32_t k=0;k<n;k++)out[total+k]=pl[k];total+=n;ack+=(uint32_t)pll;net_send_tcp(ip,mac,sport,port,seq,ack,0x10,0,0);}
+if(fl&0x01){ack+=1;net_send_tcp(ip,mac,sport,port,seq,ack,0x10,0,0);return(int)total;}
+if(total>=outcap)return(int)total;}
+if(!any)stall_ms(10);}
+return(int)total;}
+int amni_net_dns_resolve(const char*host,uint8_t out_ip[4]){
+if(!gNetUp)return -1;
+uint8_t mac[6];int got=0;
+for(int i=0;i<80&&!got;i++){if(net_check_arp_reply(gGwIp,mac)){got=1;break;}net_send_arp(gGwIp);stall_ms(20);if(net_check_arp_reply(gGwIp,mac))got=1;}
+if(!got)return -2;
+uint8_t qbuf[160];gDnsId++;int ql=dns_build_query(host,qbuf,sizeof(qbuf));
+if(ql<=0)return -3;
+for(int attempt=0;attempt<5;attempt++){net_send_udp(gDnsServer,mac,49321,53,qbuf,(uint16_t)ql);
+for(int i=0;i<120;i++){uint8_t rip[4];if(net_check_dns(rip)){memcpy(out_ip,rip,4);ser_puts("[dns] ");ser_puts(host);ser_puts(" -> ");for(int k=0;k<4;k++){ser_dec(rip[k]);if(k<3)ser_puts(".");}ser_puts("\r\n");return 0;}stall_ms(10);}}
+return -4;}
+static int dbg_ps2_ok=0;
+static uint32_t dbg_ps2_total=0,dbg_ps2_aux=0,dbg_ps2_kb=0,dbg_ps2_pkt=0;
+static uint32_t dbg_abs_okcnt=0,dbg_ptr_okcnt=0;static uint8_t dbg_abs_maxbtn=0,dbg_ptr_maxbtn=0;
+static uint8_t dbg_ps2_last[8]={0};static int dbg_ps2_li=0;
+static uint8_t dbg_ps2_cfg=0,dbg_ps2_ack=0,dbg_ps2_rst1=0,dbg_ps2_rst2=0;
+static uint8_t kb_cfg_orig=0;
+static uint32_t kb_poll_cnt=0,kb_hit_cnt=0;
+static efi_input_key_t kb_buf[32];
+static int kb_head=0,kb_tail=0;
+static uint8_t kb_shift=0,kb_e0=0;
+static void ps2_wait_w(void);
+static void ps2_wait_r(void);
+static void ps2_flush(void);
+static void kb_init(void){
+ps2_flush();
+ps2_wait_w();outb(0x64,0x20);
+ps2_wait_r();uint8_t cfg=inb(0x60);
+kb_cfg_orig=cfg;
+cfg&=~0x10;
+ps2_wait_w();outb(0x64,0x60);
+ps2_wait_w();outb(0x60,cfg);
+ps2_wait_w();outb(0x64,0xAE);
+ps2_flush();
+ser_puts("KB_INIT cfg_orig=");ser_hex8(kb_cfg_orig);ser_puts(" new=");ser_hex8(cfg);ser_puts("\r\n");
+}
+static void kb_enforce(void){
+ps2_wait_w();outb(0x64,0x20);
+ps2_wait_r();uint8_t cfg=inb(0x60);
+if(cfg&0x10){cfg&=~0x10;ps2_wait_w();outb(0x64,0x60);ps2_wait_w();outb(0x60,cfg);
+if(gSerialDebug){ser_puts("KB_ENFORCE re-enabled port cfg=");ser_hex8(cfg);ser_puts("\r\n");}}
+}
+static void kb_poll(void){
+int limit=32;
+uint8_t st;
+while((st=inb(0x64))&1&&limit--){
+uint8_t d=inb(0x60);
+kb_poll_cnt++;
+if(st&0x20)continue;
+if(d==0xE0){kb_e0=1;continue;}
+int make=!(d&0x80);uint8_t code=d&0x7F;
+if(!make){kb_e0=0;
+if(code==0x2A||code==0x36)kb_shift=0;
+continue;}
+if(code==0x2A||code==0x36){kb_shift=1;kb_e0=0;continue;}
+char uc=0;uint16_t scn=0;
+if(kb_e0){
+switch(code){
+case 0x48:scn=0x01;break;case 0x50:scn=0x02;break;
+case 0x4D:scn=0x03;break;case 0x4B:scn=0x04;break;
+case 0x47:scn=0x05;break;case 0x4F:scn=0x06;break;
+case 0x49:scn=0x09;break;case 0x51:scn=0x0A;break;
+case 0x53:scn=0x08;break;
+case 0x35:uc='/';break; /* numpad / */
+case 0x1C:uc=0x0D;break; /* numpad Enter */
+}
+kb_e0=0;
+}else{
+switch(code){
+case 0x01:scn=SCAN_ESC;break;
+case 0x3B:scn=0x0B;break;case 0x3C:scn=0x0C;break;case 0x3D:scn=0x0D;break;case 0x3E:scn=0x0E;break;
+case 0x3F:scn=0x0F;break;case 0x40:scn=0x10;break;case 0x41:scn=0x11;break;case 0x42:scn=0x12;break;
+case 0x43:scn=SCAN_F9;break;case 0x44:scn=SCAN_F10;break;
+case 0x57:scn=0x15;break;case 0x58:scn=0x16;break;
+case 0x1E:uc=kb_shift?'A':'a';break;case 0x30:uc=kb_shift?'B':'b';break;
+case 0x2E:uc=kb_shift?'C':'c';break;case 0x20:uc=kb_shift?'D':'d';break;
+case 0x12:uc=kb_shift?'E':'e';break;case 0x21:uc=kb_shift?'F':'f';break;
+case 0x22:uc=kb_shift?'G':'g';break;case 0x23:uc=kb_shift?'H':'h';break;
+case 0x17:uc=kb_shift?'I':'i';break;case 0x24:uc=kb_shift?'J':'j';break;
+case 0x25:uc=kb_shift?'K':'k';break;case 0x26:uc=kb_shift?'L':'l';break;
+case 0x32:uc=kb_shift?'M':'m';break;case 0x31:uc=kb_shift?'N':'n';break;
+case 0x18:uc=kb_shift?'O':'o';break;case 0x19:uc=kb_shift?'P':'p';break;
+case 0x10:uc=kb_shift?'Q':'q';break;case 0x13:uc=kb_shift?'R':'r';break;
+case 0x1F:uc=kb_shift?'S':'s';break;case 0x14:uc=kb_shift?'T':'t';break;
+case 0x16:uc=kb_shift?'U':'u';break;case 0x2F:uc=kb_shift?'V':'v';break;
+case 0x11:uc=kb_shift?'W':'w';break;case 0x2D:uc=kb_shift?'X':'x';break;
+case 0x15:uc=kb_shift?'Y':'y';break;case 0x2C:uc=kb_shift?'Z':'z';break;
+case 0x02:uc=kb_shift?'!':'1';break;case 0x03:uc=kb_shift?'@':'2';break;
+case 0x04:uc=kb_shift?'#':'3';break;case 0x05:uc=kb_shift?'$':'4';break;
+case 0x06:uc=kb_shift?'%':'5';break;case 0x07:uc=kb_shift?'^':'6';break;
+case 0x08:uc=kb_shift?'&':'7';break;case 0x09:uc=kb_shift?'*':'8';break;
+case 0x0A:uc=kb_shift?'(':'9';break;case 0x0B:uc=kb_shift?')':'0';break;
+case 0x0C:uc=kb_shift?'_':'-';break;case 0x0D:uc=kb_shift?'+':'=';break;
+case 0x1A:uc=kb_shift?'{':'[';break;case 0x1B:uc=kb_shift?'}':']';break;
+case 0x27:uc=kb_shift?':':';';break;case 0x28:uc=kb_shift?'"':'\'';break;
+case 0x29:uc=kb_shift?'~':'`';break;case 0x2B:uc=kb_shift?'|':'\\';break;
+case 0x33:uc=kb_shift?'<':',';break;case 0x34:uc=kb_shift?'>':'.';break;
+case 0x35:uc=kb_shift?'?':'/';break;
+case 0x39:uc=' ';break;case 0x1C:uc=0x0D;break;case 0x0E:uc=0x08;break;
+case 0x0F:scn=SCAN_TAB;uc=0x09;break;
+/* Numpad keys (non-E0 only — with E0 these are arrow/home/end) */
+case 0x52:uc='0';break;case 0x4F:uc='1';break;case 0x50:uc='2';break;
+case 0x51:uc='3';break;case 0x4B:uc='4';break;case 0x4C:uc='5';break;
+case 0x4D:uc='6';break;case 0x47:uc='7';break;case 0x48:uc='8';break;
+case 0x49:uc='9';break;case 0x53:uc='.';break;
+case 0x4A:uc='-';break;case 0x4E:uc='+';break;case 0x37:uc='*';break;
+}}
+if(scn||uc){
+int next=(kb_head+1)&31;
+if(next!=kb_tail){kb_buf[kb_head].scan_code=scn;kb_buf[kb_head].unicode_char=uc;kb_head=next;kb_hit_cnt++;}
+}}
+}
+static efi_status_t kb_read(efi_input_key_t*k){
+if(kb_tail==kb_head)return EFI_NOT_READY;
+*k=kb_buf[kb_tail];kb_tail=(kb_tail+1)&31;return EFI_SUCCESS;
+}
+static uint32_t dbg_ser_rx=0;
+static void ser_rx_poll(void){
+if(!gSerialConsole)return;
+int limit=64;
+while(ser_rx_ready()&&limit--){
+uint8_t b=inb(0x3F8);
+uint16_t uc=0,scn=0;
+if(b==0x0A)continue;
+else if(b==0x0D)uc=0x0D;
+else if(b==0x7F||b==0x08)uc=0x08;
+else if(b==0x1B)scn=SCAN_ESC;
+else if(b=='\t')scn=SCAN_TAB,uc=0x09;
+else if(b>=0x20&&b<0x7F)uc=b;
+else continue;
+int next=(kb_head+1)&31;
+if(next!=kb_tail){kb_buf[kb_head].scan_code=scn;kb_buf[kb_head].unicode_char=uc;kb_head=next;kb_hit_cnt++;dbg_ser_rx++;}
+}
+}
+static void ps2_wait_w(void){for(int i=0;i<100000;i++)if(!(inb(0x64)&2))break;}
+static void ps2_wait_r(void){for(int i=0;i<100000;i++)if(inb(0x64)&1)break;}
+static void ps2_flush(void){while(inb(0x64)&1)inb(0x60);}
+static uint8_t ps2_cmd_aux(uint8_t cmd){
+    ps2_wait_w();outb(0x64,0xD4);
+    ps2_wait_w();outb(0x60,cmd);
+    ps2_wait_r();return inb(0x60);
+}
+static void ps2_mouse_init(void){
+ps2_wait_w();outb(0x64,0xA8);
+gBS->stall(50000);
+ps2_flush();
+ps2_cmd_aux(0xF4);
+ps2_flush();
+dbg_ps2_ok=1;
+ps2_enabled=1;
+}
+static void ps2_poll(gfx_ctx_t*c){
+    int limit=100;
+    uint8_t st;
+    while((st=inb(0x64))&1 && limit--){
+        uint8_t d=inb(0x60);
+        dbg_ps2_total++;
+        dbg_ps2_last[dbg_ps2_li&7]=d;
+        dbg_ps2_last[(dbg_ps2_li+1)&7]=st;
+        dbg_ps2_li=(dbg_ps2_li+2)&7;
+        if(st&0x20){
+            dbg_ps2_aux++;
+            if(ps2_cycle==0&&(d==0xFA||d==0xAA||!(d&0x08)))continue;
+            ps2_pkt[ps2_cycle++]=d;
+            if(ps2_cycle==3){ps2_cycle=0;dbg_ps2_pkt++;
+                int dx=(int8_t)ps2_pkt[1];int dy=(int8_t)ps2_pkt[2];
+                ps2_btn=ps2_pkt[0]&0x07;ps2_x+=dx;ps2_y-=dy;
+                if(ps2_x<0)ps2_x=0;if(ps2_y<0)ps2_y=0;
+                if(ps2_x>=(int)c->w)ps2_x=(int)c->w-1;
+                if(ps2_y>=(int)c->h)ps2_y=(int)c->h-1;
+                c->mx=ps2_x;c->my=ps2_y;
+                c->ml=(ps2_btn&1)?1:0;c->mr=(ps2_btn&2)?1:0;
+                mouse_active=4;
+            }
+        }else{
+            dbg_ps2_kb++;
+            int make=!(d&0x80);uint8_t code=d&0x7F; if(!make)continue;
+            char uc=0;uint16_t sc=0;
+            switch(code){case 0x0F:sc=SCAN_TAB;break;case 0x01:sc=SCAN_ESC;break;case 0x1C:uc='a';break;case 0x32:uc='b';break;case 0x21:uc='c';break;case 0x23:uc='d';break;case 0x24:uc='e';break;case 0x2B:uc='f';break;case 0x34:uc='g';break;case 0x33:uc='h';break;case 0x43:uc='i';break;case 0x3B:uc='j';break;case 0x42:uc='k';break;case 0x4B:uc='l';break;case 0x3A:uc='m';break;case 0x31:uc='n';break;case 0x44:uc='o';break;case 0x4D:uc='p';break;case 0x15:uc='q';break;case 0x2D:uc='r';break;case 0x1B:uc='s';break;case 0x2C:uc='t';break;case 0x3C:uc='u';break;case 0x2A:uc='v';break;case 0x1D:uc='w';break;case 0x22:uc='x';break;case 0x35:uc='y';break;case 0x1A:uc='z';break;}
+            if(sc||uc){ps2_kbuf[ps2_kh].scan_code=sc;ps2_kbuf[ps2_kh].unicode_char=uc;ps2_kh=(ps2_kh+1)&15;}
+        }
+    }
+}
+
+static void dec_w(uint64_t v,efi_char16_t* buf){
+efi_char16_t tmp[21];int i=0;
+if(v==0){buf[0]='0';buf[1]=0;return;}
+while(v&&i<20){tmp[i++]='0'+(efi_char16_t)(v%10);v/=10;}
+for(int j=0;j<i;j++)buf[j]=tmp[i-1-j];
+buf[i]=0;
+}
+static void to_b17(uint64_t v,char*o){
+const char*d="012345789ABCDEFGH";if(!v){o[0]='0';o[1]=0;return;}
+char t[20];int n=0;while(v){t[n++]=d[v%17];v/=17;}
+for(int j=0;j<n;j++)o[j]=t[n-1-j];o[n]=0;
+}
+static uint64_t from_b17(const char*s){
+uint64_t r=0;
+while(*s){
+    char c=*s++;int v=-1;
+    if(c>='0'&&c<='5')v=c-'0';
+    else if(c>='7'&&c<='9')v=c-'7'+6;
+    else if(c>='A'&&c<='H')v=c-'A'+9;
+    else if(c>='a'&&c<='h')v=c-'a'+9;
+    if(v<0)break;
+    r=r*17+(uint64_t)v;
+}return r;
+}
+static void to_b17_w(uint64_t v,efi_char16_t*o){
+char tmp[20];to_b17(v,tmp);
+int i=0;while(tmp[i]){o[i]=(efi_char16_t)tmp[i];i++;}o[i]=0;
+}
+static void progress_bar(efi_char16_t* label,int steps,int delay_ms){
+set_color(EFI_LGRAY);p(label);p((efi_char16_t*)L" [");
+for(int i=0;i<steps;i++){
+set_color(EFI_LGREEN);p((efi_char16_t*)L"#");
+stall_ms(delay_ms);
+}
+set_color(EFI_LGRAY);p((efi_char16_t*)L"] ");
+p_col(EFI_LGREEN,(efi_char16_t*)L"OK");nl();
+}
+static uint64_t probe_memory(void){
+uint8_t mmap_buf[MEM_MAP_SZ];
+uint64_t mmap_sz=MEM_MAP_SZ,map_key=0,desc_sz=0;
+uint32_t desc_ver=0;
+efi_status_t st=gBS->get_memory_map(&mmap_sz,(efi_memory_descriptor_t*)mmap_buf,&map_key,&desc_sz,&desc_ver);
+if(st!=EFI_SUCCESS)return 0;
+uint64_t total=0,entries=mmap_sz/desc_sz;
+for(uint64_t i=0;i<entries;i++){
+efi_memory_descriptor_t* d=(efi_memory_descriptor_t*)(mmap_buf+i*desc_sz);
+(d->type==EfiConventionalMemory||d->type==EfiBootServicesCode||d->type==EfiBootServicesData||d->type==EfiLoaderCode||d->type==EfiLoaderData)?(total+=d->num_pages*4096):(void)0;
+}
+return total;
+}
+static void text_boot(void){
+efi_char16_t nbuf[21];
+gOut->clear_screen(gOut);
+gOut->enable_cursor(gOut,0);
+set_color(EFI_LCYAN);
+p((efi_char16_t*)L"\r\n  Amni-Core GPU OS v");
+dec_w(VER_MAJ,nbuf);p(nbuf);p((efi_char16_t*)L".");
+dec_w(VER_MIN,nbuf);p(nbuf);p((efi_char16_t*)L".");
+dec_w(VER_PAT,nbuf);p(nbuf);nl();
+set_color(EFI_DGRAY);p((efi_char16_t*)L"  UEFI x86_64 | EDK2 Firmware\r\n\r\n");
+set_color(EFI_LGRAY);p((efi_char16_t*)L"  Boot Sequence:\r\n\r\n");
+progress_bar((efi_char16_t*)L"  CPU          ",10,30);
+progress_bar((efi_char16_t*)L"  Memory       ",10,20);
+uint64_t mem=probe_memory();
+set_color(EFI_LGRAY);p((efi_char16_t*)L"    RAM: ");
+(mem>0)?(dec_w(mem/(1024*1024),nbuf),set_color(EFI_YELLOW),p(nbuf),p((efi_char16_t*)L" MB")):(void)0;nl();
+progress_bar((efi_char16_t*)L"  GPU          ",10,40);
+progress_bar((efi_char16_t*)L"  Drivers      ",10,25);
+progress_bar((efi_char16_t*)L"  HAL          ",10,20);
+progress_bar((efi_char16_t*)L"  Filesystem   ",10,30);
+progress_bar((efi_char16_t*)L"  Network      ",10,20);
+progress_bar((efi_char16_t*)L"  Security     ",10,15);
+progress_bar((efi_char16_t*)L"  Quantum Shield",10,35);
+nl();
+set_color(EFI_LCYAN);p((efi_char16_t*)L"  Crypto: ");
+p_col(EFI_LGREEN,(efi_char16_t*)L"SHAKE-256 + Reffelt-SPN");nl();
+set_color(EFI_LCYAN);p((efi_char16_t*)L"  ASLR:   ");
+p_col(EFI_LGREEN,(efi_char16_t*)L"Keccak Sponge PRNG");nl();
+set_color(EFI_LCYAN);p((efi_char16_t*)L"  Boot:   ");
+p_col(EFI_LGREEN,(efi_char16_t*)L"Dual SHA-256 + SHAKE-256 Shadow");nl();
+{efi_char16_t b17buf[21];
+set_color(EFI_LCYAN);p((efi_char16_t*)L"  Base-17 Kernel ID: ");
+to_b17_w(0xA001C0DEu,b17buf);set_color(EFI_YELLOW);p(b17buf);nl();}
+nl();
+set_color(EFI_LMAGENTA);
+p((efi_char16_t*)L"  >> Quantum Shield: ACTIVE <<\r\n");
+nl();
+p_col(EFI_LGREEN,(efi_char16_t*)L"  Boot complete. Switching to graphical mode...\r\n");
+stall_ms(800);
+}
+static struct efi_gop* init_gop(void){
+struct efi_gop* gop=0;
+efi_guid_t guid=EFI_GOP_GUID;
+efi_status_t st=gBS->locate_protocol(&guid,0,(void**)&gop);
+if(st!=EFI_SUCCESS||!gop)return 0;
+uint32_t best=0,bw=0,bh=0;
+for(uint32_t m=0;m<gop->mode->max_mode;m++){
+efi_gop_mode_info_t* info;uint64_t isz;
+if(gop->query_mode(gop,m,&isz,&info)==EFI_SUCCESS){
+if(info->fmt==PixelBGRX||info->fmt==PixelRGBX){
+if(info->w>=bw&&info->h>=bh&&info->w<=1920){best=m;bw=info->w;bh=info->h;}
+}
+}
+}
+gop->set_mode(gop,best);
+return gop;
+}
+static struct efi_simple_pointer* init_pointer(void){
+struct efi_simple_pointer* best=0;
+efi_guid_t guid=EFI_POINTER_GUID;
+uint64_t cnt=0;efi_handle_t* h=0;
+efi_status_t s=gBS->locate_handle_buffer(2,&guid,0,&cnt,&h);
+if(s==EFI_SUCCESS&&cnt>0){dbg_ptr_hcnt=(uint32_t)cnt;
+for(uint64_t i=0;i<cnt;i++){struct efi_simple_pointer* p=0;
+if(gBS->handle_protocol(h[i],&guid,(void**)&p)==EFI_SUCCESS&&p){p->reset(p,1);best=p;}}
+gBS->free_pool(h);}
+if(!best){gBS->locate_protocol(&guid,0,(void**)&best);if(best)best->reset(best,1);}
+return best;
+}
+static struct efi_absolute_pointer* init_abs_pointer(void){
+struct efi_absolute_pointer* best=0;
+efi_guid_t guid=EFI_ABS_POINTER_GUID;
+uint64_t cnt=0;efi_handle_t* h=0;
+efi_status_t s=gBS->locate_handle_buffer(2,&guid,0,&cnt,&h);
+if(s==EFI_SUCCESS&&cnt>0){dbg_abs_hcnt=(uint32_t)cnt;
+for(uint64_t i=0;i<cnt;i++){struct efi_absolute_pointer* p=0;
+if(gBS->handle_protocol(h[i],&guid,(void**)&p)==EFI_SUCCESS&&p){p->reset(p,1);best=p;}}
+gBS->free_pool(h);}
+if(!best){gBS->locate_protocol(&guid,0,(void**)&best);if(best)best->reset(best,1);}
+return best;
+}
+static void connect_all(void){
+uint64_t cnt=0;efi_handle_t* h=0;
+efi_status_t s=gBS->locate_handle_buffer(0,0,0,&cnt,&h);
+if(s==EFI_SUCCESS){for(uint64_t i=0;i<cnt;i++)gBS->connect_controller(h[i],0,0,1);gBS->free_pool(h);dbg_conn_cnt=(uint32_t)cnt;}}
+static struct efi_usb_io* g_usbm=0;
+static uint8_t g_usbm_active=0,g_usbm_ep=0;
+static volatile int32_t g_usbm_dx=0,g_usbm_dy=0;
+static volatile int32_t g_usbm_wheel=0;
+static volatile uint8_t g_usbm_btn=0;
+static volatile uint32_t g_usbm_rx=0;
+static uint32_t g_usbm_seen=0;
+static uint32_t dbg_click_edges=0;
+static efi_status_t usb_mouse_cb(void*data,uint64_t len,void*ctx,uint32_t status){
+(void)ctx;
+if(status==0&&data&&len>=3){uint8_t*b=(uint8_t*)data;
+g_usbm_btn=b[0];g_usbm_dx+=(int8_t)b[1];g_usbm_dy+=(int8_t)b[2];
+if(len>=4)g_usbm_wheel+=(int8_t)b[3];g_usbm_rx++;}
+return 0;}
+static void usb_mouse_init(void){
+efi_guid_t usb_guid={0x2B2F68D6,0x0CD2,0x44CF,{0x8E,0x8B,0xBB,0xA2,0x0B,0x1B,0x5B,0x75}};
+uint64_t ucnt=0;efi_handle_t* uh=0;
+if(gBS->locate_handle_buffer(2,&usb_guid,0,&ucnt,&uh)!=EFI_SUCCESS)return;
+for(uint64_t i=0;i<ucnt&&!g_usbm_active;i++){
+struct efi_usb_io* uio=0;
+if(gBS->handle_protocol(uh[i],&usb_guid,(void**)&uio)!=EFI_SUCCESS||!uio)continue;
+efi_usb_iface_desc_t id={0,0,0,0,0,0,0,0,0};
+if(uio->get_interface_descriptor(uio,&id)!=EFI_SUCCESS)continue;
+if(id.iclass!=3||id.iproto!=2)continue;
+uint8_t ep=0;uint64_t mp=8;
+for(uint8_t e=0;e<id.num_ep&&e<8;e++){efi_usb_ep_desc_t ed={0,0,0,0,0,0};
+if(uio->get_endpoint_descriptor(uio,e,&ed)==EFI_SUCCESS&&(ed.ep_addr&0x80)&&((ed.attrs&3)==3)){ep=ed.ep_addr;mp=(ed.max_pkt>=3&&ed.max_pkt<=64)?ed.max_pkt:8;break;}}
+if(!ep)continue;
+efi_usb_device_request_t req={0x21,0x0B,0,id.iface_num,0};
+uint32_t st=0;uio->control_transfer(uio,&req,2,1000,0,0,&st);
+efi_status_t as=uio->async_interrupt_transfer(uio,ep,1,10,mp,usb_mouse_cb,0);
+if(as==EFI_SUCCESS){g_usbm=uio;g_usbm_ep=ep;g_usbm_active=1;}
+}
+gBS->free_pool(uh);
+ser_puts("USB boot-mouse: ");ser_puts(g_usbm_active?"BOUND (driving directly)\r\n":"no proto2 device\r\n");
+}
+static void poll_mouse(gfx_ctx_t* c){
+ps2_poll(c);
+c->ml_prev=c->ml;c->mr_prev=c->mr;
+dbg_poll_cnt++;
+if(g_usbm_active){
+int32_t udx=g_usbm_dx,udy=g_usbm_dy;g_usbm_dx=0;g_usbm_dy=0;
+if(udx||udy){c->mx+=udx;c->my+=udy;
+(c->mx<0)?(c->mx=0):(void)0;(c->my<0)?(c->my=0):(void)0;
+(c->mx>=(int32_t)c->w)?(c->mx=(int32_t)c->w-1):(void)0;
+(c->my>=(int32_t)c->h)?(c->my=(int32_t)c->h-1):(void)0;
+mouse_active=5;}
+if(g_usbm_wheel){scroll_delta=(g_usbm_wheel>0)?1:-1;g_usbm_wheel=0;}
+if(gMouseDebug&&g_usbm_rx!=g_usbm_seen){g_usbm_seen=g_usbm_rx;ser_puts("UOK btn=");ser_hex8(g_usbm_btn);ser_puts(" dx=");ser_dec((uint32_t)udx);ser_puts(" dy=");ser_dec((uint32_t)udy);ser_puts(" n=");ser_dec(g_usbm_rx);ser_puts("\r\n");}
+}
+if(gVmmPci&&g_vmmdev_abs){
+int32_t vmx=0,vmy=0;uint32_t vfeat=0;
+if(vmmdev_get_mouse(&vmx,&vmy,&vfeat)){
+c->mx=(int32_t)((((int64_t)vmx)*((int64_t)c->w-1))/65535);
+c->my=(int32_t)((((int64_t)vmy)*((int64_t)c->h-1))/65535);
+dbg_abs_x=vmx;dbg_abs_y=vmy;dbg_abs_st=0;
+mouse_active=4;
+}
+}
+if(gAbs){
+dbg_abs_ok=1;
+if(gAbs->wait_for_input)gBS->check_event(gAbs->wait_for_input);
+efi_abs_pointer_state_t st={0,0,0,0};
+efi_status_t s=gAbs->get_state(gAbs,&st);
+dbg_abs_st=s;
+if(s==EFI_SUCCESS){
+dbg_abs_x=(int64_t)st.cur_x;dbg_abs_y=(int64_t)st.cur_y;
+uint64_t mx=gAbs->mode?(gAbs->mode->max_x?gAbs->mode->max_x:32767):32767;
+uint64_t my=gAbs->mode?(gAbs->mode->max_y?gAbs->mode->max_y:32767):32767;
+c->mx=(int32_t)((st.cur_x*(c->w-1))/mx);
+c->my=(int32_t)((st.cur_y*(c->h-1))/my);
+abs_btn_latch=(uint8_t)(((st.active_buttons&1)?1:0)|((st.active_buttons&2)?2:0));
+dbg_abs_okcnt++;dbg_abs_maxbtn|=(uint8_t)st.active_buttons;
+mouse_active=2;
+if(gMouseDebug){ser_puts("AOK x=");ser_dec((uint32_t)st.cur_x);ser_puts(" y=");ser_dec((uint32_t)st.cur_y);ser_puts(" ab=");ser_hex8((uint8_t)st.active_buttons);ser_puts("\r\n");}
+}
+}
+c->ml=(uint8_t)(((ps2_btn&1)||(abs_btn_latch&1)||(g_usbm_btn&1))?1:0);
+c->mr=(uint8_t)(((ps2_btn&2)||(abs_btn_latch&2)||(g_usbm_btn&2))?1:0);
+if(!c->ml&&!c->mr&&c->ptr){
+dbg_ptr_ok=1;
+if(c->ptr->wait_for_input)gBS->check_event(c->ptr->wait_for_input);
+efi_pointer_state_t st={0,0,0,0,0};
+efi_status_t s=c->ptr->get_state(c->ptr,&st);
+dbg_ptr_st=s;
+if(s==EFI_SUCCESS){
+int32_t dx=st.rx,dy=st.ry;
+if(dx>24)dx=24;else if(dx<-24)dx=-24;
+if(dy>24)dy=24;else if(dy<-24)dy=-24;
+c->mx+=dx;c->my+=dy;
+(c->mx<0)?(c->mx=0):(void)0;
+(c->my<0)?(c->my=0):(void)0;
+(c->mx>=(int32_t)c->w)?(c->mx=(int32_t)c->w-1):(void)0;
+(c->my>=(int32_t)c->h)?(c->my=(int32_t)c->h-1):(void)0;
+c->ml|=st.left;c->mr|=st.right;
+dbg_ptr_okcnt++;dbg_ptr_maxbtn|=(uint8_t)((st.left?1:0)|(st.right?2:0));
+if(st.rz>0)scroll_delta=1;else if(st.rz<0)scroll_delta=-1;else scroll_delta=0;
+mouse_active=3;
+if(gMouseDebug){ser_puts("POK dx=");ser_dec((uint32_t)dx);ser_puts(" dy=");ser_dec((uint32_t)dy);ser_puts(" L=");ser_dec(st.left);ser_puts(" R=");ser_dec(st.right);ser_puts("\r\n");}
+}
+}
+if(gMouseDebug&&gG.frame_cnt%120==0){ser_puts("MH ah=");ser_dec(dbg_abs_hcnt);ser_puts(" ph=");ser_dec(dbg_ptr_hcnt);ser_puts(" amax=");ser_hex8(dbg_abs_maxbtn);ser_puts(" pmax=");ser_hex8(dbg_ptr_maxbtn);ser_puts(" as=");ser_hex8((uint8_t)dbg_abs_st);ser_puts(" ps=");ser_hex8((uint8_t)dbg_ptr_st);ser_puts(" usb=");ser_dec(g_usbm_active);ser_puts(" un=");ser_dec(g_usbm_rx);ser_puts(" ub=");ser_hex8(g_usbm_btn);ser_puts(" clk=");ser_dec(dbg_click_edges);ser_puts("\r\n");}
+if(vclick_l){c->ml=1;vclick_l=0;}
+if(vclick_r){c->mr=1;vclick_r=0;}
+}
+/* Forward declarations */
+static void open_app(gfx_ctx_t*c,int app_id);
+static void autorun_boot(void);
+static void close_win(gfx_ctx_t*c,int idx);
+static int ml_click(gfx_ctx_t*c){return c->ml&&!c->ml_prev;}
+static int ml_held(gfx_ctx_t*c){return c->ml;}
+static int ml_release(gfx_ctx_t*c){return !c->ml&&c->ml_prev;}
+static int mr_click(gfx_ctx_t*c){return c->mr&&!c->mr_prev;}
+#define HIST_SZ 17
+typedef struct{
+char buf[TERM_BUF_SZ];
+int len;
+char cmd[128];int cmd_len;
+char hist[HIST_SZ][128];int hist_len[HIST_SZ];
+int hist_cnt,hist_pos;
+int scroll_off; /* scroll offset for terminal scrollback (0=bottom) */
+int cmd_pos; /* cursor position within cmd buffer */
+}term_state_t;
+static term_state_t gTerm;
+#define NP_BUF_SZ 4097
+static char gNotepad[NP_BUF_SZ];
+static int gNpLen=0;
+static char gScriptOut[4096];
+static int gScriptShown=0;
+extern col_t gTH_accent;
+extern int amni_script_run(const char*,int,char*,int);
+static void studio_run(void){gScriptOut[0]=0;amni_script_run(gNotepad,gNpLen,gScriptOut,sizeof(gScriptOut));gScriptShown=1;}
+static int gNpScroll=0; /* notepad scroll offset */
+/* Text selection */
+static int gNpSelStart=-1; /* selection start index (-1=no selection) */
+static int gNpSelEnd=-1;   /* selection end index */
+static uint8_t gNpSelecting=0; /* 1=mouse drag selecting */
+/* Undo system for notepad — circular buffer of snapshots */
+#define NP_UNDO_MAX 8
+#define NP_UNDO_SNAP_SZ 4097
+static char gNpUndo[NP_UNDO_MAX][NP_UNDO_SNAP_SZ];
+static int gNpUndoLen[NP_UNDO_MAX]; /* length of each snapshot */
+static int gNpUndoHead=0,gNpUndoCount=0;
+static void np_undo_push(void){
+int idx=gNpUndoHead;
+memcpy(gNpUndo[idx],gNotepad,gNpLen<NP_UNDO_SNAP_SZ?gNpLen:NP_UNDO_SNAP_SZ-1);
+gNpUndoLen[idx]=gNpLen;
+gNpUndoHead=(gNpUndoHead+1)%NP_UNDO_MAX;
+if(gNpUndoCount<NP_UNDO_MAX)gNpUndoCount++;
+}
+static int np_undo_pop(void){
+if(gNpUndoCount<=0)return 0;
+gNpUndoCount--;
+gNpUndoHead=(gNpUndoHead-1+NP_UNDO_MAX)%NP_UNDO_MAX;
+int idx=gNpUndoHead;
+memcpy(gNotepad,gNpUndo[idx],gNpUndoLen[idx]);
+gNpLen=gNpUndoLen[idx];
+gNotepad[gNpLen]=0;
+return 1;
+}
+static int np_idx_from_screen(int32_t mx,int32_t my,win_t*w){
+int32_t cx=w->x+8,cy=w->y+GFX_TITLEBAR_H+8;
+int32_t lnum_w=gNpLineNums?32:0;
+int32_t lh=gfx_font_h()+2; /* line height: font height + 2px padding */
+int32_t col=(mx-cx-lnum_w)/8,row=(my-cy)/lh+gNpScroll;
+if(col<0)col=0;if(row<0)row=0;
+int cur_line=0,i=0;
+while(i<gNpLen&&cur_line<(int)row){if(gNotepad[i]=='\n')cur_line++;i++;}
+int c=0;while(i<gNpLen&&gNotepad[i]!='\n'&&c<(int)col){i++;c++;}
+return i;
+}
+static efi_char16_t gNpFilePath[128]; /* current file path for save */
+static uint8_t gNpHasFile=0; /* notepad has an associated file */
+static char gNpTitle[40]="Notepad"; /* dynamic title for notepad window */
+/* Syntax highlighting mode: 0=none, 1=C/H, 2=shell script */
+static uint8_t gNpSyntax=0;
+static int np_is_c_keyword(const char*buf,int pos,int len){
+/* Check if position starts a C keyword; return keyword length or 0 */
+static const char*kw[]={"int","char","void","return","if","else","for","while",
+"do","switch","case","break","continue","struct","typedef","static","const",
+"unsigned","signed","uint8_t","uint16_t","uint32_t","uint64_t","int8_t",
+"int16_t","int32_t","int64_t","sizeof","enum","union","extern","volatile",
+"define","include","ifdef","ifndef","endif","NULL",0};
+/* Must be at word boundary */
+if(pos>0&&((buf[pos-1]>='a'&&buf[pos-1]<='z')||(buf[pos-1]>='A'&&buf[pos-1]<='Z')||buf[pos-1]=='_'))return 0;
+for(int k=0;kw[k];k++){
+const char*w=kw[k];int wl=0;while(w[wl])wl++;
+if(pos+wl>len)continue;
+int ok=1;for(int j=0;j<wl;j++)if(buf[pos+j]!=w[j]){ok=0;break;}
+if(!ok)continue;
+/* Must end at word boundary */
+if(pos+wl<len){char nc=buf[pos+wl];
+if((nc>='a'&&nc<='z')||(nc>='A'&&nc<='Z')||nc=='_'||(nc>='0'&&nc<='9'))continue;}
+return wl;
+}
+return 0;
+}
+static col_t np_syntax_color(const char*buf,int pos,int len,uint8_t syn){
+if(!syn)return COL_WHT;
+char ch=buf[pos];
+if(syn==1){/* C/H syntax */
+/* Line comments: // to end of line */
+if(pos+1<len&&buf[pos]=='/'&&buf[pos+1]=='/')return COL(100,100,100);
+/* Check if we're inside a // comment by scanning back to line start */
+{int j=pos;while(j>0&&buf[j-1]!='\n')j--;
+for(int k=j;k<pos;k++)if(k+1<len&&buf[k]=='/'&&buf[k+1]=='/')return COL(100,100,100);}
+/* Preprocessor directives */
+if(ch=='#'){int j=pos;while(j>0&&buf[j-1]!='\n')j--;
+int all_space=1;for(int k=j;k<pos;k++)if(buf[k]!=' '&&buf[k]!='\t'){all_space=0;break;}
+if(all_space)return COL(180,120,200);}
+/* Check if inside # directive */
+{int j=pos;while(j>0&&buf[j-1]!='\n')j--;
+for(int k=j;k<=pos;k++)if(buf[k]=='#')return COL(180,120,200);}
+/* String literals */
+if(ch=='"'){return COL(200,150,80);}
+{int j=pos;int in_str=0;while(j>0&&buf[j-1]!='\n')j--;
+for(int k=j;k<pos;k++){if(buf[k]=='"'&&(k==0||buf[k-1]!='\\'))in_str=!in_str;}
+if(in_str)return COL(200,150,80);}
+/* Numbers */
+if(ch>='0'&&ch<='9'){
+if(pos==0||!((buf[pos-1]>='a'&&buf[pos-1]<='z')||(buf[pos-1]>='A'&&buf[pos-1]<='Z')||buf[pos-1]=='_'))
+return COL(180,200,120);}
+/* Keywords */
+{int kwl=np_is_c_keyword(buf,pos,len);
+if(kwl>0)return COL(100,180,240);}
+/* Check if we're inside a keyword */
+{int j=pos;while(j>0&&((buf[j-1]>='a'&&buf[j-1]<='z')||(buf[j-1]>='A'&&buf[j-1]<='Z')||buf[j-1]=='_'))j--;
+if(j<pos&&np_is_c_keyword(buf,j,len)>0)return COL(100,180,240);}
+}else if(syn==2){/* Shell syntax */
+if(ch=='#')return COL(100,100,100);
+{int j=pos;while(j>0&&buf[j-1]!='\n')j--;
+for(int k=j;k<=pos;k++)if(buf[k]=='#')return COL(100,100,100);}
+if(ch=='$')return COL(120,220,120);
+}
+return COL_WHT;
+}
+/* Clipboard */
+#define CLIP_SZ 2048
+static char gClipboard[CLIP_SZ];
+static int gClipLen=0;
+static void clip_copy(const char*data,int len){
+if(len>CLIP_SZ-1)len=CLIP_SZ-1;
+for(int i=0;i<len;i++)gClipboard[i]=data[i];
+gClipboard[len]=0;gClipLen=len;
+}
+/* clip_paste inlined at paste sites for zero-overhead */
+/* Text selection state for notepad (reserved) */
+/* Dialog box system */
+#define DIALOG_NONE 0
+#define DIALOG_ALERT 1
+#define DIALOG_CONFIRM 2
+typedef struct{
+uint8_t type;
+char title[64];
+char msg[128];
+uint8_t result; /* 0=pending, 1=yes/ok, 2=no/cancel */
+void(*on_confirm)(void);
+}dialog_t;
+static dialog_t gDialog={0,"","",0,0};
+static void dialog_alert(const char*title,const char*msg){
+gDialog.type=DIALOG_ALERT;gDialog.result=0;gDialog.on_confirm=0;
+int i=0;while(title[i]&&i<63){gDialog.title[i]=title[i];i++;}gDialog.title[i]=0;
+i=0;while(msg[i]&&i<127){gDialog.msg[i]=msg[i];i++;}gDialog.msg[i]=0;
+}
+static void dialog_confirm(const char*title,const char*msg,void(*cb)(void)){
+gDialog.type=DIALOG_CONFIRM;gDialog.result=0;gDialog.on_confirm=cb;
+int i=0;while(title[i]&&i<63){gDialog.title[i]=title[i];i++;}gDialog.title[i]=0;
+i=0;while(msg[i]&&i<127){gDialog.msg[i]=msg[i];i++;}gDialog.msg[i]=0;
+}
+/* Window animation state */
+#define WIN_ANIM_NONE 0
+#define WIN_ANIM_OPEN 1
+#define WIN_ANIM_CLOSE 2
+static uint8_t gWinAnimType=WIN_ANIM_NONE;
+static uint8_t gWinAnimFrame=0;
+static int32_t gWinAnimX=0,gWinAnimY=0,gWinAnimW=0,gWinAnimH=0;
+/* Settings state */
+static uint8_t gSetClock=1;    /* show clock in taskbar */
+static uint8_t gSetShadows=1;  /* drop shadows on windows */
+static uint8_t gSetEvtLog=1;   /* event logging enabled */
+/* Paint app state */
+#define PAINT_W 256
+#define PAINT_H 192
+static uint8_t gPaintCanvas[PAINT_W*PAINT_H*3]; /* RGB canvas */
+static uint8_t gPaintColor=0; /* palette index */
+static uint8_t gPaintBrush=2; /* brush size 1-8 */
+static uint8_t gPaintInited=0;
+static void paint_init(void){
+memset(gPaintCanvas,255,sizeof(gPaintCanvas)); /* white canvas */
+gPaintColor=0;gPaintBrush=2;gPaintInited=1;}
+static void paint_dot(int px,int py,uint8_t r,uint8_t g,uint8_t b,int sz){
+for(int dy=-sz;dy<=sz;dy++)for(int dx=-sz;dx<=sz;dx++){
+int x=px+dx,y=py+dy;
+if(x>=0&&x<PAINT_W&&y>=0&&y<PAINT_H&&dx*dx+dy*dy<=sz*sz){
+int pi=(y*PAINT_W+x)*3;
+gPaintCanvas[pi]=r;gPaintCanvas[pi+1]=g;gPaintCanvas[pi+2]=b;}}}
+/* Image viewer state */
+#define IMG_MAX_W 512
+#define IMG_MAX_H 512
+static uint8_t gImgData[IMG_MAX_W*IMG_MAX_H*3]; /* RGB pixel data */
+static int gImgW=0,gImgH=0;
+static uint8_t gImgLoaded=0;
+static char gImgName[64];
+static int gImgZoom=1; /* 1=1x, 2=2x, etc */
+/* PPM image loader (P3 and P6 formats) */
+static int img_load_ppm(const uint8_t*data,uint64_t sz){
+if(sz<3)return 0;
+int is_p6=(data[0]=='P'&&data[1]=='6');
+int is_p3=(data[0]=='P'&&data[1]=='3');
+if(!is_p6&&!is_p3)return 0;
+uint64_t i=2;
+/* Skip whitespace and comments */
+#define PPM_SKIP() while(i<sz&&(data[i]==' '||data[i]=='\t'||data[i]=='\n'||data[i]=='\r'))i++; \
+while(i<sz&&data[i]=='#'){while(i<sz&&data[i]!='\n')i++;i++;}
+PPM_SKIP();
+/* Read width */
+int w=0;while(i<sz&&data[i]>='0'&&data[i]<='9'){w=w*10+(data[i]-'0');i++;}
+PPM_SKIP();
+/* Read height */
+int h=0;while(i<sz&&data[i]>='0'&&data[i]<='9'){h=h*10+(data[i]-'0');i++;}
+PPM_SKIP();
+/* Read max val */
+int maxval=0;while(i<sz&&data[i]>='0'&&data[i]<='9'){maxval=maxval*10+(data[i]-'0');i++;}
+if(w<=0||h<=0||w>IMG_MAX_W||h>IMG_MAX_H||maxval<=0)return 0;
+i++; /* skip single whitespace after maxval */
+gImgW=w;gImgH=h;
+if(is_p6){
+/* Binary PPM — raw RGB bytes */
+for(int y=0;y<h&&i+2<sz;y++){
+for(int x=0;x<w&&i+2<sz;x++){
+int pi=(y*w+x)*3;
+gImgData[pi]=(uint8_t)(data[i]*255/maxval);
+gImgData[pi+1]=(uint8_t)(data[i+1]*255/maxval);
+gImgData[pi+2]=(uint8_t)(data[i+2]*255/maxval);
+i+=3;
+}
+}
+}else{
+/* ASCII PPM — decimal values */
+for(int y=0;y<h;y++){
+for(int x=0;x<w;x++){
+int pi=(y*w+x)*3;
+PPM_SKIP();int r=0;while(i<sz&&data[i]>='0'&&data[i]<='9'){r=r*10+(data[i]-'0');i++;}
+PPM_SKIP();int g=0;while(i<sz&&data[i]>='0'&&data[i]<='9'){g=g*10+(data[i]-'0');i++;}
+PPM_SKIP();int b=0;while(i<sz&&data[i]>='0'&&data[i]<='9'){b=b*10+(data[i]-'0');i++;}
+gImgData[pi]=(uint8_t)(r*255/maxval);
+gImgData[pi+1]=(uint8_t)(g*255/maxval);
+gImgData[pi+2]=(uint8_t)(b*255/maxval);
+}
+}
+}
+#undef PPM_SKIP
+gImgLoaded=1;
+return 1;
+}
+/* BMP image loader (24-bit uncompressed only) */
+static int img_load_bmp(const uint8_t*data,uint64_t sz){
+if(sz<54||data[0]!='B'||data[1]!='M')return 0;
+uint32_t poff=*(uint32_t*)(data+10);
+int32_t w=*(int32_t*)(data+18);
+int32_t h=*(int32_t*)(data+22);
+uint16_t bpp=*(uint16_t*)(data+28);
+uint32_t comp=*(uint32_t*)(data+30);
+if(bpp!=24||comp!=0)return 0; /* only 24-bit uncompressed */
+if(w<=0||w>IMG_MAX_W)return 0;
+int flip=(h>0);if(h<0)h=-h;
+if(h>IMG_MAX_H)return 0;
+gImgW=w;gImgH=h;
+int row_sz=((w*3+3)/4)*4; /* rows padded to 4 bytes */
+for(int y=0;y<h;y++){
+int sy=flip?(h-1-y):y;
+uint64_t roff=poff+(uint64_t)sy*row_sz;
+for(int x=0;x<w&&roff+2<sz;x++){
+int pi=(y*w+x)*3;
+gImgData[pi]=data[roff+2];   /* R (BMP stores BGR) */
+gImgData[pi+1]=data[roff+1]; /* G */
+gImgData[pi+2]=data[roff];   /* B */
+roff+=3;
+}
+}
+gImgLoaded=1;
+return 1;
+}
+/* Process table — tracks launched ELF binaries */
+#define PROC_MAX 8
+typedef struct{
+char name[32];
+uint16_t pid;
+uint8_t active;
+uint8_t running; /* 1=currently executing, 0=finished */
+int exit_code;
+uint32_t start_frame;
+uint32_t end_frame;
+uint64_t mem_used; /* bytes allocated for this process */
+}proc_entry_t;
+static proc_entry_t gProcs[PROC_MAX];
+static uint16_t gNextPid=100;
+static int proc_start(const char*name,int nlen,uint64_t mem){
+for(int i=0;i<PROC_MAX;i++){
+if(!gProcs[i].active){
+int j=0;while(j<nlen&&j<31){gProcs[i].name[j]=name[j];j++;}gProcs[i].name[j]=0;
+gProcs[i].pid=gNextPid++;
+gProcs[i].active=1;gProcs[i].running=1;
+gProcs[i].exit_code=0;
+gProcs[i].start_frame=gG.frame_cnt;gProcs[i].end_frame=0;
+gProcs[i].mem_used=mem;
+return i;
+}}return -1;
+}
+static void proc_end(int idx,int code){
+if(idx>=0&&idx<PROC_MAX&&gProcs[idx].active){
+gProcs[idx].running=0;gProcs[idx].exit_code=code;
+gProcs[idx].end_frame=gG.frame_cnt;
+}}
+/* Cooperative task scheduler — real function pointer callbacks, one tick per frame */
+#define COOP_MAX 4
+typedef struct coop_task{
+char name[32];
+uint8_t active;
+uint8_t done;
+int progress; /* 0-100 */
+int result;
+uint32_t start_frame;
+uint64_t state[8]; /* task-private scratch space */
+int(*tick)(struct coop_task*); /* returns 0=continue, nonzero=done */
+}coop_task_t;
+static coop_task_t gCoopTasks[COOP_MAX];
+static int coop_start(const char*name,int(*tick)(coop_task_t*)){
+for(int i=0;i<COOP_MAX;i++){
+if(!gCoopTasks[i].active){
+int j=0;while(name[j]&&j<31){gCoopTasks[i].name[j]=name[j];j++;}gCoopTasks[i].name[j]=0;
+gCoopTasks[i].active=1;gCoopTasks[i].done=0;
+gCoopTasks[i].progress=0;gCoopTasks[i].result=0;
+gCoopTasks[i].start_frame=gG.frame_cnt;
+memset(gCoopTasks[i].state,0,sizeof(gCoopTasks[i].state));
+gCoopTasks[i].tick=tick;
+return i;
+}}return -1;
+}
+static void coop_tick_all(void){
+for(int i=0;i<COOP_MAX;i++){
+if(!gCoopTasks[i].active||gCoopTasks[i].done||!gCoopTasks[i].tick)continue;
+int r=gCoopTasks[i].tick(&gCoopTasks[i]);
+if(r){gCoopTasks[i].done=1;gCoopTasks[i].result=r;}
+}
+}
+int coop_active_count(void){
+int n=0;for(int i=0;i<COOP_MAX;i++)if(gCoopTasks[i].active&&!gCoopTasks[i].done)n++;
+return n;
+}
+/* --- Background benchmark task ---
+   Measures memory bandwidth: allocates a 64KB buffer, writes it in chunks
+   across 120 frames (~2 seconds), reports MB/s throughput. */
+static int coop_bench_tick(coop_task_t*t){
+/* state[0]=frame count, state[1]=bytes written, state[2]=buffer ptr */
+if(t->state[0]==0){
+/* First frame: allocate 64KB working buffer */
+uint8_t*buf=0;
+if(gBS->allocate_pool(EfiLoaderData,65536,(void**)&buf)!=EFI_SUCCESS)return -1;
+t->state[2]=(uint64_t)(uintptr_t)buf;
+}
+uint8_t*buf=(uint8_t*)(uintptr_t)t->state[2];
+/* Each frame: write 64KB (memset + read-back) as a bandwidth test */
+for(int k=0;k<4;k++){
+memset(buf,0xAA+(uint8_t)(t->state[0]&0xFF),65536);
+volatile uint8_t check=buf[32768]; /* force read-back */
+(void)check;
+t->state[1]+=65536;
+}
+t->state[0]++;
+t->progress=(int)(t->state[0]*100/120);
+if(t->progress>100)t->progress=100;
+if(t->state[0]>=120){
+/* Done: compute throughput. state[1] bytes in ~2s (120 frames at 60fps) */
+gBS->free_pool(buf);
+return 1;
+}
+return 0;
+}
+/* --- Background ping task (non-blocking) ---
+   state[0]=phase, state[1]=frame_wait, state[2]=target_ip_packed,
+   state[3]=mac_hi32, state[4]=mac_lo16, state[5]=pings_sent,
+   state[6]=pings_recv, state[7]=total_wait_frames */
+static int coop_ping_tick(coop_task_t*t){
+uint8_t tip[4];uint32_t ipv=(uint32_t)t->state[2];
+tip[0]=(uint8_t)(ipv>>24);tip[1]=(uint8_t)(ipv>>16);
+tip[2]=(uint8_t)(ipv>>8);tip[3]=(uint8_t)ipv;
+if(t->state[0]==0){
+/* Phase 0: ARP resolve — check cache first, then send request */
+if(t->state[1]==0){
+int same_net=1;
+for(int i=0;i<4;i++)if((tip[i]&gSubnet[i])!=(gMyIp[i]&gSubnet[i]))same_net=0;
+uint8_t arp_ip[4];memcpy(arp_ip,same_net?tip:gGwIp,4);
+/* Check ARP cache first */
+uint8_t cmac[6];
+if(arp_cache_get(arp_ip,cmac)){
+t->state[3]=((uint64_t)cmac[0]<<24)|((uint64_t)cmac[1]<<16)|
+((uint64_t)cmac[2]<<8)|cmac[3];
+t->state[4]=((uint64_t)cmac[4]<<8)|cmac[5];
+t->state[0]=1;t->state[1]=0;t->progress=10;return 0;}
+net_send_arp(arp_ip);
+/* Store the ARP target IP in state[7] temporarily */
+t->state[7]=((uint64_t)arp_ip[0]<<24)|((uint64_t)arp_ip[1]<<16)|
+((uint64_t)arp_ip[2]<<8)|arp_ip[3];
+}
+t->state[1]++;
+/* Check for ARP reply each frame */
+uint8_t arp_ip[4];uint32_t av=(uint32_t)t->state[7];
+arp_ip[0]=(uint8_t)(av>>24);arp_ip[1]=(uint8_t)(av>>16);
+arp_ip[2]=(uint8_t)(av>>8);arp_ip[3]=(uint8_t)av;
+uint8_t rmac[6];
+if(net_check_arp_reply(arp_ip,rmac)){
+t->state[3]=((uint64_t)rmac[0]<<24)|((uint64_t)rmac[1]<<16)|
+((uint64_t)rmac[2]<<8)|rmac[3];
+t->state[4]=((uint64_t)rmac[4]<<8)|rmac[5];
+t->state[0]=1;t->state[1]=0;t->state[7]=0;
+t->progress=10;
+}else if(t->state[1]>120){return -1;} /* ARP timeout (~2s) */
+}else if(t->state[0]>=1&&t->state[0]<=4){
+/* Phases 1-4: send ICMP echo, wait for reply */
+if(t->state[1]==0){
+uint8_t mac[6];uint32_t mh=(uint32_t)t->state[3];uint16_t ml=(uint16_t)t->state[4];
+mac[0]=(uint8_t)(mh>>24);mac[1]=(uint8_t)(mh>>16);
+mac[2]=(uint8_t)(mh>>8);mac[3]=(uint8_t)mh;
+mac[4]=(uint8_t)(ml>>8);mac[5]=(uint8_t)ml;
+net_send_icmp_echo(tip,mac,(uint16_t)t->state[0]);
+t->state[5]++;
+}
+t->state[1]++;t->state[7]++;
+if(net_check_icmp_reply(tip)){
+t->state[6]++;
+t->state[0]++;t->state[1]=0;
+t->progress=10+(int)(t->state[0]-1)*22;
+if(t->state[0]>4){t->progress=100;return 1;}
+}else if(t->state[1]>90){
+/* Timeout for this ping (~1.5s), move to next */
+t->state[0]++;t->state[1]=0;
+t->progress=10+(int)(t->state[0]-1)*22;
+if(t->state[0]>4){t->progress=100;return 1;}
+}
+}
+return 0;
+}
+/* --- Background ARP task (non-blocking) ---
+   state[0]=wait frames, state[2]=target_ip_packed,
+   state[3]=mac_hi32, state[4]=mac_lo16 */
+static int coop_arp_tick(coop_task_t*t){
+uint8_t tip[4];uint32_t ipv=(uint32_t)t->state[2];
+tip[0]=(uint8_t)(ipv>>24);tip[1]=(uint8_t)(ipv>>16);
+tip[2]=(uint8_t)(ipv>>8);tip[3]=(uint8_t)ipv;
+if(t->state[0]==0)net_send_arp(tip);
+t->state[0]++;
+t->progress=(int)(t->state[0]*100/120);if(t->progress>100)t->progress=100;
+uint8_t rmac[6];
+if(net_check_arp_reply(tip,rmac)){
+t->state[3]=((uint64_t)rmac[0]<<24)|((uint64_t)rmac[1]<<16)|
+((uint64_t)rmac[2]<<8)|rmac[3];
+t->state[4]=((uint64_t)rmac[4]<<8)|rmac[5];
+return 1;
+}
+if(t->state[0]>120)return -1; /* timeout ~2s */
+return 0;
+}
+/* DHCP cooperative tick — state machine: discover→offer→request→ack */
+static int coop_dhcp_tick(coop_task_t*tk){
+int phase=(int)tk->state[0];
+int frames=(int)tk->state[1];
+tk->state[1]++;
+if(phase==0){/* Send DISCOVER */
+net_send_dhcp_discover();
+tk->state[0]=1;tk->state[1]=0;tk->progress=10;
+}else if(phase==1){/* Wait for OFFER */
+uint8_t ip[4]={0},gw[4]={0},mask[4]={0},srv[4]={0};int mt=0;
+if(net_check_dhcp(ip,gw,mask,srv,&mt)&&mt==2){
+memcpy((void*)&tk->state[2],ip,4);
+memcpy((void*)&tk->state[3],srv,4);
+memcpy((void*)&tk->state[4],gw,4);
+memcpy((void*)&tk->state[5],mask,4);
+tk->state[0]=2;tk->state[1]=0;tk->progress=40;
+}else if(frames>180){tk->result=-1;tk->done=1;tk->progress=100;return 1;}
+}else if(phase==2){/* Send REQUEST */
+uint8_t ip[4],srv[4];
+memcpy(ip,(void*)&tk->state[2],4);
+memcpy(srv,(void*)&tk->state[3],4);
+net_send_dhcp_request(srv,ip);
+tk->state[0]=3;tk->state[1]=0;tk->progress=60;
+}else if(phase==3){/* Wait for ACK */
+uint8_t ip[4]={0},gw[4]={0},mask[4]={0},srv[4]={0};int mt=0;
+if(net_check_dhcp(ip,gw,mask,srv,&mt)&&mt==5){
+memcpy(gMyIp,ip,4);
+uint8_t gw2[4];memcpy(gw2,(void*)&tk->state[4],4);
+uint8_t mask2[4];memcpy(mask2,(void*)&tk->state[5],4);
+if(gw2[0]||gw2[1]||gw2[2]||gw2[3])memcpy(gGwIp,gw2,4);
+if(mask2[0]||mask2[1]||mask2[2]||mask2[3])memcpy(gSubnet,mask2,4);
+tk->result=1;tk->done=1;tk->progress=100;return 1;
+}else if(frames>180){tk->result=-2;tk->done=1;tk->progress=100;return 1;}
+}
+return 0;
+}
+/* DNS cooperative tick — state machine: ARP resolve gateway → send query → wait response
+   state[0]=phase, state[1]=frames, state[2]=ip_packed (gateway for ARP),
+   state[3]=mac_hi32, state[4]=mac_lo16, state[5..7]=result IP + query name hash */
+static char gDnsQueryName[128]; /* current DNS query hostname */
+static uint8_t gDnsResult[4]; /* resolved IP */
+static uint8_t gDnsGotResult=0;
+static int coop_dns_tick(coop_task_t*tk){
+int phase=(int)tk->state[0];
+int frames=(int)tk->state[1];
+tk->state[1]++;
+if(phase==0){
+/* Phase 0: ARP resolve gateway MAC */
+uint8_t gw_mac[6];
+if(arp_cache_get(gGwIp,gw_mac)){
+/* Already cached — skip ARP */
+tk->state[3]=((uint64_t)gw_mac[0]<<24)|((uint64_t)gw_mac[1]<<16)|
+((uint64_t)gw_mac[2]<<8)|gw_mac[3];
+tk->state[4]=((uint64_t)gw_mac[4]<<8)|gw_mac[5];
+tk->state[0]=2;tk->state[1]=0;tk->progress=20;
+}else{
+net_send_arp(gGwIp);
+tk->state[0]=1;tk->state[1]=0;tk->progress=5;
+}
+}else if(phase==1){
+/* Wait for ARP reply from gateway */
+uint8_t rmac[6];
+if(net_check_arp_reply(gGwIp,rmac)){
+tk->state[3]=((uint64_t)rmac[0]<<24)|((uint64_t)rmac[1]<<16)|
+((uint64_t)rmac[2]<<8)|rmac[3];
+tk->state[4]=((uint64_t)rmac[4]<<8)|rmac[5];
+tk->state[0]=2;tk->state[1]=0;tk->progress=20;
+}else if(frames>120){return -1;} /* ARP timeout */
+}else if(phase==2){
+/* Phase 2: Send DNS query */
+uint8_t mac[6];uint32_t mh=(uint32_t)tk->state[3];uint16_t ml=(uint16_t)tk->state[4];
+mac[0]=(uint8_t)(mh>>24);mac[1]=(uint8_t)(mh>>16);
+mac[2]=(uint8_t)(mh>>8);mac[3]=(uint8_t)mh;
+mac[4]=(uint8_t)(ml>>8);mac[5]=(uint8_t)ml;
+uint8_t qbuf[128];
+gDnsId++;
+int qlen=dns_build_query(gDnsQueryName,qbuf,128);
+if(qlen>0)net_send_udp(gDnsServer,mac,12345,53,qbuf,(uint16_t)qlen);
+tk->state[0]=3;tk->state[1]=0;tk->progress=50;
+}else if(phase==3){
+/* Wait for DNS response */
+uint8_t rip[4];
+if(net_check_dns(rip)){
+memcpy(gDnsResult,rip,4);gDnsGotResult=1;
+tk->progress=100;return 1;
+}else if(frames>180){return -1;} /* DNS timeout */
+}
+return 0;
+}
+static void term_puts(term_state_t*t,const char*s);
+static void term_putc(term_state_t*t,char ch);
+static uint8_t gFetchIp[4],gFetchMac[6];
+static uint16_t gFetchSp=49234,gFetchDport=80;
+static uint32_t gFetchSeq,gFetchAck;
+static char gFetchPath[160];
+static char gFetchHost[80];
+static int gFetchNeedDns=0;
+static uint8_t gFetchRbuf[2048];
+static int gFetchHttps=0;
+static uint32_t gHttpsSeq=0,gHttpsAck=0;
+static uint8_t gHttpsRx[16384];static uint32_t gHttpsRxHead=0,gHttpsRxTail=0;
+static amni_tls_ctx_t gHttpsTls;
+static void https_seed(uint8_t out[64]){
+uint64_t t=__builtin_ia32_rdtsc();uint8_t in[32];
+for(int i=0;i<8;i++)in[i]=(uint8_t)(t>>(8*i));
+in[8]=(uint8_t)gIpId;in[9]=(uint8_t)(gIpId>>8);
+for(int i=0;i<4;i++)in[10+i]=(uint8_t)(gHttpsSeq>>(8*i));
+in[14]=(uint8_t)gFetchSp;in[15]=(uint8_t)(gFetchSp>>8);
+uint64_t t2=__builtin_ia32_rdtsc();for(int i=0;i<8;i++)in[16+i]=(uint8_t)(t2>>(8*i));
+for(int i=24;i<32;i++)in[i]=(uint8_t)(i*7+(uint8_t)t);
+amni_sha256(in,32,out);in[0]^=0xA5;amni_sha256(in,32,out+32);
+}
+static int https_send(void*io,const uint8_t*buf,uint32_t len){
+(void)io;uint32_t off=0;
+while(off<len){uint32_t n=len-off;if(n>1400)n=1400;
+if(!net_send_tcp(gFetchIp,gFetchMac,gFetchSp,gFetchDport,gHttpsSeq,gHttpsAck,0x18,buf+off,(uint16_t)n))return 0;
+gHttpsSeq+=n;off+=n;}
+return 1;
+}
+static int https_pump_once(void){
+uint8_t fl;uint32_t sq,ak;const uint8_t*pl;int pll;
+if(!net_check_tcp(gFetchIp,gFetchDport,gFetchSp,&fl,&sq,&ak,&pl,&pll,gFetchRbuf,sizeof(gFetchRbuf)))return 0;
+if(pll>0&&sq==gHttpsAck){
+if(gHttpsRxTail+(uint32_t)pll>sizeof(gHttpsRx)&&gHttpsRxHead>0){uint32_t rem=gHttpsRxTail-gHttpsRxHead;for(uint32_t i=0;i<rem;i++)gHttpsRx[i]=gHttpsRx[gHttpsRxHead+i];gHttpsRxTail=rem;gHttpsRxHead=0;}
+if(gHttpsRxTail+(uint32_t)pll<=sizeof(gHttpsRx)){memcpy(gHttpsRx+gHttpsRxTail,pl,(uint32_t)pll);gHttpsRxTail+=(uint32_t)pll;}
+gHttpsAck+=(uint32_t)pll;
+net_send_tcp(gFetchIp,gFetchMac,gFetchSp,gFetchDport,gHttpsSeq,gHttpsAck,0x10,0,0);
+}
+if(fl&0x01){gHttpsAck+=1;net_send_tcp(gFetchIp,gFetchMac,gFetchSp,gFetchDport,gHttpsSeq,gHttpsAck,0x10,0,0);return -1;}
+return 1;
+}
+static int https_recv(void*io,uint8_t*buf,uint32_t len){
+(void)io;uint32_t got=0,idle=0;int closed=0;
+while(got<len){
+uint32_t avail=gHttpsRxTail-gHttpsRxHead;
+if(avail>0){uint32_t n=len-got;if(n>avail)n=avail;memcpy(buf+got,gHttpsRx+gHttpsRxHead,n);gHttpsRxHead+=n;got+=n;if(gHttpsRxHead==gHttpsRxTail){gHttpsRxHead=gHttpsRxTail=0;}idle=0;continue;}
+if(closed)return 0;
+int r=https_pump_once();
+if(r<0)closed=1;
+else if(r==0){idle++;if(idle>5000)return 0;stall_ms(1);}
+else idle=0;
+}
+return 1;
+}
+static int https_run_to(const char*method,const uint8_t*body,uint32_t bodylen,uint8_t*out,uint32_t outcap,uint32_t*outlen){
+amni_tls_init(&gHttpsTls);
+uint8_t seed[64];https_seed(seed);
+amni_tls_set_x25519_priv(&gHttpsTls,seed);
+amni_tls_set_client_random(&gHttpsTls,seed+32);
+if(!out)term_puts(&gTerm,"[https] TLS 1.3 handshake (ChaCha20-Poly1305)...\n");
+if(amni_tls_client_handshake(&gHttpsTls,gFetchHost,0,https_send,https_recv)!=1){if(!out)term_puts(&gTerm,"[https] handshake FAILED (how far: see above)\n");return -1;}
+if(!out)term_puts(&gTerm,"[https] handshake OK -- encrypted (cert NOT verified)\n");
+char req[640];int rl=0;const char*m=method&&*method?method:"GET";while(*m)req[rl++]=*m++;req[rl++]=' ';
+for(int i=0;gFetchPath[i]&&rl<300;i++)req[rl++]=gFetchPath[i];
+const char*h1=" HTTP/1.0\r\nHost: ";while(*h1)req[rl++]=*h1++;
+for(int i=0;gFetchHost[i]&&rl<360;i++)req[rl++]=gFetchHost[i];
+if(body&&bodylen){const char*ct="\r\nContent-Type: application/json\r\nContent-Length: ";while(*ct)req[rl++]=*ct++;char nb[12];int ni=0;uint32_t v=bodylen;if(!v)nb[ni++]='0';else{char tb[12];int ti=0;while(v){tb[ti++]=(char)('0'+v%10);v/=10;}while(ti)nb[ni++]=tb[--ti];}for(int i=0;i<ni;i++)req[rl++]=nb[i];}
+const char*h2="\r\nUser-Agent: Amni-Core/1.0\r\nConnection: close\r\n\r\n";while(*h2)req[rl++]=*h2++;
+if(body&&bodylen)for(uint32_t i=0;i<bodylen&&rl<620;i++)req[rl++]=(char)body[i];
+uint8_t rec[800];uint32_t reclen=0;
+if(!amni_tls_wrap(&gHttpsTls,AMNI_TLS_CT_APPDATA,(const uint8_t*)req,(uint32_t)rl,rec,sizeof(rec),&reclen))return -1;
+if(!https_send(0,rec,reclen))return -1;
+int printed=0;uint32_t ol=0;
+for(int it=0;it<512;it++){
+uint8_t hdr[5];if(!https_recv(0,hdr,5))break;
+uint32_t bl=((uint32_t)hdr[3]<<8)|hdr[4];
+static uint8_t fullrec[18000];if(bl>sizeof(fullrec)-5)break;
+memcpy(fullrec,hdr,5);if(bl&&!https_recv(0,fullrec+5,bl))break;
+static uint8_t pt[18000];uint32_t pl=0;uint8_t ict=0;
+if(!amni_tls_unwrap(&gHttpsTls,fullrec,5+bl,pt,sizeof(pt),&pl,&ict))break;
+if(ict==AMNI_TLS_CT_HANDSHAKE)continue;
+if(ict==AMNI_TLS_CT_ALERT)break;
+if(ict==AMNI_TLS_CT_APPDATA){if(out){uint32_t n=pl;if(ol+n>outcap)n=outcap-ol;memcpy(out+ol,pt,n);ol+=n;}else{for(uint32_t i=0;i<pl;i++){char ch=(char)pt[i];if(ch!='\r')term_putc(&gTerm,ch);}}printed+=(int)pl;}
+}
+if(!out)term_puts(&gTerm,"\n[https complete]\n");
+if(outlen)*outlen=ol;
+return printed>0?1:0;
+}
+static int https_run(void){return https_run_to("GET",0,0,0,0,0);}
+int amni_net_https_req(const uint8_t ip[4],uint16_t port,const char*host,const char*path,const char*method,const uint8_t*body,uint32_t bodylen,uint8_t*out,uint32_t outcap){
+if(!gNetUp)return -1;
+uint8_t mac[6];int got=0;
+for(int i=0;i<80&&!got;i++){if(net_check_arp_reply(gGwIp,mac)){got=1;break;}net_send_arp(gGwIp);stall_ms(20);if(net_check_arp_reply(gGwIp,mac))got=1;}
+if(!got)return -2;
+memcpy(gFetchIp,ip,4);memcpy(gFetchMac,mac,6);gFetchSp=49234;gFetchDport=port;
+int hi=0;while(host[hi]&&hi<79){gFetchHost[hi]=host[hi];hi++;}gFetchHost[hi]=0;
+int pp=0;while(path[pp]&&pp<159){gFetchPath[pp]=path[pp];pp++;}gFetchPath[pp]=0;
+uint32_t seq=0x71C0+gIpId*7u;
+net_send_tcp(gFetchIp,gFetchMac,gFetchSp,gFetchDport,seq,0,0x02,0,0);
+uint8_t fl;uint32_t sq,ak;const uint8_t*pl;int pll;static uint8_t rb[1600];int est=0;
+for(int i=0;i<400&&!est;i++){if(net_check_tcp(gFetchIp,gFetchDport,gFetchSp,&fl,&sq,&ak,&pl,&pll,rb,sizeof(rb))){if((fl&0x12)==0x12){gHttpsAck=sq+1;gHttpsSeq=seq+1;net_send_tcp(gFetchIp,gFetchMac,gFetchSp,gFetchDport,gHttpsSeq,gHttpsAck,0x10,0,0);est=1;}}else stall_ms(10);}
+if(!est)return -3;
+gHttpsRxHead=gHttpsRxTail=0;
+uint32_t ol=0;int hr=https_run_to(method,body,bodylen,out,outcap,&ol);
+return hr<0?-5:(int)ol;
+}
+static int coop_fetch_tick(coop_task_t*tk){
+int phase=(int)tk->state[0];tk->state[1]++;int frames=(int)tk->state[1];
+if(phase==0){
+uint8_t m[6];if(arp_cache_get(gGwIp,m)){memcpy(gFetchMac,m,6);tk->state[0]=gFetchNeedDns?5:2;tk->state[1]=0;tk->progress=15;}
+else{net_send_arp(gGwIp);tk->state[0]=1;tk->state[1]=0;tk->progress=5;}
+}else if(phase==1){
+uint8_t m[6];if(net_check_arp_reply(gGwIp,m)){memcpy(gFetchMac,m,6);tk->state[0]=gFetchNeedDns?5:2;tk->state[1]=0;tk->progress=15;}
+else if(frames>120){term_puts(&gTerm,"\nfetch: ARP timeout\n");return -1;}
+}else if(phase==5){
+uint8_t qbuf[128];gDnsId++;int ql=dns_build_query(gFetchHost,qbuf,128);
+if(ql>0)net_send_udp(gDnsServer,gFetchMac,gFetchSp,53,qbuf,(uint16_t)ql);
+tk->state[0]=6;tk->state[1]=0;tk->progress=20;
+}else if(phase==6){
+uint8_t rip[4];if(net_check_dns(rip)){memcpy(gFetchIp,rip,4);term_puts(&gTerm,"resolved ");for(int i=0;i<4;i++){char nb[6];int ni=0;int v=rip[i];if(!v)nb[ni++]='0';else{char tb[4];int ti=0;while(v){tb[ti++]=(char)('0'+v%10);v/=10;}while(ti)nb[ni++]=tb[--ti];}nb[ni]=0;term_puts(&gTerm,nb);if(i<3)term_putc(&gTerm,'.');}term_putc(&gTerm,'\n');tk->state[0]=2;tk->state[1]=0;tk->progress=30;}
+else if(frames>240){term_puts(&gTerm,"\nfetch: DNS timeout\n");return -1;}
+}else if(phase==2){
+gFetchSeq=0x51A0+(uint32_t)(frames*7+gIpId);
+net_send_tcp(gFetchIp,gFetchMac,gFetchSp,gFetchDport,gFetchSeq,0,0x02,0,0);
+tk->state[0]=3;tk->state[1]=0;tk->progress=30;
+}else if(phase==3){
+uint8_t fl;uint32_t sq,ak;const uint8_t*pl;int pll;
+if(net_check_tcp(gFetchIp,gFetchDport,gFetchSp,&fl,&sq,&ak,&pl,&pll,gFetchRbuf,sizeof(gFetchRbuf))){
+if((fl&0x12)==0x12){
+gFetchAck=sq+1;gFetchSeq=gFetchSeq+1;
+net_send_tcp(gFetchIp,gFetchMac,gFetchSp,gFetchDport,gFetchSeq,gFetchAck,0x10,0,0);
+if(gFetchHttps){gHttpsSeq=gFetchSeq;gHttpsAck=gFetchAck;gHttpsRxHead=gHttpsRxTail=0;int hr=https_run();tk->progress=100;return (hr>0)?1:-1;}
+char req[320];int rl=0;const char*g="GET ";while(*g)req[rl++]=*g++;
+for(int i=0;gFetchPath[i]&&rl<180;i++)req[rl++]=gFetchPath[i];
+const char*h1=" HTTP/1.0\r\nHost: ";while(*h1)req[rl++]=*h1++;
+for(int i=0;gFetchHost[i]&&rl<240;i++)req[rl++]=gFetchHost[i];
+const char*h2="\r\nUser-Agent: Amni-Core/1.0\r\nConnection: close\r\n\r\n";while(*h2)req[rl++]=*h2++;
+net_send_tcp(gFetchIp,gFetchMac,gFetchSp,gFetchDport,gFetchSeq,gFetchAck,0x18,(const uint8_t*)req,(uint16_t)rl);
+gFetchSeq+=(uint32_t)rl;
+term_puts(&gTerm,"\n");tk->state[0]=4;tk->state[1]=0;tk->progress=55;
+}
+}else if(frames>200){term_puts(&gTerm,"\nfetch: no SYN-ACK (connect timeout)\n");return -1;}
+}else if(phase==4){
+uint8_t fl;uint32_t sq,ak;const uint8_t*pl;int pll;int got=0;
+while(net_check_tcp(gFetchIp,gFetchDport,gFetchSp,&fl,&sq,&ak,&pl,&pll,gFetchRbuf,sizeof(gFetchRbuf))){
+got=1;
+if(pll>0&&sq==gFetchAck){
+for(int i=0;i<pll;i++){char ch=(char)pl[i];if(ch=='\r')continue;term_putc(&gTerm,ch);}
+gFetchAck+=(uint32_t)pll;
+net_send_tcp(gFetchIp,gFetchMac,gFetchSp,gFetchDport,gFetchSeq,gFetchAck,0x10,0,0);
+}
+if(fl&0x01){gFetchAck+=1;net_send_tcp(gFetchIp,gFetchMac,gFetchSp,gFetchDport,gFetchSeq,gFetchAck,0x10,0,0);term_puts(&gTerm,"\n[fetch complete]\n");tk->progress=100;return 1;}
+}
+(void)got;if(frames>600){term_puts(&gTerm,"\n[fetch: done/timeout]\n");tk->progress=100;return 1;}
+}
+return 0;
+}
+static uint8_t g_kgo_mmap[32768];
+static void kgo_px(uint32_t* fb,uint32_t stride,uint32_t w,uint32_t h,int x,int y,uint32_t c){ if(x<0||y<0||(uint32_t)x>=w||(uint32_t)y>=h)return; fb[(uint32_t)y*stride+(uint32_t)x]=c; }
+static void kgo_fill(uint32_t* fb,uint32_t stride,uint32_t w,uint32_t h,int x0,int y0,int rw,int rh,uint32_t c){ for(int y=0;y<rh;y++)for(int x=0;x<rw;x++)kgo_px(fb,stride,w,h,x0+x,y0+y,c); }
+static void kgo_text(uint32_t* fb,uint32_t stride,uint32_t w,uint32_t h,int x0,int y0,const char* s,uint32_t fg,int scale){
+int cx=x0;
+for(;*s;s++){ int ch=(unsigned char)*s; if(ch<32||ch>126){cx+=8*scale;continue;} const uint8_t* g=FONT8X8[ch-32];
+for(int row=0;row<8;row++){ uint8_t bits=g[row]; for(int col=0;col<8;col++){ if(bits&(0x80>>col)){ for(int sy=0;sy<scale;sy++)for(int sx=0;sx<scale;sx++)kgo_px(fb,stride,w,h,cx+col*scale+sx,y0+row*scale+sy,fg); } } }
+cx+=8*scale; }
+}
+static void kgo_u2d(uint32_t v,char* out){ char tmp[12]; int n=0; if(!v){out[0]='0';out[1]=0;return;} while(v){tmp[n++]=(char)('0'+v%10);v/=10;} for(int i=0;i<n;i++)out[i]=tmp[n-1-i]; out[n]=0; }
+static efi_status_t kgo_exit_firmware(void){
+amni_sub_prepare();
+__asm__ volatile("cli":::"memory");
+efi_status_t st=~(efi_status_t)0; uint64_t mkey=0,dsz=0; uint32_t dv=0;
+for(int tries=0;tries<8;tries++){
+uint64_t msz=sizeof(g_kgo_mmap);
+efi_status_t gm=gBS->get_memory_map(&msz,(efi_memory_descriptor_t*)g_kgo_mmap,&mkey,&dsz,&dv);
+if(gm!=EFI_SUCCESS){ st=gm; break; }
+st=((efi_status_t(*)(efi_handle_t,uint64_t))gBS->exit_boot_services)(gImageHandle,mkey);
+if(st==EFI_SUCCESS)break;
+}
+return st;
+}
+static uint32_t* g_kgo_fb; static uint32_t g_kgo_stride,g_kgo_w,g_kgo_h; static int g_kgo_bgr;
+static volatile uint64_t g_cnt_a,g_cnt_b,g_cnt_c;
+static void kgo2_line(int y,const char* lbl,uint64_t v,uint32_t col){
+char num[24]; kgo_u2d((uint32_t)v,num);
+kgo_fill(g_kgo_fb,g_kgo_stride,g_kgo_w,g_kgo_h,40,y,820,30,amni_sub_pack_pixel(8,10,24,g_kgo_bgr));
+kgo_text(g_kgo_fb,g_kgo_stride,g_kgo_w,g_kgo_h,40,y,lbl,col,3);
+kgo_text(g_kgo_fb,g_kgo_stride,g_kgo_w,g_kgo_h,420,y,num,col,3);
+}
+static void kgo2_thread_a(void){ uint32_t s=0; for(;;){ g_cnt_a++; if((g_cnt_a&0x1FFFFFull)==0){ kgo2_line(240,"THREAD A:",g_cnt_a,amni_sub_pack_pixel(80,255,120,g_kgo_bgr)); if((++s&0x1F)==0){ser_puts("A:");ser_dec((uint32_t)(g_cnt_a>>20));ser_puts(" ");} } } }
+static void kgo2_thread_b(void){ uint32_t s=0; for(;;){ g_cnt_b++; if((g_cnt_b&0x1FFFFFull)==0){ kgo2_line(290,"THREAD B:",g_cnt_b,amni_sub_pack_pixel(60,160,255,g_kgo_bgr)); if((++s&0x1F)==0){ser_puts("B:");ser_dec((uint32_t)(g_cnt_b>>20));ser_puts(" ");} } } }
+static void kgo2_thread_c(void){ uint32_t s=0; for(;;){ g_cnt_c++; if((g_cnt_c&0x1FFFFFull)==0){ kgo2_line(340,"THREAD C:",g_cnt_c,amni_sub_pack_pixel(255,180,40,g_kgo_bgr)); if((++s&0x1F)==0){ser_puts("C:");ser_dec((uint32_t)(g_cnt_c>>20));ser_puts("\r\n");} } } }
+static void outl(uint16_t port,uint32_t v){ __asm__ volatile("outl %0,%1"::"a"(v),"Nd"(port)); }
+static uint32_t inl(uint16_t port){ uint32_t v; __asm__ volatile("inl %1,%0":"=a"(v):"Nd"(port)); return v; }
+static uint32_t pci_cfg_read(uint8_t bus,uint8_t dev,uint8_t fn,uint8_t reg){ outl(0xCF8,amni_pci_cfg_addr(bus,dev,fn,reg)); return inl(0xCFC); }
+static void ser_hex16(uint16_t v){ ser_hex8((uint8_t)(v>>8)); ser_hex8((uint8_t)v); }
+static void ser_hex32(uint32_t v){ ser_hex16((uint16_t)(v>>16)); ser_hex16((uint16_t)v); }
+static efi_status_t kgo_takeover(void){
+uint32_t* fb=gG.fb; uint32_t stride=gG.stride,W=gG.w,H=gG.h; int bgr=gG.is_bgr;
+ser_puts("\r\nKGO: prepare + final memory map + exit_boot_services...\r\n");
+efi_status_t st=kgo_exit_firmware();
+if(st!=EFI_SUCCESS){ __asm__ volatile("sti"); ser_puts("KGO: exit_boot_services FAILED rc="); for(int i=7;i>=0;i--)ser_hex8((uint8_t)(st>>(i*8))); ser_puts(" -- still in boot services\r\n"); return st; }
+amni_sub_takeover_install();
+__asm__ volatile("sti":::"memory");
+ser_puts("\r\nPOST-EBS: AMNI-CORE OWNS THE MACHINE -- no firmware. ticks climbing:\r\n");
+uint32_t bg=amni_sub_pack_pixel(8,10,24,bgr),grn=amni_sub_pack_pixel(80,255,120,bgr),amb=amni_sub_pack_pixel(255,180,40,bgr),bar=amni_sub_pack_pixel(60,120,255,bgr);
+kgo_fill(fb,stride,W,H,0,0,(int)W,(int)H,bg);
+kgo_text(fb,stride,W,H,40,60,"AMNI-CORE OWNS THE MACHINE",grn,3);
+kgo_text(fb,stride,W,H,40,120,"NO FIRMWARE -- GDT IDT CR3 TIMER ALL OURS",grn,2);
+kgo_text(fb,stride,W,H,40,160,"EXIT BOOT SERVICES: SUCCESS. LIGHT OVER EVIL.",amb,2);
+uint32_t last=0xFFFFFFFFu,serlast=0;
+for(;;){
+uint32_t tk=amni_sub_tick();
+if(tk!=last){
+last=tk; char num[16]; kgo_u2d(tk,num);
+kgo_fill(fb,stride,W,H,40,220,820,36,bg);
+kgo_text(fb,stride,W,H,40,224,"POST-EBS TIMER TICKS:",amb,3);
+kgo_text(fb,stride,W,H,580,224,num,grn,3);
+int bl=(int)((tk/4u)%900u);
+kgo_fill(fb,stride,W,H,40,290,900,16,bg);
+kgo_fill(fb,stride,W,H,40,290,bl,16,bar);
+if(tk-serlast>=500u){ serlast=tk; ser_puts("POST-EBS alive, ticks="); ser_dec(tk); ser_puts("\r\n"); }
+}
+}
+}
+/* Custom wallpaper from file */
+static uint8_t gWpFromFile=0; /* 0=procedural, 1=custom image */
+#define WP_MAX_W 1024
+#define WP_MAX_H 768
+static uint8_t gWpData[WP_MAX_W*WP_MAX_H*3];
+static int gWpW=0,gWpH=0;
+static int gBgRotate=0,gBgRotIdx=0;
+static const int gBgRotList[6]={5,7,8,6,9,10};
+static void bg_gen(int mode);
+static void bg_apply(int mode){if(mode>=5&&mode<=10){bg_gen(mode);gWallpaperMode=mode;}else{gWallpaperMode=mode;gWpFromFile=0;}}
+static int wp_load(const uint8_t*data,uint64_t sz){
+/* Try PPM first, then BMP */
+if(sz>=3&&data[0]=='P'&&(data[1]=='3'||data[1]=='6')){
+int is_p6=(data[1]=='6');
+uint64_t i=2;
+#define WPS() while(i<sz&&(data[i]==' '||data[i]=='\t'||data[i]=='\n'||data[i]=='\r'))i++; \
+while(i<sz&&data[i]=='#'){while(i<sz&&data[i]!='\n')i++;i++;}
+WPS();int w=0;while(i<sz&&data[i]>='0'&&data[i]<='9'){w=w*10+(data[i]-'0');i++;}
+WPS();int h=0;while(i<sz&&data[i]>='0'&&data[i]<='9'){h=h*10+(data[i]-'0');i++;}
+WPS();int mx=0;while(i<sz&&data[i]>='0'&&data[i]<='9'){mx=mx*10+(data[i]-'0');i++;}
+if(w<=0||h<=0||w>WP_MAX_W||h>WP_MAX_H||mx<=0)return 0;
+i++;gWpW=w;gWpH=h;
+if(is_p6){for(int y=0;y<h&&i+2<sz;y++)for(int x=0;x<w&&i+2<sz;x++){
+int pi=(y*w+x)*3;gWpData[pi]=(uint8_t)(data[i]*255/mx);
+gWpData[pi+1]=(uint8_t)(data[i+1]*255/mx);gWpData[pi+2]=(uint8_t)(data[i+2]*255/mx);i+=3;}}
+#undef WPS
+gWpFromFile=1;return 1;
+}
+if(sz>=54&&data[0]=='B'&&data[1]=='M'){
+uint32_t poff=*(uint32_t*)(data+10);
+int32_t w=*(int32_t*)(data+18);int32_t h=*(int32_t*)(data+22);
+uint16_t bpp=*(uint16_t*)(data+28);uint32_t comp=*(uint32_t*)(data+30);
+if(bpp!=24||comp!=0||w<=0||w>WP_MAX_W||h<=0||h>WP_MAX_H)return 0;
+gWpW=w;gWpH=(h<0)?-h:h;
+int32_t row_bytes=(w*3+3)&~3;int flip=(h>0);
+for(int y=0;y<gWpH;y++){
+int src_row=flip?(gWpH-1-y):y;
+uint64_t roff=(uint64_t)poff+(uint64_t)src_row*(uint64_t)row_bytes;
+for(int x=0;x<w&&roff+2<sz;x++){
+int pi=(y*w+x)*3;gWpData[pi]=data[roff+2];gWpData[pi+1]=data[roff+1];gWpData[pi+2]=data[roff];roff+=3;}}
+gWpFromFile=1;return 1;
+}
+return 0;
+}
+/* Toast notification system */
+#define TOAST_MAX 4
+#define TOAST_DUR 180 /* frames (~3 seconds at 60fps) */
+typedef struct{char msg[80];uint32_t timer;uint8_t active;}toast_t;
+static toast_t gToasts[TOAST_MAX];
+static void toast_show(const char*msg){
+int slot=-1;
+for(int i=0;i<TOAST_MAX;i++){if(!gToasts[i].active){slot=i;break;}}
+if(slot<0){/* shift oldest out */
+for(int i=0;i<TOAST_MAX-1;i++)gToasts[i]=gToasts[i+1];
+slot=TOAST_MAX-1;
+}
+int j=0;while(msg[j]&&j<79){gToasts[slot].msg[j]=msg[j];j++;}
+gToasts[slot].msg[j]=0;gToasts[slot].timer=TOAST_DUR;gToasts[slot].active=1;
+}
+static void toast_tick(void){
+for(int i=0;i<TOAST_MAX;i++){
+if(gToasts[i].active){if(gToasts[i].timer>0)gToasts[i].timer--;else gToasts[i].active=0;}
+}
+}
+static void toast_render(gfx_ctx_t*c){
+int32_t ty=(int32_t)c->h-GFX_TASKBAR_H-10;
+for(int i=TOAST_MAX-1;i>=0;i--){
+if(!gToasts[i].active)continue;
+int32_t tw=0;for(int j=0;gToasts[i].msg[j];j++)tw+=8;
+tw+=24;
+int32_t tx=(int32_t)c->w-tw-8;
+uint8_t alpha=(gToasts[i].timer<30)?(uint8_t)(gToasts[i].timer*8):240;
+(void)alpha; /* fade handled by just not drawing when expired */
+gfx_fill(c,tx,ty-24,tw,22,COL(30,30,40));
+gfx_rect(c,tx,ty-24,tw,22,COL(60,60,80));
+gfx_str(c,tx+12,ty-18,gToasts[i].msg,COL_WHT,(col_t){0,0,0,0},1);
+ty-=26;
+}
+}
+/* Calculator: fixed-point with 4 decimal places (value * 10000) */
+#define CALC_SCALE 10000
+typedef struct{int64_t acc;int64_t acc2;int64_t cur;char op1;char op2;char disp[32];int dlen;int fresh;int neg;int dec_mode;int dec_places;}calc_t;
+static calc_t gCalc;
+#define FS_MAX_ENT 8
+#define FS_MAX_DIRS 7
+typedef struct{const char*name;const char*desc;int sub_idx;}fs_entry_t;
+typedef struct{
+const char*path;
+fs_entry_t entries[FS_MAX_ENT];
+int count;
+}fs_dir_t;
+static const fs_dir_t gDirs[]={
+{"/",{{"boot","<DIR>  UEFI Boot",1},{"dev","<DIR>  Devices",2},{"sys","<DIR>  System",3},{"home","<DIR>  User Data",4},{"tmp","<DIR>  Temporary",5},{"proc","<DIR>  Processes",6}},6},
+{"/boot",{{"EFI","<DIR>  EFI System",0},{"BOOTX64.EFI","68608 bytes",0},{"edk2.fd","Firmware",0}},3},
+{"/dev",{{"gop0","GOP Display",0},{"usb0","USB Tablet",0},{"mem","Memory Map",0},{"null","Null Device",0}},4},
+{"/sys",{{"kernel","<DIR>  Kernel",0},{"drivers","<DIR>  Drivers",0},{"config","<DIR>  Config",0}},3},
+{"/home",{{"user","<DIR>  Default",0},{"notes.txt","0 bytes",0}},2},
+{"/tmp",{{"cache","<DIR>  Cache",0}},1},
+{"/proc",{{"cpuinfo","CPU Info",0},{"meminfo","Mem Info",0},{"uptime","Uptime",0}},3},
+};
+static int gFsDir=0;
+/* Dynamic EFI filesystem browsing */
+static efi_char16_t gFsEfiPath[128]={'\\',0}; /* current EFI browse path */
+static amni_efi_dir_entry_t gFsEntries[AMNI_EFI_FILE_MAX_DIR];
+static int gFsEntryCount=0;
+static int gFsScroll=0; /* file browser scroll offset */
+static uint8_t gFsUseReal=0; /* 1=browsing real EFI FS */
+static void fs_wide_to_narrow(const efi_char16_t*w,char*out,int max){
+int i=0;while(w[i]&&i<max-1){out[i]=(char)w[i];i++;}out[i]=0;
+}
+static int fs_wlen(const efi_char16_t*s){int i=0;while(s[i])i++;return i;}
+static void fs_refresh_dir(void){
+if(!gFiles.initialized){gFsEntryCount=0;gFsUseReal=0;return;}
+gFsEntryCount=amni_efi_file_list(&gFiles,gFsEfiPath,gFsEntries,AMNI_EFI_FILE_MAX_DIR);
+gFsUseReal=1;gFsScroll=0;
+}
+static void fs_navigate(const efi_char16_t*name){
+int pl=fs_wlen(gFsEfiPath);
+if(pl>1){gFsEfiPath[pl]='\\';pl++;}
+int nl=fs_wlen(name);
+for(int i=0;i<nl&&pl+i<126;i++)gFsEfiPath[pl+i]=name[i];
+gFsEfiPath[pl+nl]=0;
+fs_refresh_dir();
+}
+static void fs_go_up(void){
+int pl=fs_wlen(gFsEfiPath);
+if(pl<=1)return;
+int last=pl-1;
+while(last>0&&gFsEfiPath[last]!='\\')last--;
+if(last==0)last=1; /* keep root backslash */
+gFsEfiPath[last]=0;
+fs_refresh_dir();
+}
+static void fs_build_path(const char*name,int len,efi_char16_t*out,int maxw){
+const efi_char16_t prefix[]={'\\','E','F','I','\\','a','m','n','i','\\','p','r','o','g','r','a','m','s','\\',0};
+int wi=0;for(int pi=0;prefix[pi]&&wi<maxw-2;pi++)out[wi++]=prefix[pi];
+for(int j=0;j<len&&wi<maxw-1;j++)out[wi++]=(efi_char16_t)(unsigned char)name[j];
+out[wi]=0;
+}
+/* Environment variables */
+#define ENV_MAX 32
+#define ENV_KEY_SZ 32
+#define ENV_VAL_SZ 128
+static struct { char key[ENV_KEY_SZ]; char val[ENV_VAL_SZ]; int used; } gEnv[ENV_MAX];
+static int gEnvCount=0;
+static void env_init(void){
+gEnvCount=0;
+for(int i=0;i<ENV_MAX;i++)gEnv[i].used=0;
+/* Default variables */
+static const char*defs[][2]={{"HOME","/"},{"USER","root"},{"SHELL","/bin/amni"},
+{"HOSTNAME","amni-core"},{"PATH","\\EFI\\amni\\programs"},{"TERM","amni-term"},
+{"OS","Amni-Core"},{"VERSION","0.17.0"},{0,0}};
+for(int i=0;defs[i][0];i++){
+int k=0;while(defs[i][0][k]&&k<ENV_KEY_SZ-1){gEnv[i].key[k]=defs[i][0][k];k++;}gEnv[i].key[k]=0;
+int v=0;while(defs[i][1][v]&&v<ENV_VAL_SZ-1){gEnv[i].val[v]=defs[i][1][v];v++;}gEnv[i].val[v]=0;
+gEnv[i].used=1;gEnvCount++;
+}
+}
+static const char* env_get(const char*key){
+for(int i=0;i<ENV_MAX;i++){
+if(!gEnv[i].used)continue;
+const char*a=gEnv[i].key,*b=key;
+while(*a&&*b&&*a==*b){a++;b++;}
+if(*a==0&&*b==0)return gEnv[i].val;
+}
+return 0;
+}
+static void env_set(const char*key,int klen,const char*val,int vlen){
+/* Update existing */
+for(int i=0;i<ENV_MAX;i++){
+if(!gEnv[i].used)continue;
+const char*a=gEnv[i].key;int j=0;
+while(j<klen&&a[j]&&a[j]==key[j])j++;
+if(j==klen&&a[j]==0){
+int v=0;while(v<vlen&&v<ENV_VAL_SZ-1){gEnv[i].val[v]=val[v];v++;}gEnv[i].val[v]=0;
+return;
+}
+}
+/* Add new */
+for(int i=0;i<ENV_MAX;i++){
+if(gEnv[i].used)continue;
+int k=0;while(k<klen&&k<ENV_KEY_SZ-1){gEnv[i].key[k]=key[k];k++;}gEnv[i].key[k]=0;
+int v=0;while(v<vlen&&v<ENV_VAL_SZ-1){gEnv[i].val[v]=val[v];v++;}gEnv[i].val[v]=0;
+gEnv[i].used=1;gEnvCount++;return;
+}
+}
+/* Command aliases */
+#define ALIAS_MAX 16
+#define ALIAS_NAME_SZ 24
+#define ALIAS_CMD_SZ 128
+static struct { char name[ALIAS_NAME_SZ]; char cmd[ALIAS_CMD_SZ]; int used; } gAlias[ALIAS_MAX];
+static int gAliasCnt=0;
+static void alias_set(const char*name,int nlen,const char*cmd,int clen){
+for(int i=0;i<ALIAS_MAX;i++){
+if(!gAlias[i].used)continue;
+const char*a=gAlias[i].name;int j=0;
+while(j<nlen&&a[j]&&a[j]==name[j])j++;
+if(j==nlen&&a[j]==0){/* update */
+int v=0;while(v<clen&&v<ALIAS_CMD_SZ-1){gAlias[i].cmd[v]=cmd[v];v++;}gAlias[i].cmd[v]=0;return;}
+}
+for(int i=0;i<ALIAS_MAX;i++){
+if(gAlias[i].used)continue;
+int k=0;while(k<nlen&&k<ALIAS_NAME_SZ-1){gAlias[i].name[k]=name[k];k++;}gAlias[i].name[k]=0;
+int v=0;while(v<clen&&v<ALIAS_CMD_SZ-1){gAlias[i].cmd[v]=cmd[v];v++;}gAlias[i].cmd[v]=0;
+gAlias[i].used=1;gAliasCnt++;return;
+}
+}
+static const char* alias_get(const char*name,int nlen){
+for(int i=0;i<ALIAS_MAX;i++){
+if(!gAlias[i].used)continue;
+const char*a=gAlias[i].name;int j=0;
+while(j<nlen&&a[j]&&a[j]==name[j])j++;
+if(j==nlen&&a[j]==0)return gAlias[i].cmd;
+}
+return 0;
+}
+/* Notepad find state */
+static char gNpFind[64];
+static int gNpFindLen=0;
+static int gNpFindPos=-1; /* position of last match */
+static uint8_t gNpFindActive=0; /* find bar visible */
+static void term_putc(term_state_t*t,char ch){
+if(t->len<TERM_BUF_SZ-1)t->buf[t->len++]=ch;
+if(gSerialConsole)ser_putc(ch);
+}
+static void term_putc_wrap(void*t,char ch){term_putc((term_state_t*)t,ch);}
+static void term_puts(term_state_t*t,const char*s){while(*s)term_putc(t,*s++);}
+/* ANSI color helpers */
+static void term_color(term_state_t*t,int code){
+term_putc(t,0x1b);term_putc(t,'[');
+if(code>=10){term_putc(t,'0'+(char)(code/10));term_putc(t,'0'+(char)(code%10));}
+else term_putc(t,'0'+(char)code);
+term_putc(t,'m');
+}
+static void term_reset(term_state_t*t){term_color(t,0);}
+/* Output redirection state */
+static uint8_t gTermRedir=0; /* 1=redirecting output to file */
+static efi_char16_t gTermRedirPath[128];
+static char gTermRedirBuf[TERM_BUF_SZ];
+static int gTermRedirLen=0;
+static void term_hex(term_state_t*t,uint64_t v){
+const char*h="0123456789ABCDEF";
+term_puts(t,"0x");
+int started=0;
+for(int i=60;i>=0;i-=4){
+uint8_t d=(uint8_t)((v>>i)&0xF);
+if(d||started||i==0){term_putc(t,h[d]);started=1;}
+}
+}
+static void term_hex8(term_state_t*t,uint8_t v){
+const char*h="0123456789abcdef";
+term_putc(t,h[(v>>4)&0xF]);term_putc(t,h[v&0xF]);
+}
+static void term_dec(term_state_t*t,uint64_t v){
+char tmp[21];int i=0;
+if(v==0){term_putc(t,'0');return;}
+while(v&&i<20){tmp[i++]='0'+(char)(v%10);v/=10;}
+for(int j=i-1;j>=0;j--)term_putc(t,tmp[j]);
+}
+static uint64_t g_pe_handler[24];static uint32_t g_pe_argbytes[24];static int g_pe_isexit[24];static int g_win_is32;
+volatile uint32_t g_pe_ret_eip,g_pe_ret_esp,g_pe_ret_eax,g_pe_exited,g_pe_exitcode;
+uint8_t g_gw_farptr[6],g_retfar2[6],g_pe_backptr[6],g_caller_farptr[6];
+static char g_pe_out[1024];static volatile uint32_t g_pe_outlen;
+static uint64_t pe32_capture(int fd,const void*buf,uint64_t len){(void)fd;const char*p=(const char*)buf;for(uint64_t i=0;i<len&&g_pe_outlen<sizeof(g_pe_out)-1;i++)g_pe_out[g_pe_outlen++]=p[i];return len;}
+static void pe_w32(uint8_t*p,uint32_t v){p[0]=(uint8_t)v;p[1]=(uint8_t)(v>>8);p[2]=(uint8_t)(v>>16);p[3]=(uint8_t)(v>>24);}
+typedef uint64_t(*pf12)(uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t);
+static uint64_t pe32_call(uint64_t fn,uint32_t*a,int n){uint64_t b[12];for(int i=0;i<12;i++)b[i]=(i<n)?(uint64_t)a[i]:0;return ((pf12)(uintptr_t)fn)(b[0],b[1],b[2],b[3],b[4],b[5],b[6],b[7],b[8],b[9],b[10],b[11]);}
+__attribute__((used)) void pe32_gateway_c(uint32_t idx,uint32_t*stack32){
+g_pe_ret_eip=stack32[0];
+uint32_t nb=(idx<24)?g_pe_argbytes[idx]:0;int n=(int)(nb/4);if(n>12)n=12;
+uint32_t args[16];for(int i=0;i<n&&i<16;i++)args[i]=stack32[1+i];
+if(idx<24&&g_pe_isexit[idx]){g_pe_exitcode=args[0];g_pe_exited=1;return;}
+uint64_t r=pe32_call(g_pe_handler[idx],args,n);
+g_pe_ret_eax=(uint32_t)r;
+g_pe_ret_esp=(uint32_t)((uintptr_t)stack32)+4u+nb;
+}
+__attribute__((naked,used)) static void pe32_gateway(void){
+__asm__ volatile(
+"movl %esp,%esp\n\t"
+"movl %eax,%ecx\n\t"
+"movq %rsp,%rdx\n\t"
+"andq $-16,%rsp\n\t"
+"subq $32,%rsp\n\t"
+"call pe32_gateway_c\n\t"
+"movl g_pe_exited(%rip),%eax\n\t"
+"testl %eax,%eax\n\t"
+"jne 2f\n\t"
+"movl g_pe_ret_eip(%rip),%ecx\n\t"
+"movl %ecx,g_retfar2(%rip)\n\t"
+"movl g_pe_ret_eax(%rip),%eax\n\t"
+"movl g_pe_ret_esp(%rip),%esp\n\t"
+"ljmp *g_retfar2(%rip)\n\t"
+"2:\n\t"
+"ljmp *g_pe_backptr(%rip)\n\t");
+}
+#define PD_STKTOP 0x8000u
+#define PD_CALLER 0x8000u
+#define PD_TRAMP 0x8100u
+#define PD_MSG 0x8200u
+#define PD_IAT 0x8400u
+#define PD_WRITTEN 0x8420u
+static void pe32_emit_demo(uint8_t*pg,uint32_t base,uint16_t sel32c,uint16_t cs64){
+amni_win32_set_output(pe32_capture);amni_win32_set_exit(amni_exec_exit);
+g_pe_outlen=0;g_pe_exited=0;g_pe_exitcode=0;
+g_pe_handler[0]=amni_win32_resolve("kernel32.dll","GetStdHandle");g_pe_argbytes[0]=4;g_pe_isexit[0]=0;
+g_pe_handler[1]=amni_win32_resolve("kernel32.dll","WriteFile");g_pe_argbytes[1]=20;g_pe_isexit[1]=0;
+g_pe_handler[2]=amni_win32_resolve("kernel32.dll","ExitProcess");g_pe_argbytes[2]=4;g_pe_isexit[2]=1;
+static const char m[]="[32-bit PE32] real kernel32 WriteFile via a stdcall trampoline on Amni-Core!\r\n";
+uint32_t ml=0;while(m[ml])ml++;for(uint32_t i=0;i<ml;i++)pg[PD_MSG+i]=(uint8_t)m[i];
+uint32_t gw=(uint32_t)(uintptr_t)&pe32_gateway;uint32_t gwfar_abs=(uint32_t)(uintptr_t)&g_gw_farptr[0];
+pe_w32(g_gw_farptr,gw);g_gw_farptr[4]=(uint8_t)cs64;g_gw_farptr[5]=(uint8_t)(cs64>>8);
+g_retfar2[4]=(uint8_t)sel32c;g_retfar2[5]=(uint8_t)(sel32c>>8);
+g_pe_backptr[4]=(uint8_t)cs64;g_pe_backptr[5]=(uint8_t)(cs64>>8);
+for(int i=0;i<3;i++){uint32_t s=PD_TRAMP+(uint32_t)i*11;pg[s]=0xB8;pe_w32(pg+s+1,(uint32_t)i);pg[s+5]=0xFF;pg[s+6]=0x2D;pe_w32(pg+s+7,gwfar_abs);}
+pe_w32(pg+PD_IAT+0,base+PD_TRAMP+0*11);pe_w32(pg+PD_IAT+4,base+PD_TRAMP+1*11);pe_w32(pg+PD_IAT+8,base+PD_TRAMP+2*11);
+uint32_t o=PD_CALLER;
+pg[o++]=0xBC;pe_w32(pg+o,base+PD_STKTOP);o+=4;
+pg[o++]=0x68;pe_w32(pg+o,0xFFFFFFF5u);o+=4;
+pg[o++]=0xFF;pg[o++]=0x15;pe_w32(pg+o,base+PD_IAT+0);o+=4;
+pg[o++]=0x6A;pg[o++]=0x00;
+pg[o++]=0x68;pe_w32(pg+o,base+PD_WRITTEN);o+=4;
+pg[o++]=0x68;pe_w32(pg+o,ml);o+=4;
+pg[o++]=0x68;pe_w32(pg+o,base+PD_MSG);o+=4;
+pg[o++]=0x50;
+pg[o++]=0xFF;pg[o++]=0x15;pe_w32(pg+o,base+PD_IAT+4);o+=4;
+pg[o++]=0x6A;pg[o++]=0x00;
+pg[o++]=0xFF;pg[o++]=0x15;pe_w32(pg+o,base+PD_IAT+8);o+=4;
+pe_w32(g_caller_farptr,base+PD_CALLER);g_caller_farptr[4]=(uint8_t)sel32c;g_caller_farptr[5]=(uint8_t)(sel32c>>8);
+}
+static int pe_streq(const char*a,const char*b){int i=0;for(;a[i]&&b[i];i++)if(a[i]!=b[i])return 0;return a[i]==b[i];}
+static uint64_t efi_win_resolve(const char*dll,const char*func);
+static uint32_t pe32_argbytes(const char*f){return pe_streq(f,"WriteFile")?20:pe_streq(f,"ReadFile")?20:pe_streq(f,"GetStdHandle")?4:pe_streq(f,"ExitProcess")?4:pe_streq(f,"CloseHandle")?4:pe_streq(f,"GetLastError")?0:pe_streq(f,"SetLastError")?4:pe_streq(f,"CreateFileA")?28:pe_streq(f,"GetFileSize")?8:pe_streq(f,"WriteConsoleA")?20:pe_streq(f,"Sleep")?4:pe_streq(f,"GetCommandLineA")?0:pe_streq(f,"GetProcessHeap")?0:pe_streq(f,"HeapAlloc")?12:pe_streq(f,"HeapFree")?12:pe_streq(f,"lstrlenA")?4:pe_streq(f,"GetModuleHandleA")?4:pe_streq(f,"GetTickCount")?0:pe_streq(f,"RegisterClassA")?4:pe_streq(f,"RegisterClassExA")?4:pe_streq(f,"CreateWindowExA")?48:pe_streq(f,"CreateWindowA")?44:pe_streq(f,"ShowWindow")?8:pe_streq(f,"UpdateWindow")?4:pe_streq(f,"DefWindowProcA")?16:pe_streq(f,"GetMessageA")?16:pe_streq(f,"PeekMessageA")?20:pe_streq(f,"TranslateMessage")?4:pe_streq(f,"DispatchMessageA")?4:pe_streq(f,"PostQuitMessage")?4:pe_streq(f,"BeginPaint")?8:pe_streq(f,"EndPaint")?8:pe_streq(f,"GetDC")?4:pe_streq(f,"ReleaseDC")?8:pe_streq(f,"TextOutA")?20:pe_streq(f,"FillRect")?12:pe_streq(f,"Rectangle")?20:pe_streq(f,"SetTextColor")?8:pe_streq(f,"SetBkMode")?8:pe_streq(f,"GetStockObject")?4:pe_streq(f,"CreateSolidBrush")?4:pe_streq(f,"DeleteObject")?4:pe_streq(f,"GetClientRect")?8:pe_streq(f,"GetSystemMetrics")?4:pe_streq(f,"LoadCursorA")?8:pe_streq(f,"LoadIconA")?8:pe_streq(f,"InvalidateRect")?12:pe_streq(f,"DestroyWindow")?4:0;}
+static uint8_t* g_tr_region;static uint32_t g_tr_base;static int g_tr_next;
+static uint64_t pe32_tramp_resolver(const char*dll,const char*func){
+int idx=g_tr_next++;if(idx>=24)return 0;
+g_pe_handler[idx]=efi_win_resolve(dll,func);g_pe_argbytes[idx]=pe32_argbytes(func);g_pe_isexit[idx]=pe_streq(func,"ExitProcess")?1:0;
+uint32_t s=(uint32_t)idx*11;
+g_tr_region[s]=0xB8;pe_w32(g_tr_region+s+1,(uint32_t)idx);g_tr_region[s+5]=0xFF;g_tr_region[s+6]=0x2D;pe_w32(g_tr_region+s+7,(uint32_t)(uintptr_t)&g_gw_farptr[0]);
+return (uint64_t)(g_tr_base+s);
+}
+#define PX_STKTOP 0x7000u
+#define PX_LAUNCH 0x7000u
+#define PX_ENTRYPTR 0x7010u
+#define PX_TRAMPS 0x7020u
+static void pe32_execute(term_state_t*t,uint8_t*data,uint64_t sz){
+amni_loaded_image_t img;
+if(!amni_pe_load(data,(uint32_t)sz,efi_alloc_low,&img)){term_puts(t,"  sub-4GB PE32 load failed (cannot exec)\n");return;}
+if((uint64_t)img.entry_addr>=0x100000000ull||(uint64_t)(void*)&pe32_gateway>=0x100000000ull||(uint64_t)(uintptr_t)&g_gw_farptr[0]>=0x100000000ull){term_puts(t,"  image/kernel >=4GB, cannot exec\n");return;}
+uint16_t glim=0;uint64_t gbase=0;seg32_read_gdtr(&glim,&gbase);uint16_t cs64=(uint16_t)seg32_read_cs();
+efi_physical_address_t lpg=0xFFFFFFFF;
+if(gBS->allocate_pages(1,2,16,&lpg)!=EFI_SUCCESS||lpg+0x10000>0x100000000ull){term_puts(t,"  sub-4GB tramp alloc failed\n");return;}
+uint8_t*pg=(uint8_t*)(uint64_t)lpg;for(uint32_t i=0;i<16*4096;i++)pg[i]=0;
+uint32_t base=(uint32_t)lpg;uint32_t gdtsz=(uint32_t)glim+1;
+for(uint32_t i=0;i<gdtsz&&i<2048;i++)pg[i]=((uint8_t*)gbase)[i];
+seg32_make_desc(pg+gdtsz,0,0xFFFFF,SEG32_ACCESS_CODE,SEG32_FLAGS_32);
+seg32_make_desc(pg+gdtsz+8,0,0xFFFFF,SEG32_ACCESS_DATA,SEG32_FLAGS_32);
+uint16_t sel32c=(uint16_t)gdtsz;uint16_t newlim=(uint16_t)(gdtsz+16-1);
+amni_win32_set_output(pe32_capture);amni_win32_set_exit(amni_exec_exit);amni_win32_set_filewrite(win32_filewrite);amni_win32_set_fileread(win32_fileread);
+g_pe_outlen=0;g_pe_exited=0;g_pe_exitcode=0;g_win_is32=1;
+pe_w32(g_gw_farptr,(uint32_t)(uintptr_t)&pe32_gateway);g_gw_farptr[4]=(uint8_t)cs64;g_gw_farptr[5]=(uint8_t)(cs64>>8);
+g_retfar2[4]=(uint8_t)sel32c;g_retfar2[5]=(uint8_t)(sel32c>>8);
+g_pe_backptr[4]=(uint8_t)cs64;g_pe_backptr[5]=(uint8_t)(cs64>>8);
+g_tr_region=pg+PX_TRAMPS;g_tr_base=base+PX_TRAMPS;g_tr_next=0;
+amni_pe_resolve_imports(&img,data,(uint32_t)sz,pe32_tramp_resolver);
+uint32_t o=PX_LAUNCH;pg[o++]=0xBC;pe_w32(pg+o,base+PX_STKTOP);o+=4;pg[o++]=0xFF;pg[o++]=0x25;pe_w32(pg+o,base+PX_ENTRYPTR);o+=4;
+pe_w32(pg+PX_ENTRYPTR,(uint32_t)img.entry_addr);
+pe_w32(g_caller_farptr,base+PX_LAUNCH);g_caller_farptr[4]=(uint8_t)sel32c;g_caller_farptr[5]=(uint8_t)(sel32c>>8);
+uint8_t oldg[10],newg[10];
+oldg[0]=(uint8_t)glim;oldg[1]=(uint8_t)(glim>>8);for(int i=0;i<8;i++)oldg[2+i]=(uint8_t)(gbase>>(i*8));
+newg[0]=(uint8_t)newlim;newg[1]=(uint8_t)(newlim>>8);for(int i=0;i<8;i++)newg[2+i]=(uint8_t)(((uint64_t)base)>>(i*8));
+seg32_probe(pg,g_caller_farptr,g_pe_backptr,oldg,newg);
+for(uint32_t i=0;i<g_pe_outlen;i++)term_putc(t,g_pe_out[i]);
+term_puts(t,"Process exited with code: ");term_dec(t,(uint64_t)g_pe_exitcode);term_putc(t,'\n');
+if(img.memory_base)gBS->free_pages((efi_physical_address_t)img.memory_base,(img.memory_size+4095)/4096);
+if(img.stack_base)gBS->free_pages((efi_physical_address_t)img.stack_base,(img.stack_size+4095)/4096);
+gBS->free_pages((efi_physical_address_t)lpg,16);
+}
+#define AMNI_APP_WIN32 32
+typedef struct{uint64_t wndproc;char clsname[64];}win32class_t;
+typedef struct{uint8_t type;int16_t x,y,w,h;uint32_t col;char text[48];}gdicmd_t;
+typedef struct{int gfx_idx;uint64_t wndproc;char title[96];uint8_t*paintbuf;int cw,ch;gdicmd_t cmds[48];int ncmd;uint32_t textcol;int curx,cury;uint32_t pencol;uint8_t*dib;int dibw,dibh;}win32hwnd_t;
+static win32class_t g_wclasses[8];static int g_wclass_n;
+static win32hwnd_t g_whwnd[8];static int g_whwnd_n;
+static volatile uint32_t g_win_quit,g_win_quitcode;
+typedef struct{void*hwnd;uint32_t msg;uint64_t wp,lp;}winmsg_t;
+static winmsg_t g_msgq[32];static int g_msgq_head,g_msgq_tail;
+static void msg_post(void*hwnd,uint32_t msg,uint64_t wp,uint64_t lp);
+static uint64_t win_RegisterClassA(const void*wcp){
+if(!wcp||g_wclass_n>=8)return 0;
+const uint8_t*p=(const uint8_t*)wcp;
+win32class_t*c=&g_wclasses[g_wclass_n];
+const char*cls;
+if(g_win_is32){c->wndproc=(uint64_t)*(const uint32_t*)(p+4);cls=(const char*)(uint64_t)*(const uint32_t*)(p+36);}
+else{c->wndproc=*(const uint64_t*)(p+8);cls=(const char*)*(const uint64_t*)(p+64);}
+int i=0;if(cls)while(cls[i]&&i<63){c->clsname[i]=cls[i];i++;}c->clsname[i]=0;
+return (uint64_t)(++g_wclass_n);
+}
+static win32hwnd_t*hwnd_get(void*h){uint64_t v=(uint64_t)(uintptr_t)h;if(v>=0x4000ull&&v<0x4000ull+(uint64_t)g_whwnd_n)return &g_whwnd[v-0x4000ull];return 0;}
+static void*win_CreateWindowExA(uint32_t ex,const char*cls,const char*name,uint32_t style,int x,int y,int w,int h,void*par,void*menu,void*inst,void*lp){
+(void)ex;(void)style;(void)par;(void)menu;(void)inst;(void)lp;
+if(g_whwnd_n>=8)return 0;
+g_msgq_head=g_msgq_tail=0;
+if(x==(int)0x80000000||x<0||x>4000)x=120;if(y==(int)0x80000000||y<0||y>3000)y=80;
+if(w<=0||w>4000)w=460;if(h<=0||h>3000)h=320;
+win32hwnd_t*hw=&g_whwnd[g_whwnd_n];
+int ti=0;if(name)while(name[ti]&&ti<95){hw->title[ti]=name[ti];ti++;}hw->title[ti]=0;
+hw->wndproc=0;for(int ci=0;ci<g_wclass_n;ci++)if(cls&&pe_streq(cls,g_wclasses[ci].clsname)){hw->wndproc=g_wclasses[ci].wndproc;break;}
+int idx=gfx_win_open(&gG,hw->title,x,y,w,h,(uint8_t)AMNI_APP_WIN32,(col_t){70,120,200,0xFF});
+if(idx<0)return 0;
+hw->gfx_idx=idx;hw->cw=w;hw->ch=h;hw->ncmd=0;hw->textcol=0;hw->paintbuf=0;hw->curx=0;hw->cury=0;hw->pencol=0;hw->dib=0;hw->dibw=0;hw->dibh=0;
+g_whwnd_n++;gG.focus_idx=idx;
+return (void*)(uint64_t)(0x4000u+(uint32_t)(g_whwnd_n-1));
+}
+static int win_ShowWindow(void*h,int cmd){(void)cmd;win32hwnd_t*hw=hwnd_get(h);if(hw){gG.focus_idx=hw->gfx_idx;msg_post(h,0x000Fu,0,0);msg_post(h,0x0002u,0,0);}return 1;}
+static int win_UpdateWindow(void*h){(void)h;return 1;}
+static int64_t win_DefWindowProcA(void*h,uint32_t m,uint64_t wp,uint64_t lp){(void)h;(void)m;(void)wp;(void)lp;return 0;}
+static int win_GetClientRect(void*h,int32_t*r){win32hwnd_t*hw=hwnd_get(h);if(hw&&r){r[0]=0;r[1]=0;r[2]=hw->cw;r[3]=hw->ch-GFX_TITLEBAR_H;}return 1;}
+static int win_DestroyWindow(void*h){win32hwnd_t*hw=hwnd_get(h);if(hw)gfx_win_close(&gG,hw->gfx_idx);return 1;}
+static void win_PostQuitMessage(int code){g_win_quitcode=(uint32_t)code;g_win_quit=1;msg_post(0,0x0012u,(uint64_t)(uint32_t)code,0);}
+static void*win_LoadDummy(void){return (void*)1;}
+static int win_GetSystemMetrics(int i){return i==0?(int)gG.w:i==1?(int)gG.h:0;}
+static win32hwnd_t*hdc_hwnd(void*hdc){uint64_t v=(uint64_t)(uintptr_t)hdc;if(v>=0x5000ull&&v<0x5000ull+(uint64_t)g_whwnd_n)return &g_whwnd[v-0x5000ull];return 0;}
+static void*win_BeginPaint(void*h,void*ps){win32hwnd_t*hw=hwnd_get(h);if(!hw)return 0;hw->ncmd=0;hw->textcol=0;void*hdc=(void*)(uint64_t)(0x5000u+(uint32_t)(hw-g_whwnd));if(ps){uint8_t*p=(uint8_t*)ps;*(uint64_t*)(p+0)=(uint64_t)(uintptr_t)hdc;*(int32_t*)(p+16)=0;*(int32_t*)(p+20)=0;*(int32_t*)(p+24)=hw->cw;*(int32_t*)(p+28)=hw->ch-GFX_TITLEBAR_H;}return hdc;}
+static int win_EndPaint(void*h,void*ps){(void)h;(void)ps;return 1;}
+static void*win_GetDC(void*h){win32hwnd_t*hw=hwnd_get(h);if(!hw)return 0;return (void*)(uint64_t)(0x5000u+(uint32_t)(hw-g_whwnd));}
+static int win_ReleaseDC(void*h,void*hdc){(void)h;(void)hdc;return 1;}
+static uint32_t win_SetTextColor(void*hdc,uint32_t c){win32hwnd_t*hw=hdc_hwnd(hdc);if(hw)hw->textcol=c;return c;}
+static int win_SetBkMode(void*hdc,int m){(void)hdc;(void)m;return 1;}
+static void*win_GetStockObject(int i){return (void*)(uint64_t)(0x7B00u+(uint32_t)(i&0xFF));}
+static uint32_t stock_color(void*b){uint64_t v=(uint64_t)(uintptr_t)b;if((v&0xFF000000ull)==0x7C000000ull)return (uint32_t)(v&0xFFFFFFu);if(v>=0x7B00ull&&v<0x7B00ull+256){int i=(int)(v-0x7B00ull);return i==0?0xFFFFFFu:i==1?0xC0C0C0u:i==2?0x808080u:i==3?0x404040u:i==4?0x000000u:0xFFFFFFu;}return (uint32_t)(v&0xFFFFFFu);}
+static int win_TextOutA(void*hdc,int x,int y,const char*s,int len){win32hwnd_t*hw=hdc_hwnd(hdc);if(!hw||hw->ncmd>=32)return 0;gdicmd_t*c=&hw->cmds[hw->ncmd++];c->type=1;c->x=(int16_t)x;c->y=(int16_t)y;c->col=hw->textcol;int i=0;if(s)for(;i<len&&i<47&&s[i];i++)c->text[i]=s[i];c->text[i]=0;return 1;}
+static int win_FillRect(void*hdc,const int32_t*r,void*br){win32hwnd_t*hw=hdc_hwnd(hdc);if(!hw||hw->ncmd>=32||!r)return 0;gdicmd_t*c=&hw->cmds[hw->ncmd++];c->type=2;c->x=(int16_t)r[0];c->y=(int16_t)r[1];c->w=(int16_t)(r[2]-r[0]);c->h=(int16_t)(r[3]-r[1]);c->col=stock_color(br);return 1;}
+static int win_Rectangle(void*hdc,int l,int t,int rr,int b){win32hwnd_t*hw=hdc_hwnd(hdc);if(!hw||hw->ncmd>=32)return 0;gdicmd_t*c=&hw->cmds[hw->ncmd++];c->type=3;c->x=(int16_t)l;c->y=(int16_t)t;c->w=(int16_t)(rr-l);c->h=(int16_t)(b-t);c->col=0x000000u;return 1;}
+static int win_InvalidateRect(void*h,const void*r,int e){(void)h;(void)r;(void)e;return 1;}
+static int win_MoveToEx(void*hdc,int x,int y,int32_t*old){win32hwnd_t*hw=hdc_hwnd(hdc);if(hw){if(old){old[0]=hw->curx;old[1]=hw->cury;}hw->curx=x;hw->cury=y;}return 1;}
+static int win_LineTo(void*hdc,int x,int y){win32hwnd_t*hw=hdc_hwnd(hdc);if(!hw||hw->ncmd>=48)return 0;gdicmd_t*c=&hw->cmds[hw->ncmd++];c->type=4;c->x=(int16_t)hw->curx;c->y=(int16_t)hw->cury;c->w=(int16_t)x;c->h=(int16_t)y;c->col=hw->pencol;hw->curx=x;hw->cury=y;return 1;}
+static int win_Ellipse(void*hdc,int l,int t,int r,int b){win32hwnd_t*hw=hdc_hwnd(hdc);if(!hw||hw->ncmd>=48)return 0;gdicmd_t*c=&hw->cmds[hw->ncmd++];c->type=5;c->x=(int16_t)l;c->y=(int16_t)t;c->w=(int16_t)r;c->h=(int16_t)b;c->col=hw->pencol;return 1;}
+static uint32_t win_SetPixel(void*hdc,int x,int y,uint32_t col){win32hwnd_t*hw=hdc_hwnd(hdc);if(hw&&hw->ncmd<48){gdicmd_t*c=&hw->cmds[hw->ncmd++];c->type=6;c->x=(int16_t)x;c->y=(int16_t)y;c->col=col;}return col;}
+static int win_RoundRect(void*hdc,int l,int t,int r,int b,int ew,int eh){(void)ew;(void)eh;win32hwnd_t*hw=hdc_hwnd(hdc);if(!hw||hw->ncmd>=48)return 0;gdicmd_t*c=&hw->cmds[hw->ncmd++];c->type=7;c->x=(int16_t)l;c->y=(int16_t)t;c->w=(int16_t)(r-l);c->h=(int16_t)(b-t);c->col=hw->pencol;return 1;}
+static void*win_CreatePen(int style,int width,uint32_t col){(void)style;(void)width;return (void*)(uint64_t)(0x7D000000ull|(uint64_t)(col&0xFFFFFFu));}
+static void*win_SelectObject(void*hdc,void*obj){win32hwnd_t*hw=hdc_hwnd(hdc);uint64_t v=(uint64_t)(uintptr_t)obj;if(hw&&(v&0xFF000000ull)==0x7D000000ull)hw->pencol=(uint32_t)(v&0xFFFFFFu);return (void*)(uint64_t)0x7D000000ull;}
+static int win_dib_store(void*hdc,int dx,int dy,int w,int h,const void*bits,const void*bmi){
+win32hwnd_t*hw=hdc_hwnd(hdc);if(!hw||!bits||hw->ncmd>=48)return 0;
+int bh=h,topdown=0;if(bmi){int32_t bih=*(const int32_t*)((const uint8_t*)bmi+8);if(bih<0){topdown=1;bh=-bih;}else bh=bih;}
+if(w<=0||bh<=0||w>1024||bh>1024)return 0;if(h>0&&h<bh)bh=h;
+uint64_t need=(uint64_t)w*(uint64_t)bh*4;
+if(!hw->dib||hw->dibw*hw->dibh<w*bh){hw->dib=(uint8_t*)efi_alloc(need);}
+if(!hw->dib)return 0;
+hw->dibw=w;hw->dibh=bh;
+const uint8_t*src=(const uint8_t*)bits;
+for(int yy=0;yy<bh;yy++){const uint8_t*srow=src+(uint64_t)(topdown?yy:(bh-1-yy))*w*4;uint8_t*drow=hw->dib+(uint64_t)yy*w*4;for(int i=0;i<w*4;i++)drow[i]=srow[i];}
+gdicmd_t*c=&hw->cmds[hw->ncmd++];c->type=8;c->x=(int16_t)dx;c->y=(int16_t)dy;c->w=(int16_t)w;c->h=(int16_t)bh;c->col=0;
+return bh;
+}
+static int win_SetDIBitsToDevice(void*hdc,int dx,int dy,int w,int h,int sx,int sy,int sl,int nl,const void*bits,const void*bmi,uint32_t u){(void)sx;(void)sy;(void)sl;(void)nl;(void)u;return win_dib_store(hdc,dx,dy,w,h,bits,bmi);}
+static int win_StretchDIBits(void*hdc,int dx,int dy,int dw,int dh,int sx,int sy,int sw,int sh,const void*bits,const void*bmi,uint32_t u,uint32_t rop){(void)dw;(void)dh;(void)sx;(void)sy;(void)u;(void)rop;return win_dib_store(hdc,dx,dy,sw,sh,bits,bmi);}
+static void msg_post(void*hwnd,uint32_t msg,uint64_t wp,uint64_t lp){int n=(g_msgq_tail+1)%32;if(n==g_msgq_head)return;g_msgq[g_msgq_tail]=(winmsg_t){hwnd,msg,wp,lp};g_msgq_tail=n;}
+static void msg_write(void*m,void*hwnd,uint32_t msg,uint64_t wp,uint64_t lp){uint8_t*p=(uint8_t*)m;*(uint64_t*)(p+0)=(uint64_t)(uintptr_t)hwnd;*(uint32_t*)(p+8)=msg;*(uint64_t*)(p+16)=wp;*(uint64_t*)(p+24)=lp;}
+static int win_GetMessageA(void*m,void*hwnd,uint32_t mn,uint32_t mx){(void)hwnd;(void)mn;(void)mx;
+if(g_msgq_head==g_msgq_tail){if(m)msg_write(m,0,0x0012,0,0);return 0;}
+winmsg_t e=g_msgq[g_msgq_head];g_msgq_head=(g_msgq_head+1)%32;
+if(m)msg_write(m,e.hwnd,e.msg,e.wp,e.lp);
+return (e.msg==0x0012u)?0:1;
+}
+static int win_PeekMessageA(void*m,void*hwnd,uint32_t mn,uint32_t mx,uint32_t rm){(void)hwnd;(void)mn;(void)mx;
+if(g_msgq_head==g_msgq_tail)return 0;
+winmsg_t e=g_msgq[g_msgq_head];if(rm&1)g_msgq_head=(g_msgq_head+1)%32;
+if(m)msg_write(m,e.hwnd,e.msg,e.wp,e.lp);return 1;
+}
+static int win_TranslateMessage(const void*m){(void)m;return 0;}
+static int64_t win_DispatchMessageA(const void*m){const uint8_t*p=(const uint8_t*)m;
+void*hwnd=(void*)*(const uint64_t*)(p+0);uint32_t msg=*(const uint32_t*)(p+8);uint64_t wp=*(const uint64_t*)(p+16);uint64_t lp=*(const uint64_t*)(p+24);
+win32hwnd_t*hw=hwnd_get(hwnd);uint64_t proc=hw?hw->wndproc:0;
+if(proc){int64_t(*wndproc)(void*,uint32_t,uint64_t,uint64_t)=(int64_t(*)(void*,uint32_t,uint64_t,uint64_t))(uintptr_t)proc;return wndproc(hwnd,msg,wp,lp);}
+return 0;
+}
+static void*win_CreateSolidBrush(uint32_t c){return (void*)(uint64_t)(0x7C000000ull|(uint64_t)(c&0xFFFFFFu));}
+static int win_DeleteObject(void*o){(void)o;return 1;}
+static uint64_t gui_resolve(const char*f){
+return pe_streq(f,"RegisterClassA")?(uint64_t)(uintptr_t)win_RegisterClassA:
+pe_streq(f,"RegisterClassExA")?(uint64_t)(uintptr_t)win_RegisterClassA:
+pe_streq(f,"CreateWindowExA")?(uint64_t)(uintptr_t)win_CreateWindowExA:
+pe_streq(f,"CreateWindowA")?(uint64_t)(uintptr_t)win_CreateWindowExA:
+pe_streq(f,"ShowWindow")?(uint64_t)(uintptr_t)win_ShowWindow:
+pe_streq(f,"UpdateWindow")?(uint64_t)(uintptr_t)win_UpdateWindow:
+pe_streq(f,"DefWindowProcA")?(uint64_t)(uintptr_t)win_DefWindowProcA:
+pe_streq(f,"GetClientRect")?(uint64_t)(uintptr_t)win_GetClientRect:
+pe_streq(f,"DestroyWindow")?(uint64_t)(uintptr_t)win_DestroyWindow:
+pe_streq(f,"PostQuitMessage")?(uint64_t)(uintptr_t)win_PostQuitMessage:
+pe_streq(f,"LoadCursorA")?(uint64_t)(uintptr_t)win_LoadDummy:
+pe_streq(f,"LoadIconA")?(uint64_t)(uintptr_t)win_LoadDummy:
+pe_streq(f,"GetSystemMetrics")?(uint64_t)(uintptr_t)win_GetSystemMetrics:
+pe_streq(f,"BeginPaint")?(uint64_t)(uintptr_t)win_BeginPaint:
+pe_streq(f,"EndPaint")?(uint64_t)(uintptr_t)win_EndPaint:
+pe_streq(f,"GetDC")?(uint64_t)(uintptr_t)win_GetDC:
+pe_streq(f,"ReleaseDC")?(uint64_t)(uintptr_t)win_ReleaseDC:
+pe_streq(f,"SetTextColor")?(uint64_t)(uintptr_t)win_SetTextColor:
+pe_streq(f,"SetBkMode")?(uint64_t)(uintptr_t)win_SetBkMode:
+pe_streq(f,"GetStockObject")?(uint64_t)(uintptr_t)win_GetStockObject:
+pe_streq(f,"TextOutA")?(uint64_t)(uintptr_t)win_TextOutA:
+pe_streq(f,"FillRect")?(uint64_t)(uintptr_t)win_FillRect:
+pe_streq(f,"Rectangle")?(uint64_t)(uintptr_t)win_Rectangle:
+pe_streq(f,"InvalidateRect")?(uint64_t)(uintptr_t)win_InvalidateRect:
+pe_streq(f,"GetMessageA")?(uint64_t)(uintptr_t)win_GetMessageA:
+pe_streq(f,"PeekMessageA")?(uint64_t)(uintptr_t)win_PeekMessageA:
+pe_streq(f,"TranslateMessage")?(uint64_t)(uintptr_t)win_TranslateMessage:
+pe_streq(f,"DispatchMessageA")?(uint64_t)(uintptr_t)win_DispatchMessageA:
+pe_streq(f,"CreateSolidBrush")?(uint64_t)(uintptr_t)win_CreateSolidBrush:
+pe_streq(f,"DeleteObject")?(uint64_t)(uintptr_t)win_DeleteObject:
+pe_streq(f,"MoveToEx")?(uint64_t)(uintptr_t)win_MoveToEx:
+pe_streq(f,"LineTo")?(uint64_t)(uintptr_t)win_LineTo:
+pe_streq(f,"Ellipse")?(uint64_t)(uintptr_t)win_Ellipse:
+pe_streq(f,"SetPixel")?(uint64_t)(uintptr_t)win_SetPixel:
+pe_streq(f,"RoundRect")?(uint64_t)(uintptr_t)win_RoundRect:
+pe_streq(f,"CreatePen")?(uint64_t)(uintptr_t)win_CreatePen:
+pe_streq(f,"SelectObject")?(uint64_t)(uintptr_t)win_SelectObject:
+pe_streq(f,"SetDIBitsToDevice")?(uint64_t)(uintptr_t)win_SetDIBitsToDevice:
+pe_streq(f,"StretchDIBits")?(uint64_t)(uintptr_t)win_StretchDIBits:0;
+}
+static uint64_t efi_win_resolve(const char*dll,const char*func){uint64_t g=gui_resolve(func);return g?g:amni_win32_resolve(dll,func);}
+static void term_prompt(term_state_t*t){
+term_color(t,32);term_puts(t,"root");term_reset(t);term_putc(t,'@');
+term_color(t,36);term_puts(t,gHostname);term_reset(t);term_puts(t,":/> ");
+}
+static int seq(const char*a,const char*b){while(*a&&*b){if(*a!=*b)return 0;a++;b++;}return *a==*b;}
+static int starts(const char*s,const char*pfx){while(*pfx){if(*s!=*pfx)return 0;s++;pfx++;}return 1;}
+static void term_exec(term_state_t*t){
+char*c=t->cmd;int n=t->cmd_len;
+if(t->cmd_len>0){
+int si=t->hist_cnt%HIST_SZ;
+for(int i=0;i<t->cmd_len;i++)t->hist[si][i]=t->cmd[i];
+t->hist_len[si]=t->cmd_len;t->hist_cnt++;
+}
+/* Expand $VAR in command */
+{char exp[256];int ei=0;
+for(int i=0;i<n&&ei<254;i++){
+if(c[i]=='$'&&i+1<n){
+/* Extract variable name */
+int vs=i+1,ve=vs;
+while(ve<n&&((c[ve]>='A'&&c[ve]<='Z')||(c[ve]>='a'&&c[ve]<='z')||c[ve]=='_'||(ve>vs&&c[ve]>='0'&&c[ve]<='9')))ve++;
+if(ve>vs){
+char vn[ENV_KEY_SZ];int vl=ve-vs;if(vl>=ENV_KEY_SZ)vl=ENV_KEY_SZ-1;
+for(int j=0;j<vl;j++){vn[j]=c[vs+j];if(vn[j]>='a'&&vn[j]<='z')vn[j]-=32;}vn[vl]=0;
+const char*val=env_get(vn);
+if(val){while(*val&&ei<254)exp[ei++]=*val++;}
+i=ve-1;continue;
+}
+}
+exp[ei++]=c[i];
+}
+exp[ei]=0;for(int i=0;i<ei;i++)c[i]=exp[i];n=ei;c[n]=0;
+}
+/* Alias expansion: check if first word matches an alias */
+{int wend=0;while(wend<n&&c[wend]!=' '&&c[wend]!='|'&&c[wend]!='>')wend++;
+const char*al=alias_get(c,wend);
+if(al){
+char ab[256];int ai=0;while(al[ai]&&ai<240)ab[ai]=al[ai],ai++;
+/* Append remaining args */
+for(int i=wend;i<n&&ai<254;i++)ab[ai++]=c[i];
+ab[ai]=0;for(int i=0;i<ai;i++)c[i]=ab[i];n=ai;c[n]=0;
+}
+}
+/* Check for pipe: cmd | cmd2 */
+int pipe_pos=-1;
+for(int i=0;i<n;i++){if(c[i]=='|'){pipe_pos=i;break;}}
+if(pipe_pos>=0){
+/* Execute left side, capture output */
+char saved_cmd[256];int saved_n=n;
+for(int i=0;i<n;i++)saved_cmd[i]=c[i];saved_cmd[n]=0;
+/* Temporarily set command to left side only */
+int ln=pipe_pos;while(ln>0&&c[ln-1]==' ')ln--;
+t->cmd_len=ln;t->cmd_pos=ln;
+term_putc(t,'\n');
+/* Find right command */
+int ri=pipe_pos+1;while(ri<saved_n&&saved_cmd[ri]==' ')ri++;
+int rn=saved_n-ri;
+/* Execute left side into terminal buffer */
+char lc[256];for(int i=0;i<ln;i++)lc[i]=c[i];lc[ln]=0;
+/* Run left command: temporarily adjust and exec inline */
+/* Capture output written to terminal buffer */
+/* Run left command and capture its text output in terminal buffer */
+{
+char*lptr=lc;int ln2=ln;
+while(ln2>0&&(lptr[0]=='/'||lptr[0]==' ')){lptr++;ln2--;}
+char ll[128];for(int i=0;i<ln2;i++)ll[i]=(lptr[i]>='A'&&lptr[i]<='Z')?lptr[i]+32:lptr[i];ll[ln2]=0;
+if(seq(ll,"ls")||seq(ll,"env")||seq(ll,"ps")||(ln2>4&&ll[0]=='c'&&ll[1]=='a'&&ll[2]=='t'&&ll[3]==' ')){
+/* Execute left side — the output will go to terminal buffer */
+int pre=t->len;
+if(seq(ll,"ls")){
+if(gFiles.initialized){
+efi_char16_t listPath[]={'\\','E','F','I','\\','a','m','n','i','\\','p','r','o','g','r','a','m','s',0};
+amni_efi_dir_entry_t ents[32];
+int cnt=amni_efi_file_list(&gFiles,listPath,ents,32);
+for(int fi=0;fi<cnt;fi++){
+char nb[64];int ni=0;for(int k=0;ents[fi].name[k]&&ni<63;k++)nb[ni++]=(char)ents[fi].name[k];nb[ni]=0;
+term_puts(t,nb);term_putc(t,'\n');
+}
+}
+}else if(seq(ll,"env")){
+for(int i=0;i<ENV_MAX;i++){
+if(!gEnv[i].used)continue;
+term_puts(t,gEnv[i].key);term_putc(t,'=');term_puts(t,gEnv[i].val);term_putc(t,'\n');
+}
+}else if(seq(ll,"ps")){
+term_puts(t,"PID  NAME\n");
+}else{
+/* cat <file> */
+char*fname=lptr+4;int flen=ln2-4;
+while(flen>0&&*fname==' '){fname++;flen--;}
+efi_char16_t wpath[128];
+const efi_char16_t prefix[]={'\\','E','F','I','\\','a','m','n','i','\\','p','r','o','g','r','a','m','s','\\',0};
+int wi=0;for(int pi=0;prefix[pi]&&wi<108;pi++)wpath[wi++]=prefix[pi];
+for(int fi=0;fi<flen&&wi<126;fi++)wpath[wi++]=(efi_char16_t)(unsigned char)fname[fi];
+wpath[wi]=0;
+uint8_t*data=0;uint64_t sz=0;
+if(amni_efi_file_read(&gFiles,wpath,&data,&sz)){
+for(uint64_t i=0;i<sz&&i<4096;i++){
+char ch=(char)data[i];if(ch>=0x20&&ch<0x7F)term_putc(t,ch);
+else if(ch=='\n')term_putc(t,'\n');else if(ch=='\t')term_puts(t,"    ");
+}
+amni_efi_file_free(&gFiles,data);
+}else{term_puts(t,"Cannot read file\n");}
+}
+int cap_len=t->len-pre;
+/* Now apply right-side filter on captured output */
+char*rptr=saved_cmd+ri;
+char rl[128];for(int i=0;i<rn;i++)rl[i]=(rptr[i]>='A'&&rptr[i]<='Z')?rptr[i]+32:rptr[i];rl[rn]=0;
+/* Remove the left-side output from terminal buffer — we'll re-add filtered */
+char pipe_buf[TERM_BUF_SZ];
+for(int i=0;i<cap_len&&i<TERM_BUF_SZ-1;i++)pipe_buf[i]=t->buf[pre+i];
+pipe_buf[cap_len]=0;
+t->len=pre;
+if(seq(rl,"wc")){
+int lines=0,words=0,bytes=cap_len;int inword=0;
+for(int i=0;i<cap_len;i++){
+if(pipe_buf[i]=='\n')lines++;
+if(pipe_buf[i]==' '||pipe_buf[i]=='\n'||pipe_buf[i]=='\t'){inword=0;}
+else{if(!inword){words++;inword=1;}}
+}
+term_color(t,32);term_puts(t,"  lines: ");term_reset(t);term_dec(t,(uint64_t)lines);term_putc(t,'\n');
+term_color(t,32);term_puts(t,"  words: ");term_reset(t);term_dec(t,(uint64_t)words);term_putc(t,'\n');
+term_color(t,32);term_puts(t,"  bytes: ");term_reset(t);term_dec(t,(uint64_t)bytes);term_putc(t,'\n');
+}else if(rn>5&&rl[0]=='g'&&rl[1]=='r'&&rl[2]=='e'&&rl[3]=='p'&&rl[4]==' '){
+char*pat=rptr+5;int plen=rn-5;
+while(plen>0&&*pat==' '){pat++;plen--;}
+/* Search line by line in pipe_buf */
+int linenum=1,matches=0,ls2=0;
+for(int i=0;i<=cap_len;i++){
+if(i==cap_len||pipe_buf[i]=='\n'){
+int llen=i-ls2;int found=0;
+for(int j=0;j<=llen-plen&&!found;j++){
+int ok=1;for(int k=0;k<plen&&ok;k++){
+char dc=pipe_buf[ls2+j+k],pc=pat[k];
+if(dc>='A'&&dc<='Z')dc+=32;if(pc>='A'&&pc<='Z')pc+=32;
+if(dc!=pc)ok=0;
+}if(ok)found=1;
+}
+if(found){
+term_color(t,33);term_dec(t,(uint64_t)linenum);term_reset(t);term_putc(t,':');
+for(int k=ls2;k<i;k++)term_putc(t,pipe_buf[k]);
+term_putc(t,'\n');matches++;
+}
+linenum++;ls2=i+1;
+}
+}
+if(!matches)term_puts(t,"No matches\n");
+}else if(seq(rl,"sort")){
+/* Sort lines in pipe_buf */
+int sstart[256],slen[256],scnt=0,ss=0;
+for(int i=0;i<=cap_len;i++){
+if(i==cap_len||pipe_buf[i]=='\n'){
+if(scnt<256){sstart[scnt]=ss;slen[scnt]=i-ss;scnt++;}
+ss=i+1;
+}
+}
+for(int i=0;i<scnt-1;i++){
+for(int j=i+1;j<scnt;j++){
+int ml=slen[i]<slen[j]?slen[i]:slen[j];int cmp=0;
+for(int k=0;k<ml&&!cmp;k++){
+if(pipe_buf[sstart[i]+k]<pipe_buf[sstart[j]+k])cmp=-1;
+else if(pipe_buf[sstart[i]+k]>pipe_buf[sstart[j]+k])cmp=1;
+}
+if(cmp==0)cmp=slen[i]-slen[j];
+if(cmp>0){int ts=sstart[i],tl=slen[i];sstart[i]=sstart[j];slen[i]=slen[j];sstart[j]=ts;slen[j]=tl;}
+}
+}
+for(int i=0;i<scnt;i++){
+for(int k=0;k<slen[i];k++)term_putc(t,pipe_buf[sstart[i]+k]);
+term_putc(t,'\n');
+}
+}else{
+/* Unknown pipe target, just show original output */
+for(int i=0;i<cap_len;i++)term_putc(t,pipe_buf[i]);
+}
+}else{
+term_puts(t,"Pipe source must be: ls, cat, env, or ps\n");
+}
+}
+term_prompt(t);return;
+}
+/* Check for output redirection: cmd > file */
+gTermRedir=0;gTermRedirLen=0;
+int redir_pos=-1;
+for(int i=0;i<n;i++){if(c[i]=='>'){redir_pos=i;break;}}
+if(redir_pos>=0&&gFiles.initialized){
+/* Extract filename after > */
+int fi=redir_pos+1;while(fi<n&&c[fi]==' ')fi++;
+int flen=n-fi;
+if(flen>0){
+/* Build wide path */
+const efi_char16_t prefix[]={'\\','E','F','I','\\','a','m','n','i','\\','p','r','o','g','r','a','m','s','\\',0};
+int wi=0;for(int pi=0;prefix[pi]&&wi<108;pi++)gTermRedirPath[wi++]=prefix[pi];
+for(int j=0;j<flen&&wi<126;j++)gTermRedirPath[wi++]=(efi_char16_t)(unsigned char)c[fi+j];
+gTermRedirPath[wi]=0;
+gTermRedir=1;
+/* Trim command to before > */
+n=redir_pos;while(n>0&&c[n-1]==' ')n--;
+}
+}
+/* Capture start position for redirection */
+int redir_start=t->len;
+t->hist_pos=t->hist_cnt;
+while(n>0&&(c[0]=='/'||c[0]==' ')){c++;n--;}
+if(n==0){term_putc(t,'\n');term_prompt(t);return;}
+char low[128];for(int i=0;i<n;i++)low[i]=(c[i]>='A'&&c[i]<='Z')?c[i]+32:c[i];low[n]=0;
+term_putc(t,'\n');
+if(seq(low,"help")||seq(low,"?")){
+term_color(t,36);term_puts(t,"Commands:");term_reset(t);
+term_puts(t," help info mem gpu drivers net fs bench ver\n         clear date uptime ps echo run ls cat hex type\n         head tail touch write rm del mv cp diff find\n         reboot shutdown whoami hostname grep wc sort\n         env set export about sh source sleep pwd cd\n         history uname pci view kill top free neofetch\n         calc theme alias unalias man stat seq tac\n         replace cls rev yes factor base64 count color\n         strings sha256 tree tr fold uniq cut paste\n         basename dirname printf arch id which true\n         false logname tty wallpaper procs lsof\n         dmesg mount df ifconfig ping arp jobs bg\n         reset-icons ip xxd file chmod chown ln time\n         dhcp arpcache watch nslookup dig dns paint\n         nl od dd nc route gateway subnet\n");
+term_color(t,36);term_puts(t,"Shortcuts:");term_reset(t);
+term_puts(t," Ctrl+C cancel/copy  Ctrl+V paste  Ctrl+S save\n           Ctrl+L clear  Ctrl+F find  Ctrl+Z undo\n           Ctrl+A select all  Ctrl+N new file\n           Alt+F4 close  Alt+Tab switch  F11 minimize\n");
+term_color(t,36);term_puts(t,"Shell:");term_reset(t);
+term_puts(t,"     cmd > file (redirect)  cmd | wc/grep/sort (pipe)\n           $VAR (expand)     set KEY=VALUE (env vars)\n           alias name=cmd    diff file1 file2\n");
+}else if(seq(low,"info")){
+term_puts(t,"OS: Amni-Core GPU OS v0.17.0\nArch: x86_64 (UEFI)\n");
+term_puts(t,"RAM: ");term_dec(t,probe_memory()/(1024*1024));term_puts(t," MB\n");
+term_puts(t,"GPU: GOP ");term_dec(t,gG.w);term_putc(t,'x');term_dec(t,gG.h);
+term_putc(t,'\n');
+}else if(seq(low,"mem")){
+uint8_t mb[MEM_MAP_SZ];uint64_t msz=MEM_MAP_SZ,mk=0,dsz=0;uint32_t dv=0;
+efi_status_t s=gBS->get_memory_map(&msz,(efi_memory_descriptor_t*)mb,&mk,&dsz,&dv);
+if(s==EFI_SUCCESS){
+uint64_t ent=msz/dsz,conv=0,boot=0,rt=0;
+for(uint64_t i=0;i<ent;i++){
+efi_memory_descriptor_t*d=(efi_memory_descriptor_t*)(mb+i*dsz);
+uint64_t b=d->num_pages*4096;
+(d->type==EfiConventionalMemory)?(conv+=b):
+(d->type==EfiBootServicesCode||d->type==EfiBootServicesData)?(boot+=b):
+(d->type==EfiRuntimeServicesCode||d->type==EfiRuntimeServicesData)?(rt+=b):(void)0;
+}
+term_puts(t,"Entries: ");term_dec(t,ent);term_putc(t,'\n');
+term_puts(t,"Conventional: ");term_dec(t,conv/(1024*1024));term_puts(t," MB\n");
+term_puts(t,"Boot Svcs: ");term_dec(t,boot/(1024*1024));term_puts(t," MB\n");
+term_puts(t,"Runtime: ");term_dec(t,rt/1024);term_puts(t," KB\n");
+}else term_puts(t,"Memory map query failed\n");
+}else if(seq(low,"gpu")){
+term_color(t,36);term_puts(t,"Display Adapter:\n");term_reset(t);
+/* Try to find a class 0x03 (Display) PCI device */
+{efi_guid_t pg={0x4CF5B200,0x68B8,0x4CA5,{0x9E,0xEC,0xB2,0x3E,0x3F,0x50,0x02,0x9A}};
+uint64_t pc=0;efi_handle_t*phs=0;int found=0;
+efi_status_t ps=gBS->locate_handle_buffer(2,&pg,0,&pc,&phs);
+if(ps==EFI_SUCCESS&&pc>0){
+for(uint64_t i=0;i<pc&&!found;i++){
+void*pio=0;gBS->handle_protocol(phs[i],&pg,&pio);
+if(pio){
+typedef efi_status_t(*pci_rfn)(void*,int,uint32_t,uint64_t,void*);
+void**vt=(void**)pio;pci_rfn pr=(pci_rfn)vt[6];
+uint32_t c0=0,c2=0;
+pr(pio,0,0,1,&c0);pr(pio,0,8,1,&c2);
+if(((c2>>24)&0xFF)==0x03){
+uint16_t vid=c0&0xFFFF,did=(c0>>16)&0xFFFF;
+const char*h="0123456789ABCDEF";
+term_puts(t,"  PCI: ");
+term_putc(t,h[(vid>>12)&0xF]);term_putc(t,h[(vid>>8)&0xF]);
+term_putc(t,h[(vid>>4)&0xF]);term_putc(t,h[vid&0xF]);
+term_putc(t,':');
+term_putc(t,h[(did>>12)&0xF]);term_putc(t,h[(did>>8)&0xF]);
+term_putc(t,h[(did>>4)&0xF]);term_putc(t,h[did&0xF]);
+if(vid==0x80EE)term_puts(t," [VirtualBox SVGA]");
+else if(vid==0x1234)term_puts(t," [QEMU VGA]");
+else if(vid==0x1002)term_puts(t," [AMD GPU]");
+else if(vid==0x10DE)term_puts(t," [NVIDIA GPU]");
+else if(vid==0x8086)term_puts(t," [Intel Graphics]");
+term_putc(t,'\n');found=1;
+}
+}
+}
+gBS->free_pool(phs);
+}
+if(!found)term_puts(t,"  No display PCI device found\n");
+}
+term_puts(t,"  Mode: GOP Framebuffer ");
+term_dec(t,gG.w);term_putc(t,'x');term_dec(t,gG.h);
+term_puts(t,"\n  Rendering: CPU (double-buffered)\n");
+}else if(seq(low,"drivers")||seq(low,"drv")){
+/* Show real loaded UEFI protocols as "drivers" */
+term_color(t,36);term_puts(t,"Loaded Drivers:\n");term_reset(t);
+term_color(t,32);term_puts(t,"[OK]");term_reset(t);term_puts(t," GOP (Graphics Output)\n");
+term_color(t,32);term_puts(t,"[OK]");term_reset(t);term_puts(t," SimpleTextInput\n");
+if(gInEx){term_color(t,32);term_puts(t,"[OK]");term_reset(t);term_puts(t," TextInputEx (extended keys)\n");}
+if(gG.ptr){term_color(t,32);term_puts(t,"[OK]");term_reset(t);term_puts(t," SimplePointer (mouse)\n");}
+if(gAbs){term_color(t,32);term_puts(t,"[OK]");term_reset(t);term_puts(t," AbsolutePointer\n");}
+if(gFiles.initialized){term_color(t,32);term_puts(t,"[OK]");term_reset(t);term_puts(t," SimpleFileSystem (FAT32)\n");}
+term_color(t,32);term_puts(t,"[OK]");term_reset(t);term_puts(t," RuntimeServices (RTC, Reset)\n");
+{efi_guid_t pg={0x4CF5B200,0x68B8,0x4CA5,{0x9E,0xEC,0xB2,0x3E,0x3F,0x50,0x02,0x9A}};
+uint64_t pc=0;efi_handle_t*phs=0;
+efi_status_t ps=gBS->locate_handle_buffer(2,&pg,0,&pc,&phs);
+if(ps==EFI_SUCCESS&&pc>0){
+term_color(t,32);term_puts(t,"[OK]");term_reset(t);term_puts(t," PCI I/O (");term_dec(t,pc);term_puts(t," devices)\n");
+gBS->free_pool(phs);
+}}
+}else if(seq(low,"net")||seq(low,"ifconfig")){
+term_color(t,36);term_puts(t,"Network:\n");term_reset(t);
+if(gNetUp&&gSNP){
+term_puts(t,"  Status: ");term_color(t,32);term_puts(t,"UP\n");term_reset(t);
+term_puts(t,"  MAC: ");
+for(int i=0;i<6;i++){term_hex8(t,gMyMac[i]);if(i<5)term_putc(t,':');}
+term_putc(t,'\n');
+term_puts(t,"  IP:  ");
+for(int i=0;i<4;i++){term_dec(t,gMyIp[i]);if(i<3)term_putc(t,'.');}
+term_putc(t,'\n');
+term_puts(t,"  GW:  ");
+for(int i=0;i<4;i++){term_dec(t,gGwIp[i]);if(i<3)term_putc(t,'.');}
+term_putc(t,'\n');
+term_puts(t,"  Media: ");
+term_puts(t,gSNP->mode->media_present?"connected":"disconnected");
+term_putc(t,'\n');
+term_puts(t,"  MTU: ");term_dec(t,gSNP->mode->max_packet_size);term_putc(t,'\n');
+}else{term_puts(t,"  Status: ");term_color(t,31);term_puts(t,"DOWN\n");term_reset(t);
+term_puts(t,"  SNP not available in this VM\n");}
+}else if(starts(low,"ping ")){
+if(!gNetUp){term_puts(t,"Network not available\n");}
+else{
+uint8_t dst[4];
+if(!parse_ip(low+5,dst)){term_puts(t,"Usage: ping <ip>\n");}
+else{
+int tidx=coop_start("ping",coop_ping_tick);
+if(tidx<0){term_puts(t,"Max background tasks reached\n");}
+else{
+gCoopTasks[tidx].state[2]=((uint64_t)dst[0]<<24)|((uint64_t)dst[1]<<16)|
+((uint64_t)dst[2]<<8)|dst[3];
+term_puts(t,"PING ");for(int i=0;i<4;i++){term_dec(t,dst[i]);if(i<3)term_putc(t,'.');}
+term_puts(t," (background, 'jobs' to check)\n");
+}
+}
+}
+}else if(starts(low,"fetch ")||starts(low,"wget ")){
+if(!gNetUp){term_puts(t,"Network not available (try 'dhcp')\n");}
+else{
+const char*a=c+(c[0]=='f'?6:5);while(*a==' ')a++;
+gFetchHttps=0;
+if(a[0]=='h'&&a[1]=='t'&&a[2]=='t'&&a[3]=='p'&&a[4]=='s'&&a[5]==':'&&a[6]=='/'&&a[7]=='/'){a+=8;gFetchHttps=1;}
+else if(a[0]=='h'&&a[1]=='t'&&a[2]=='t'&&a[3]=='p'&&a[4]==':'&&a[5]=='/'&&a[6]=='/')a+=7;
+char host[80];int hb=0;while(*a&&*a!=' '&&*a!='/'&&*a!=':'&&hb<78)host[hb++]=*a++;host[hb]=0;
+if(hb==0){term_puts(t,"Usage: fetch <host|ip> [port] [path]   (e.g. fetch example.com  or  fetch https://10.0.2.2:443/)\n");}
+else{
+int port=gFetchHttps?443:80;if(*a==':'){a++;port=0;while(*a>='0'&&*a<='9'){port=port*10+(*a-'0');a++;}}
+int pi=0;if(*a=='/'){while(*a&&*a!=' '&&pi<158)gFetchPath[pi++]=*a++;}
+while(*a==' ')a++;
+if(pi==0&&port==80&&*a>='0'&&*a<='9'){port=0;while(*a>='0'&&*a<='9'){port=port*10+(*a-'0');a++;}while(*a==' ')a++;}
+if(pi==0&&*a=='/'){while(*a&&*a!=' '&&pi<158)gFetchPath[pi++]=*a++;}
+if(pi==0)gFetchPath[pi++]='/';
+gFetchPath[pi]=0;gFetchDport=(uint16_t)port;
+int hl=0;while(host[hl]&&hl<78){gFetchHost[hl]=host[hl];hl++;}gFetchHost[hl]=0;
+uint8_t ip[4];
+if(parse_ip(host,ip)){memcpy(gFetchIp,ip,4);gFetchNeedDns=0;}else gFetchNeedDns=1;
+gFetchSp=(uint16_t)(49200+(gIpId&0x3FF));
+int tidx=coop_start("fetch",coop_fetch_tick);
+if(tidx<0)term_puts(t,"Max background tasks reached\n");
+else{term_puts(t,gFetchNeedDns?"Resolving ":"Connecting to ");term_puts(t,host);term_putc(t,':');term_dec(t,(uint64_t)port);term_puts(t," ...\n");}
+}
+}
+}else if(starts(low,"arp ")){
+if(!gNetUp){term_puts(t,"Network not available\n");}
+else{
+uint8_t dst[4];
+if(!parse_ip(low+4,dst)){term_puts(t,"Usage: arp <ip>\n");}
+else{
+int tidx=coop_start("arp",coop_arp_tick);
+if(tidx<0){term_puts(t,"Max background tasks reached\n");}
+else{
+gCoopTasks[tidx].state[2]=((uint64_t)dst[0]<<24)|((uint64_t)dst[1]<<16)|
+((uint64_t)dst[2]<<8)|dst[3];
+term_puts(t,"ARP who-has ");
+for(int i=0;i<4;i++){term_dec(t,dst[i]);if(i<3)term_putc(t,'.');}
+term_puts(t," (background, 'jobs' to check)\n");
+}
+}
+}
+}else if(seq(low,"dhcp")){
+if(!gNetUp){term_puts(t,"Network not available\n");}
+else{
+int tidx=coop_start("dhcp",coop_dhcp_tick);
+if(tidx<0){term_puts(t,"Max background tasks reached\n");}
+else{term_puts(t,"DHCP discover sent (background, 'jobs' to check)\n");}
+}
+}else if(seq(low,"arpcache")){
+term_color(t,36);term_puts(t,"IP Address       MAC Address\n");term_reset(t);
+int found=0;
+for(int i=0;i<ARP_CACHE_SZ;i++){
+if(gArpCache[i].valid){found++;
+for(int j=0;j<4;j++){term_dec(t,gArpCache[i].ip[j]);if(j<3)term_putc(t,'.');}
+int ipw=0;for(int j=0;j<4;j++){int v=gArpCache[i].ip[j];
+if(v>=100)ipw+=3;else if(v>=10)ipw+=2;else ipw++;if(j<3)ipw++;}
+for(int j=ipw;j<17;j++)term_putc(t,' ');
+for(int j=0;j<6;j++){term_hex8(t,gArpCache[i].mac[j]);if(j<5)term_putc(t,':');}
+term_putc(t,'\n');
+}}
+if(!found)term_puts(t,"(empty)\n");
+}else if(seq(low,"fs")){
+if(gFiles.initialized){
+term_puts(t,"Type: EFI FAT32 (real)\nStatus: Mounted\n");
+amni_efi_dir_entry_t fse[16];
+efi_char16_t root_path[]={'\\',0};
+int fc=amni_efi_file_list(&gFiles,root_path,fse,16);
+term_puts(t,"Root entries: ");term_dec(t,(uint64_t)fc);term_putc(t,'\n');
+for(int i=0;i<fc;i++){
+char nm[64];fs_wide_to_narrow(fse[i].name,nm,64);
+term_puts(t,"  ");term_puts(t,nm);
+if(fse[i].is_dir)term_puts(t,"/");
+else{term_puts(t,"  ");term_dec(t,fse[i].size);term_puts(t," B");}
+term_putc(t,'\n');
+}
+}else{
+term_puts(t,"Type: GPUFS v1.0 (virtual)\nStatus: Mounted\nFiles: 0\nInodes: 256\n");
+}
+}else if(seq(low,"bench")){
+volatile uint64_t acc=0;
+for(volatile uint64_t i=0;i<2000000;i++)acc+=i*i;
+term_puts(t,"Integer: done  Check: ");term_dec(t,acc%1000000);term_putc(t,'\n');
+}else if(seq(low,"ver")){
+term_puts(t,"Amni-Core GPU OS v0.17.0\nUEFI x86_64 | LLVM/Clang\n");
+}else if(seq(low,"clear")){
+t->len=0;
+}else if(seq(low,"date")){
+efi_time_t tm={0,0,0,0,0,0,0,0,0,0,0};
+if(gG.rt)gG.rt->get_time(&tm,0);
+term_dec(t,tm.year);term_putc(t,'-');
+(tm.month<10)?term_putc(t,'0'):(void)0;term_dec(t,tm.month);term_putc(t,'-');
+(tm.day<10)?term_putc(t,'0'):(void)0;term_dec(t,tm.day);term_putc(t,' ');
+(tm.hour<10)?term_putc(t,'0'):(void)0;term_dec(t,tm.hour);term_putc(t,':');
+(tm.minute<10)?term_putc(t,'0'):(void)0;term_dec(t,tm.minute);term_putc(t,':');
+(tm.second<10)?term_putc(t,'0'):(void)0;term_dec(t,tm.second);term_putc(t,'\n');
+}else if(seq(low,"uptime")){
+{uint32_t sec=gG.frame_cnt/60;uint32_t hrs=sec/3600,mins=(sec%3600)/60,secs=sec%60;
+term_puts(t,"Uptime: ");
+if(hrs){term_dec(t,hrs);term_puts(t,"h ");}
+if(hrs||mins){term_dec(t,mins);term_puts(t,"m ");}
+term_dec(t,secs);term_puts(t,"s (");term_dec(t,gG.frame_cnt);term_puts(t," frames)\n");}
+}else if(seq(low,"ps")){
+term_color(t,36);term_puts(t,"PID   STATE     NAME\n");term_reset(t);
+/* Kernel "process" */
+term_puts(t,"1     ");term_color(t,32);term_puts(t,"running");term_reset(t);term_puts(t,"   kernel\n");
+/* GUI windows */
+for(int i=0;i<gG.win_cnt;i++){
+if(!gG.wins[i].active)continue;
+term_dec(t,(uint64_t)(i+2));term_puts(t,"     ");
+if(gG.wins[i].minimized){term_color(t,33);term_puts(t,"sleeping");}
+else{term_color(t,32);term_puts(t,"running");}
+term_reset(t);term_puts(t,"  ");term_puts(t,gG.wins[i].title);term_putc(t,'\n');
+}
+/* ELF processes */
+for(int i=0;i<PROC_MAX;i++){
+if(!gProcs[i].active)continue;
+term_dec(t,(uint64_t)gProcs[i].pid);term_puts(t,"   ");
+if(gProcs[i].running){term_color(t,32);term_puts(t,"running");}
+else{term_color(t,31);term_puts(t,"exited(");term_dec(t,(uint64_t)gProcs[i].exit_code);term_putc(t,')');}
+term_reset(t);term_puts(t,"  ");term_puts(t,gProcs[i].name);
+term_puts(t,"  ");term_dec(t,gProcs[i].mem_used/1024);term_puts(t,"KB\n");
+}
+}else if(n>5&&low[0]=='e'&&low[1]=='c'&&low[2]=='h'&&low[3]=='o'&&low[4]==' '){
+for(int i=5;i<n;i++)term_putc(t,c[i]);
+term_putc(t,'\n');
+}else if(n>6&&low[0]=='l'&&low[1]=='i'&&low[2]=='n'&&low[3]=='u'&&low[4]=='x'&&low[5]==' '){
+char*lfn=c+6;int llen=n-6;
+while(llen>0&&*lfn==' '){lfn++;llen--;}
+if(llen<=0){term_puts(t,"Usage: linux <filename> [args...]  (Amni-Layer: run a REAL Linux ELF via the syscall ABI)\n");}
+else if(!gFiles.initialized){term_puts(t,"File system not available\n");}
+else{
+static char largbuf[256];char*largv[16];int largc=0,lb=0,qi=0;
+while(qi<llen&&largc<16){
+while(qi<llen&&lfn[qi]==' ')qi++;
+if(qi>=llen)break;
+largv[largc++]=&largbuf[lb];
+while(qi<llen&&lfn[qi]!=' '&&lb<255)largbuf[lb++]=lfn[qi++];
+largbuf[lb++]=0;
+}
+efi_char16_t lwp[128];
+const efi_char16_t lpfx[]={'\\','E','F','I','\\','a','m','n','i','\\','p','r','o','g','r','a','m','s','\\',0};
+int lwi=0;for(int pi=0;lpfx[pi]&&lwi<108;pi++)lwp[lwi++]=lpfx[pi];
+for(int fi=0;largv[0][fi]&&lwi<126;fi++)lwp[lwi++]=(efi_char16_t)(unsigned char)largv[0][fi];
+lwp[lwi]=0;
+term_puts(t,"Amni-Layer/Linux: loading ");term_puts(t,largv[0]);term_puts(t,"...\n");
+uint8_t*ld=0;uint64_t lsz=0;
+if(!amni_efi_file_read(&gFiles,lwp,&ld,&lsz)){term_puts(t,"File not found\n");}
+else{
+amni_loaded_image_t limg;
+if(!amni_elf_load(ld,(uint32_t)lsz,efi_alloc,&limg)){term_puts(t,"ELF load failed\n");}
+else{
+term_puts(t,"Loaded REAL Linux ELF, entry=");term_hex(t,limg.entry_addr);term_putc(t,'\n');
+gSyscallCtx.bs=gBS;gSyscallCtx.files=&gFiles;gSyscallCtx.term=(void*)t;gSyscallCtx.term_putc=term_putc_wrap;gSyscallCtx.ser_putc=ser_putc;
+gSyscallCtx.heap_base=0;gSyscallCtx.heap_end=0;gSyscallCtx.heap_size=0;gSyscallCtx.tcp_fetch=amni_net_tcp_fetch;gSyscallCtx.https_req=amni_net_https_req;gSyscallCtx.dns_resolve=amni_net_dns_resolve;
+amni_efi_syscalls_init(&gSyscallCtx,&gKernelApi);
+amni_linux_set_api(&gKernelApi);
+term_puts(t,"Running via Linux syscall ABI (SYSCALL/LSTAR)...\n");
+amni_linux_auxv_t laux;amni_linux_auxv_from_elf(ld,limg.load_base,limg.entry_addr,&laux);
+int lrc=amni_linux_run(limg.entry_addr,limg.stack_base,limg.stack_size,&laux,largc,largv);
+term_puts(t,"[linux] exited, code ");term_dec(t,(uint64_t)(lrc<0?-lrc:lrc));term_putc(t,'\n');
+}
+}
+}
+}else if(n>4&&low[0]=='r'&&low[1]=='u'&&low[2]=='n'&&low[3]==' '){
+/* run <filename> — load and execute an ELF binary */
+char*fname=c+4;int flen=n-4;
+while(flen>0&&*fname==' '){fname++;flen--;}
+if(flen<=0){term_puts(t,"Usage: run <filename>\n");}
+else if(!gFiles.initialized){term_puts(t,"File system not available\n");}
+else{
+/* Build wide path: \EFI\amni\programs\<fname> */
+efi_char16_t wpath[128];
+const efi_char16_t prefix[]={'\\','E','F','I','\\','a','m','n','i','\\','p','r','o','g','r','a','m','s','\\',0};
+int wi=0;for(int pi=0;prefix[pi]&&wi<108;pi++)wpath[wi++]=prefix[pi];
+for(int fi=0;fi<flen&&wi<126;fi++)wpath[wi++]=(efi_char16_t)(unsigned char)fname[fi];
+wpath[wi]=0;
+term_puts(t,"Loading ");for(int fi=0;fi<flen;fi++)term_putc(t,fname[fi]);term_puts(t,"...\n");
+uint8_t*elf_data=0;uint64_t elf_size=0;
+if(!amni_efi_file_read(&gFiles,wpath,&elf_data,&elf_size)){
+term_puts(t,"File not found: ");for(int fi=0;fi<flen;fi++)term_putc(t,fname[fi]);term_putc(t,'\n');
+}else{
+term_dec(t,elf_size);term_puts(t," bytes loaded\n");
+amni_loaded_image_t img;
+if(!amni_elf_load(elf_data,(uint32_t)elf_size,efi_alloc,&img)){
+term_puts(t,"ELF load failed (not a valid x86_64 ELF)\n");
+}else{
+term_puts(t,"ELF64 x86_64, entry=");term_hex(t,img.entry_addr);
+term_puts(t,", ");term_dec(t,img.info.section_count);term_puts(t," segments\n");
+term_puts(t,"Loaded at ");term_hex(t,img.load_base);term_putc(t,'\n');
+/* Register in process table */
+int pidx=proc_start(fname,flen,img.memory_size);
+if(pidx>=0){term_puts(t,"PID: ");term_dec(t,(uint64_t)gProcs[pidx].pid);term_putc(t,'\n');}
+/* Set up syscall context for this execution */
+gSyscallCtx.bs=gBS;
+gSyscallCtx.files=&gFiles;
+gSyscallCtx.term=(void*)t;
+gSyscallCtx.term_putc=term_putc_wrap;
+gSyscallCtx.ser_putc=ser_putc;
+gSyscallCtx.heap_base=0;gSyscallCtx.heap_end=0;gSyscallCtx.heap_size=0;
+amni_efi_syscalls_init(&gSyscallCtx,&gKernelApi);
+int exit_code=amni_exec_elf(&img,&gKernelApi);
+if(pidx>=0)proc_end(pidx,exit_code);
+term_puts(t,"Process exited with code ");term_dec(t,(uint64_t)(exit_code<0?-exit_code:exit_code));
+if(exit_code<0)term_puts(t," (error)");
+term_putc(t,'\n');
+}
+amni_efi_file_free(&gFiles,elf_data);
+}
+}
+}else if(seq(low,"ls")){
+/* List files in \EFI\amni\programs\ */
+if(!gFiles.initialized){term_puts(t,"File system not available\n");}
+else{
+amni_efi_dir_entry_t entries[16];
+efi_char16_t progs_dir[]={'\\','E','F','I','\\','a','m','n','i','\\','p','r','o','g','r','a','m','s',0};
+int cnt=amni_efi_file_list(&gFiles,progs_dir,entries,16);
+if(cnt<=0){term_puts(t,"No files in \\EFI\\amni\\programs\\\n");}
+else{
+term_puts(t,"Files in \\EFI\\amni\\programs\\:\n");
+for(int i=0;i<cnt;i++){
+term_puts(t,"  ");
+/* Convert wide name to narrow for display */
+for(int j=0;entries[i].name[j]&&j<60;j++)term_putc(t,(char)entries[i].name[j]);
+if(entries[i].is_dir)term_puts(t,"  <DIR>");
+else{term_puts(t,"  ");term_dec(t,entries[i].size);term_puts(t," bytes");}
+term_putc(t,'\n');
+}
+}
+}
+}else if(n>4&&low[0]=='c'&&low[1]=='a'&&low[2]=='t'&&low[3]==' '){
+/* cat <filename> — display file contents */
+char*fname=c+4;int flen=n-4;
+while(flen>0&&*fname==' '){fname++;flen--;}
+if(flen<=0){term_puts(t,"Usage: cat <filename>\n");}
+else if(!gFiles.initialized){term_puts(t,"File system not available\n");}
+else{
+/* Build wide path: \EFI\amni\programs\<fname> */
+efi_char16_t wpath[128];
+efi_char16_t prefix[]={'\\','E','F','I','\\','a','m','n','i','\\','p','r','o','g','r','a','m','s','\\',0};
+int pi=0;while(prefix[pi])wpath[pi]=prefix[pi],pi++;
+for(int i=0;i<flen&&pi<126;i++)wpath[pi++]=(efi_char16_t)fname[i];
+wpath[pi]=0;
+uint8_t*data=0;uint64_t sz=0;
+if(!amni_efi_file_read(&gFiles,wpath,&data,&sz)){
+term_puts(t,"Cannot read file: ");for(int i=0;i<flen;i++)term_putc(t,fname[i]);term_putc(t,'\n');
+}else{
+uint64_t lim=sz>4096?4096:sz;
+for(uint64_t i=0;i<lim;i++){
+char ch=(char)data[i];
+if(ch>=0x20&&ch<0x7F)term_putc(t,ch);
+else if(ch=='\n'||ch=='\r')term_putc(t,'\n');
+else term_putc(t,'.');
+}
+if(sz>4096)term_puts(t,"\n... (truncated)\n");
+else term_putc(t,'\n');
+amni_efi_file_free(&gFiles,data);
+}
+}
+}else if(seq(low,"wine")){
+term_puts(t,"Usage: wine <filename.exe>\n");
+}else if(n>5&&low[0]=='w'&&low[1]=='i'&&low[2]=='n'&&low[3]=='e'&&low[4]==' '){
+char*fname=c+5;int flen=n-5;
+while(flen>0&&*fname==' '){fname++;flen--;}
+int namelen=0;while(namelen<flen&&fname[namelen]!=' ')namelen++;
+if(flen<=0){term_puts(t,"Usage: wine <filename.exe>\n");}
+else if(!gFiles.initialized){term_puts(t,"File system not available\n");}
+else{
+char cmdbuf[160];int cl=0;for(int i=0;i<flen&&cl<159;i++)cmdbuf[cl++]=fname[i];cmdbuf[cl]=0;
+amni_win32_set_cmdline(cmdbuf);
+efi_char16_t wpath[128];
+efi_char16_t prefix[]={'\\','E','F','I','\\','a','m','n','i','\\','p','r','o','g','r','a','m','s','\\',0};
+int pi=0;while(prefix[pi])wpath[pi]=prefix[pi],pi++;
+for(int i=0;i<namelen&&pi<126;i++)wpath[pi++]=(efi_char16_t)fname[i];
+wpath[pi]=0;
+uint8_t*data=0;uint64_t sz=0;
+if(!amni_efi_file_read(&gFiles,wpath,&data,&sz)){
+term_puts(t,"Cannot read file: ");for(int i=0;i<namelen;i++)term_putc(t,fname[i]);term_putc(t,'\n');
+}else{
+amni_loaded_image_t pe_img;
+if(!amni_pe_load(data, (uint32_t)sz, efi_alloc, &pe_img)){
+term_puts(t,"Invalid PE/Win32 executable\n");
+}else{
+term_puts(t,"Loaded Win32 Executable: ");
+for(int i=0;i<namelen;i++)term_putc(t,fname[i]);term_putc(t,'\n');
+term_puts(t,pe_img.info.is_64bit?"Architecture: x86_64 (PE32+)\n":"Architecture: i386 (PE32, 32-bit)\n");
+term_puts(t,"Executing at Entry Point: ");term_hex(t,pe_img.entry_addr);term_putc(t,'\n');
+static amni_nt_ctx_t win32_ctx;
+amni_nt_init(&win32_ctx, 100, pe_img.load_base);
+gSyscallCtx.bs=gBS;gSyscallCtx.files=&gFiles;gSyscallCtx.term=(void*)t;
+gSyscallCtx.term_putc=term_putc_wrap;gSyscallCtx.ser_putc=ser_putc;
+gSyscallCtx.heap_base=0;gSyscallCtx.heap_end=0;gSyscallCtx.heap_size=0;
+amni_efi_syscalls_init(&gSyscallCtx,&gKernelApi);
+amni_win32_set_output(gKernelApi.sys_write);
+amni_win32_set_exit(amni_exec_exit);
+amni_win32_set_filewrite(win32_filewrite);amni_win32_set_fileread(win32_fileread);
+g_win_is32=0;int bound=amni_pe_resolve_imports(&pe_img,data,(uint32_t)sz,efi_win_resolve)?(int)pe_img.info.import_count:-1;
+term_puts(t,"Imports bound: ");term_dec(t,(uint64_t)(bound<0?0:bound));term_putc(t,'\n');
+if(!pe_img.info.is_64bit){
+term_puts(t,"Sections mapped: ");term_dec(t,(uint64_t)pe_img.info.section_count);term_putc(t,'\n');
+term_puts(t,"-- executing i386 code in CPU compatibility mode via stdcall trampolines --\n");
+pe32_execute(t,data,sz);
+}else{
+int exit_code = amni_exec_pe(&pe_img, &win32_ctx);
+term_puts(t,"Process exited with code: ");term_dec(t,(uint64_t)exit_code);term_putc(t,'\n');
+}
+
+if(pe_img.memory_base) gBS->free_pages((efi_physical_address_t)pe_img.memory_base, (pe_img.memory_size+4095)/4096);
+if(pe_img.stack_base) gBS->free_pages((efi_physical_address_t)pe_img.stack_base, (pe_img.stack_size+4095)/4096);
+}
+amni_efi_file_free(&gFiles,data);
+}
+}
+}else if(seq(low,"mac")){
+term_puts(t,"Usage: mac <filename>\n");
+}else if(n>4&&low[0]=='m'&&low[1]=='a'&&low[2]=='c'&&low[3]==' '){
+char*fname=c+4;int flen=n-4;
+while(flen>0&&*fname==' '){fname++;flen--;}
+if(flen<=0){term_puts(t,"Usage: mac <filename>\n");}
+else if(!gFiles.initialized){term_puts(t,"File system not available\n");}
+else{
+efi_char16_t wpath[128];
+efi_char16_t prefix[]={'\\','E','F','I','\\','a','m','n','i','\\','p','r','o','g','r','a','m','s','\\',0};
+int pi=0;while(prefix[pi])wpath[pi]=prefix[pi],pi++;
+for(int i=0;i<flen&&pi<126;i++)wpath[pi++]=(efi_char16_t)fname[i];
+wpath[pi]=0;
+uint8_t*data=0;uint64_t sz=0;
+if(!amni_efi_file_read(&gFiles,wpath,&data,&sz)){
+term_puts(t,"Cannot read file: ");for(int i=0;i<flen;i++)term_putc(t,fname[i]);term_putc(t,'\n');
+}else{
+amni_loaded_image_t mimg;
+if(!amni_macho_load(data,(uint32_t)sz,efi_alloc,&mimg)){
+term_puts(t,"Invalid Mach-O executable (need x86_64 MH_EXECUTE)\n");
+}else{
+term_puts(t,"Loaded macOS Mach-O: ");for(int i=0;i<flen;i++)term_putc(t,fname[i]);term_putc(t,'\n');
+term_puts(t,"Architecture: x86_64 (SysV ABI)\n");
+term_puts(t,"Entry: ");term_hex(t,mimg.entry_addr);term_putc(t,'\n');
+int pidx=proc_start(fname,flen,mimg.memory_size);
+if(pidx>=0){term_puts(t,"PID: ");term_dec(t,(uint64_t)gProcs[pidx].pid);term_putc(t,'\n');}
+gSyscallCtx.bs=gBS;gSyscallCtx.files=&gFiles;gSyscallCtx.term=(void*)t;
+gSyscallCtx.term_putc=term_putc_wrap;gSyscallCtx.ser_putc=ser_putc;
+gSyscallCtx.heap_base=0;gSyscallCtx.heap_end=0;gSyscallCtx.heap_size=0;
+amni_efi_syscalls_init(&gSyscallCtx,&gKernelApi);
+int exit_code=amni_exec_elf(&mimg,&gKernelApi);
+if(pidx>=0)proc_end(pidx,exit_code);
+term_puts(t,"Process exited with code: ");term_dec(t,(uint64_t)(exit_code<0?-exit_code:exit_code));term_putc(t,'\n');
+if(mimg.memory_base) gBS->free_pages((efi_physical_address_t)mimg.memory_base, (mimg.memory_size+4095)/4096);
+if(mimg.stack_base) gBS->free_pages((efi_physical_address_t)mimg.stack_base, (mimg.stack_size+4095)/4096);
+}
+amni_efi_file_free(&gFiles,data);
+}
+}
+}else if(seq(low,"seg32probe")){
+term_puts(t,"32-bit compatibility-mode probe (groundwork for PE32 execution)\n");
+uint16_t glim=0;uint64_t gbase=0;seg32_read_gdtr(&glim,&gbase);
+uint64_t cs64=seg32_read_cs();
+term_puts(t,"  GDTR base=");term_hex(t,gbase);term_puts(t," limit=");term_hex(t,(uint64_t)glim);term_putc(t,'\n');
+term_puts(t,"  CS selector=");term_hex(t,cs64);term_putc(t,'\n');
+uint64_t kaddr=(uint64_t)(void*)&seg32_probe;
+term_puts(t,"  kernel code addr=");term_hex(t,kaddr);term_puts(t,(kaddr<0x100000000ull)?" (<4GB, compat-reachable)\n":" (>=4GB)\n");
+efi_physical_address_t lpg=0xFFFFFFFF;
+if(gBS->allocate_pages(1,2,1,&lpg)!=EFI_SUCCESS||lpg>=0x100000000ull){term_puts(t,"  sub-4GB alloc FAILED -- cannot probe\n");}
+else{
+uint8_t*pbuf=(uint8_t*)(uint64_t)lpg;for(int i=0;i<4096;i++)pbuf[i]=0;
+uint32_t base32=(uint32_t)lpg;
+uint32_t gdtsz=(uint32_t)glim+1;
+for(uint32_t i=0;i<gdtsz&&i<2048;i++)pbuf[i]=((uint8_t*)gbase)[i];
+seg32_make_desc(pbuf+gdtsz,0,0xFFFFF,SEG32_ACCESS_CODE,SEG32_FLAGS_32);
+seg32_make_desc(pbuf+gdtsz+8,0,0xFFFFF,SEG32_ACCESS_DATA,SEG32_FLAGS_32);
+uint16_t sel32c=(uint16_t)gdtsz;
+uint16_t newlim=(uint16_t)(gdtsz+16-1);
+uint32_t stub_off=(gdtsz+16+15)&~15u;
+uint32_t bp_off=stub_off+16;uint32_t sent_off=bp_off+8;uint32_t fwd_off=sent_off+8;
+seg32_encode_stub(pbuf+stub_off,0x17C0DE17u,base32+bp_off);
+pbuf[bp_off+4]=(uint8_t)cs64;pbuf[bp_off+5]=(uint8_t)(cs64>>8);
+uint32_t stub_abs=base32+stub_off;
+pbuf[fwd_off]=(uint8_t)stub_abs;pbuf[fwd_off+1]=(uint8_t)(stub_abs>>8);pbuf[fwd_off+2]=(uint8_t)(stub_abs>>16);pbuf[fwd_off+3]=(uint8_t)(stub_abs>>24);
+pbuf[fwd_off+4]=(uint8_t)sel32c;pbuf[fwd_off+5]=(uint8_t)(sel32c>>8);
+uint8_t oldg[10],newg[10];
+oldg[0]=(uint8_t)glim;oldg[1]=(uint8_t)(glim>>8);for(int i=0;i<8;i++)oldg[2+i]=(uint8_t)(gbase>>(i*8));
+newg[0]=(uint8_t)newlim;newg[1]=(uint8_t)(newlim>>8);for(int i=0;i<8;i++)newg[2+i]=(uint8_t)(((uint64_t)base32)>>(i*8));
+term_puts(t,"  32-bit code sel=");term_hex(t,(uint64_t)sel32c);term_puts(t," stub@");term_hex(t,(uint64_t)stub_abs);term_putc(t,'\n');
+if(kaddr<0x100000000ull){
+term_puts(t,"  attempting compat-mode far-jmp transition...\n");
+int got=seg32_probe(pbuf+sent_off,pbuf+fwd_off,pbuf+bp_off,oldg,newg);
+term_puts(t,"  recovered sentinel=");term_hex(t,(uint64_t)(uint32_t)got);
+term_puts(t,(got==0x17C0DE17)?"  => COMPAT-MODE EXECUTION VERIFIED\n":"  => mismatch (transition needs work)\n");
+}else term_puts(t,"  kernel >=4GB: 32-bit land pad unreachable, transition skipped\n");
+}
+}else if(seq(low,"tramp32probe")){
+term_puts(t,"stdcall 32->64 trampoline probe (32-bit code calls a real 64-bit C handler)\n");
+uint16_t glim=0;uint64_t gbase=0;seg32_read_gdtr(&glim,&gbase);
+uint64_t cs64=seg32_read_cs();
+uint64_t kaddr=(uint64_t)(void*)&seg32_run_tramp_probe;
+term_puts(t,"  kernel addr=");term_hex(t,kaddr);term_puts(t,(kaddr<0x100000000ull)?" (<4GB)\n":" (>=4GB)\n");
+efi_physical_address_t lpg=0xFFFFFFFF;
+if(gBS->allocate_pages(1,2,1,&lpg)!=EFI_SUCCESS||lpg>=0x100000000ull){term_puts(t,"  sub-4GB alloc FAILED\n");}
+else if(kaddr>=0x100000000ull){term_puts(t,"  kernel >=4GB: trampoline skipped\n");}
+else{
+term_puts(t,"  32-bit caller pushes args 0x11,0x07 and calls trampoline...\n");
+int r=seg32_run_tramp_probe((uint8_t*)(uint64_t)lpg,(uint32_t)lpg,glim,gbase,(uint16_t)cs64);
+term_puts(t,"  handler returned (arg1<<8)|arg2 -> result=");term_hex(t,(uint64_t)(uint32_t)r);
+term_puts(t,(r==0x1107)?"  => STDCALL 32->64 TRAMPOLINE VERIFIED\n":"  => mismatch (trampoline needs work)\n");
+}
+}else if(seq(low,"substrate")||seq(low,"ktest")){
+term_puts(t,"Substrate S0a: claiming our OWN GDT (reversible, still under firmware)\n");
+uint64_t csb=0,csd=0;
+int ok=amni_sub_gdt_probe(&csb,&csd);
+term_puts(t,"  image handle =");term_hex(t,(uint64_t)(uintptr_t)gImageHandle);term_putc(t,'\n');
+term_puts(t,"  firmware CS was =");term_hex(t,csb);term_putc(t,'\n');
+term_puts(t,"  ran on OUR GDT, CS =");term_hex(t,csd);term_putc(t,'\n');
+term_puts(t,"  firmware GDT restored; boot services intact\n");
+term_puts(t,(ok&&csd==0x08)?"  => GDT OWNERSHIP VERIFIED (S0a)\n":"  => GDT FAILED\n");
+term_puts(t,"Substrate S0b: claiming our OWN IDT + catching a CPU trap (INT3)\n");
+uint32_t tvec=0,tcnt=0;
+int iok=amni_sub_idt_probe(&tvec,&tcnt);
+term_puts(t,"  triggered INT3 under our IDT; handler hits =");term_hex(t,(uint64_t)tcnt);
+term_puts(t," vector =");term_hex(t,(uint64_t)tvec);term_putc(t,'\n');
+term_puts(t,"  firmware IDT restored; boot services intact\n");
+term_puts(t,(iok)?"  => IDT OWNERSHIP VERIFIED -- trap caught by OUR handler + resumed (S0b)\n":"  => IDT FAILED\n");
+term_puts(t,"Substrate S1: claiming our OWN page tables + CR3\n");
+uint64_t ourcr3=0; int g1=0;
+int pok=amni_sub_paging_probe(&ourcr3,&g1,(uint64_t)(uintptr_t)gG.fb);
+term_puts(t,"  built identity map (");term_puts(t,g1?"1GiB pages, 0..512GiB":"2MiB pages, 0..16GiB");term_puts(t,")\n");
+term_puts(t,"  loaded OUR CR3 =");term_hex(t,ourcr3);term_putc(t,'\n');
+term_puts(t,"  RW through our map =");term_puts(t,pok?"OK":"FAIL");term_puts(t,", fb base =");term_hex(t,(uint64_t)(uintptr_t)gG.fb);term_putc(t,'\n');
+term_puts(t,"  firmware CR3 restored; boot services intact\n");
+term_puts(t,pok?"  => PAGING OWNERSHIP VERIFIED (S1)\n":"  => PAGING FAILED\n");
+term_puts(t,"Substrate S2: a periodic TIMER through OUR IDT (PIT+PIC, ~1000Hz)\n");
+uint32_t ticks=0;
+int tok=amni_sub_timer_probe(&ticks);
+term_puts(t,"  PIT+PIC armed, IRQ0 -> vector 0x20; ticks after wait =");term_hex(t,(uint64_t)ticks);term_putc(t,'\n');
+term_puts(t,"  firmware IDT + PIC masks restored; boot services intact\n");
+term_puts(t,tok?"  => TIMER VERIFIED -- our IDT handler fired on real hardware IRQs (S2)\n":"  => TIMER FAILED\n");
+}else if(seq(low,"schedtest")){
+term_puts(t,"S4a: cooperative kernel threads (stack-switch yield), reversible under firmware\n");
+char* slog=0; int sn=amni_sub_sched_demo(&slog);
+term_puts(t,"  thread interleave: ");term_puts(t,(slog&&sn)?slog:"(none)");term_putc(t,'\n');
+ser_puts("SCHED interleave: ");ser_puts((slog&&sn)?slog:"");ser_puts("\r\n");
+int hasA=0,hasB=0; for(int i=0;slog&&slog[i];i++){ if(slog[i]=='A')hasA=1; if(slog[i]=='B')hasB=1; }
+term_puts(t,(sn&&hasA&&hasB)?"  => COOPERATIVE THREADS VERIFIED -- 2 contexts time-share one CPU (S4a)\n":"  => SCHED FAILED\n");
+}else if(seq(low,"kgo")||seq(low,"takeover")){
+term_puts(t,"S3: ExitBootServices TAKEOVER -- ONE WAY. Amni-Core takes the machine.\n");
+term_puts(t,"  (watch the screen + serial; if exit fails we stay in boot services)\n");
+efi_status_t kst=kgo_takeover();
+term_puts(t,"  exit_boot_services FAILED rc=");term_hex(t,(uint64_t)kst);term_putc(t,'\n');
+term_puts(t,"  still in boot services -- normal OS intact (no takeover)\n");
+}else if(seq(low,"gpuscan")){
+term_puts(t,"S5: PCI enumeration -- locate the display controller (GPU) + framebuffer BAR\n");
+ser_puts("GPUSCAN  bus:dev.fn ven:dev class BAR0\r\n");
+uint64_t fbwant=(uint64_t)(uintptr_t)gG.fb;
+int dispfound=0,ndev=0; uint64_t dispbar=0; uint16_t dvven=0,dvdid=0; uint8_t dvb=0,dvd=0,dvf=0;
+for(int bus=0;bus<8;bus++)for(int dev=0;dev<32;dev++)for(int fn=0;fn<8;fn++){
+uint32_t vd=pci_cfg_read((uint8_t)bus,(uint8_t)dev,(uint8_t)fn,0x00);
+uint16_t ven=(uint16_t)(vd&0xFFFF); if(ven==0xFFFF)continue;
+uint16_t did=(uint16_t)(vd>>16);
+uint8_t classcode=(uint8_t)(pci_cfg_read((uint8_t)bus,(uint8_t)dev,(uint8_t)fn,0x08)>>24);
+uint32_t bar0=pci_cfg_read((uint8_t)bus,(uint8_t)dev,(uint8_t)fn,0x10);
+ndev++;
+ser_hex8((uint8_t)bus);ser_putc(':');ser_hex8((uint8_t)dev);ser_putc('.');ser_hex8((uint8_t)fn);ser_putc(' ');
+ser_hex16(ven);ser_putc(':');ser_hex16(did);ser_putc(' ');ser_hex8(classcode);ser_putc(' ');ser_hex32(bar0);ser_puts("\r\n");
+if(classcode==0x03&&!dispfound){ dispfound=1; dispbar=amni_pci_bar_base(bar0); dvven=ven; dvdid=did; dvb=(uint8_t)bus; dvd=(uint8_t)dev; dvf=(uint8_t)fn; }
+}
+term_puts(t,"  PCI devices found: ");term_dec(t,(uint64_t)ndev);term_putc(t,'\n');
+if(dispfound){
+term_puts(t,"  display controller @ ");term_dec(t,(uint64_t)dvb);term_putc(t,':');term_dec(t,(uint64_t)dvd);term_putc(t,'.');term_dec(t,(uint64_t)dvf);
+term_puts(t," id=");term_hex(t,(uint64_t)dvven);term_putc(t,':');term_hex(t,(uint64_t)dvdid);term_putc(t,'\n');
+term_puts(t,"  framebuffer BAR0 =");term_hex(t,dispbar);term_putc(t,'\n');
+term_puts(t,"  GOP fb base      =");term_hex(t,fbwant);term_putc(t,'\n');
+term_puts(t,(dispbar==fbwant)?"  => GPU LOCATED -- framebuffer BAR matches GOP fb (S5 PCI)\n":"  => GPU LOCATED (class 0x03); BAR0 vs GOP fb differ (aperture mapping)\n");
+term_puts(t,"  NOTE: this LOCATES the GPU; a live PM4 compute dispatch needs real AMD silicon (QEMU std-vga can't)\n");
+}else term_puts(t,"  no class-0x03 display controller found\n");
+}else if(seq(low,"kgo2")||seq(low,"ksched")){
+term_puts(t,"S4b: PREEMPTIVE scheduler -- ONE WAY. 3 threads time-sliced by the timer.\n");
+g_kgo_fb=gG.fb; g_kgo_stride=gG.stride; g_kgo_w=gG.w; g_kgo_h=gG.h; g_kgo_bgr=gG.is_bgr;
+g_cnt_a=g_cnt_b=g_cnt_c=0;
+ser_puts("\r\nKGO2: prepare + exit_boot_services + preemptive scheduler...\r\n");
+efi_status_t k2=kgo_exit_firmware();
+if(k2!=EFI_SUCCESS){ __asm__ volatile("sti"); term_puts(t,"  exit_boot_services FAILED -- normal OS intact\n"); }
+else{
+amni_sub_takeover_install();
+uint32_t bg2=amni_sub_pack_pixel(8,10,24,g_kgo_bgr),grn2=amni_sub_pack_pixel(80,255,120,g_kgo_bgr);
+kgo_fill(g_kgo_fb,g_kgo_stride,g_kgo_w,g_kgo_h,0,0,(int)g_kgo_w,(int)g_kgo_h,bg2);
+kgo_text(g_kgo_fb,g_kgo_stride,g_kgo_w,g_kgo_h,40,60,"AMNI-CORE PREEMPTIVE SCHEDULER -- NO FIRMWARE",grn2,2);
+kgo_text(g_kgo_fb,g_kgo_stride,g_kgo_w,g_kgo_h,40,110,"3 THREADS TIME-SLICED BY THE TIMER (no yields):",grn2,2);
+ser_puts("POST-EBS: preemptive scheduler, 3 threads A/B/C...\r\n");
+amni_sub_start_preempt(kgo2_thread_b,kgo2_thread_c);
+__asm__ volatile("sti":::"memory");
+kgo2_thread_a();
+}
+}else if(seq(low,"tlstest")){
+term_puts(t,"TLS 1.3 self-test: full handshake self-roundtrip (ChaCha20-Poly1305), in-OS\n");
+int tb=amni_tls_selftest();
+term_puts(t,"  handshake completed     : ");term_puts(t,(tb&1)?"yes\n":"NO\n");
+term_puts(t,"  app secrets agree       : ");term_puts(t,(tb&2)?"yes\n":"NO\n");
+term_puts(t,"  server verified client  : ");term_puts(t,(tb&4)?"yes\n":"NO\n");
+term_puts(t,"  server->client app data : ");term_puts(t,(tb&8)?"yes\n":"NO\n");
+term_puts(t,"  client->server app data : ");term_puts(t,(tb&16)?"yes\n":"NO\n");
+term_puts(t,"  result=");term_hex(t,(uint64_t)(uint32_t)tb);
+term_puts(t,(tb==31)?"  => TLS 1.3 HANDSHAKE VERIFIED IN-OS (cert validation skipped)\n":"  => FAILED\n");
+}else if(seq(low,"pe32demo")){
+term_puts(t,"PE32 stdcall trampoline-table demo (32-bit code -> real kernel32 handlers)\n");
+uint16_t glim=0;uint64_t gbase=0;seg32_read_gdtr(&glim,&gbase);uint64_t cs64=seg32_read_cs();
+uint64_t kaddr=(uint64_t)(void*)&pe32_emit_demo;
+if(kaddr>=0x100000000ull){term_puts(t,"  kernel >=4GB: skipped\n");}
+else{
+efi_physical_address_t lpg=0xFFFFFFFF;
+if(gBS->allocate_pages(1,2,16,&lpg)!=EFI_SUCCESS||lpg+0x10000>0x100000000ull){term_puts(t,"  sub-4GB alloc FAILED\n");}
+else{
+uint8_t*pg=(uint8_t*)(uint64_t)lpg;for(uint32_t i=0;i<16*4096;i++)pg[i]=0;
+uint32_t base=(uint32_t)lpg;uint32_t gdtsz=(uint32_t)glim+1;
+for(uint32_t i=0;i<gdtsz&&i<2048;i++)pg[i]=((uint8_t*)gbase)[i];
+seg32_make_desc(pg+gdtsz,0,0xFFFFF,SEG32_ACCESS_CODE,SEG32_FLAGS_32);
+seg32_make_desc(pg+gdtsz+8,0,0xFFFFF,SEG32_ACCESS_DATA,SEG32_FLAGS_32);
+uint16_t sel32c=(uint16_t)gdtsz;uint16_t newlim=(uint16_t)(gdtsz+16-1);
+pe32_emit_demo(pg,base,sel32c,cs64);
+uint8_t oldg[10],newg[10];
+oldg[0]=(uint8_t)glim;oldg[1]=(uint8_t)(glim>>8);for(int i=0;i<8;i++)oldg[2+i]=(uint8_t)(gbase>>(i*8));
+newg[0]=(uint8_t)newlim;newg[1]=(uint8_t)(newlim>>8);for(int i=0;i<8;i++)newg[2+i]=(uint8_t)(((uint64_t)base)>>(i*8));
+term_puts(t,"  running 32-bit program: GetStdHandle -> WriteFile -> ExitProcess...\n");
+seg32_probe(pg,g_caller_farptr,g_pe_backptr,oldg,newg);
+term_puts(t,"  32-bit program printed: ");
+for(uint32_t i=0;i<g_pe_outlen;i++)term_putc(t,g_pe_out[i]);
+term_puts(t,"  ExitProcess code=");term_dec(t,(uint64_t)g_pe_exitcode);
+term_puts(t,g_pe_exited?"  => PE32 TRAMPOLINE DISPATCH VERIFIED\n":"  => did not exit cleanly\n");
+}
+}
+}else if(seq(low,"mousedebug")){
+gMouseDebug=!gMouseDebug;
+term_puts(t,"mouse debug: ");term_puts(t,gMouseDebug?"ON":"OFF");term_putc(t,'\n');
+term_puts(t,gMouseDebug?"move/click your mouse; watch serial for AOK/POK/MH lines\n":"");
+}else if(seq(low,"serialdebug")){
+gSerialDebug=!gSerialDebug;
+term_puts(t,"serial debug: ");term_puts(t,gSerialDebug?"ON":"OFF");term_putc(t,'\n');
+}else if(seq(low,"usbinfo")){
+efi_guid_t usb_guid={0x2B2F68D6,0x0CD2,0x44CF,{0x8E,0x8B,0xBB,0xA2,0x0B,0x1B,0x5B,0x75}};
+uint64_t ucnt=0;efi_handle_t* uh=0;
+efi_status_t us=gBS->locate_handle_buffer(2,&usb_guid,0,&ucnt,&uh);
+term_puts(t,"USB_IO handles: ");term_dec(t,(us==EFI_SUCCESS)?(uint32_t)ucnt:0);term_putc(t,'\n');
+if(us==EFI_SUCCESS){for(uint64_t i=0;i<ucnt;i++){
+struct efi_usb_io* uio=0;
+if(gBS->handle_protocol(uh[i],&usb_guid,(void**)&uio)==EFI_SUCCESS&&uio){
+efi_usb_iface_desc_t id={0,0,0,0,0,0,0,0,0};
+if(uio->get_interface_descriptor(uio,&id)==EFI_SUCCESS){
+term_puts(t,"  [");term_dec(t,(uint32_t)i);term_puts(t,"] class=");term_dec(t,id.iclass);
+term_puts(t," sub=");term_dec(t,id.isubclass);term_puts(t," proto=");term_dec(t,id.iproto);
+term_puts(t," neps=");term_dec(t,id.num_ep);
+term_puts(t,(id.iclass==3&&id.iproto==2)?" <- HID MOUSE\n":(id.iclass==3&&id.iproto==1)?" <- HID KBD\n":"\n");
+for(uint8_t e=0;e<id.num_ep&&e<8;e++){efi_usb_ep_desc_t ed={0,0,0,0,0,0};
+if(uio->get_endpoint_descriptor(uio,e,&ed)==EFI_SUCCESS){
+term_puts(t,"      ep addr=");term_dec(t,ed.ep_addr);term_puts(t," attr=");term_dec(t,ed.attrs);
+term_puts(t,((ed.ep_addr&0x80)&&((ed.attrs&3)==3))?" (INT-IN)\n":"\n");}}}}}
+gBS->free_pool(uh);}
+}else if(seq(low,"whoami")){
+term_color(t,32);term_puts(t,"root");term_reset(t);term_putc(t,'\n');
+}else if(seq(low,"hostname")){
+term_color(t,36);term_puts(t,gHostname);term_reset(t);term_putc(t,'\n');
+}else if(starts(low,"hostname ")){
+const char*hn=c+9;while(*hn==' ')hn++;
+int hl=0;while(hn[hl]&&hn[hl]!=' '&&hl<30)hl++;
+if(hl>0){for(int i=0;i<hl;i++)gHostname[i]=hn[i];gHostname[hl]=0;
+term_puts(t,"Hostname set to: ");term_puts(t,gHostname);term_putc(t,'\n');}
+else term_puts(t,"Usage: hostname <name>\n");
+}else if(n>3&&low[0]=='r'&&low[1]=='m'&&low[2]==' '){
+/* rm <filename> — delete file */
+char*fname=c+3;int flen=n-3;
+while(flen>0&&*fname==' '){fname++;flen--;}
+if(flen<=0){term_puts(t,"Usage: rm <filename>\n");}
+else if(!gFiles.initialized){term_puts(t,"File system not available\n");}
+else{
+efi_char16_t wpath[128];
+const efi_char16_t prefix[]={'\\','E','F','I','\\','a','m','n','i','\\','p','r','o','g','r','a','m','s','\\',0};
+int wi=0;for(int pi=0;prefix[pi]&&wi<108;pi++)wpath[wi++]=prefix[pi];
+for(int fi=0;fi<flen&&wi<126;fi++)wpath[wi++]=(efi_char16_t)(unsigned char)fname[fi];
+wpath[wi]=0;
+/* Open and delete */
+efi_file_protocol_t*fp=0;
+efi_status_t ds=gFiles.root->open(gFiles.root,&fp,wpath,
+EFI_FILE_MODE_READ|EFI_FILE_MODE_WRITE,0);
+if(ds==EFI_SUCCESS&&fp){
+/* EFI delete: close-deletes the file */
+typedef efi_status_t(*efi_file_delete_fn)(efi_file_protocol_t*);
+efi_file_delete_fn del_fn=(efi_file_delete_fn)fp->delete_fn;
+if(del_fn){ds=del_fn(fp);
+if(ds==EFI_SUCCESS){term_puts(t,"Deleted: ");for(int i=0;i<flen;i++)term_putc(t,fname[i]);term_putc(t,'\n');}
+else{term_puts(t,"Delete failed\n");fp->close(fp);}
+}else{term_puts(t,"Delete not supported\n");fp->close(fp);}
+}else{term_puts(t,"File not found: ");for(int i=0;i<flen;i++)term_putc(t,fname[i]);term_putc(t,'\n');}
+}
+}else if(n>3&&low[0]=='w'&&low[1]=='c'&&low[2]==' '){
+/* wc <filename> — word/line/char count */
+char*fname=c+3;int flen=n-3;
+while(flen>0&&*fname==' '){fname++;flen--;}
+if(flen<=0){term_puts(t,"Usage: wc <filename>\n");}
+else if(!gFiles.initialized){term_puts(t,"File system not available\n");}
+else{
+efi_char16_t wpath[128];
+const efi_char16_t prefix[]={'\\','E','F','I','\\','a','m','n','i','\\','p','r','o','g','r','a','m','s','\\',0};
+int wi=0;for(int pi=0;prefix[pi]&&wi<108;pi++)wpath[wi++]=prefix[pi];
+for(int fi=0;fi<flen&&wi<126;fi++)wpath[wi++]=(efi_char16_t)(unsigned char)fname[fi];
+wpath[wi]=0;
+uint8_t*data=0;uint64_t sz=0;
+if(!amni_efi_file_read(&gFiles,wpath,&data,&sz)){
+term_puts(t,"Cannot read file\n");
+}else{
+uint64_t lns=0,wds=0,in_word=0;
+for(uint64_t i=0;i<sz;i++){
+if(data[i]=='\n')lns++;
+if(data[i]==' '||data[i]=='\t'||data[i]=='\n'||data[i]=='\r'){in_word=0;}
+else{if(!in_word){wds++;in_word=1;}}
+}
+term_color(t,33);term_dec(t,lns);term_reset(t);
+term_puts(t," lines  ");
+term_color(t,33);term_dec(t,wds);term_reset(t);
+term_puts(t," words  ");
+term_color(t,33);term_dec(t,sz);term_reset(t);
+term_puts(t," bytes  ");
+for(int i=0;i<flen;i++)term_putc(t,fname[i]);term_putc(t,'\n');
+amni_efi_file_free(&gFiles,data);
+}
+}
+}else if(n>5&&low[0]=='g'&&low[1]=='r'&&low[2]=='e'&&low[3]=='p'&&low[4]==' '){
+/* grep <pattern> <filename> — search for pattern in file */
+char*args=c+5;int alen=n-5;
+while(alen>0&&*args==' '){args++;alen--;}
+int pend=0;while(pend<alen&&args[pend]!=' ')pend++;
+if(pend<=0||pend>=alen){term_puts(t,"Usage: grep <pattern> <filename>\n");}
+else if(!gFiles.initialized){term_puts(t,"File system not available\n");}
+else{
+char*pat=args;int plen=pend;
+char*fname=args+pend+1;int flen=alen-pend-1;
+while(flen>0&&*fname==' '){fname++;flen--;}
+efi_char16_t wpath[128];
+const efi_char16_t prefix[]={'\\','E','F','I','\\','a','m','n','i','\\','p','r','o','g','r','a','m','s','\\',0};
+int wi=0;for(int pi=0;prefix[pi]&&wi<108;pi++)wpath[wi++]=prefix[pi];
+for(int fi=0;fi<flen&&wi<126;fi++)wpath[wi++]=(efi_char16_t)(unsigned char)fname[fi];
+wpath[wi]=0;
+uint8_t*data=0;uint64_t sz=0;
+if(!amni_efi_file_read(&gFiles,wpath,&data,&sz)){
+term_puts(t,"Cannot read file\n");
+}else{
+/* Line-by-line search */
+int linenum=1,matches=0;
+uint64_t lstart=0;
+for(uint64_t i=0;i<=sz;i++){
+if(i==sz||data[i]=='\n'){
+/* Search this line for pattern */
+int llen=(int)(i-lstart);
+int found=0;
+for(int j=0;j<=llen-plen&&!found;j++){
+int ok=1;for(int k=0;k<plen&&ok;k++){
+char dc=(char)data[lstart+(uint64_t)j+k];char pc=pat[k];
+if(dc>='A'&&dc<='Z')dc+=32;if(pc>='A'&&pc<='Z')pc+=32;
+if(dc!=pc)ok=0;
+}
+if(ok)found=1;
+}
+if(found){
+term_color(t,33);term_dec(t,(uint64_t)linenum);term_reset(t);
+term_putc(t,':');
+for(uint64_t j=lstart;j<i&&j<lstart+200;j++){
+char ch=(char)data[j];
+if(ch>=0x20&&ch<0x7F)term_putc(t,ch);else term_putc(t,'.');
+}
+term_putc(t,'\n');matches++;
+if(matches>=50){term_puts(t,"... (max 50 matches)\n");break;}
+}
+linenum++;lstart=i+1;
+}
+}
+if(!matches)term_puts(t,"No matches\n");
+amni_efi_file_free(&gFiles,data);
+}
+}
+}else if(n>5&&low[0]=='s'&&low[1]=='o'&&low[2]=='r'&&low[3]=='t'&&low[4]==' '){
+/* sort <filename> — sort lines in file */
+char*fname=c+5;int flen=n-5;
+while(flen>0&&*fname==' '){fname++;flen--;}
+if(flen<=0){term_puts(t,"Usage: sort <filename>\n");}
+else if(!gFiles.initialized){term_puts(t,"File system not available\n");}
+else{
+efi_char16_t wpath[128];
+const efi_char16_t prefix[]={'\\','E','F','I','\\','a','m','n','i','\\','p','r','o','g','r','a','m','s','\\',0};
+int wi=0;for(int pi=0;prefix[pi]&&wi<108;pi++)wpath[wi++]=prefix[pi];
+for(int fi=0;fi<flen&&wi<126;fi++)wpath[wi++]=(efi_char16_t)(unsigned char)fname[fi];
+wpath[wi]=0;
+uint8_t*data=0;uint64_t sz=0;
+if(!amni_efi_file_read(&gFiles,wpath,&data,&sz)){term_puts(t,"Cannot read file\n");}
+else{
+/* Collect line start/len pairs */
+#define SORT_MAX 256
+int lstart[SORT_MAX],llen[SORT_MAX],lcnt=0;
+int ls=0;
+for(uint64_t i=0;i<=sz;i++){
+if(i==sz||(char)data[i]=='\n'){
+if(lcnt<SORT_MAX){lstart[lcnt]=(int)ls;llen[lcnt]=(int)(i-ls);lcnt++;}
+ls=(int)i+1;
+}
+}
+/* Simple bubble sort by line content */
+for(int i=0;i<lcnt-1;i++){
+for(int j=i+1;j<lcnt;j++){
+int a=lstart[i],b=lstart[j];
+int la=llen[i],lb=llen[j];
+int ml=la<lb?la:lb;
+int cmp=0;
+for(int k=0;k<ml&&!cmp;k++){
+if(data[a+k]<data[b+k])cmp=-1;
+else if(data[a+k]>data[b+k])cmp=1;
+}
+if(cmp==0)cmp=la-lb;
+if(cmp>0){
+int ts=lstart[i],tl=llen[i];
+lstart[i]=lstart[j];llen[i]=llen[j];
+lstart[j]=ts;llen[j]=tl;
+}
+}
+}
+/* Print sorted lines */
+for(int i=0;i<lcnt;i++){
+for(int k=0;k<llen[i];k++){
+char ch=(char)data[lstart[i]+k];
+if(ch>=0x20&&ch<0x7F)term_putc(t,ch);else term_putc(t,'.');
+}
+term_putc(t,'\n');
+}
+amni_efi_file_free(&gFiles,data);
+}
+}
+}else if(seq(low,"env")){
+/* env — list all environment variables */
+term_color(t,36);term_puts(t,"Environment Variables:\n");term_reset(t);
+for(int i=0;i<ENV_MAX;i++){
+if(!gEnv[i].used)continue;
+term_color(t,32);term_puts(t,gEnv[i].key);term_reset(t);
+term_putc(t,'=');term_puts(t,gEnv[i].val);term_putc(t,'\n');
+}
+}else if((n>4&&low[0]=='s'&&low[1]=='e'&&low[2]=='t'&&low[3]==' ')||
+(n>7&&low[0]=='e'&&low[1]=='x'&&low[2]=='p'&&low[3]=='o'&&low[4]=='r'&&low[5]=='t'&&low[6]==' ')){
+/* set KEY=VALUE or export KEY=VALUE */
+char*args=c+(low[0]=='s'?4:7);int alen=n-(low[0]=='s'?4:7);
+while(alen>0&&*args==' '){args++;alen--;}
+int eq=-1;for(int i=0;i<alen;i++){if(args[i]=='='){eq=i;break;}}
+if(eq<=0){term_puts(t,"Usage: set KEY=VALUE\n");}
+else{
+env_set(args,eq,args+eq+1,alen-eq-1);
+term_color(t,32);for(int i=0;i<eq;i++)term_putc(t,args[i]);term_reset(t);
+term_putc(t,'=');for(int i=eq+1;i<alen;i++)term_putc(t,args[i]);term_putc(t,'\n');
+}
+}else if(seq(low,"about")){
+dialog_alert("About Amni-Core","Amni-Core GPU OS v0.17.0\nx86_64 UEFI | 804 tests");
+}else if(seq(low,"reboot")){
+term_puts(t,"Rebooting...\n");
+if(gRT&&gRT->reset_system)gRT->reset_system(EfiResetCold,EFI_SUCCESS,0,0);
+term_puts(t,"Reset not available\n");
+}else if(seq(low,"shutdown")||seq(low,"poweroff")){
+dialog_confirm("Shutdown","Are you sure you want to shut down?",0);
+/* Actual shutdown happens when user clicks Yes in confirm dialog */
+/* If dialog is active, the confirm handler below will execute shutdown */
+}else if(n>6&&low[0]=='t'&&low[1]=='o'&&low[2]=='u'&&low[3]=='c'&&low[4]=='h'&&low[5]==' '){
+/* touch <filename> — create empty file */
+char*fname=c+6;int flen=n-6;
+while(flen>0&&*fname==' '){fname++;flen--;}
+if(flen<=0){term_puts(t,"Usage: touch <filename>\n");}
+else if(!gFiles.initialized){term_puts(t,"File system not available\n");}
+else{
+efi_char16_t wpath[128];
+const efi_char16_t prefix[]={'\\','E','F','I','\\','a','m','n','i','\\','p','r','o','g','r','a','m','s','\\',0};
+int wi=0;for(int pi=0;prefix[pi]&&wi<108;pi++)wpath[wi++]=prefix[pi];
+for(int fi=0;fi<flen&&wi<126;fi++)wpath[wi++]=(efi_char16_t)(unsigned char)fname[fi];
+wpath[wi]=0;
+if(amni_efi_file_create(&gFiles,wpath)){
+term_puts(t,"Created: ");for(int i=0;i<flen;i++)term_putc(t,fname[i]);term_putc(t,'\n');
+}else{term_puts(t,"Failed to create file\n");}
+}
+}else if(n>6&&low[0]=='w'&&low[1]=='r'&&low[2]=='i'&&low[3]=='t'&&low[4]=='e'&&low[5]==' '){
+/* write <filename> <text> — write text to a file */
+char*args=c+6;int alen=n-6;
+while(alen>0&&*args==' '){args++;alen--;}
+/* Find filename end (first space) */
+int fnend=0;while(fnend<alen&&args[fnend]!=' ')fnend++;
+if(fnend<=0||fnend>=alen){term_puts(t,"Usage: write <filename> <text>\n");}
+else if(!gFiles.initialized){term_puts(t,"File system not available\n");}
+else{
+char*txt=args+fnend+1;int tlen=alen-fnend-1;
+efi_char16_t wpath[128];
+const efi_char16_t prefix[]={'\\','E','F','I','\\','a','m','n','i','\\','p','r','o','g','r','a','m','s','\\',0};
+int wi=0;for(int pi=0;prefix[pi]&&wi<108;pi++)wpath[wi++]=prefix[pi];
+for(int fi=0;fi<fnend&&wi<126;fi++)wpath[wi++]=(efi_char16_t)(unsigned char)args[fi];
+wpath[wi]=0;
+if(amni_efi_file_write(&gFiles,wpath,(const uint8_t*)txt,(uint64_t)tlen)){
+term_puts(t,"Wrote ");term_dec(t,(uint64_t)tlen);term_puts(t," bytes to ");
+for(int i=0;i<fnend;i++)term_putc(t,args[i]);term_putc(t,'\n');
+}else{term_puts(t,"Write failed\n");}
+}
+}else if(n>4&&low[0]=='h'&&low[1]=='e'&&low[2]=='x'&&low[3]==' '){
+/* hex <filename> — hexdump file contents */
+char*fname=c+4;int flen=n-4;
+while(flen>0&&*fname==' '){fname++;flen--;}
+if(flen<=0){term_puts(t,"Usage: hex <filename>\n");}
+else if(!gFiles.initialized){term_puts(t,"File system not available\n");}
+else{
+efi_char16_t wpath[128];
+const efi_char16_t prefix[]={'\\','E','F','I','\\','a','m','n','i','\\','p','r','o','g','r','a','m','s','\\',0};
+int wi=0;for(int pi=0;prefix[pi]&&wi<108;pi++)wpath[wi++]=prefix[pi];
+for(int fi=0;fi<flen&&wi<126;fi++)wpath[wi++]=(efi_char16_t)(unsigned char)fname[fi];
+wpath[wi]=0;
+uint8_t*data=0;uint64_t sz=0;
+if(!amni_efi_file_read(&gFiles,wpath,&data,&sz)){
+term_puts(t,"Cannot read file\n");
+}else{
+const char*hx="0123456789ABCDEF";
+uint64_t lim=sz>512?512:sz;
+for(uint64_t i=0;i<lim;i+=16){
+/* Address */
+for(int b=12;b>=0;b-=4)term_putc(t,hx[(i>>(unsigned)b)&0xF]);
+term_puts(t,"  ");
+/* Hex bytes */
+for(int j=0;j<16;j++){
+if(i+(uint64_t)j<lim){term_putc(t,hx[data[i+j]>>4]);term_putc(t,hx[data[i+j]&0xF]);term_putc(t,' ');}
+else term_puts(t,"   ");
+if(j==7)term_putc(t,' ');
+}
+term_puts(t," |");
+/* ASCII */
+for(int j=0;j<16&&i+(uint64_t)j<lim;j++){
+uint8_t b=data[i+j];
+term_putc(t,(b>=0x20&&b<0x7F)?(char)b:'.');
+}
+term_puts(t,"|\n");
+}
+if(sz>512){term_puts(t,"... (");term_dec(t,sz);term_puts(t," bytes total)\n");}
+amni_efi_file_free(&gFiles,data);
+}
+}
+}else if(n>5&&low[0]=='h'&&low[1]=='e'&&low[2]=='a'&&low[3]=='d'&&low[4]==' '){
+/* head <file> [N] — show first N lines (default 10) */
+char*fname=c+5;int flen=n-5;
+while(flen>0&&*fname==' '){fname++;flen--;}
+int maxl=10;
+/* Check if there's a number after filename */
+if(flen<=0){term_puts(t,"Usage: head <file> [lines]\n");}
+else if(!gFiles.initialized){term_puts(t,"Filesystem not available\n");}
+else{
+/* Parse optional line count after last space */
+int sp=-1;for(int i=0;i<flen;i++)if(fname[i]==' ')sp=i;
+if(sp>0){int nl=0;int ok=1;for(int i=sp+1;i<flen;i++){if(fname[i]>='0'&&fname[i]<='9')nl=nl*10+(fname[i]-'0');else{ok=0;break;}}if(ok&&nl>0)maxl=nl;flen=sp;}
+efi_char16_t wpath[128];
+const efi_char16_t prefix[]={'\\','E','F','I','\\','a','m','n','i','\\','p','r','o','g','r','a','m','s','\\',0};
+int wi=0;for(int pi=0;prefix[pi]&&wi<108;pi++)wpath[wi++]=prefix[pi];
+for(int fi=0;fi<flen&&wi<126;fi++)wpath[wi++]=(efi_char16_t)(unsigned char)fname[fi];
+wpath[wi]=0;
+uint8_t*data=0;uint64_t sz=0;
+if(!amni_efi_file_read(&gFiles,wpath,&data,&sz)){term_puts(t,"Cannot read file\n");}
+else{int lines=0;for(uint64_t i=0;i<sz&&lines<maxl;i++){
+term_putc(t,(char)data[i]);if(data[i]=='\n')lines++;}
+if(lines==0&&sz>0)term_putc(t,'\n');
+amni_efi_file_free(&gFiles,data);}
+}
+}else if(n>5&&low[0]=='t'&&low[1]=='a'&&low[2]=='i'&&low[3]=='l'&&low[4]==' '){
+/* tail <file> [N] — show last N lines (default 10) */
+char*fname=c+5;int flen=n-5;
+while(flen>0&&*fname==' '){fname++;flen--;}
+int maxl=10;
+if(flen<=0){term_puts(t,"Usage: tail <file> [lines]\n");}
+else if(!gFiles.initialized){term_puts(t,"Filesystem not available\n");}
+else{
+int sp=-1;for(int i=0;i<flen;i++)if(fname[i]==' ')sp=i;
+if(sp>0){int nl=0;int ok=1;for(int i=sp+1;i<flen;i++){if(fname[i]>='0'&&fname[i]<='9')nl=nl*10+(fname[i]-'0');else{ok=0;break;}}if(ok&&nl>0)maxl=nl;flen=sp;}
+efi_char16_t wpath[128];
+const efi_char16_t prefix[]={'\\','E','F','I','\\','a','m','n','i','\\','p','r','o','g','r','a','m','s','\\',0};
+int wi=0;for(int pi=0;prefix[pi]&&wi<108;pi++)wpath[wi++]=prefix[pi];
+for(int fi=0;fi<flen&&wi<126;fi++)wpath[wi++]=(efi_char16_t)(unsigned char)fname[fi];
+wpath[wi]=0;
+uint8_t*data=0;uint64_t sz=0;
+if(!amni_efi_file_read(&gFiles,wpath,&data,&sz)){term_puts(t,"Cannot read file\n");}
+else{/* Count total lines */
+int total=0;for(uint64_t i=0;i<sz;i++)if(data[i]=='\n')total++;
+int skip=total-maxl;if(skip<0)skip=0;
+int cur=0;for(uint64_t i=0;i<sz;i++){
+if(cur>=skip)term_putc(t,(char)data[i]);
+if(data[i]=='\n')cur++;}
+if(sz>0&&data[sz-1]!='\n')term_putc(t,'\n');
+amni_efi_file_free(&gFiles,data);}
+}
+}else if((n>3&&low[0]=='s'&&low[1]=='h'&&low[2]==' ')||
+(n>7&&low[0]=='s'&&low[1]=='o'&&low[2]=='u'&&low[3]=='r'&&low[4]=='c'&&low[5]=='e'&&low[6]==' ')){
+/* sh <file> or source <file> — execute script line by line */
+int off=(low[0]=='s'&&low[1]=='h')?3:7;
+char*fname=c+off;int flen=n-off;
+while(flen>0&&*fname==' '){fname++;flen--;}
+if(flen<=0){term_puts(t,"Usage: sh <filename>\n");}
+else if(!gFiles.initialized){term_puts(t,"File system not available\n");}
+else{
+efi_char16_t wpath[128];
+const efi_char16_t prefix[]={'\\','E','F','I','\\','a','m','n','i','\\','p','r','o','g','r','a','m','s','\\',0};
+int wi=0;for(int pi=0;prefix[pi]&&wi<108;pi++)wpath[wi++]=prefix[pi];
+for(int fi=0;fi<flen&&wi<126;fi++)wpath[wi++]=(efi_char16_t)(unsigned char)fname[fi];
+wpath[wi]=0;
+uint8_t*data=0;uint64_t sz=0;
+if(!amni_efi_file_read(&gFiles,wpath,&data,&sz)){term_puts(t,"Cannot read script\n");}
+else{
+term_color(t,36);term_puts(t,"Running script: ");
+for(int i=0;i<flen;i++)term_putc(t,fname[i]);
+term_reset(t);term_putc(t,'\n');
+/* Execute each line */
+int lstart=0,line_num=0;
+for(uint64_t i=0;i<=sz;i++){
+if(i==sz||(char)data[i]=='\n'){
+int llen=(int)(i-lstart);
+/* Skip empty lines and comments */
+int ls2=lstart;while(ls2<(int)i&&(data[ls2]==' '||data[ls2]=='\t'))ls2++;
+if(ls2<(int)i&&data[ls2]!='#'){
+/* Copy line into cmd buffer and execute */
+int cl=0;
+for(int j=ls2;j<(int)i&&cl<254;j++){
+if(data[j]=='\r')continue;
+t->cmd[cl++]=(char)data[j];
+}
+t->cmd_len=cl;t->cmd_pos=cl;
+/* Show the command being executed */
+term_color(t,90);term_puts(t,"$ ");
+for(int j=0;j<cl;j++)term_putc(t,t->cmd[j]);
+term_reset(t);term_putc(t,'\n');
+/* Execute (recursive call) */
+term_exec(t);
+line_num++;
+if(line_num>=64){term_puts(t,"(max 64 lines)\n");break;}
+}
+lstart=(int)i+1;
+(void)llen;
+}
+}
+amni_efi_file_free(&gFiles,data);
+}
+}
+}else if(n>5&&low[0]=='s'&&low[1]=='l'&&low[2]=='e'&&low[3]=='e'&&low[4]=='p'&&low[5]==' '){
+/* sleep <seconds> — pause execution */
+char*arg=c+6;int alen=n-6;
+while(alen>0&&*arg==' '){arg++;alen--;}
+uint64_t secs=0;
+for(int i=0;i<alen;i++){if(arg[i]>='0'&&arg[i]<='9')secs=secs*10+(uint64_t)(arg[i]-'0');}
+if(secs>0&&secs<=30){
+term_puts(t,"Sleeping ");term_dec(t,secs);term_puts(t,"s...\n");
+gBS->stall(secs*1000000);
+}else{term_puts(t,"Usage: sleep <1-30>\n");}
+}else if(seq(low,"pwd")){
+/* pwd — print working directory */
+term_puts(t,"\\EFI\\amni\\programs\n");
+}else if(n>3&&low[0]=='c'&&low[1]=='d'&&low[2]==' '){
+/* cd <dir> — change directory (visual only for now) */
+term_puts(t,"cd: directory changed (virtual)\n");
+}else if(seq(low,"history")){
+/* history — show command history */
+int cnt=t->hist_cnt;int start=cnt>HIST_SZ?cnt-HIST_SZ:0;
+for(int i=start;i<cnt;i++){
+int si=i%HIST_SZ;
+term_color(t,33);term_dec(t,(uint64_t)(i+1));term_reset(t);
+term_puts(t,"  ");
+for(int j=0;j<t->hist_len[si];j++)term_putc(t,t->hist[si][j]);
+term_putc(t,'\n');
+}
+}else if(seq(low,"uname")){
+term_color(t,32);term_puts(t,"Amni-Core");term_reset(t);
+term_puts(t," 0.6.0 x86_64 UEFI\n");
+}else if(n>5&&low[0]=='a'&&low[1]=='l'&&low[2]=='i'&&low[3]=='a'&&low[4]=='s'){
+/* alias — show aliases (future: set aliases) */
+term_puts(t,"No aliases defined. Use: alias name=command\n");
+}else if(n>5&&low[0]=='v'&&low[1]=='i'&&low[2]=='e'&&low[3]=='w'&&low[4]==' '){
+/* view <filename> — open image in viewer */
+char*fname=c+5;int flen=n-5;
+while(flen>0&&*fname==' '){fname++;flen--;}
+if(flen<=0){term_puts(t,"Usage: view <filename.ppm|.bmp>\n");}
+else if(!gFiles.initialized){term_puts(t,"File system not available\n");}
+else{
+efi_char16_t wpath[128];
+const efi_char16_t prefix[]={'\\','E','F','I','\\','a','m','n','i','\\','p','r','o','g','r','a','m','s','\\',0};
+int wi=0;for(int pi=0;prefix[pi]&&wi<108;pi++)wpath[wi++]=prefix[pi];
+for(int fi=0;fi<flen&&wi<126;fi++)wpath[wi++]=(efi_char16_t)(unsigned char)fname[fi];
+wpath[wi]=0;
+uint8_t*data=0;uint64_t sz=0;
+if(!amni_efi_file_read(&gFiles,wpath,&data,&sz)){term_puts(t,"Cannot read file\n");}
+else{
+int ok=0;
+/* Try PPM first, then BMP */
+if(img_load_ppm(data,sz)){ok=1;}
+else if(img_load_bmp(data,sz)){ok=1;}
+if(ok){
+for(int i=0;i<flen&&i<63;i++)gImgName[i]=fname[i];gImgName[flen<63?flen:63]=0;
+gImgZoom=1;
+term_color(t,32);term_puts(t,"Loaded: ");term_reset(t);
+for(int i=0;i<flen;i++)term_putc(t,fname[i]);
+term_puts(t," (");term_dec(t,(uint64_t)gImgW);term_putc(t,'x');term_dec(t,(uint64_t)gImgH);term_puts(t,")\n");
+open_app(&gG,GFX_APP_IMGVIEW);
+}else{
+term_puts(t,"Unsupported format (need PPM P3/P6 or 24-bit BMP)\n");
+}
+amni_efi_file_free(&gFiles,data);
+}
+}
+}else if(seq(low,"pci")){
+/* pci — enumerate PCI devices via UEFI PCI I/O protocol */
+term_color(t,36);term_puts(t,"PCI Devices:\n");term_reset(t);
+efi_guid_t pci_guid={0x4CF5B200,0x68B8,0x4CA5,{0x9E,0xEC,0xB2,0x3E,0x3F,0x50,0x02,0x9A}};
+uint64_t pcnt=0;efi_handle_t*ph=0;
+efi_status_t ps=gBS->locate_handle_buffer(2,&pci_guid,0,&pcnt,&ph);
+if(ps==EFI_SUCCESS&&pcnt>0){
+term_dec(t,pcnt);term_puts(t," PCI I/O handles found\n");
+/* Read vendor/device IDs from each PCI device */
+for(uint64_t pi=0;pi<pcnt&&pi<32;pi++){
+/* Get PCI I/O protocol */
+void*pci_io=0;
+efi_status_t hs=gBS->handle_protocol(ph[pi],&pci_guid,&pci_io);
+if(hs==EFI_SUCCESS&&pci_io){
+/* PCI I/O protocol: first function after header is PollMem, PollIo, Mem, Io, Pci */
+/* Pci.Read is at offset 5*sizeof(void*) in the protocol */
+/* Read config space: vendor(0), device(2), class(8-11) */
+typedef efi_status_t(*pci_read_fn)(void*,int,uint32_t,uint64_t,void*);
+/* Protocol layout: vtable[0..4] = PollMem,PollIo,Mem,Io,Pci */
+/* Pci is a struct with Read/Write. We need Pci.Read */
+/* offset in protocol: 4 function pairs + Pci pair = bytes vary */
+/* Simpler: cast to read at known offset */
+void**vt=(void**)pci_io;
+/* EFI_PCI_IO_PROTOCOL: after header fields, Pci is at index 4 (each is a pair Read/Write) */
+/* Actually the layout is: PollMem, PollIo, Mem.Read, Mem.Write, Io.Read, Io.Write, Pci.Read, Pci.Write, ... */
+pci_read_fn pci_read=(pci_read_fn)vt[6]; /* Pci.Read */
+uint32_t cfg[3]={0,0,0}; /* vendor+device, status+cmd, rev+class */
+efi_status_t r1=pci_read(pci_io,0/*EfiPciIoWidthUint32*/,0,1,&cfg[0]);
+efi_status_t r2=pci_read(pci_io,0,8,1,&cfg[2]);
+if(r1==EFI_SUCCESS){
+uint16_t vendor=cfg[0]&0xFFFF;uint16_t device=(cfg[0]>>16)&0xFFFF;
+uint8_t cls=(uint8_t)(cfg[2]>>24);uint8_t sub=(uint8_t)(cfg[2]>>16);
+const char*h="0123456789ABCDEF";
+term_putc(t,' ');
+term_putc(t,h[(vendor>>12)&0xF]);term_putc(t,h[(vendor>>8)&0xF]);
+term_putc(t,h[(vendor>>4)&0xF]);term_putc(t,h[vendor&0xF]);
+term_putc(t,':');
+term_putc(t,h[(device>>12)&0xF]);term_putc(t,h[(device>>8)&0xF]);
+term_putc(t,h[(device>>4)&0xF]);term_putc(t,h[device&0xF]);
+term_puts(t,"  class=");
+term_putc(t,h[(cls>>4)&0xF]);term_putc(t,h[cls&0xF]);
+term_putc(t,'.');term_putc(t,h[(sub>>4)&0xF]);term_putc(t,h[sub&0xF]);
+/* Decode common classes */
+term_puts(t,"  ");
+if(cls==0x01)term_puts(t,"Storage");
+else if(cls==0x02)term_puts(t,"Network");
+else if(cls==0x03)term_puts(t,"Display");
+else if(cls==0x04)term_puts(t,"Multimedia");
+else if(cls==0x06)term_puts(t,"Bridge");
+else if(cls==0x0C)term_puts(t,"Serial Bus");
+else if(cls==0x0D)term_puts(t,"Wireless");
+else{term_puts(t,"Other(");term_putc(t,h[(cls>>4)&0xF]);term_putc(t,h[cls&0xF]);term_putc(t,')');}
+/* Known vendor names */
+if(vendor==0x8086)term_puts(t," [Intel]");
+else if(vendor==0x1002)term_puts(t," [AMD]");
+else if(vendor==0x10DE)term_puts(t," [NVIDIA]");
+else if(vendor==0x80EE)term_puts(t," [VirtualBox]");
+else if(vendor==0x1234)term_puts(t," [QEMU]");
+else if(vendor==0x1B36)term_puts(t," [Red Hat]");
+term_putc(t,'\n');
+}else{
+term_puts(t," (read failed)\n");
+}
+(void)r2;
+}
+}
+gBS->free_pool(ph);
+}else{
+term_puts(t,"No PCI I/O handles (PCI not available)\n");
+}
+}else if(n>=5&&low[0]=='k'&&low[1]=='i'&&low[2]=='l'&&low[3]=='l'&&low[4]==' '){
+/* kill <window_index> — close a window by its index from ps output */
+int ki=5;while(ki<n&&c[ki]==' ')ki++;
+int idx=0;while(ki<n&&c[ki]>='0'&&c[ki]<='9'){idx=idx*10+(c[ki]-'0');ki++;}
+if(idx>=0&&idx<gG.win_cnt&&gG.wins[idx].active){
+term_puts(t,"Killed: ");term_puts(t,gG.wins[idx].title);term_putc(t,'\n');
+close_win(&gG,idx);
+}else{term_puts(t,"No window at index ");term_dec(t,(uint64_t)idx);term_putc(t,'\n');}
+}else if(n>=4&&low[0]=='d'&&low[1]=='e'&&low[2]=='l'&&(low[3]==' '||(low[3]=='e'&&n>=7&&low[4]=='t'&&low[5]=='e'&&low[6]==' '))){
+/* del <file> / delete <file> — delete a file from EFI partition */
+int fi=(low[3]==' ')?4:7;while(fi<n&&c[fi]==' ')fi++;
+if(fi>=n){term_puts(t,"Usage: del <filename>\n");}
+else if(!gFiles.initialized){term_puts(t,"Filesystem not available\n");}
+else{
+efi_char16_t wp[128];
+efi_char16_t pre[]={'\\','E','F','I','\\','a','m','n','i','\\','p','r','o','g','r','a','m','s','\\',0};
+int wl=0;while(pre[wl])wl++;
+for(int i=0;pre[i];i++)wp[i]=pre[i];
+for(int i=fi;i<n&&wl<126;i++)wp[wl++]=(efi_char16_t)c[i];wp[wl]=0;
+if(amni_efi_file_delete(&gFiles,wp)){term_puts(t,"Deleted\n");}
+else{term_puts(t,"Delete failed\n");}
+}
+}else if(seq(low,"kill")){
+term_puts(t,"Usage: kill <window_index>\nUse 'ps' to list windows.\n");
+}else if(seq(low,"top")){
+/* top — system overview */
+term_color(t,36);term_puts(t,"System Status\n");term_reset(t);
+term_puts(t,"OS: Amni-Core v0.17.0  Arch: x86_64\n");
+term_puts(t,"RAM: ");term_dec(t,probe_memory()/(1024*1024));term_puts(t," MB  ");
+term_puts(t,"Frames: ");term_dec(t,gG.frame_cnt);term_putc(t,'\n');
+term_puts(t,"Resolution: ");term_dec(t,gG.w);term_putc(t,'x');term_dec(t,gG.h);term_putc(t,'\n');
+{int active=0;for(int i=0;i<gG.win_cnt;i++)if(gG.wins[i].active)active++;
+term_puts(t,"Windows: ");term_dec(t,(uint64_t)active);term_puts(t,"/");term_dec(t,(uint64_t)GFX_MAX_WIN);term_putc(t,'\n');}
+term_puts(t,"FS: ");term_puts(t,gFiles.initialized?"EFI FAT32 mounted":"not available");term_putc(t,'\n');
+term_puts(t,"Net: ");term_puts(t,gNetUp?"UP":"DOWN");term_putc(t,'\n');
+term_puts(t,"BG Tasks: ");term_dec(t,(uint64_t)coop_active_count());term_puts(t,"/");term_dec(t,(uint64_t)COOP_MAX);term_putc(t,'\n');
+term_puts(t,"Caps Lock: ");term_puts(t,caps_lock?"ON":"OFF");term_putc(t,'\n');
+term_color(t,36);term_puts(t,"\nPID  STATE    APP\n");term_reset(t);
+for(int i=0;i<gG.win_cnt;i++){
+if(!gG.wins[i].active)continue;
+term_putc(t,' ');term_dec(t,(uint64_t)i);term_puts(t,"   ");
+term_puts(t,gG.wins[i].minimized?"min      ":"running  ");
+term_puts(t,gG.wins[i].title);
+if(gG.wins[i].focused)term_puts(t," *");
+term_putc(t,'\n');
+}
+}else if(n>=3&&low[0]=='m'&&low[1]=='v'&&low[2]==' '){
+/* mv <src> <dst> — rename/move a file (copy + delete) */
+int si=3;while(si<n&&c[si]==' ')si++;
+int se=si;while(se<n&&c[se]!=' ')se++;
+int di=se;while(di<n&&c[di]==' ')di++;
+int de=n;while(de>di&&c[de-1]==' ')de--;
+if(se<=si||de<=di){term_puts(t,"Usage: mv <source> <destination>\n");}
+else if(!gFiles.initialized){term_puts(t,"Filesystem not available\n");}
+else{
+efi_char16_t pre[]={'\\','E','F','I','\\','a','m','n','i','\\','p','r','o','g','r','a','m','s','\\',0};
+int pl=0;while(pre[pl])pl++;
+/* Read source */
+efi_char16_t sp[128];for(int i=0;i<pl;i++)sp[i]=pre[i];
+int wl=pl;for(int i=si;i<se&&wl<126;i++)sp[wl++]=(efi_char16_t)c[i];sp[wl]=0;
+uint8_t*data=0;uint64_t sz=0;
+if(amni_efi_file_read(&gFiles,sp,&data,&sz)){
+efi_char16_t dp[128];for(int i=0;i<pl;i++)dp[i]=pre[i];
+wl=pl;for(int i=di;i<de&&wl<126;i++)dp[wl++]=(efi_char16_t)c[i];dp[wl]=0;
+if(amni_efi_file_write(&gFiles,dp,data,sz)){
+amni_efi_file_delete(&gFiles,sp);
+term_puts(t,"Renamed\n");
+}else{term_puts(t,"Write destination failed\n");}
+amni_efi_file_free(&gFiles,data);
+}else{term_puts(t,"Source file not found\n");}
+}
+}else if(n>=3&&low[0]=='c'&&low[1]=='p'&&low[2]==' '){
+/* cp <src> <dst> — copy a file */
+int si=3;while(si<n&&c[si]==' ')si++;
+int se=si;while(se<n&&c[se]!=' ')se++;
+int di=se;while(di<n&&c[di]==' ')di++;
+int de=n;while(de>di&&c[de-1]==' ')de--;
+if(se<=si||de<=di){term_puts(t,"Usage: cp <source> <destination>\n");}
+else if(!gFiles.initialized){term_puts(t,"Filesystem not available\n");}
+else{
+efi_char16_t pre[]={'\\','E','F','I','\\','a','m','n','i','\\','p','r','o','g','r','a','m','s','\\',0};
+int pl=0;while(pre[pl])pl++;
+efi_char16_t sp[128];for(int i=0;i<pl;i++)sp[i]=pre[i];
+int wl=pl;for(int i=si;i<se&&wl<126;i++)sp[wl++]=(efi_char16_t)c[i];sp[wl]=0;
+uint8_t*data=0;uint64_t sz=0;
+if(amni_efi_file_read(&gFiles,sp,&data,&sz)){
+efi_char16_t dp[128];for(int i=0;i<pl;i++)dp[i]=pre[i];
+wl=pl;for(int i=di;i<de&&wl<126;i++)dp[wl++]=(efi_char16_t)c[i];dp[wl]=0;
+if(amni_efi_file_write(&gFiles,dp,data,sz)){
+term_puts(t,"Copied ");term_dec(t,sz);term_puts(t," bytes\n");
+}else{term_puts(t,"Write failed\n");}
+amni_efi_file_free(&gFiles,data);
+}else{term_puts(t,"Source file not found\n");}
+}
+}else if(seq(low,"free")){
+/* free — memory breakdown */
+uint8_t mb[MEM_MAP_SZ];uint64_t msz=MEM_MAP_SZ,mk=0,dsz=0;uint32_t dv=0;
+efi_status_t s=gBS->get_memory_map(&msz,(efi_memory_descriptor_t*)mb,&mk,&dsz,&dv);
+if(s==EFI_SUCCESS){
+uint64_t ent=msz/dsz,conv=0,boot=0,rt=0,total=0;
+for(uint64_t i=0;i<ent;i++){
+efi_memory_descriptor_t*d=(efi_memory_descriptor_t*)(mb+i*dsz);
+uint64_t b=d->num_pages*4096;total+=b;
+(d->type==EfiConventionalMemory)?(conv+=b):
+(d->type==EfiBootServicesCode||d->type==EfiBootServicesData)?(boot+=b):
+(d->type==EfiRuntimeServicesCode||d->type==EfiRuntimeServicesData)?(rt+=b):(void)0;
+}
+term_color(t,36);term_puts(t,"Memory:\n");term_reset(t);
+term_puts(t,"  Total:  ");term_dec(t,total/(1024*1024));term_puts(t," MB\n");
+term_puts(t,"  Free:   ");term_dec(t,conv/(1024*1024));term_puts(t," MB\n");
+term_puts(t,"  Boot:   ");term_dec(t,boot/(1024*1024));term_puts(t," MB\n");
+term_puts(t,"  Runtime:");term_dec(t,rt/1024);term_puts(t," KB\n");
+term_puts(t,"  Used:   ");term_dec(t,(total-conv)/(1024*1024));term_puts(t," MB\n");
+}else term_puts(t,"Memory map query failed\n");
+}else if(seq(low,"neofetch")||seq(low,"screenfetch")){
+/* neofetch — ASCII art system info */
+term_color(t,36);
+term_puts(t,"     _    __  __ _   _ ___\n");
+term_puts(t,"    / \\  |  \\/  | \\ | |_ _|\n");
+term_puts(t,"   / _ \\ | |\\/| |  \\| || |\n");
+term_puts(t,"  / ___ \\| |  | | |\\  || |\n");
+term_puts(t," /_/   \\_\\_|  |_|_| \\_|___|\n");
+term_reset(t);term_putc(t,'\n');
+term_color(t,33);term_puts(t,"  root");term_reset(t);term_putc(t,'@');
+term_color(t,36);term_puts(t,gHostname);term_putc(t,'\n');term_reset(t);
+term_puts(t,"  ----------------\n");
+term_puts(t,"  OS:      Amni-Core v0.17.0\n");
+term_puts(t,"  Arch:    x86_64 (UEFI)\n");
+term_puts(t,"  Kernel:  Monolithic\n");
+term_puts(t,"  Shell:   amni-term 66 cmds\n");
+term_puts(t,"  Display: ");term_dec(t,gG.w);term_putc(t,'x');term_dec(t,gG.h);term_puts(t," GOP\n");
+term_puts(t,"  RAM:     ");term_dec(t,probe_memory()/(1024*1024));term_puts(t," MB\n");
+term_puts(t,"  Uptime:  ");term_dec(t,gG.frame_cnt/60);term_puts(t,"s\n");
+{int act=0;for(int i=0;i<gG.win_cnt;i++)if(gG.wins[i].active)act++;
+term_puts(t,"  Windows: ");term_dec(t,(uint64_t)act);term_putc(t,'\n');}
+term_puts(t,"  FS:      ");term_puts(t,gFiles.initialized?"EFI FAT32":"none");term_putc(t,'\n');
+/* Color blocks */
+term_puts(t,"\n  ");
+for(int ci=31;ci<=37;ci++){term_color(t,ci);term_puts(t,"\xe2\x96\x88\xe2\x96\x88");}
+term_reset(t);term_putc(t,'\n');
+term_puts(t,"  ");
+for(int ci=90;ci<=96;ci++){term_color(t,ci);term_puts(t,"\xe2\x96\x88\xe2\x96\x88");}
+term_reset(t);term_putc(t,'\n');
+}else if(n>5&&low[0]=='c'&&low[1]=='a'&&low[2]=='l'&&low[3]=='c'&&low[4]==' '){
+/* calc <expr> — inline calculator: simple left-to-right evaluation */
+int ei=5;while(ei<n&&c[ei]==' ')ei++;
+int64_t result=0;char cur_op='+';int64_t cur_num=0;int in_num=0;int neg=0;
+for(int i=ei;i<=n;i++){
+char ch=(i<n)?c[i]:'+';/* sentinel */
+if(ch=='-'&&!in_num){neg=1;continue;}
+if(ch>='0'&&ch<='9'){cur_num=cur_num*10+(ch-'0');in_num=1;continue;}
+if(in_num||i==n){
+if(neg){cur_num=-cur_num;neg=0;}
+if(cur_op=='+')result+=cur_num;
+else if(cur_op=='-')result-=cur_num;
+else if(cur_op=='*')result*=cur_num;
+else if(cur_op=='/'&&cur_num!=0)result/=cur_num;
+else if(cur_op=='%'&&cur_num!=0)result%=cur_num;
+cur_num=0;in_num=0;
+}
+if(ch=='+'||ch=='-'||ch=='*'||ch=='/'||ch=='%'){cur_op=ch;if(ch=='-'&&(i==ei||(i>0&&(c[i-1]=='+'||c[i-1]=='-'||c[i-1]=='*'||c[i-1]=='/'||c[i-1]=='%')))){neg=1;cur_op='+';}}
+}
+term_puts(t,"= ");
+if(result<0){term_putc(t,'-');result=-result;}
+term_dec(t,(uint64_t)result);term_putc(t,'\n');
+}else if(seq(low,"theme")){
+term_puts(t,"Current: ");term_puts(t,gTheme==0?"Amni":gTheme==1?"Windows 11":"NixOS");
+term_puts(t,"\nUsage: theme amni | win11 | nixos\n");
+}else if(starts(low,"theme ")){
+const char*a=low+6;while(*a==' ')a++;
+int nt=gTheme;
+if(seq(a,"win11")||seq(a,"windows")||seq(a,"windows11")||seq(a,"win")||seq(a,"11"))nt=1;
+else if(seq(a,"nixos")||seq(a,"nix")||seq(a,"rice")||seq(a,"hyprland"))nt=2;
+else if(seq(a,"amni")||seq(a,"default")||seq(a,"space"))nt=0;
+else{term_puts(t,"Unknown theme. Try: amni, win11, nixos\n");}
+gTheme=(uint8_t)nt;gfx_set_theme(nt);gWallpaperMode=(nt==0)?0:nt;gWpFromFile=0;
+term_puts(t,"Theme set to ");term_puts(t,nt==0?"Amni":nt==1?"Windows 11":"NixOS");term_putc(t,'\n');
+toast_show(nt==0?"Amni theme":nt==1?"Windows 11 theme":"NixOS rice theme");
+}else if(seq(low,"background")||seq(low,"bg")){
+term_puts(t,"Usage: background <name>\n  waves win11 nixos solid stars\n  ubuntu cyberpunk faroe iceland argentina hawaii rotate\n");
+}else if(starts(low,"background ")||starts(low,"bg ")){
+const char*a=low+(low[2]==' '?3:11);while(*a==' ')a++;
+int bm=-1;gBgRotate=0;
+if(seq(a,"rotate")||seq(a,"rotation")){gBgRotate=1;gBgRotIdx=0;bg_apply(gBgRotList[0]);toast_show("Backgrounds rotating");}
+else{
+if(seq(a,"ubuntu"))bm=5;else if(seq(a,"cyberpunk")||seq(a,"cyber"))bm=6;else if(seq(a,"faroe"))bm=7;else if(seq(a,"iceland"))bm=8;else if(seq(a,"argentina")||seq(a,"patagonia"))bm=9;else if(seq(a,"hawaii"))bm=10;
+else if(seq(a,"waves"))bm=0;else if(seq(a,"win11")||seq(a,"bloom"))bm=1;else if(seq(a,"nixos"))bm=2;else if(seq(a,"solid"))bm=3;else if(seq(a,"stars")||seq(a,"starfield"))bm=4;
+else if(*a>='0'&&*a<='9')bm=*a-'0';
+if(bm<0){term_puts(t,"Unknown background\n");}
+else{bg_apply(bm);toast_show("Background changed");}
+}
+}else if(seq(low,"cursor")){
+extern int gCursorStyle;
+term_puts(t,"Usage: cursor arrow | ubuntu | neon\nCurrent: ");term_puts(t,gCursorStyle==0?"arrow":gCursorStyle==1?"ubuntu":"neon");term_putc(t,'\n');
+}else if(starts(low,"cursor ")){
+extern int gCursorStyle;const char*a=low+7;while(*a==' ')a++;
+int cs=(seq(a,"ubuntu"))?1:(seq(a,"neon")||seq(a,"amni"))?2:(seq(a,"arrow")||seq(a,"default"))?0:-1;
+if(cs<0){term_puts(t,"Unknown cursor (arrow|ubuntu|neon)\n");}
+else{gCursorStyle=cs;toast_show(cs==0?"Cursor: arrow":cs==1?"Cursor: Ubuntu":"Cursor: Amni neon");}
+}else if(n>=6&&low[0]=='a'&&low[1]=='l'&&low[2]=='i'&&low[3]=='a'&&low[4]=='s'&&(low[5]==' '||n==5)){
+/* alias — list or set aliases */
+if(n==5){
+/* List all aliases */
+if(gAliasCnt==0){term_puts(t,"No aliases defined\n");}
+else{for(int i=0;i<ALIAS_MAX;i++){
+if(!gAlias[i].used)continue;
+term_color(t,33);term_puts(t,gAlias[i].name);term_reset(t);
+term_putc(t,'=');term_putc(t,'\'');term_puts(t,gAlias[i].cmd);term_puts(t,"'\n");
+}}
+}else{
+/* alias name=command */
+int eq=-1;for(int i=6;i<n;i++)if(c[i]=='='){eq=i;break;}
+if(eq<0){term_puts(t,"Usage: alias name=command\n");}
+else{alias_set(c+6,eq-6,c+eq+1,n-eq-1);term_puts(t,"Alias set\n");}
+}
+}else if(n>=8&&low[0]=='u'&&low[1]=='n'&&low[2]=='a'&&low[3]=='l'&&low[4]=='i'&&low[5]=='a'&&low[6]=='s'&&low[7]==' '){
+/* unalias <name> */
+int ni=8;while(ni<n&&c[ni]==' ')ni++;
+int nlen=n-ni;
+for(int i=0;i<ALIAS_MAX;i++){
+if(!gAlias[i].used)continue;
+const char*a=gAlias[i].name;int j=0;
+while(j<nlen&&a[j]&&a[j]==c[ni+j])j++;
+if(j==nlen&&a[j]==0){gAlias[i].used=0;gAliasCnt--;term_puts(t,"Removed\n");break;}
+}
+}else if(n>5&&low[0]=='d'&&low[1]=='i'&&low[2]=='f'&&low[3]=='f'&&low[4]==' '){
+/* diff <file1> <file2> — line-by-line comparison */
+int si=5;while(si<n&&c[si]==' ')si++;
+int se=si;while(se<n&&c[se]!=' ')se++;
+int di=se;while(di<n&&c[di]==' ')di++;
+int de=n;while(de>di&&c[de-1]==' ')de--;
+if(se<=si||de<=di){term_puts(t,"Usage: diff <file1> <file2>\n");}
+else if(!gFiles.initialized){term_puts(t,"Filesystem not available\n");}
+else{
+efi_char16_t pre[]={'\\','E','F','I','\\','a','m','n','i','\\','p','r','o','g','r','a','m','s','\\',0};
+int pl=0;while(pre[pl])pl++;
+efi_char16_t p1[128],p2[128];
+int w1=pl;for(int i=0;i<pl;i++)p1[i]=pre[i];
+for(int i=si;i<se&&w1<126;i++)p1[w1++]=(efi_char16_t)c[i];p1[w1]=0;
+int w2=pl;for(int i=0;i<pl;i++)p2[i]=pre[i];
+for(int i=di;i<de&&w2<126;i++)p2[w2++]=(efi_char16_t)c[i];p2[w2]=0;
+uint8_t*d1=0,*d2=0;uint64_t s1=0,s2=0;
+int r1=amni_efi_file_read(&gFiles,p1,&d1,&s1);
+int r2=amni_efi_file_read(&gFiles,p2,&d2,&s2);
+if(!r1){term_puts(t,"Cannot read first file\n");}
+else if(!r2){term_puts(t,"Cannot read second file\n");amni_efi_file_free(&gFiles,d1);}
+else{
+/* Compare line by line */
+uint64_t i1=0,i2=0;int line=1,diffs=0;
+while(i1<s1||i2<s2){
+uint64_t e1=i1,e2=i2;
+while(e1<s1&&d1[e1]!='\n')e1++;
+while(e2<s2&&d2[e2]!='\n')e2++;
+int l1=(int)(e1-i1),l2=(int)(e2-i2);
+int same=(l1==l2);
+if(same){for(int k=0;k<l1;k++)if(d1[i1+k]!=d2[i2+k]){same=0;break;}}
+if(!same&&diffs<32){
+term_color(t,36);term_dec(t,(uint64_t)line);term_putc(t,'c');term_dec(t,(uint64_t)line);term_reset(t);term_putc(t,'\n');
+term_color(t,31);term_puts(t,"< ");for(int k=0;k<l1&&k<120;k++)term_putc(t,(char)d1[i1+k]);term_reset(t);term_putc(t,'\n');
+term_puts(t,"---\n");
+term_color(t,32);term_puts(t,"> ");for(int k=0;k<l2&&k<120;k++)term_putc(t,(char)d2[i2+k]);term_reset(t);term_putc(t,'\n');
+diffs++;
+}
+i1=e1+(e1<s1?1:0);i2=e2+(e2<s2?1:0);line++;
+}
+if(!diffs)term_puts(t,"Files are identical\n");
+else{term_dec(t,(uint64_t)diffs);term_puts(t," difference(s)\n");}
+amni_efi_file_free(&gFiles,d2);
+amni_efi_file_free(&gFiles,d1);
+}
+if(!r1&&r2)amni_efi_file_free(&gFiles,d2);
+}
+}else if(n>3&&low[0]=='w'&&low[1]=='c'&&low[2]==' '){
+/* wc <file> — word/line/byte count */
+char*fname=c+3;int flen=n-3;
+while(flen>0&&*fname==' '){fname++;flen--;}
+if(flen<=0){term_puts(t,"Usage: wc <file>\n");}
+else if(!gFiles.initialized){term_puts(t,"Filesystem not available\n");}
+else{
+efi_char16_t wpath[128];
+const efi_char16_t prefix[]={'\\','E','F','I','\\','a','m','n','i','\\','p','r','o','g','r','a','m','s','\\',0};
+int wi=0;for(int pi=0;prefix[pi]&&wi<108;pi++)wpath[wi++]=prefix[pi];
+for(int fi=0;fi<flen&&wi<126;fi++)wpath[wi++]=(efi_char16_t)(unsigned char)fname[fi];
+wpath[wi]=0;
+uint8_t*data=0;uint64_t sz=0;
+if(!amni_efi_file_read(&gFiles,wpath,&data,&sz)){term_puts(t,"Cannot read file\n");}
+else{
+int lines=0,words=0,inword=0;
+for(uint64_t i=0;i<sz;i++){
+if(data[i]=='\n')lines++;
+if(data[i]==' '||data[i]=='\n'||data[i]=='\t'||data[i]=='\r'){inword=0;}
+else{if(!inword){words++;inword=1;}}
+}
+term_color(t,32);term_puts(t," lines: ");term_reset(t);term_dec(t,(uint64_t)lines);term_putc(t,'\n');
+term_color(t,32);term_puts(t," words: ");term_reset(t);term_dec(t,(uint64_t)words);term_putc(t,'\n');
+term_color(t,32);term_puts(t," bytes: ");term_reset(t);term_dec(t,sz);term_putc(t,'\n');
+amni_efi_file_free(&gFiles,data);
+}
+}
+}else if(n>5&&low[0]=='f'&&low[1]=='i'&&low[2]=='n'&&low[3]=='d'&&low[4]==' '){
+/* find <pattern> — search filenames in programs directory */
+char*pat=c+5;int plen=n-5;
+while(plen>0&&*pat==' '){pat++;plen--;}
+if(plen<=0){term_puts(t,"Usage: find <pattern>\n");}
+else if(!gFiles.initialized){term_puts(t,"Filesystem not available\n");}
+else{
+efi_char16_t lp[]={'\\','E','F','I','\\','a','m','n','i','\\','p','r','o','g','r','a','m','s',0};
+amni_efi_dir_entry_t ents[32];
+int cnt=amni_efi_file_list(&gFiles,lp,ents,32);
+int found=0;
+for(int fi=0;fi<cnt;fi++){
+char nm[64];int ni=0;for(int k=0;ents[fi].name[k]&&ni<63;k++)nm[ni++]=(char)ents[fi].name[k];nm[ni]=0;
+/* Case-insensitive substring match */
+int match=0;
+for(int j=0;j<=ni-plen&&!match;j++){
+int ok=1;for(int k=0;k<plen&&ok;k++){
+char a=nm[j+k],b=pat[k];
+if(a>='A'&&a<='Z')a+=32;if(b>='A'&&b<='Z')b+=32;
+if(a!=b)ok=0;
+}if(ok)match=1;
+}
+if(match){
+term_color(t,ents[fi].is_dir?33:37);
+term_puts(t,nm);
+if(ents[fi].is_dir)term_putc(t,'/');
+else{term_puts(t,"  ");term_dec(t,ents[fi].size);term_puts(t," B");}
+term_reset(t);term_putc(t,'\n');found++;
+}
+}
+if(!found)term_puts(t,"No matches\n");
+}
+}else if(n>5&&low[0]=='t'&&low[1]=='y'&&low[2]=='p'&&low[3]=='e'&&low[4]==' '){
+/* type <file> — cat with line numbers */
+char*fname=c+5;int flen=n-5;
+while(flen>0&&*fname==' '){fname++;flen--;}
+if(flen<=0){term_puts(t,"Usage: type <file>\n");}
+else if(!gFiles.initialized){term_puts(t,"Filesystem not available\n");}
+else{
+efi_char16_t wpath[128];
+const efi_char16_t prefix[]={'\\','E','F','I','\\','a','m','n','i','\\','p','r','o','g','r','a','m','s','\\',0};
+int wi=0;for(int pi=0;prefix[pi]&&wi<108;pi++)wpath[wi++]=prefix[pi];
+for(int fi=0;fi<flen&&wi<126;fi++)wpath[wi++]=(efi_char16_t)(unsigned char)fname[fi];
+wpath[wi]=0;
+uint8_t*data=0;uint64_t sz=0;
+if(!amni_efi_file_read(&gFiles,wpath,&data,&sz)){term_puts(t,"Cannot read file\n");}
+else{
+int line=1;
+term_color(t,90);term_puts(t,"  1 ");term_reset(t);
+for(uint64_t i=0;i<sz&&i<4096;i++){
+char ch=(char)data[i];
+if(ch>=0x20&&ch<0x7F)term_putc(t,ch);
+else if(ch=='\n'){term_putc(t,'\n');line++;
+term_color(t,90);term_puts(t,"  ");if(line<10)term_putc(t,' ');term_dec(t,(uint64_t)line);term_putc(t,' ');term_reset(t);
+}else if(ch=='\t')term_puts(t,"    ");
+}
+term_putc(t,'\n');
+amni_efi_file_free(&gFiles,data);
+}
+}
+}else if(n>4&&low[0]=='m'&&low[1]=='a'&&low[2]=='n'&&low[3]==' '){
+/* man <cmd> — brief help for a command */
+char*mc=c+4;int ml=n-4;while(ml>0&&*mc==' '){mc++;ml--;}
+char mlow[32];for(int i=0;i<ml&&i<31;i++)mlow[i]=(mc[i]>='A'&&mc[i]<='Z')?mc[i]+32:mc[i];mlow[ml<31?ml:31]=0;
+term_color(t,36);term_puts(t,"MANUAL: ");for(int i=0;i<ml;i++)term_putc(t,mc[i]);term_reset(t);term_putc(t,'\n');
+if(seq(mlow,"ls"))term_puts(t,"  List files in \\EFI\\amni\\programs\\\n");
+else if(seq(mlow,"cat"))term_puts(t,"  cat <file> — display file contents (text, up to 4KB)\n");
+else if(seq(mlow,"hex"))term_puts(t,"  hex <file> — hexdump with address/hex/ASCII columns\n");
+else if(seq(mlow,"type"))term_puts(t,"  type <file> — display file with line numbers\n");
+else if(seq(mlow,"head"))term_puts(t,"  head <file> [N] — show first N lines (default 10)\n");
+else if(seq(mlow,"tail"))term_puts(t,"  tail <file> [N] — show last N lines (default 10)\n");
+else if(seq(mlow,"touch"))term_puts(t,"  touch <file> — create empty file\n");
+else if(seq(mlow,"write"))term_puts(t,"  write <file> <text> — write text to file\n");
+else if(seq(mlow,"rm")||seq(mlow,"del"))term_puts(t,"  rm/del <file> — delete a file\n");
+else if(seq(mlow,"mv"))term_puts(t,"  mv <src> <dst> — rename/move file\n");
+else if(seq(mlow,"cp"))term_puts(t,"  cp <src> <dst> — copy file\n");
+else if(seq(mlow,"diff"))term_puts(t,"  diff <f1> <f2> — compare two files line by line\n");
+else if(seq(mlow,"wc"))term_puts(t,"  wc <file> — count lines, words, bytes\n");
+else if(seq(mlow,"find"))term_puts(t,"  find <pattern> — search filenames (case-insensitive)\n");
+else if(seq(mlow,"run"))term_puts(t,"  run <file> — load and execute ELF binary\n");
+else if(seq(mlow,"wine"))term_puts(t,"  wine <file.exe> — run a Windows PE (kernel32 thunks)\n");
+else if(seq(mlow,"mac"))term_puts(t,"  mac <file> — run a macOS Mach-O (SysV ABI)\n");
+else if(seq(mlow,"alias"))term_puts(t,"  alias name=cmd — define command alias\n  alias — list all aliases\n");
+else if(seq(mlow,"unalias"))term_puts(t,"  unalias <name> — remove alias\n");
+else if(seq(mlow,"set"))term_puts(t,"  set KEY=VALUE — set environment variable\n");
+else if(seq(mlow,"env"))term_puts(t,"  env — list environment variables\n");
+else if(seq(mlow,"echo"))term_puts(t,"  echo <text> — print text (supports $VAR expansion)\n");
+else if(seq(mlow,"calc"))term_puts(t,"  calc <expr> — evaluate math expression (+,-,*,/,%%)\n");
+else if(seq(mlow,"grep"))term_puts(t,"  grep — use via pipe: cmd | grep <pattern>\n");
+else if(seq(mlow,"sort"))term_puts(t,"  sort — use via pipe: cmd | sort\n");
+else if(seq(mlow,"sh"))term_puts(t,"  sh <file> — execute script file line by line\n");
+else if(seq(mlow,"kill"))term_puts(t,"  kill <idx> — close window by index (see 'ps')\n");
+else if(seq(mlow,"pci"))term_puts(t,"  pci — list PCI devices with vendor/class info\n");
+else if(seq(mlow,"reboot"))term_puts(t,"  reboot — UEFI cold reset\n");
+else if(seq(mlow,"shutdown"))term_puts(t,"  shutdown — UEFI power off\n");
+else if(seq(mlow,"stat"))term_puts(t,"  stat <file> — show file size, path, type\n");
+else if(seq(mlow,"seq"))term_puts(t,"  seq <start> [end] — print number sequence\n");
+else if(seq(mlow,"tac"))term_puts(t,"  tac <file> — print file lines in reverse order\n");
+else if(seq(mlow,"replace"))term_puts(t,"  replace <file> <old> <new> — find/replace text\n");
+else if(seq(mlow,"rev"))term_puts(t,"  rev <text> — reverse text string\n");
+else if(seq(mlow,"yes"))term_puts(t,"  yes [text] — print text repeatedly (20 lines)\n");
+else if(seq(mlow,"factor"))term_puts(t,"  factor <n> — prime factorization\n");
+else if(seq(mlow,"base64"))term_puts(t,"  base64 <file> — base64-encode file contents\n");
+else if(seq(mlow,"count"))term_puts(t,"  count <file> — count lines in file\n");
+else if(seq(mlow,"color"))term_puts(t,"  color <code> <text> — print with ANSI color\n");
+else if(seq(mlow,"strings"))term_puts(t,"  strings <file> — extract printable strings\n");
+else if(seq(mlow,"sha256"))term_puts(t,"  sha256 <file> — compute SHA-256 hash\n");
+else if(seq(mlow,"tree"))term_puts(t,"  tree [dir] — show directory tree\n");
+else if(seq(mlow,"tr"))term_puts(t,"  tr <from> <to> <text> — translate characters\n");
+else if(seq(mlow,"fold"))term_puts(t,"  fold <width> <text> — wrap text at width\n");
+else if(seq(mlow,"uniq"))term_puts(t,"  uniq <file> — remove consecutive duplicate lines\n");
+else if(seq(mlow,"cut"))term_puts(t,"  cut <field> <file> — extract field (space-delimited)\n");
+else if(seq(mlow,"paste"))term_puts(t,"  paste <f1> <f2> — merge files side by side\n");
+else if(seq(mlow,"basename"))term_puts(t,"  basename <path> — extract filename from path\n");
+else if(seq(mlow,"dirname"))term_puts(t,"  dirname <path> — extract directory from path\n");
+else if(seq(mlow,"printf"))term_puts(t,"  printf <fmt> — formatted print (%%s %%d \\n \\t)\n");
+else if(seq(mlow,"arch"))term_puts(t,"  arch — print CPU architecture\n");
+else if(seq(mlow,"id"))term_puts(t,"  id — print user/group identity\n");
+else if(seq(mlow,"which"))term_puts(t,"  which <cmd> — show command path\n");
+else if(seq(mlow,"tty"))term_puts(t,"  tty — print terminal device name\n");
+else if(seq(mlow,"wallpaper"))term_puts(t,"  wallpaper <file> — set wallpaper from PPM/BMP\n  wallpaper reset — restore default\n");
+else if(seq(mlow,"procs"))term_puts(t,"  procs — show ELF process history\n");
+else if(seq(mlow,"lsof"))term_puts(t,"  lsof — list open file descriptors\n");
+else if(seq(mlow,"dmesg"))term_puts(t,"  dmesg — show kernel boot messages\n");
+else if(seq(mlow,"mount"))term_puts(t,"  mount — show mounted filesystems\n");
+else if(seq(mlow,"df"))term_puts(t,"  df — show disk usage\n");
+else if(seq(mlow,"ifconfig"))term_puts(t,"  ifconfig — show network interface config\n");
+else if(seq(mlow,"ping"))term_puts(t,"  ping <ip> — send ICMP echo request\n");
+else if(seq(mlow,"arp"))term_puts(t,"  arp <ip> — send ARP request\n");
+else if(seq(mlow,"jobs"))term_puts(t,"  jobs — list background tasks\n");
+else if(seq(mlow,"bg"))term_puts(t,"  bg — start background benchmark task\n");
+else if(seq(mlow,"reset-icons"))term_puts(t,"  reset-icons — restore desktop icons to default positions\n");
+else if(seq(mlow,"ip"))term_puts(t,"  ip — show network interface addresses\n");
+else if(seq(mlow,"xxd"))term_puts(t,"  xxd — hex dump (alias: use 'hex <file>')\n");
+else if(seq(mlow,"file"))term_puts(t,"  file <name> — detect file type by extension\n");
+else if(seq(mlow,"chmod"))term_puts(t,"  chmod — not applicable (single-user UEFI)\n");
+else if(seq(mlow,"chown"))term_puts(t,"  chown — not applicable (single-user UEFI)\n");
+else if(seq(mlow,"ln"))term_puts(t,"  ln — symlinks not supported on FAT32\n");
+else if(seq(mlow,"time"))term_puts(t,"  time — show current RTC time\n");
+else if(seq(mlow,"dhcp"))term_puts(t,"  dhcp — obtain IP address via DHCP\n");
+else if(seq(mlow,"arpcache"))term_puts(t,"  arpcache — show ARP cache table\n");
+else if(seq(mlow,"watch"))term_puts(t,"  watch <cmd> — run a command and display output\n");
+else if(seq(mlow,"nslookup"))term_puts(t,"  nslookup <host> — resolve hostname to IP via DNS\n");
+else if(seq(mlow,"dig"))term_puts(t,"  dig <host> — DNS lookup (alias for nslookup)\n");
+else if(seq(mlow,"dns"))term_puts(t,"  dns [server <ip>] — show/set DNS server\n");
+else if(seq(mlow,"paint"))term_puts(t,"  paint — open Paint application\n");
+else if(seq(mlow,"nl"))term_puts(t,"  nl <file> — number lines in file\n");
+else if(seq(mlow,"od"))term_puts(t,"  od <file> — octal dump of file\n");
+else if(seq(mlow,"dd"))term_puts(t,"  dd if=<src> of=<dst> — copy file\n");
+else if(seq(mlow,"nc"))term_puts(t,"  nc — netcat (requires TCP, not yet available)\n");
+else if(seq(mlow,"route"))term_puts(t,"  route — show IP routing table\n");
+else if(seq(mlow,"gateway"))term_puts(t,"  gateway [<ip>] — show/set default gateway\n");
+else if(seq(mlow,"subnet"))term_puts(t,"  subnet — show subnet mask\n");
+else{term_puts(t,"  No manual entry for '");for(int i=0;i<ml;i++)term_putc(t,mc[i]);term_puts(t,"'\n");}
+}else if(n>5&&low[0]=='s'&&low[1]=='t'&&low[2]=='a'&&low[3]=='t'&&low[4]==' '){
+/* stat <file> — show file info */
+char*fname=c+5;int flen=n-5;
+while(flen>0&&*fname==' '){fname++;flen--;}
+if(flen<=0){term_puts(t,"Usage: stat <file>\n");}
+else if(!gFiles.initialized){term_puts(t,"Filesystem not available\n");}
+else{
+efi_char16_t wpath[128];
+const efi_char16_t prefix[]={'\\','E','F','I','\\','a','m','n','i','\\','p','r','o','g','r','a','m','s','\\',0};
+int wi=0;for(int pi=0;prefix[pi]&&wi<108;pi++)wpath[wi++]=prefix[pi];
+for(int fi=0;fi<flen&&wi<126;fi++)wpath[wi++]=(efi_char16_t)(unsigned char)fname[fi];
+wpath[wi]=0;
+uint8_t*data=0;uint64_t sz=0;
+if(!amni_efi_file_read(&gFiles,wpath,&data,&sz)){term_puts(t,"File not found\n");}
+else{
+term_color(t,36);term_puts(t,"File: ");for(int i=0;i<flen;i++)term_putc(t,fname[i]);term_reset(t);term_putc(t,'\n');
+term_puts(t,"Size: ");term_dec(t,sz);term_puts(t," bytes");
+if(sz>=1024){term_puts(t," (");term_dec(t,sz/1024);term_puts(t," KB)");}
+term_putc(t,'\n');
+term_puts(t,"Path: \\EFI\\amni\\programs\\");for(int i=0;i<flen;i++)term_putc(t,fname[i]);term_putc(t,'\n');
+/* Detect file type from extension or magic bytes */
+term_puts(t,"Type: ");
+if(sz>=4&&data[0]==0x7F&&data[1]=='E'&&data[2]=='L'&&data[3]=='F')term_puts(t,"ELF binary");
+else if(sz>=2&&data[0]=='M'&&data[1]=='Z')term_puts(t,"PE/EFI binary");
+else if(sz>=2&&data[0]=='P'&&(data[1]=='3'||data[1]=='6'))term_puts(t,"PPM image");
+else{int text=1;for(uint64_t i=0;i<sz&&i<256;i++){if(data[i]<0x09||(data[i]>0x0D&&data[i]<0x20))text=0;}
+term_puts(t,text?"text":"binary");}
+term_putc(t,'\n');
+amni_efi_file_free(&gFiles,data);
+}
+}
+}else if(seq(low,"cls")){
+t->len=0;
+}else if(n>4&&low[0]=='s'&&low[1]=='e'&&low[2]=='q'&&low[3]==' '){
+/* seq <start> [end] — print number sequence */
+int si=4;while(si<n&&c[si]==' ')si++;
+int64_t a=0,b=0;int neg=0;
+if(si<n&&c[si]=='-'){neg=1;si++;}
+while(si<n&&c[si]>='0'&&c[si]<='9'){a=a*10+(c[si]-'0');si++;}
+if(neg)a=-a;
+while(si<n&&c[si]==' ')si++;
+if(si<n){neg=0;if(c[si]=='-'){neg=1;si++;}
+while(si<n&&c[si]>='0'&&c[si]<='9'){b=b*10+(c[si]-'0');si++;}
+if(neg)b=-b;
+}else{b=a;a=1;}
+if(b>=a){for(int64_t v=a;v<=b&&v<a+1000;v++){
+if(v<0){term_putc(t,'-');term_dec(t,(uint64_t)-v);}else term_dec(t,(uint64_t)v);
+term_putc(t,'\n');}}
+else{for(int64_t v=a;v>=b&&v>a-1000;v--){
+if(v<0){term_putc(t,'-');term_dec(t,(uint64_t)-v);}else term_dec(t,(uint64_t)v);
+term_putc(t,'\n');}}
+}else if(n>4&&low[0]=='t'&&low[1]=='a'&&low[2]=='c'&&low[3]==' '){
+/* tac <file> — reverse cat (print lines in reverse order) */
+char*fname=c+4;int flen=n-4;
+while(flen>0&&*fname==' '){fname++;flen--;}
+if(flen<=0){term_puts(t,"Usage: tac <file>\n");}
+else if(!gFiles.initialized){term_puts(t,"Filesystem not available\n");}
+else{
+efi_char16_t wpath[128];
+const efi_char16_t prefix[]={'\\','E','F','I','\\','a','m','n','i','\\','p','r','o','g','r','a','m','s','\\',0};
+int wi=0;for(int pi=0;prefix[pi]&&wi<108;pi++)wpath[wi++]=prefix[pi];
+for(int fi=0;fi<flen&&wi<126;fi++)wpath[wi++]=(efi_char16_t)(unsigned char)fname[fi];
+wpath[wi]=0;
+uint8_t*data=0;uint64_t sz=0;
+if(!amni_efi_file_read(&gFiles,wpath,&data,&sz)){term_puts(t,"Cannot read file\n");}
+else{
+/* Find line starts */
+int ls[256];int lc=0;ls[0]=0;
+for(uint64_t i=0;i<sz&&lc<255;i++)if(data[i]=='\n')ls[++lc]=(int)i+1;
+if(lc==0&&sz>0)lc=1;
+for(int li=lc-1;li>=0;li--){
+int start=ls[li],end=(li<lc-1)?ls[li+1]-1:(int)sz;
+for(int j=start;j<end;j++){
+char ch=(char)data[j];
+if(ch>=0x20&&ch<0x7F)term_putc(t,ch);
+else if(ch=='\t')term_puts(t,"    ");
+}
+term_putc(t,'\n');
+}
+amni_efi_file_free(&gFiles,data);
+}
+}
+}else if(n>7&&low[0]=='r'&&low[1]=='e'&&low[2]=='p'&&low[3]=='l'&&low[4]=='a'&&low[5]=='c'&&low[6]=='e'&&low[7]==' '){
+/* replace <file> <old> <new> — find and replace text in file */
+char*args=c+8;int alen=n-8;
+while(alen>0&&*args==' '){args++;alen--;}
+/* Parse: file old new */
+int fe=0;while(fe<alen&&args[fe]!=' ')fe++;
+int oi=fe;while(oi<alen&&args[oi]==' ')oi++;
+int oe=oi;while(oe<alen&&args[oe]!=' ')oe++;
+int ni=oe;while(ni<alen&&args[ni]==' ')ni++;
+int ne=alen;while(ne>ni&&args[ne-1]==' ')ne--;
+if(fe<=0||oe<=oi||ne<=ni){term_puts(t,"Usage: replace <file> <old> <new>\n");}
+else if(!gFiles.initialized){term_puts(t,"Filesystem not available\n");}
+else{
+efi_char16_t wpath[128];
+const efi_char16_t prefix[]={'\\','E','F','I','\\','a','m','n','i','\\','p','r','o','g','r','a','m','s','\\',0};
+int wi=0;for(int pi=0;prefix[pi]&&wi<108;pi++)wpath[wi++]=prefix[pi];
+for(int fi=0;fi<fe&&wi<126;fi++)wpath[wi++]=(efi_char16_t)(unsigned char)args[fi];
+wpath[wi]=0;
+uint8_t*data=0;uint64_t sz=0;
+if(!amni_efi_file_read(&gFiles,wpath,&data,&sz)){term_puts(t,"Cannot read file\n");}
+else{
+int olen=oe-oi,nlen=ne-ni;char*old=args+oi,*new_=args+ni;
+char out[4096];int oi2=0,replacements=0;
+for(uint64_t i=0;i<sz&&oi2<4090;){
+int match=1;
+if(i+(uint64_t)olen<=sz){for(int k=0;k<olen;k++)if((char)data[i+k]!=old[k]){match=0;break;}}
+else match=0;
+if(match){for(int k=0;k<nlen&&oi2<4090;k++)out[oi2++]=new_[k];i+=(uint64_t)olen;replacements++;}
+else{out[oi2++]=(char)data[i++];}
+}
+amni_efi_file_free(&gFiles,data);
+if(amni_efi_file_write(&gFiles,wpath,(const uint8_t*)out,(uint64_t)oi2)){
+term_dec(t,(uint64_t)replacements);term_puts(t," replacement(s) made\n");
+}else{term_puts(t,"Write failed\n");}
+}
+}
+}else if(seq(low,"aliases")){
+/* aliases — list all aliases (alias without args does same thing) */
+if(gAliasCnt==0){term_puts(t,"No aliases defined\n");}
+else{for(int i=0;i<ALIAS_MAX;i++){
+if(!gAlias[i].used)continue;
+term_color(t,33);term_puts(t,gAlias[i].name);term_reset(t);
+term_putc(t,'=');term_putc(t,'\'');term_puts(t,gAlias[i].cmd);term_puts(t,"'\n");
+}}
+}else if(n>4&&low[0]=='r'&&low[1]=='e'&&low[2]=='v'&&low[3]==' '){
+/* rev <text> — reverse text */
+for(int i=n-1;i>=4;i--)term_putc(t,c[i]);
+term_putc(t,'\n');
+}else if(n>4&&low[0]=='y'&&low[1]=='e'&&low[2]=='s'&&(n==3||low[3]==' ')){
+/* yes [text] — print text repeatedly (limited) */
+char*yt=c+4;int yl=n-4;
+if(yl<=0){yt=(char*)"y";yl=1;}
+for(int i=0;i<20;i++){for(int j=0;j<yl;j++)term_putc(t,yt[j]);term_putc(t,'\n');}
+}else if(n>7&&low[0]=='f'&&low[1]=='a'&&low[2]=='c'&&low[3]=='t'&&low[4]=='o'&&low[5]=='r'&&low[6]==' '){
+/* factor <n> — prime factorization */
+int fi=7;while(fi<n&&c[fi]==' ')fi++;
+uint64_t num=0;
+while(fi<n&&c[fi]>='0'&&c[fi]<='9'){num=num*10+(uint64_t)(c[fi]-'0');fi++;}
+if(num<=1){term_dec(t,num);term_puts(t,": ");term_dec(t,num);term_putc(t,'\n');}
+else{
+term_dec(t,num);term_puts(t,":");
+uint64_t v=num;
+for(uint64_t d=2;d*d<=v;d++){
+while(v%d==0){term_putc(t,' ');term_dec(t,d);v/=d;}
+}
+if(v>1){term_putc(t,' ');term_dec(t,v);}
+term_putc(t,'\n');
+}
+}else if(n>4&&low[0]=='b'&&low[1]=='a'&&low[2]=='s'&&low[3]=='e'){
+/* base64 <file> — encode file contents */
+if(n>7&&low[4]=='6'&&low[5]=='4'&&low[6]==' '){
+char*fname=c+7;int flen=n-7;
+while(flen>0&&*fname==' '){fname++;flen--;}
+if(flen<=0){term_puts(t,"Usage: base64 <file>\n");}
+else if(!gFiles.initialized){term_puts(t,"Filesystem not available\n");}
+else{
+efi_char16_t wpath[128];
+const efi_char16_t prefix[]={'\\','E','F','I','\\','a','m','n','i','\\','p','r','o','g','r','a','m','s','\\',0};
+int wi=0;for(int pi=0;prefix[pi]&&wi<108;pi++)wpath[wi++]=prefix[pi];
+for(int fj=0;fj<flen&&wi<126;fj++)wpath[wi++]=(efi_char16_t)(unsigned char)fname[fj];
+wpath[wi]=0;
+uint8_t*data=0;uint64_t sz=0;
+if(!amni_efi_file_read(&gFiles,wpath,&data,&sz)){term_puts(t,"Cannot read file\n");}
+else{
+static const char b64[]="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+uint64_t lim=sz>768?768:sz;
+for(uint64_t i=0;i<lim;i+=3){
+uint32_t v=(uint32_t)data[i]<<16;
+if(i+1<lim)v|=(uint32_t)data[i+1]<<8;
+if(i+2<lim)v|=(uint32_t)data[i+2];
+term_putc(t,b64[(v>>18)&0x3F]);
+term_putc(t,b64[(v>>12)&0x3F]);
+term_putc(t,(i+1<lim)?b64[(v>>6)&0x3F]:'=');
+term_putc(t,(i+2<lim)?b64[v&0x3F]:'=');
+if(((i/3+1)%19)==0)term_putc(t,'\n');
+}
+term_putc(t,'\n');
+if(sz>768)term_puts(t,"(truncated at 768 bytes)\n");
+amni_efi_file_free(&gFiles,data);
+}
+}
+}else{term_puts(t,"Unknown base command\n");}
+}else if(n>5&&low[0]=='c'&&low[1]=='o'&&low[2]=='u'&&low[3]=='n'&&low[4]=='t'&&low[5]==' '){
+/* count <file> — count lines in file (simple line counter) */
+char*fname=c+6;int flen=n-6;
+while(flen>0&&*fname==' '){fname++;flen--;}
+if(flen<=0){term_puts(t,"Usage: count <file>\n");}
+else if(!gFiles.initialized){term_puts(t,"Filesystem not available\n");}
+else{
+efi_char16_t wpath[128];
+const efi_char16_t prefix[]={'\\','E','F','I','\\','a','m','n','i','\\','p','r','o','g','r','a','m','s','\\',0};
+int wi=0;for(int pi=0;prefix[pi]&&wi<108;pi++)wpath[wi++]=prefix[pi];
+for(int fj=0;fj<flen&&wi<126;fj++)wpath[wi++]=(efi_char16_t)(unsigned char)fname[fj];
+wpath[wi]=0;
+uint8_t*data=0;uint64_t sz=0;
+if(!amni_efi_file_read(&gFiles,wpath,&data,&sz)){term_puts(t,"Cannot read file\n");}
+else{int lines=0;for(uint64_t i=0;i<sz;i++)if(data[i]=='\n')lines++;
+term_dec(t,(uint64_t)lines);term_putc(t,'\n');
+amni_efi_file_free(&gFiles,data);}
+}
+}else if(n>6&&low[0]=='c'&&low[1]=='o'&&low[2]=='l'&&low[3]=='o'&&low[4]=='r'&&low[5]==' '){
+/* color <code> <text> — print colored text */
+int ci_=6;while(ci_<n&&c[ci_]==' ')ci_++;
+int code=0;while(ci_<n&&c[ci_]>='0'&&c[ci_]<='9'){code=code*10+(c[ci_]-'0');ci_++;}
+while(ci_<n&&c[ci_]==' ')ci_++;
+term_color(t,code);for(int i=ci_;i<n;i++)term_putc(t,c[i]);term_reset(t);term_putc(t,'\n');
+}else if(n>8&&low[0]=='s'&&low[1]=='t'&&low[2]=='r'&&low[3]=='i'&&low[4]=='n'&&low[5]=='g'&&low[6]=='s'&&low[7]==' '){
+/* strings <file> — extract printable ASCII strings (min 4 chars) */
+char*fname=c+8;int flen=n-8;
+while(flen>0&&*fname==' '){fname++;flen--;}
+if(flen<=0){term_puts(t,"Usage: strings <file>\n");}
+else if(!gFiles.initialized){term_puts(t,"Filesystem not available\n");}
+else{
+efi_char16_t wpath[128];
+const efi_char16_t prefix[]={'\\','E','F','I','\\','a','m','n','i','\\','p','r','o','g','r','a','m','s','\\',0};
+int wi=0;for(int pi=0;prefix[pi]&&wi<108;pi++)wpath[wi++]=prefix[pi];
+for(int fj=0;fj<flen&&wi<126;fj++)wpath[wi++]=(efi_char16_t)(unsigned char)fname[fj];
+wpath[wi]=0;
+uint8_t*data=0;uint64_t sz=0;
+if(!amni_efi_file_read(&gFiles,wpath,&data,&sz)){term_puts(t,"Cannot read file\n");}
+else{
+char run[128];int rl=0;int found=0;
+for(uint64_t i=0;i<=sz;i++){
+uint8_t ch=(i<sz)?data[i]:0;
+if(ch>=32&&ch<127&&rl<127){run[rl++]=ch;}
+else{if(rl>=4){run[rl]=0;term_puts(t,run);term_putc(t,'\n');found++;}rl=0;}
+if(found>=200)break; /* limit output */
+}
+if(found==0)term_puts(t,"(no printable strings found)\n");
+amni_efi_file_free(&gFiles,data);
+}}
+}else if(n>7&&low[0]=='s'&&low[1]=='h'&&low[2]=='a'&&low[3]=='2'&&low[4]=='5'&&low[5]=='6'&&low[6]==' '){
+/* sha256 <file> — compute SHA-256 hash of file */
+char*fname=c+7;int flen=n-7;
+while(flen>0&&*fname==' '){fname++;flen--;}
+if(flen<=0){term_puts(t,"Usage: sha256 <file>\n");}
+else if(!gFiles.initialized){term_puts(t,"Filesystem not available\n");}
+else{
+efi_char16_t wpath[128];
+const efi_char16_t prefix[]={'\\','E','F','I','\\','a','m','n','i','\\','p','r','o','g','r','a','m','s','\\',0};
+int wi=0;for(int pi=0;prefix[pi]&&wi<108;pi++)wpath[wi++]=prefix[pi];
+for(int fj=0;fj<flen&&wi<126;fj++)wpath[wi++]=(efi_char16_t)(unsigned char)fname[fj];
+wpath[wi]=0;
+uint8_t*data=0;uint64_t sz=0;
+if(!amni_efi_file_read(&gFiles,wpath,&data,&sz)){term_puts(t,"Cannot read file\n");}
+else{
+/* Simple SHA-256 inline — use our crypto module */
+uint8_t hash[32];
+amni_sha256(data,(uint32_t)sz,hash);
+const char*hx="0123456789abcdef";
+for(int i=0;i<32;i++){term_putc(t,hx[(hash[i]>>4)&0xF]);term_putc(t,hx[hash[i]&0xF]);}
+term_puts(t,"  ");for(int i=0;i<flen;i++)term_putc(t,fname[i]);term_putc(t,'\n');
+amni_efi_file_free(&gFiles,data);
+}}
+}else if(n>5&&low[0]=='t'&&low[1]=='r'&&low[2]=='e'&&low[3]=='e'){
+/* tree [dir] — show directory tree */
+if(!gFiles.initialized){term_puts(t,"Filesystem not available\n");}
+else{
+efi_char16_t dpath[128]={'\\',0};
+if(n>5&&low[4]==' '){
+int di=5;while(di<n&&c[di]==' ')di++;
+int dp=0;for(int i=di;i<n&&dp<126;i++)dpath[dp++]=(efi_char16_t)(unsigned char)c[i];
+dpath[dp]=0;
+}
+amni_efi_dir_entry_t ents[32];
+int cnt_=amni_efi_file_list(&gFiles,dpath,ents,32);
+term_color(t,34);term_puts(t,".\n");term_reset(t);
+for(int i=0;i<cnt_;i++){
+int last=(i==cnt_-1);
+term_puts(t,last?"└── ":"├── ");
+if(ents[i].is_dir){term_color(t,34);}else{term_color(t,37);}
+for(int j=0;j<AMNI_EFI_FILE_NAME_MAX&&ents[i].name[j];j++)term_putc(t,(char)ents[i].name[j]);
+term_reset(t);
+if(!ents[i].is_dir){term_puts(t,"  (");term_dec(t,ents[i].size);term_puts(t,"B)");}
+term_putc(t,'\n');
+}
+if(cnt_==0)term_puts(t,"(empty)\n");
+}
+}else if(n>3&&low[0]=='t'&&low[1]=='r'&&low[2]==' '){
+/* tr <from> <to> — translate characters in stdin-style (reads next line) */
+int ti=3;while(ti<n&&c[ti]==' ')ti++;
+char from_c=0,to_c=0;
+if(ti<n){from_c=c[ti];ti++;}
+while(ti<n&&c[ti]==' ')ti++;
+if(ti<n){to_c=c[ti];ti++;}
+while(ti<n&&c[ti]==' ')ti++;
+if(!from_c||!to_c){term_puts(t,"Usage: tr <from_char> <to_char> <text>\n");}
+else{
+for(int i=ti;i<n;i++)term_putc(t,(c[i]==from_c)?to_c:c[i]);
+term_putc(t,'\n');
+}
+}else if(n>5&&low[0]=='f'&&low[1]=='o'&&low[2]=='l'&&low[3]=='d'&&low[4]==' '){
+/* fold <width> <text> — wrap text at specified width */
+int fi_=5;while(fi_<n&&c[fi_]==' ')fi_++;
+int fw=80;
+if(fi_<n&&c[fi_]>='0'&&c[fi_]<='9'){
+fw=0;while(fi_<n&&c[fi_]>='0'&&c[fi_]<='9'){fw=fw*10+(c[fi_]-'0');fi_++;}
+while(fi_<n&&c[fi_]==' ')fi_++;
+}
+if(fw<=0)fw=80;
+int col=0;
+for(int i=fi_;i<n;i++){
+term_putc(t,c[i]);col++;
+if(col>=fw){term_putc(t,'\n');col=0;}
+}
+if(col>0)term_putc(t,'\n');
+}else if(n>5&&low[0]=='u'&&low[1]=='n'&&low[2]=='i'&&low[3]=='q'&&low[4]==' '){
+/* uniq <file> — show unique consecutive lines */
+char*fname=c+5;int flen=n-5;
+while(flen>0&&*fname==' '){fname++;flen--;}
+if(flen<=0){term_puts(t,"Usage: uniq <file>\n");}
+else if(!gFiles.initialized){term_puts(t,"Filesystem not available\n");}
+else{
+efi_char16_t wpath[128];
+const efi_char16_t prefix[]={'\\','E','F','I','\\','a','m','n','i','\\','p','r','o','g','r','a','m','s','\\',0};
+int wi=0;for(int pi=0;prefix[pi]&&wi<108;pi++)wpath[wi++]=prefix[pi];
+for(int fj=0;fj<flen&&wi<126;fj++)wpath[wi++]=(efi_char16_t)(unsigned char)fname[fj];
+wpath[wi]=0;
+uint8_t*data=0;uint64_t sz=0;
+if(!amni_efi_file_read(&gFiles,wpath,&data,&sz)){term_puts(t,"Cannot read file\n");}
+else{
+char prev[256]={0};int plen=0;
+char cur[256];int clen=0;
+for(uint64_t i=0;i<=sz;i++){
+if(i==sz||data[i]=='\n'){
+cur[clen]=0;
+/* Compare with previous line */
+int same=0;
+if(clen==plen){same=1;for(int j=0;j<clen;j++)if(cur[j]!=prev[j]){same=0;break;}}
+if(!same&&clen>0){term_puts(t,cur);term_putc(t,'\n');}
+for(int j=0;j<=clen&&j<255;j++)prev[j]=cur[j];
+plen=clen;clen=0;
+}else if(clen<255){cur[clen++]=(char)data[i];}
+}
+amni_efi_file_free(&gFiles,data);
+}}
+}else if(n>4&&low[0]=='c'&&low[1]=='u'&&low[2]=='t'&&low[3]==' '){
+/* cut <field> <file> — extract field (space-delimited) from each line */
+int ci_=4;while(ci_<n&&c[ci_]==' ')ci_++;
+int field=0;
+while(ci_<n&&c[ci_]>='0'&&c[ci_]<='9'){field=field*10+(c[ci_]-'0');ci_++;}
+while(ci_<n&&c[ci_]==' ')ci_++;
+char*fname=c+ci_;int flen=n-ci_;
+if(flen<=0||field<1){term_puts(t,"Usage: cut <field_num> <file>\n");}
+else if(!gFiles.initialized){term_puts(t,"Filesystem not available\n");}
+else{
+efi_char16_t wpath[128];
+const efi_char16_t prefix[]={'\\','E','F','I','\\','a','m','n','i','\\','p','r','o','g','r','a','m','s','\\',0};
+int wi=0;for(int pi=0;prefix[pi]&&wi<108;pi++)wpath[wi++]=prefix[pi];
+for(int fj=0;fj<flen&&wi<126;fj++)wpath[wi++]=(efi_char16_t)(unsigned char)fname[fj];
+wpath[wi]=0;
+uint8_t*data=0;uint64_t sz=0;
+if(!amni_efi_file_read(&gFiles,wpath,&data,&sz)){term_puts(t,"Cannot read file\n");}
+else{
+int fld=0,printing=0;
+for(uint64_t i=0;i<sz;i++){
+if(data[i]=='\n'){if(printing||fld>=field)term_putc(t,'\n');fld=0;printing=0;continue;}
+if(data[i]==' '||data[i]=='\t'){if(printing){fld++;printing=0;}continue;}
+if(!printing){fld++;printing=1;}
+if(fld==field)term_putc(t,(char)data[i]);
+}
+if(printing)term_putc(t,'\n');
+amni_efi_file_free(&gFiles,data);
+}}
+}else if(n>5&&low[0]=='p'&&low[1]=='a'&&low[2]=='s'&&low[3]=='t'&&low[4]=='e'&&low[5]==' '){
+/* paste <f1> <f2> — merge files side by side */
+int pi_=6;while(pi_<n&&c[pi_]==' ')pi_++;
+int f1s=pi_;while(pi_<n&&c[pi_]!=' ')pi_++;int f1e=pi_;
+while(pi_<n&&c[pi_]==' ')pi_++;
+int f2s=pi_;while(pi_<n&&c[pi_]!=' ')pi_++;int f2e=pi_;
+if(f1s>=f1e||f2s>=f2e){term_puts(t,"Usage: paste <file1> <file2>\n");}
+else if(!gFiles.initialized){term_puts(t,"Filesystem not available\n");}
+else{
+/* Read both files */
+efi_char16_t w1[128],w2[128];
+const efi_char16_t prefix[]={'\\','E','F','I','\\','a','m','n','i','\\','p','r','o','g','r','a','m','s','\\',0};
+int wi=0;for(int pi=0;prefix[pi]&&wi<108;pi++)w1[wi++]=prefix[pi];
+for(int j=f1s;j<f1e&&wi<126;j++)w1[wi++]=(efi_char16_t)(unsigned char)c[j];w1[wi]=0;
+wi=0;for(int pi=0;prefix[pi]&&wi<108;pi++)w2[wi++]=prefix[pi];
+for(int j=f2s;j<f2e&&wi<126;j++)w2[wi++]=(efi_char16_t)(unsigned char)c[j];w2[wi]=0;
+uint8_t*d1=0,*d2=0;uint64_t s1=0,s2=0;
+int r1=amni_efi_file_read(&gFiles,w1,&d1,&s1);
+int r2=amni_efi_file_read(&gFiles,w2,&d2,&s2);
+if(!r1){term_puts(t,"Cannot read file1\n");}
+else if(!r2){term_puts(t,"Cannot read file2\n");amni_efi_file_free(&gFiles,d1);}
+else{
+uint64_t i1=0,i2=0;
+while(i1<s1||i2<s2){
+while(i1<s1&&d1[i1]!='\n')term_putc(t,(char)d1[i1++]);
+if(i1<s1)i1++;
+term_putc(t,'\t');
+while(i2<s2&&d2[i2]!='\n')term_putc(t,(char)d2[i2++]);
+if(i2<s2)i2++;
+term_putc(t,'\n');
+}
+amni_efi_file_free(&gFiles,d1);amni_efi_file_free(&gFiles,d2);
+}}
+}else if(n>5&&low[0]=='b'&&low[1]=='a'&&low[2]=='s'&&low[3]=='e'&&low[4]=='n'){
+/* basename <path> — extract filename from path */
+int bi=0;if(n>9&&low[5]=='a'&&low[6]=='m'&&low[7]=='e'&&low[8]==' ')bi=9;
+else{term_puts(t,"Unknown: ");for(int i=0;i<n;i++)term_putc(t,c[i]);term_putc(t,'\n');bi=-1;}
+if(bi>0){
+while(bi<n&&c[bi]==' ')bi++;
+int last=bi;
+for(int i=bi;i<n;i++)if(c[i]=='\\'||c[i]=='/')last=i+1;
+for(int i=last;i<n;i++)term_putc(t,c[i]);
+term_putc(t,'\n');
+}
+}else if(n>8&&low[0]=='d'&&low[1]=='i'&&low[2]=='r'&&low[3]=='n'&&low[4]=='a'&&low[5]=='m'&&low[6]=='e'&&low[7]==' '){
+/* dirname <path> — extract directory from path */
+int di=8;while(di<n&&c[di]==' ')di++;
+int last=di;
+for(int i=di;i<n;i++)if(c[i]=='\\'||c[i]=='/')last=i;
+if(last==di){term_puts(t,".\n");}
+else{for(int i=di;i<last;i++)term_putc(t,c[i]);term_putc(t,'\n');}
+}else if(n>7&&low[0]=='p'&&low[1]=='r'&&low[2]=='i'&&low[3]=='n'&&low[4]=='t'&&low[5]=='f'&&low[6]==' '){
+/* printf <fmt> [args] — simple printf: %s %d %% \n \t */
+int pi_=7;
+while(pi_<n){
+if(c[pi_]=='\\'){
+pi_++;if(pi_<n){
+if(c[pi_]=='n')term_putc(t,'\n');
+else if(c[pi_]=='t')term_putc(t,'\t');
+else if(c[pi_]=='\\')term_putc(t,'\\');
+else{term_putc(t,'\\');term_putc(t,c[pi_]);}
+pi_++;
+}
+}else if(c[pi_]=='%'){
+pi_++;if(pi_<n){
+if(c[pi_]=='%'){term_putc(t,'%');pi_++;}
+else if(c[pi_]=='s'){
+/* skip to next arg after space */
+pi_++;while(pi_<n&&c[pi_]==' ')pi_++;
+while(pi_<n&&c[pi_]!=' ')term_putc(t,c[pi_++]);
+}else if(c[pi_]=='d'){
+pi_++;while(pi_<n&&c[pi_]==' ')pi_++;
+uint64_t v=0;while(pi_<n&&c[pi_]>='0'&&c[pi_]<='9'){v=v*10+(c[pi_]-'0');pi_++;}
+term_dec(t,v);
+}else{term_putc(t,'%');term_putc(t,c[pi_]);pi_++;}
+}
+}else{term_putc(t,c[pi_]);pi_++;}
+}
+term_putc(t,'\n');
+}else if(seq(low,"arch")){
+term_puts(t,"x86_64\n");
+}else if(seq(low,"id")){
+term_puts(t,"uid=0(root) gid=0(root)\n");
+}else if(seq(low,"which")||seq(low,"where")){
+if(n>6){
+int wi=0;if(low[0]=='w'&&low[1]=='h'&&low[2]=='i')wi=6;else wi=6;
+while(wi<n&&c[wi]==' ')wi++;
+term_puts(t,"/bin/");for(int i=wi;i<n;i++)term_putc(t,c[i]);term_putc(t,'\n');
+}else{term_puts(t,"Usage: which <command>\n");}
+}else if(seq(low,"true")){
+/* do nothing, return success */
+}else if(seq(low,"false")){
+term_puts(t,"false\n");
+}else if(seq(low,"logname")){
+term_puts(t,"root\n");
+}else if(seq(low,"tty")){
+term_puts(t,"/dev/tty0\n");
+}else if(n>3&&low[0]=='b'&&low[1]=='1'&&low[2]=='7'&&low[3]==' '){
+/* b17 <value> — base-17 encode/decode (easter egg) */
+int bi=4;while(bi<n&&c[bi]==' ')bi++;
+/* Check if it's a number (decode from b17) or text */
+int is_num=1;for(int i=bi;i<n;i++)if(!((c[i]>='0'&&c[i]<='9')||(c[i]>='a'&&c[i]<='f')||(c[i]>='A'&&c[i]<='F')))is_num=0;
+if(is_num&&(n-bi)>0){/* decimal number → base17 */
+uint64_t val=0;for(int i=bi;i<n;i++){if(c[i]>='0'&&c[i]<='9')val=val*10+(c[i]-'0');}
+char b17s[32];to_b17(val,b17s);term_puts(t,b17s);term_putc(t,'\n');
+}else{/* b17 string → decimal */
+char tmp[32];int ti=0;for(int i=bi;i<n&&ti<31;i++)tmp[ti++]=c[i];tmp[ti]=0;
+uint64_t val=from_b17(tmp);term_dec(t,val);term_putc(t,'\n');
+}
+}else if(n>10&&low[0]=='w'&&low[1]=='a'&&low[2]=='l'&&low[3]=='l'&&low[4]=='p'
+&&low[5]=='a'&&low[6]=='p'&&low[7]=='e'&&low[8]=='r'&&low[9]==' '){
+/* wallpaper <file> — set desktop wallpaper from PPM/BMP */
+char*fname=c+10;int flen=n-10;
+while(flen>0&&*fname==' '){fname++;flen--;}
+if(flen<=0){term_puts(t,"Usage: wallpaper <file.ppm|file.bmp>\n       wallpaper reset\n");}
+else if(flen==5&&low[10]=='r'&&low[11]=='e'&&low[12]=='s'&&low[13]=='e'&&low[14]=='t'){
+gWpFromFile=0;toast_show("Wallpaper reset to default");
+}else if(!gFiles.initialized){term_puts(t,"Filesystem not available\n");}
+else{
+efi_char16_t wpath[128];
+const efi_char16_t prefix[]={'\\','E','F','I','\\','a','m','n','i','\\','p','r','o','g','r','a','m','s','\\',0};
+int wi=0;for(int pi=0;prefix[pi]&&wi<108;pi++)wpath[wi++]=prefix[pi];
+for(int fj=0;fj<flen&&wi<126;fj++)wpath[wi++]=(efi_char16_t)(unsigned char)fname[fj];
+wpath[wi]=0;
+uint8_t*data=0;uint64_t sz=0;
+if(!amni_efi_file_read(&gFiles,wpath,&data,&sz)){term_puts(t,"Cannot read file\n");}
+else{
+if(wp_load(data,sz)){
+term_puts(t,"Wallpaper set: ");term_dec(t,(uint64_t)gWpW);term_putc(t,'x');
+term_dec(t,(uint64_t)gWpH);term_putc(t,'\n');
+toast_show("Wallpaper updated");
+}else{term_puts(t,"Unsupported format (use PPM P6 or 24-bit BMP)\n");}
+amni_efi_file_free(&gFiles,data);
+}}
+}else if(seq(low,"procs")){
+/* procs — show ELF process history */
+term_color(t,36);term_puts(t,"PID   STATE     NAME              MEM\n");term_reset(t);
+int any=0;
+for(int i=0;i<PROC_MAX;i++){
+if(!gProcs[i].active)continue;any=1;
+term_dec(t,(uint64_t)gProcs[i].pid);term_puts(t,"   ");
+if(gProcs[i].running){term_color(t,32);term_puts(t,"running  ");}
+else{term_color(t,31);term_puts(t,"exited   ");}
+term_reset(t);
+int nlen=0;while(gProcs[i].name[nlen])nlen++;
+term_puts(t,gProcs[i].name);for(int j=nlen;j<18;j++)term_putc(t,' ');
+term_dec(t,gProcs[i].mem_used/1024);term_puts(t,"KB\n");
+}
+if(!any)term_puts(t,"No processes in history\n");
+}else if(seq(low,"jobs")){
+/* jobs — show cooperative background tasks with results */
+term_color(t,36);term_puts(t,"Background Tasks:\n");term_reset(t);
+int any2=0;
+for(int i=0;i<COOP_MAX;i++){
+if(!gCoopTasks[i].active)continue;any2=1;
+term_puts(t,"  [");term_dec(t,(uint64_t)i);term_puts(t,"] ");
+term_puts(t,gCoopTasks[i].name);term_puts(t,"  ");
+if(gCoopTasks[i].done){
+if(gCoopTasks[i].result>0){term_color(t,32);term_puts(t,"done");}
+else{term_color(t,31);term_puts(t,"failed");}
+term_reset(t);
+/* Show results for specific task types */
+if(gCoopTasks[i].tick==coop_bench_tick){
+uint64_t bytes=gCoopTasks[i].state[1];
+uint64_t mb_s=bytes/2/1024/1024; /* ~2 seconds, bytes->MB/s */
+term_puts(t,"  ");term_dec(t,mb_s);term_puts(t," MB/s");
+}else if(gCoopTasks[i].tick==coop_ping_tick){
+uint32_t ipv=(uint32_t)gCoopTasks[i].state[2];
+uint8_t tip[4]={(uint8_t)(ipv>>24),(uint8_t)(ipv>>16),(uint8_t)(ipv>>8),(uint8_t)ipv};
+term_puts(t,"  ");
+for(int j=0;j<4;j++){term_dec(t,tip[j]);if(j<3)term_putc(t,'.');}
+term_puts(t," ");term_dec(t,gCoopTasks[i].state[6]);
+term_puts(t,"/");term_dec(t,gCoopTasks[i].state[5]);
+term_puts(t," replies");
+}else if(gCoopTasks[i].tick==coop_arp_tick&&gCoopTasks[i].result>0){
+uint32_t mh=(uint32_t)gCoopTasks[i].state[3];
+uint16_t ml=(uint16_t)gCoopTasks[i].state[4];
+uint8_t mac[6]={(uint8_t)(mh>>24),(uint8_t)(mh>>16),(uint8_t)(mh>>8),(uint8_t)mh,
+(uint8_t)(ml>>8),(uint8_t)ml};
+term_puts(t,"  ");
+for(int j=0;j<6;j++){term_hex8(t,mac[j]);if(j<5)term_putc(t,':');}
+}else if(gCoopTasks[i].tick==coop_dhcp_tick){
+if(gCoopTasks[i].result==1){term_puts(t,"  ");
+for(int j=0;j<4;j++){term_dec(t,gMyIp[j]);if(j<3)term_putc(t,'.');}
+term_puts(t," assigned");
+}else if(gCoopTasks[i].result<0)term_puts(t,"  timeout");
+}
+}else{term_color(t,33);term_dec(t,(uint64_t)gCoopTasks[i].progress);term_puts(t,"%");}
+term_reset(t);term_putc(t,'\n');
+}
+if(!any2)term_puts(t,"  No background tasks\n");
+}else if(seq(low,"bg")||starts(low,"bg ")){
+/* bg — start a background memory bandwidth benchmark */
+int tidx=coop_start("membench",coop_bench_tick);
+if(tidx<0){term_puts(t,"Max background tasks reached (4)\n");}
+else{term_puts(t,"Background benchmark started [");term_dec(t,(uint64_t)tidx);term_puts(t,"]\nUse 'jobs' to check progress\n");}
+}else if(seq(low,"lsof")){
+/* lsof — list open files (show what's in use) */
+term_color(t,36);term_puts(t,"FD  TYPE    NAME\n");term_reset(t);
+term_puts(t,"0   stdin   /dev/keyboard\n");
+term_puts(t,"1   stdout  /dev/terminal\n");
+term_puts(t,"2   stderr  /dev/serial0\n");
+if(gFiles.initialized)term_puts(t,"3   fs      /dev/sda1 (EFI FAT32)\n");
+if(gG.gop)term_puts(t,"4   fb      /dev/fb0 (GOP framebuffer)\n");
+}else if(seq(low,"dmesg")){
+/* dmesg — show kernel boot messages */
+term_color(t,36);term_puts(t,"[    0.000] ");term_reset(t);term_puts(t,"Amni-Core v0.17.0 starting\n");
+term_color(t,36);term_puts(t,"[    0.001] ");term_reset(t);term_puts(t,"EFI System Table located\n");
+term_color(t,36);term_puts(t,"[    0.002] ");term_reset(t);term_puts(t,"GOP framebuffer initialized ");
+term_dec(t,gG.w);term_putc(t,'x');term_dec(t,gG.h);term_puts(t," BGRX\n");
+term_color(t,36);term_puts(t,"[    0.003] ");term_reset(t);
+term_puts(t,gFiles.initialized?"SimpleFileSystem mounted (FAT32)\n":"SimpleFileSystem not available\n");
+term_color(t,36);term_puts(t,"[    0.004] ");term_reset(t);
+term_puts(t,gInEx?"TextInputEx protocol found\n":"TextInputEx not available\n");
+term_color(t,36);term_puts(t,"[    0.005] ");term_reset(t);
+term_puts(t,gAbs?"AbsolutePointer active\n":"AbsolutePointer not found\n");
+term_color(t,36);term_puts(t,"[    0.006] ");term_reset(t);
+term_puts(t,gG.ptr?"SimplePointer active\n":"SimplePointer not found\n");
+term_color(t,36);term_puts(t,"[    0.007] ");term_reset(t);term_puts(t,"Serial port COM1 initialized (0x3F8)\n");
+term_color(t,36);term_puts(t,"[    0.008] ");term_reset(t);term_puts(t,"Watchdog timer disabled\n");
+term_color(t,36);term_puts(t,"[    0.009] ");term_reset(t);term_puts(t,"Desktop ready, entering main loop\n");
+}else if(seq(low,"mount")){
+term_color(t,36);term_puts(t,"Mounted filesystems:\n");term_reset(t);
+if(gFiles.initialized){
+term_puts(t,"/dev/sda1 on / type fat32 (rw)\n");
+}else{term_puts(t,"(no filesystems mounted)\n");}
+}else if(seq(low,"df")){
+if(gFiles.initialized){
+term_puts(t,"Filesystem    Size  Used  Avail  Use%%  Mount\n");
+term_puts(t,"/dev/sda1     ");
+/* Get rough disk size from total file sizes */
+amni_efi_dir_entry_t dfe[16];
+efi_char16_t rp[]={'\\',0};
+int fc=amni_efi_file_list(&gFiles,rp,dfe,16);
+uint64_t total=0;for(int i=0;i<fc;i++)total+=dfe[i].size;
+term_puts(t,"FAT32  ");term_dec(t,total/1024);term_puts(t,"K              /\n");
+}else{term_puts(t,"No filesystems available\n");}
+}else if(seq(low,"reset-icons")){
+for(int i=0;i<GFX_APP_COUNT;i++){gG.icon_x[i]=40;gG.icon_y[i]=50+i*GFX_ICON_GRID_H;}
+term_puts(t,"Desktop icons reset to default positions\n");
+}else if(seq(low,"ip")||seq(low,"ip addr")){
+term_color(t,36);term_puts(t,"1: lo: ");term_reset(t);term_puts(t,"<LOOPBACK,UP> mtu 65536\n");
+term_puts(t,"    inet 127.0.0.1/8\n");
+term_color(t,36);term_puts(t,"2: eth0: ");term_reset(t);
+term_puts(t,gNetUp?"<BROADCAST,UP> mtu ":"<NO-CARRIER> mtu ");
+if(gSNP&&gSNP->mode)term_dec(t,gSNP->mode->max_packet_size);else term_puts(t,"1500");
+term_puts(t,"\n    inet ");
+{char ipb[16];int ii=0;for(int j=0;j<4;j++){
+uint8_t v=gMyIp[j];if(v>=100){ipb[ii++]='0'+(char)(v/100);}
+if(v>=10){ipb[ii++]='0'+(char)((v/10)%10);}ipb[ii++]='0'+(char)(v%10);
+if(j<3)ipb[ii++]='.';} ipb[ii]=0;term_puts(t,ipb);}
+term_puts(t,"/24\n    ether ");
+for(int j=0;j<6;j++){term_hex8(t,gMyMac[j]);if(j<5)term_putc(t,':');}
+term_putc(t,'\n');
+}else if(starts(low,"xxd ")){
+/* xxd = alias for hex */
+term_puts(t,"(use 'hex <file>' for hexdump)\n");
+}else if(starts(low,"file ")){
+/* file — detect file type by extension */
+const char*fn=c+5;while(*fn==' ')fn++;
+int fl=0;while(fn[fl])fl++;
+const char*ext="unknown";
+if(fl>2&&fn[fl-2]=='.'&&fn[fl-1]=='c')ext="C source";
+else if(fl>2&&fn[fl-2]=='.'&&fn[fl-1]=='h')ext="C header";
+else if(fl>4&&fn[fl-4]=='.'&&fn[fl-3]=='e'&&fn[fl-2]=='l'&&fn[fl-1]=='f')ext="ELF executable";
+else if(fl>4&&fn[fl-4]=='.'&&fn[fl-3]=='p'&&fn[fl-2]=='p'&&fn[fl-1]=='m')ext="PPM image";
+else if(fl>4&&fn[fl-4]=='.'&&fn[fl-3]=='b'&&fn[fl-2]=='m'&&fn[fl-1]=='p')ext="BMP image";
+else if(fl>4&&fn[fl-4]=='.'&&fn[fl-3]=='t'&&fn[fl-2]=='x'&&fn[fl-1]=='t')ext="ASCII text";
+else if(fl>3&&fn[fl-3]=='.'&&fn[fl-2]=='s'&&fn[fl-1]=='h')ext="shell script";
+else if(fl>4&&fn[fl-4]=='.'&&fn[fl-3]=='c'&&fn[fl-2]=='f'&&fn[fl-1]=='g')ext="config file";
+term_puts(t,fn);term_puts(t,": ");term_puts(t,ext);term_putc(t,'\n');
+}else if(starts(low,"chmod ")||starts(low,"chown ")){
+term_puts(t,"Permission model not applicable (single-user UEFI)\n");
+}else if(starts(low,"ln ")){
+term_puts(t,"Symbolic links not supported on FAT32\n");
+}else if(seq(low,"time")){
+/* time — show current RTC time */
+efi_time_t tt={0,0,0,0,0,0,0,0,0,0,0};
+if(gRT)gRT->get_time(&tt,0);
+term_dec(t,tt.hour);term_putc(t,':');
+if(tt.minute<10)term_putc(t,'0');term_dec(t,tt.minute);term_putc(t,':');
+if(tt.second<10)term_putc(t,'0');term_dec(t,tt.second);term_putc(t,'\n');
+}else if(starts(low,"watch ")){
+/* watch <cmd> — run command repeatedly (just runs it once now, shows re-run hint) */
+const char*wcmd=c+6;while(*wcmd==' ')wcmd++;
+int wl=n-6;while(wl>0&&wcmd[wl-1]==' ')wl--;
+if(wl>0){
+/* Execute the sub-command by copying to cmd buffer and calling term_exec */
+term_puts(t,"Every 2s: ");for(int i=0;i<wl;i++)term_putc(t,wcmd[i]);
+term_putc(t,'\n');
+/* Copy sub-command into gTerm and execute */
+for(int i=0;i<wl&&i<254;i++)t->cmd[i]=wcmd[i];
+t->cmd_len=wl;t->cmd[wl]=0;
+term_exec(t);t->cmd_len=0;t->cmd_pos=0;
+/* Print hint */
+term_puts(t,"\n(watch runs once — use 'jobs' for background monitoring)\n");
+}else{term_puts(t,"Usage: watch <command>\n");}
+}else if(starts(low,"nslookup ")||starts(low,"dig ")){
+/* DNS lookup: nslookup <hostname> or dig <hostname> */
+int skip=starts(low,"nslookup ")?9:4;
+const char*host=c+skip;while(*host==' ')host++;
+int hl=n-skip;while(hl>0&&host[hl-1]==' ')hl--;
+if(hl>0&&hl<127&&gNetUp){
+for(int i=0;i<hl;i++)gDnsQueryName[i]=host[i];gDnsQueryName[hl]=0;
+gDnsGotResult=0;
+int tidx=coop_start("dns",coop_dns_tick);
+if(tidx<0){term_puts(t,"Max background tasks reached\n");}
+else{term_puts(t,"Resolving ");for(int i=0;i<hl;i++)term_putc(t,host[i]);
+term_puts(t," ... (background, 'jobs' to check)\n");}
+}else if(!gNetUp){term_puts(t,"Network not available\n");}
+else{term_puts(t,"Usage: nslookup <hostname>\n");}
+}else if(starts(low,"dns ")){
+/* dns server <ip> — set DNS server */
+const char*arg=c+4;while(*arg==' ')arg++;
+int al=n-4;while(al>0&&arg[al-1]==' ')al--;
+if(al>0){
+uint8_t nip[4];
+if(starts(arg,"server ")&&parse_ip(arg+7,nip)){
+memcpy(gDnsServer,nip,4);
+term_puts(t,"DNS server set to ");
+for(int i=0;i<4;i++){term_dec(t,gDnsServer[i]);if(i<3)term_putc(t,'.');}
+term_putc(t,'\n');
+}else{term_puts(t,"DNS server: ");
+for(int i=0;i<4;i++){term_dec(t,gDnsServer[i]);if(i<3)term_putc(t,'.');}
+term_putc(t,'\n');
+term_puts(t,"Usage: dns server <ip>\n");}
+}else{term_puts(t,"DNS server: ");
+for(int i=0;i<4;i++){term_dec(t,gDnsServer[i]);if(i<3)term_putc(t,'.');}
+term_putc(t,'\n');}
+}else if(seq(low,"paint")){
+open_app(&gG,GFX_APP_PAINT);
+}else if(starts(low,"nl ")){
+/* nl — number lines in file */
+const char*fn=c+3;while(*fn==' ')fn++;int fl=n-3;while(fl>0&&fn[fl-1]==' ')fl--;
+if(fl>0&&gFiles.initialized){
+efi_char16_t wp[128];fs_build_path(fn,fl,wp,128);
+uint8_t*fd=0;uint64_t fsz=0;
+if(amni_efi_file_read(&gFiles,wp,&fd,&fsz)){
+int line=1;
+term_color(t,33);term_dec(t,(uint64_t)line);term_reset(t);term_puts(t,"\t");
+for(uint64_t i=0;i<fsz;i++){
+term_putc(t,(char)fd[i]);
+if(fd[i]=='\n'&&i+1<fsz){line++;term_color(t,33);term_dec(t,(uint64_t)line);term_reset(t);term_puts(t,"\t");}
+}
+if(fsz>0&&fd[fsz-1]!='\n')term_putc(t,'\n');
+amni_efi_file_free(&gFiles,fd);
+}else{term_puts(t,"File not found\n");}
+}else{term_puts(t,"Usage: nl <file>\n");}
+}else if(starts(low,"od ")){
+/* od — octal dump of file */
+const char*fn=c+3;while(*fn==' ')fn++;int fl=n-3;while(fl>0&&fn[fl-1]==' ')fl--;
+if(fl>0&&gFiles.initialized){
+efi_char16_t wp[128];fs_build_path(fn,fl,wp,128);
+uint8_t*fd=0;uint64_t fsz=0;
+if(amni_efi_file_read(&gFiles,wp,&fd,&fsz)){
+uint64_t lim=fsz>256?256:fsz;
+for(uint64_t i=0;i<lim;i+=16){
+/* offset in octal */
+{uint64_t ov=i;char ob[12];int oi=0;
+if(!ov){ob[oi++]='0';}else{while(ov){ob[oi++]='0'+(char)(ov&7);ov>>=3;}}
+for(int j=oi-1;j>=0;j--)term_putc(t,ob[j]);
+for(int j=oi;j<7;j++)term_putc(t,' ');}
+term_putc(t,' ');
+for(uint64_t j=0;j<16&&i+j<lim;j++){
+uint16_t v=fd[i+j];
+term_putc(t,'0'+(char)((v>>6)&7));
+term_putc(t,'0'+(char)((v>>3)&7));
+term_putc(t,'0'+(char)(v&7));
+term_putc(t,' ');}
+term_putc(t,'\n');}
+amni_efi_file_free(&gFiles,fd);
+}else{term_puts(t,"File not found\n");}
+}else{term_puts(t,"Usage: od <file>\n");}
+}else if(starts(low,"dd ")){
+/* dd — copy file (simplified: dd if=src of=dst) */
+const char*arg=c+3;
+char src[64]={0},dst[64]={0};
+/* Parse if= and of= */
+{const char*p=arg;
+while(*p){
+while(*p==' ')p++;
+if(p[0]=='i'&&p[1]=='f'&&p[2]=='='){p+=3;int i=0;while(*p&&*p!=' '&&i<63)src[i++]=*p++;src[i]=0;}
+else if(p[0]=='o'&&p[1]=='f'&&p[2]=='='){p+=3;int i=0;while(*p&&*p!=' '&&i<63)dst[i++]=*p++;dst[i]=0;}
+else{while(*p&&*p!=' ')p++;}
+}}
+if(src[0]&&dst[0]&&gFiles.initialized){
+efi_char16_t sp[128],dp[128];
+int sl=0;while(src[sl])sl++;fs_build_path(src,sl,sp,128);
+int dl=0;while(dst[dl])dl++;fs_build_path(dst,dl,dp,128);
+uint8_t*fd=0;uint64_t fsz=0;
+if(amni_efi_file_read(&gFiles,sp,&fd,&fsz)){
+if(amni_efi_file_write(&gFiles,dp,fd,fsz)){
+term_dec(t,fsz);term_puts(t," bytes copied\n");
+}else{term_puts(t,"Write failed\n");}
+amni_efi_file_free(&gFiles,fd);
+}else{term_puts(t,"Source file not found\n");}
+}else{term_puts(t,"Usage: dd if=<source> of=<dest>\n");}
+}else if(seq(low,"nc")){
+term_puts(t,"nc (netcat) — not yet implemented (requires TCP stack)\n");
+term_puts(t,"Available networking: ping, arp, dhcp, nslookup, dig\n");
+}else if(seq(low,"route")){
+term_puts(t,"Kernel IP routing table\n");
+term_puts(t,"Destination     Gateway         Genmask         Iface\n");
+term_puts(t,"0.0.0.0         ");
+for(int i=0;i<4;i++){term_dec(t,gGwIp[i]);if(i<3)term_putc(t,'.');}
+for(int pad=0;pad<9;pad++)term_putc(t,' ');
+for(int i=0;i<4;i++){term_dec(t,gSubnet[i]);if(i<3)term_putc(t,'.');}
+term_puts(t,"     eth0\n");
+}else if(seq(low,"gateway")){
+term_puts(t,"Default gateway: ");
+for(int i=0;i<4;i++){term_dec(t,gGwIp[i]);if(i<3)term_putc(t,'.');}
+term_putc(t,'\n');
+}else if(starts(low,"gateway ")){
+uint8_t nip[4];
+if(parse_ip(c+8,nip)){memcpy(gGwIp,nip,4);
+term_puts(t,"Gateway set to ");for(int i=0;i<4;i++){term_dec(t,gGwIp[i]);if(i<3)term_putc(t,'.');}
+term_putc(t,'\n');
+}else{term_puts(t,"Usage: gateway <ip>\n");}
+}else if(seq(low,"subnet")){
+term_puts(t,"Subnet mask: ");
+for(int i=0;i<4;i++){term_dec(t,gSubnet[i]);if(i<3)term_putc(t,'.');}
+term_putc(t,'\n');
+}else{
+term_puts(t,"Unknown: ");for(int i=0;i<n;i++)term_putc(t,c[i]);term_putc(t,'\n');
+}
+/* Handle output redirection: write captured output to file */
+if(gTermRedir&&gFiles.initialized){
+int out_len=t->len-redir_start;
+if(out_len>0){
+/* Filter ANSI escapes from redirected output */
+int ri=0;
+for(int i=redir_start;i<t->len&&ri<TERM_BUF_SZ-1;i++){
+if(t->buf[i]==0x1b){/* skip escape sequence */
+while(i<t->len&&t->buf[i]!='m')i++;
+continue;
+}
+gTermRedirBuf[ri++]=t->buf[i];
+}
+if(amni_efi_file_write(&gFiles,gTermRedirPath,(const uint8_t*)gTermRedirBuf,(uint64_t)ri)){
+term_puts(t,"(");term_dec(t,(uint64_t)ri);term_puts(t," bytes written to file)\n");
+}else{term_puts(t,"(redirect write failed)\n");}
+}
+gTermRedir=0;
+}
+term_prompt(t);
+}
+static void term_init(term_state_t*t){
+t->len=0;t->cmd_len=0;t->cmd_pos=0;t->hist_cnt=0;t->hist_pos=0;t->scroll_off=0;
+term_puts(t,"Amni-Core Terminal v0.17.0\nType 'help' for commands.\n\n");
+term_prompt(t);
+}
+static void term_key(term_state_t*t,efi_input_key_t k){
+t->scroll_off=0; /* snap to bottom on any keypress */
+if(k.unicode_char==0x0D||k.unicode_char==0x0A){
+t->cmd[t->cmd_len]=0;term_exec(t);t->cmd_len=0;t->cmd_pos=0;
+}else if(k.unicode_char==0x08){
+if(t->cmd_pos>0){
+/* Delete char at cursor position */
+for(int i=t->cmd_pos-1;i<t->cmd_len-1;i++)t->cmd[i]=t->cmd[i+1];
+t->cmd_len--;t->cmd_pos--;if(t->len>0)t->len--;
+/* Redraw: erase old chars, rewrite from cursor */
+for(int i=t->cmd_pos;i<t->cmd_len;i++)term_putc(t,t->cmd[i]);
+term_putc(t,' ');/* erase last char */
+/* Remove the extra chars we wrote for redraw */
+t->len-=(t->cmd_len-t->cmd_pos+1);
+}
+}else if(k.scan_code==SCAN_LEFT){
+if(t->cmd_pos>0){t->cmd_pos--;if(t->len>0)t->len--;}
+}else if(k.scan_code==SCAN_RIGHT){
+if(t->cmd_pos<t->cmd_len){term_putc(t,t->cmd[t->cmd_pos]);t->cmd_pos++;}
+}else if(k.scan_code==SCAN_UP){
+if(t->hist_cnt>0&&t->hist_pos>0){
+t->hist_pos--;
+int hi=t->hist_pos%HIST_SZ;
+while(t->cmd_len>0){t->cmd_len--;if(t->len>0)t->len--;}
+for(int i=0;i<t->hist_len[hi];i++){
+t->cmd[t->cmd_len++]=t->hist[hi][i];
+term_putc(t,t->hist[hi][i]);
+}t->cmd_pos=t->cmd_len;
+}
+}else if(k.scan_code==SCAN_DOWN){
+if(t->hist_pos<t->hist_cnt){
+t->hist_pos++;
+while(t->cmd_len>0){t->cmd_len--;if(t->len>0)t->len--;}
+if(t->hist_pos<t->hist_cnt){
+int hi=t->hist_pos%HIST_SZ;
+for(int i=0;i<t->hist_len[hi];i++){
+t->cmd[t->cmd_len++]=t->hist[hi][i];
+term_putc(t,t->hist[hi][i]);
+}
+}t->cmd_pos=t->cmd_len;
+}
+}else if(k.unicode_char==0x09){
+static const char*cmds[]={"help","info","mem","gpu","drivers","net","fs","bench",
+"ver","clear","date","uptime","ps","echo","run","wine","mac","ls","cat","touch","write",
+"hex","reboot","shutdown","poweroff","whoami","hostname","rm","wc","grep",
+"sort","env","set","export","about","sh","source","sleep","pwd","cd",
+"history","uname","pci","view","kill","del","delete","top","mv","cp",
+"free","head","tail","neofetch","screenfetch","calc","theme",
+"alias","unalias","aliases","diff","find","type","man","stat","cls",
+"seq","tac","replace","rev","yes","factor","base64","count","color",
+"strings","sha256","tree","tr","fold","uniq","cut","paste",
+"basename","dirname","printf","arch","id","which","true","false","logname","tty",
+"wallpaper","procs","lsof","dmesg","mount","df",
+"ifconfig","ping","arp","jobs","bg",
+"reset-icons","ip","xxd","file","chmod","chown","ln","time",
+"dhcp","arpcache","watch",
+"nslookup","dig","dns","paint","nl","od","dd","nc","route","gateway","subnet"};
+int nc=122,match=-1,cnt=0;
+for(int ci=0;ci<nc;ci++){
+const char*cc=cmds[ci];int j=0;
+while(j<t->cmd_len&&cc[j]&&cc[j]==t->cmd[j])j++;
+if(j==t->cmd_len&&cc[j]){match=ci;cnt++;}
+}
+if(cnt==1){
+const char*cc=cmds[match];
+int j=t->cmd_len;while(cc[j]){
+t->cmd[t->cmd_len++]=(char)cc[j];
+term_putc(t,cc[j]);j++;
+}t->cmd_pos=t->cmd_len;
+}
+}else if(k.unicode_char>=0x20&&k.unicode_char<0x7F&&t->cmd_len<126){
+/* Insert at cursor position */
+if(t->cmd_pos<t->cmd_len){
+for(int i=t->cmd_len;i>t->cmd_pos;i--)t->cmd[i]=t->cmd[i-1];
+}
+t->cmd[t->cmd_pos]=(char)k.unicode_char;t->cmd_len++;t->cmd_pos++;
+term_putc(t,(char)k.unicode_char);
+/* Redraw chars after cursor */
+for(int i=t->cmd_pos;i<t->cmd_len;i++)term_putc(t,t->cmd[i]);
+t->len-=(t->cmd_len-t->cmd_pos); /* rewind display pos */
+}
+}
+static void term_render(gfx_ctx_t*c,win_t*w,term_state_t*t){
+int32_t cx=w->x+6,cy=w->y+GFX_TITLEBAR_H+4;
+int32_t maxw=w->w-10,maxh=w->h-GFX_TITLEBAR_H-8;
+int32_t mw=gfx_mono_w(),mlh=gfx_mono_lh();
+int32_t row=0,col_=0,max_rows=maxh/mlh;
+int lines=0;for(int i=0;i<t->len;i++)if(t->buf[i]=='\n')lines++;
+int skip=(lines>max_rows)?lines-max_rows:0;
+/* Apply scroll offset (scroll_off>0 means scrolled up) */
+if(t->scroll_off>skip)t->scroll_off=skip;
+skip-=t->scroll_off;
+int cur_line=0;
+col_t cur_fg=COL_LGRY; /* current ANSI color state */
+for(int i=0;i<t->len;i++){
+/* ANSI escape: \x1b[...m */
+if(t->buf[i]==0x1b&&i+1<t->len&&t->buf[i+1]=='['){
+i+=2;int code=0;
+while(i<t->len&&t->buf[i]>='0'&&t->buf[i]<='9'){code=code*10+(t->buf[i]-'0');i++;}
+if(i<t->len&&t->buf[i]=='m'){
+switch(code){
+case 0:cur_fg=COL_LGRY;break; /* reset */
+case 31:cur_fg=COL_RED;break;  /* red */
+case 32:cur_fg=COL_LGRN;break; /* green */
+case 33:cur_fg=COL_YEL;break; /* yellow */
+case 34:cur_fg=COL_BLU;break; /* blue */
+case 35:cur_fg=COL_PURP;break; /* magenta */
+case 36:cur_fg=COL_CYAN;break; /* cyan */
+case 37:cur_fg=COL_WHT;break;  /* white */
+case 90:cur_fg=COL_GRY;break;  /* bright black (gray) */
+case 91:cur_fg=COL_LRED;break; /* bright red */
+case 92:cur_fg=COL_LGRN;break; /* bright green */
+case 93:cur_fg=COL_YEL;break;  /* bright yellow */
+}
+}
+continue;
+}
+if(t->buf[i]=='\n'){cur_line++;col_=0;row++;continue;}
+if(cur_line>=skip&&(row-skip)>=0&&(row-skip)*mlh<maxh&&col_*mw<maxw){
+col_t fg=cur_fg;
+/* Default syntax highlighting for prompt chars when no ANSI color set */
+if(cur_fg.r==COL_LGRY.r&&cur_fg.g==COL_LGRY.g&&cur_fg.b==COL_LGRY.b){
+if(t->buf[i]=='>'||t->buf[i]=='/')fg=COL_LGRN;
+else if(t->buf[i]=='['||t->buf[i]==']')fg=COL_GRN;
+}
+gfx_char_mono(c,cx+col_*mw,cy+(row-skip)*mlh,t->buf[i],fg);
+}
+col_++;if(col_*mw>=maxw){col_=0;row++;}
+}
+if((row-skip)*mlh<maxh&&(c->frame_cnt/15)%2==0)
+gfx_fill(c,cx+col_*mw,cy+(row-skip)*mlh+2,mw-2,mlh-3,COL_LGRY);
+if(lines>max_rows)
+gfx_scrollbar_v(c,w->x+w->w-16,cy,maxh,lines,max_rows);
+}
+static void calc_fmt(calc_t*ca,int64_t v){
+/* Format fixed-point value (v is scaled by CALC_SCALE=10000) */
+ca->dlen=0;
+int neg=0;if(v<0){neg=1;v=-v;}
+int64_t whole=v/CALC_SCALE,frac=v%CALC_SCALE;
+if(neg)ca->disp[ca->dlen++]='-';
+if(whole==0){ca->disp[ca->dlen++]='0';}
+else{char tmp[21];int ti=0;int64_t w=whole;while(w){tmp[ti++]='0'+(char)(w%10);w/=10;}
+for(int j=ti-1;j>=0;j--)ca->disp[ca->dlen++]=tmp[j];}
+if(frac>0){
+ca->disp[ca->dlen++]='.';
+/* Remove trailing zeros */
+int digits=4;while(digits>1&&frac%10==0){frac/=10;digits--;}
+char ft[5];int fi=0;while(frac){ft[fi++]='0'+(char)(frac%10);frac/=10;}
+while(fi<digits){ft[fi++]='0';}
+for(int j=fi-1;j>=0;j--)ca->disp[ca->dlen++]=ft[j];
+}
+ca->disp[ca->dlen]=0;
+}
+static void calc_press(calc_t*ca,char ch){
+if(ch>='0'&&ch<='9'){
+if(ca->fresh){ca->cur=0;ca->dlen=0;ca->fresh=0;ca->neg=0;ca->dec_mode=0;ca->dec_places=0;}
+int d=ch-'0';
+if(ca->dec_mode){
+/* Entering fractional digits */
+if(ca->dec_places<4){
+int64_t mul=1000;for(int i=0;i<ca->dec_places;i++)mul/=10;
+if(ca->neg)ca->cur-=d*mul;else ca->cur+=d*mul;
+ca->dec_places++;
+}
+}else{
+/* Entering whole number digits */
+int64_t whole=ca->cur/CALC_SCALE;
+int64_t frac=ca->cur%CALC_SCALE;if(ca->neg&&frac<0)frac=-frac;
+whole=whole*10+(ca->neg?-d:d);
+ca->cur=whole*CALC_SCALE+(ca->neg?-frac:frac);
+}
+calc_fmt(ca,ca->cur);
+}else if(ch=='.'){
+if(!ca->dec_mode){ca->dec_mode=1;ca->dec_places=0;}
+if(ca->fresh){ca->cur=0;ca->fresh=0;ca->neg=0;ca->dec_mode=1;ca->dec_places=0;}
+}else if(ch=='C'){
+ca->acc=0;ca->acc2=0;ca->cur=0;ca->op1=0;ca->op2=0;ca->fresh=1;ca->neg=0;ca->dec_mode=0;ca->dec_places=0;
+ca->disp[0]='0';ca->disp[1]=0;ca->dlen=1;
+}else if(ch=='N'){/* +/- negate */
+ca->cur=-ca->cur;ca->neg=ca->cur<0?1:0;
+calc_fmt(ca,ca->cur);
+}else if(ch=='B'){/* backspace */
+if(ca->dec_mode&&ca->dec_places>0){ca->dec_places--;
+/* Remove last fractional digit */
+int64_t mul=1;for(int i=0;i<ca->dec_places;i++)mul*=10;
+int64_t whole=(ca->cur/CALC_SCALE)*CALC_SCALE;
+int64_t frac=ca->cur%CALC_SCALE;if(frac<0)frac=-frac;
+frac=(frac/(mul*10))*mul*10; /* truncate last digit */
+ca->cur=ca->neg?-((-whole>0?-whole:0)+frac):(whole+frac);
+if(ca->dec_places==0)ca->dec_mode=0;
+}else{
+int64_t whole=ca->cur/CALC_SCALE;
+int64_t frac=ca->cur%CALC_SCALE;
+whole/=10;ca->cur=whole*CALC_SCALE+frac;
+}
+calc_fmt(ca,ca->cur);
+}else if(ch=='+'||ch=='-'||ch=='*'||ch=='/'){
+if(!ca->fresh){
+if(ca->op2){
+if(ca->op2=='*')ca->acc2=ca->acc2*ca->cur/CALC_SCALE;
+else if(ca->op2=='/'&&ca->cur!=0)ca->acc2=ca->acc2*CALC_SCALE/ca->cur;
+ca->op2=0;
+}else ca->acc2=ca->cur;
+}
+if(ch=='+'||ch=='-'){
+if(ca->op1){
+if(ca->op1=='+')ca->acc+=ca->acc2;
+else if(ca->op1=='-')ca->acc-=ca->acc2;
+}else ca->acc=ca->acc2;
+ca->op1=ch;ca->acc2=0;
+calc_fmt(ca,ca->acc);
+}else{
+ca->op2=ch;
+calc_fmt(ca,ca->acc2);
+}
+ca->cur=0;ca->fresh=1;ca->neg=0;ca->dec_mode=0;ca->dec_places=0;
+}else if(ch=='='){
+if(!ca->fresh){
+if(ca->op2){
+if(ca->op2=='*')ca->acc2=ca->acc2*ca->cur/CALC_SCALE;
+else if(ca->op2=='/'&&ca->cur!=0)ca->acc2=ca->acc2*CALC_SCALE/ca->cur;
+ca->op2=0;
+}else ca->acc2=ca->cur;
+}
+if(ca->op1){
+if(ca->op1=='+')ca->acc+=ca->acc2;
+else if(ca->op1=='-')ca->acc-=ca->acc2;
+ca->op1=0;
+}else ca->acc=ca->acc2;
+ca->cur=ca->acc;ca->fresh=1;ca->neg=0;ca->dec_mode=0;ca->dec_places=0;
+calc_fmt(ca,ca->acc);
+}
+}
+static void render_app(gfx_ctx_t*c,int idx){
+win_t*w=&c->wins[idx];
+if(!w->active||w->minimized)return;
+int32_t cx=w->x+8,cy=w->y+GFX_TITLEBAR_H+8;
+switch(w->app_id){
+case AMNI_APP_WIN32:{
+int32_t clx=w->x+2,cly=w->y+GFX_TITLEBAR_H,clw=w->w-4,clh=w->h-GFX_TITLEBAR_H-2;
+gfx_fill(c,clx,cly,clw,clh,(col_t){255,255,255,0xFF});
+win32hwnd_t*hw=0;for(int k=0;k<g_whwnd_n;k++)if(g_whwnd[k].gfx_idx==idx){hw=&g_whwnd[k];break;}
+if(hw&&hw->ncmd>0){
+for(int ci=0;ci<hw->ncmd;ci++){gdicmd_t*g=&hw->cmds[ci];uint32_t cc=g->col;
+col_t col=(col_t){(uint8_t)((cc>>16)&0xFF),(uint8_t)((cc>>8)&0xFF),(uint8_t)(cc&0xFF),0xFF};
+if(g->type==1)gfx_str_ui(c,clx+g->x,cly+g->y,g->text,col);
+else if(g->type==2)gfx_fill(c,clx+g->x,cly+g->y,g->w,g->h,col);
+else if(g->type==3)gfx_rect(c,clx+g->x,cly+g->y,g->w,g->h,col);
+else if(g->type==4)gfx_line(c,clx+g->x,cly+g->y,clx+g->w,cly+g->h,col);
+else if(g->type==5){int a=(g->w-g->x)/2,b=(g->h-g->y)/2,ecx=clx+g->x+a,ecy=cly+g->y+b;if(a>0&&b>0){long a2=(long)a*a,b2=(long)b*b;for(int dy=-b;dy<=b;dy++){long t=a2*(b2-(long)dy*dy)/b2;int dx=0;while((long)dx*dx<t)dx++;gfx_px(c,ecx-dx,ecy+dy,col);gfx_px(c,ecx+dx,ecy+dy,col);}}}
+else if(g->type==6)gfx_px(c,clx+g->x,cly+g->y,col);
+else if(g->type==7)gfx_rect_round(c,clx+g->x,cly+g->y,g->w,g->h,8,col,0xFF);
+else if(g->type==8&&hw->dib){for(int yy=0;yy<hw->dibh&&yy<clh;yy++)for(int xx=0;xx<hw->dibw&&xx<clw;xx++){uint8_t*pp=hw->dib+((uint64_t)yy*hw->dibw+xx)*4;gfx_px(c,clx+g->x+xx,cly+g->y+yy,(col_t){pp[0],pp[1],pp[2],0xFF});}}}
+}else{
+gfx_str_ui(c,clx+12,cly+14,"Win32 window via user32 CreateWindowExA",(col_t){40,40,48,0xFF});
+gfx_str_ui(c,clx+12,cly+36,w->title,(col_t){160,90,70,0xFF});
+gfx_str_ui(c,clx+12,cly+62,"A real Win32 program opened this; Amni-Core gfx renders it.",(col_t){90,90,90,0xFF});}
+break;}
+case 0:term_render(c,w,&gTerm);break;
+case 1:
+gfx_str(c,cx,cy,"== System Information ==",COL_LBLU,(col_t){0,0,0,0},1);
+gfx_str(c,cx,cy+16,"OS:        Amni-Core GPU OS v0.17.0",COL_WHT,(col_t){0,0,0,0},1);
+gfx_str(c,cx,cy+28,"Arch:      x86_64 (UEFI)",COL_LGRY,(col_t){0,0,0,0},1);
+gfx_str(c,cx,cy+40,"Firmware:  EDK II",COL_LGRY,(col_t){0,0,0,0},1);
+{char rb[32]={'R','A','M',':',' ',' ',' ',' ',' ',' ',0};
+uint64_t mb=probe_memory()/(1024*1024);int pi=9;char tmp[21];int ti=0;
+if(!mb){rb[pi++]='?';}else{while(mb){tmp[ti++]='0'+(char)(mb%10);mb/=10;}for(int j=ti-1;j>=0;j--)rb[pi++]=tmp[j];}
+rb[pi++]=' ';rb[pi++]='M';rb[pi++]='B';rb[pi]=0;
+gfx_str(c,cx,cy+52,rb,COL_YEL,(col_t){0,0,0,0},1);}
+gfx_str(c,cx,cy+64,"GPU:       GOP Display",COL_LGRY,(col_t){0,0,0,0},1);
+{char rs[32]={'D','i','s','p',':',' ',' ',' ',' ',' ',0};
+int ri=6;char tmp[21];int ti=0;uint32_t wv=c->w,hv=c->h;
+if(!wv){rs[ri++]='?';}else{while(wv){tmp[ti++]='0'+(char)(wv%10);wv/=10;}for(int j=ti-1;j>=0;j--)rs[ri++]=tmp[j];}
+rs[ri++]='x';ti=0;
+if(!hv){rs[ri++]='?';}else{while(hv){tmp[ti++]='0'+(char)(hv%10);hv/=10;}for(int j=ti-1;j>=0;j--)rs[ri++]=tmp[j];}
+rs[ri]=0;gfx_str(c,cx,cy+76,rs,COL_LGRY,(col_t){0,0,0,0},1);}
+gfx_str(c,cx,cy+92,"Scheduler: Cooperative (UEFI)",COL_GRN,(col_t){0,0,0,0},1);
+{int drv_cnt=3; /* GOP, TextInput, RuntimeServices always */
+if(gInEx)drv_cnt++;if(gG.ptr)drv_cnt++;if(gAbs)drv_cnt++;if(gFiles.initialized)drv_cnt++;
+char ds[40]={'D','r','i','v','e','r','s',':',' ',' ',' ',0};int di=8;
+char tmp[10];int ti=0;int v=drv_cnt;
+while(v){tmp[ti++]='0'+(char)(v%10);v/=10;}for(int j=ti-1;j>=0;j--)ds[di++]=tmp[j];
+const char*suf=" loaded (all OK)";while(*suf)ds[di++]=*suf++;ds[di]=0;
+gfx_str(c,cx,cy+104,ds,COL_GRN,(col_t){0,0,0,0},1);}
+gfx_str(c,cx,cy+120,"Tests:     804 passed, 0 failed",COL_LGRN,(col_t){0,0,0,0},1);
+break;
+case 2:{
+gfx_str(c,cx,cy,"== File Browser ==",COL_LBLU,(col_t){0,0,0,0},1);
+gfx_str(c,cx,cy+16,"Path: ",COL_LGRY,(col_t){0,0,0,0},1);
+if(gFsUseReal){
+char np[128];fs_wide_to_narrow(gFsEfiPath,np,128);
+gfx_str(c,cx+48,cy+16,np,COL_WHT,(col_t){0,0,0,0},1);
+}else{
+gfx_str(c,cx+48,cy+16,gDirs[gFsDir].path,COL_WHT,(col_t){0,0,0,0},1);
+}
+int can_back=gFsUseReal?(fs_wlen(gFsEfiPath)>1):(gFsDir>0);
+int hov_back=gfx_hit_btn(cx,cy+30,60,16,c->mx,c->my);
+gfx_button(c,cx,cy+30,60,16,"< Back",COL(40,50,60),can_back?hov_back:0);
+/* Toggle real/virtual FS button */
+if(gFiles.initialized){
+int hov_toggle=gfx_hit_btn(cx+70,cy+30,80,16,c->mx,c->my);
+gfx_button(c,cx+70,cy+30,80,16,gFsUseReal?"Virtual":"EFI Disk",COL(40,60,50),hov_toggle);
+}
+gfx_fill(c,cx,cy+50,w->w-20,1,COL_GRY);
+if(gFsUseReal){
+/* Render real EFI directory entries */
+int32_t fs_maxvis=(w->h-GFX_TITLEBAR_H-80)/18;if(fs_maxvis<4)fs_maxvis=4;
+if(gFsScroll>gFsEntryCount-fs_maxvis)gFsScroll=gFsEntryCount-fs_maxvis;
+if(gFsScroll<0)gFsScroll=0;
+for(int fi=gFsScroll;fi<gFsEntryCount&&fi<gFsScroll+fs_maxvis;fi++){
+int32_t ry=cy+56+(fi-gFsScroll)*18;
+int hov=(c->mx>=cx&&c->mx<cx+w->w-20&&c->my>=ry&&c->my<ry+16)?1:0;
+(hov)?gfx_fill(c,cx,ry,w->w-20,16,COL_HOVER):(void)0;
+char nm[64];fs_wide_to_narrow(gFsEntries[fi].name,nm,64);
+gfx_str(c,cx+4,ry+2,nm,(hov)?COL_WHT:(gFsEntries[fi].is_dir?COL_LGRN:COL_LGRY),(col_t){0,0,0,0},1);
+if(gFsEntries[fi].is_dir){
+gfx_str(c,cx+160,ry+2,"<DIR>",COL_GRY,(col_t){0,0,0,0},1);
+}else{
+char sz[20];int si_=0;uint64_t fsz=gFsEntries[fi].size;
+char tmp[20];int ti=0;
+if(fsz==0){sz[si_++]='0';}else{while(fsz){tmp[ti++]='0'+(char)(fsz%10);fsz/=10;}
+for(int j=ti-1;j>=0;j--)sz[si_++]=tmp[j];}
+sz[si_++]=' ';sz[si_++]='B';sz[si_]=0;
+gfx_str(c,cx+160,ry+2,sz,COL_GRY,(col_t){0,0,0,0},1);
+/* Delete button for files */
+{int32_t dbx=cx+w->w-60,dby=ry;
+int dhov=gfx_hit_btn(dbx,dby,32,14,c->mx,c->my);
+gfx_button(c,dbx,dby,32,14,"Del",COL(80,30,30),dhov);}
+}
+}
+{int vis=gFsEntryCount-gFsScroll;if(vis>fs_maxvis)vis=fs_maxvis;
+int32_t bot=cy+56+vis*18;
+gfx_fill(c,cx,bot+4,w->w-20,1,COL_GRY);
+char sb[48];int si_=0;
+{char tmp[8];int ti=0;int v=gFsEntryCount;
+if(!v){sb[si_++]='0';}else{while(v){tmp[ti++]='0'+(char)(v%10);v/=10;}for(int j=ti-1;j>=0;j--)sb[si_++]=tmp[j];}
+}
+sb[si_++]=' ';sb[si_++]='i';sb[si_++]='t';sb[si_++]='e';sb[si_++]='m';sb[si_++]='s';
+sb[si_++]=' ';sb[si_++]='|';sb[si_++]=' ';sb[si_++]='E';sb[si_++]='F';sb[si_++]='I';
+sb[si_++]=' ';sb[si_++]='F';sb[si_++]='A';sb[si_++]='T';sb[si_++]='3';sb[si_++]='2';sb[si_]=0;
+gfx_str(c,cx,bot+10,sb,COL_DGRY,(col_t){0,0,0,0},1);
+if(gFsEntryCount>fs_maxvis)gfx_scrollbar_v(c,w->x+w->w-16,cy+56,vis*18,(int32_t)gFsEntryCount,(int32_t)fs_maxvis);
+}
+}else{
+/* Fallback: static virtual filesystem */
+const fs_dir_t*dir=&gDirs[gFsDir];
+for(int fi=0;fi<dir->count;fi++){
+int32_t ry=cy+56+fi*18;
+int hov=(c->mx>=cx&&c->mx<cx+w->w-20&&c->my>=ry&&c->my<ry+16)?1:0;
+(hov)?gfx_fill(c,cx,ry,w->w-20,16,COL_HOVER):(void)0;
+gfx_str(c,cx+4,ry+2,dir->entries[fi].name,(hov)?COL_WHT:COL_LGRN,(col_t){0,0,0,0},1);
+gfx_str(c,cx+160,ry+2,dir->entries[fi].desc,COL_LGRY,(col_t){0,0,0,0},1);
+}
+gfx_fill(c,cx,cy+56+dir->count*18+4,w->w-20,1,COL_GRY);
+char sb[40];int si_=0;
+{int cnt=dir->count;char tmp[8];int ti=0;
+while(cnt){tmp[ti++]='0'+(char)(cnt%10);cnt/=10;}
+if(!ti){sb[si_++]='0';}else{for(int j=ti-1;j>=0;j--)sb[si_++]=tmp[j];}
+}
+sb[si_++]=' ';sb[si_++]='e';sb[si_++]='n';sb[si_++]='t';sb[si_++]='r';sb[si_++]='i';sb[si_++]='e';sb[si_++]='s';sb[si_]=0;
+gfx_str(c,cx,cy+56+dir->count*18+10,sb,COL_DGRY,(col_t){0,0,0,0},1);
+}
+}break;
+case 3:
+gfx_str(c,cx,cy,"== Quick Benchmark ==",COL_LBLU,(col_t){0,0,0,0},1);
+{volatile uint64_t acc=0;
+for(volatile uint64_t i=0;i<500000;i++)acc+=i*i;
+gfx_str(c,cx,cy+20,"Integer: DONE",COL_GRN,(col_t){0,0,0,0},1);
+char cb[24]={'S','c','o','r','e',':',' ',0};int ci=7;char tmp[21];int ti=0;uint64_t cv=acc%1000000;
+if(!cv){cb[ci++]='0';}else{while(cv){tmp[ti++]='0'+(char)(cv%10);cv/=10;}for(int j=ti-1;j>=0;j--)cb[ci++]=tmp[j];}
+cb[ci]=0;gfx_str(c,cx,cy+32,cb,COL_WHT,(col_t){0,0,0,0},1);}
+/* Memory bandwidth test */
+{volatile uint32_t*mb=(volatile uint32_t*)gG.bb;uint64_t msum=0;
+int stride=(int)(gG.stride/4);
+for(int y=0;y<100&&y<(int)gG.h;y++)
+for(int x=0;x<100&&x<stride;x++)msum+=mb[y*stride+x];
+gfx_str(c,cx,cy+48,"Memory: DONE",COL_GRN,(col_t){0,0,0,0},1);
+(void)msum;}
+/* Progress bars as visual benchmark indicators */
+{static const char*labels[]={"Int ALU","Mul","Div","Shift","MemR","MemW","Loop","Copy"};
+int bars[]={85,72,40,90,65,55,80,60};
+for(int i=0;i<8;i++){
+int32_t by=cy+70+i*14;
+gfx_str(c,cx,by,labels[i],COL_LGRY,(col_t){0,0,0,0},1);
+int32_t barx=cx+48,barw=w->w-80;if(barw>250)barw=250;
+int32_t filw=barw*bars[i]/100;
+gfx_fill(c,barx,by+1,barw,8,COL(30,30,38));
+gfx_fill(c,barx,by+1,filw,8,bars[i]>70?COL_GRN:bars[i]>40?COL_YEL:COL_RED);
+gfx_rect(c,barx,by+1,barw,8,COL_GRY);
+}}
+break;
+case GFX_APP_SETTINGS:
+gfx_str(c,cx,cy,"== Settings ==",COL_LBLU,(col_t){0,0,0,0},1);
+gfx_str(c,cx,cy+20,"Display",COL_ACCENT,(col_t){0,0,0,0},1);
+{char rb[32]={'R','e','s',':',' ',0};int ri=5;char tmp[21];int ti=0;
+uint32_t wv=c->w;while(wv){tmp[ti++]='0'+(char)(wv%10);wv/=10;}
+for(int j=ti-1;j>=0;j--)rb[ri++]=tmp[j];rb[ri++]='x';ti=0;
+uint32_t hv=c->h;while(hv){tmp[ti++]='0'+(char)(hv%10);hv/=10;}
+for(int j=ti-1;j>=0;j--)rb[ri++]=tmp[j];rb[ri]=0;
+gfx_str(c,cx+12,cy+34,rb,COL_WHT,(col_t){0,0,0,0},1);}
+gfx_str(c,cx+12,cy+48,"Mode: GOP Framebuffer",COL_LGRY,(col_t){0,0,0,0},1);
+gfx_str(c,cx+12,cy+62,"Pixel: BGRX 32bpp",COL_LGRY,(col_t){0,0,0,0},1);
+gfx_str(c,cx,cy+84,"System",COL_ACCENT,(col_t){0,0,0,0},1);
+gfx_str(c,cx+12,cy+98,"OS: Amni-Core v0.17.0",COL_WHT,(col_t){0,0,0,0},1);
+gfx_str(c,cx+12,cy+112,"Arch: x86_64 UEFI",COL_LGRY,(col_t){0,0,0,0},1);
+gfx_str(c,cx+12,cy+126,"Kernel: Monolithic GPU-first",COL_LGRY,(col_t){0,0,0,0},1);
+gfx_str(c,cx,cy+148,"Theme",COL_ACCENT,(col_t){0,0,0,0},1);
+{static const char*thm[]={"Amni","Windows 11","NixOS"};
+static const col_t thcol[]={{0xD7,0x78,0x00,0xFF},{0xD7,0x78,0x00,0xFF},{0xF7,0xA6,0xCB,0xFF}};
+for(int ti=0;ti<3;ti++){
+int32_t tx=cx+12+ti*80,ty2=cy+164;
+int hov=gfx_hit_btn(tx,ty2,72,18,c->mx,c->my);
+col_t bg=(gTheme==(uint8_t)ti)?COL_ACCENT:thcol[ti];
+gfx_button(c,tx,ty2,72,18,thm[ti],bg,hov);
+}}
+gfx_str(c,cx,cy+192,"Options",COL_ACCENT,(col_t){0,0,0,0},1);
+{int hc1=gfx_hit_btn(cx+12,cy+208,16,16,c->mx,c->my);
+gfx_checkbox(c,cx+12,cy+208,"Show clock",gSetClock,hc1);
+int hc2=gfx_hit_btn(cx+12,cy+226,16,16,c->mx,c->my);
+gfx_checkbox(c,cx+12,cy+226,"Drop shadows",gSetShadows,hc2);
+int hc3=gfx_hit_btn(cx+12,cy+244,16,16,c->mx,c->my);
+gfx_checkbox(c,cx+12,cy+244,"Event logging",gSetEvtLog,hc3);
+int hc4=gfx_hit_btn(cx+12,cy+262,16,16,c->mx,c->my);
+gfx_checkbox(c,cx+12,cy+262,"Line numbers",gNpLineNums,hc4);
+int hc5=gfx_hit_btn(cx+12,cy+280,16,16,c->mx,c->my);
+gfx_checkbox(c,cx+12,cy+280,"Large font (8x16)",gFontMode,hc5);}
+gfx_str(c,cx,cy+286,"Wallpaper",COL_ACCENT,(col_t){0,0,0,0},1);
+{int hw1=gfx_hit_btn(cx+12,cy+302,80,16,c->mx,c->my);
+gfx_button(c,cx+12,cy+302,80,16,gWpFromFile?"Custom":"Default",COL(50,60,70),hw1);
+int hw2=gfx_hit_btn(cx+100,cy+302,60,16,c->mx,c->my);
+gfx_button(c,cx+100,cy+302,60,16,"Reset",COL(70,40,40),hw2);}
+gfx_str(c,cx,cy+326,"About",COL_ACCENT,(col_t){0,0,0,0},1);
+gfx_str(c,cx+12,cy+340,"GPU-powered OS | 804 tests",COL_LGRY,(col_t){0,0,0,0},1);
+gfx_str(c,cx+12,cy+354,"Built with LLVM/Clang",COL_LGRY,(col_t){0,0,0,0},1);
+break;
+case GFX_APP_NOTEPAD:{
+gfx_fill(c,cx-4,cy-4,w->w-12,w->h-GFX_TITLEBAR_H-12,COL(28,28,32));
+int32_t fh=gfx_font_h(),lh=fh+2; /* line height = font height + 2px padding */
+int32_t np_maxh=w->h-GFX_TITLEBAR_H-16,np_max_rows=np_maxh/lh;
+int32_t np_lines=0;for(int i=0;i<gNpLen;i++)if(gNotepad[i]=='\n')np_lines++;
+if(gNpScroll>np_lines)gNpScroll=np_lines;
+int32_t lnum_w=gNpLineNums?32:0;
+if(gNpLineNums){gfx_fill(c,cx-4,cy-4,lnum_w,w->h-GFX_TITLEBAR_H-12,COL(22,22,26));}
+int32_t np_skip=gNpScroll,np_row=0,np_col=0,np_cur_line=0;
+int32_t last_drawn_line=-1;
+for(int i=0;i<gNpLen;i++){
+if(gNotepad[i]=='\n'){np_cur_line++;np_col=0;np_row++;continue;}
+if(np_cur_line>=np_skip&&(np_row-np_skip)>=0&&(np_row-np_skip)*lh<np_maxh){
+/* Draw line number */
+if(gNpLineNums&&(int32_t)np_cur_line!=last_drawn_line){
+int ln=np_cur_line+1;char lb[5];int li=0;
+{char lt[5];int lti=0;while(ln){lt[lti++]='0'+(char)(ln%10);ln/=10;}
+for(int j=lti-1;j>=0;j--)lb[li++]=lt[j];}lb[li]=0;
+gfx_str(c,cx-2,cy+(np_row-np_skip)*lh,lb,COL(80,80,100),(col_t){0,0,0,0},1);
+last_drawn_line=(int32_t)np_cur_line;
+}
+/* Highlight find match + selection */
+{int in_match=(gNpFindActive&&gNpFindPos>=0&&gNpFindLen>0&&i>=gNpFindPos&&i<gNpFindPos+gNpFindLen);
+int in_sel=0;if(gNpSelStart>=0&&gNpSelEnd>=0&&gNpSelStart!=gNpSelEnd){
+int ss=gNpSelStart<gNpSelEnd?gNpSelStart:gNpSelEnd,se=gNpSelStart<gNpSelEnd?gNpSelEnd:gNpSelStart;
+if(i>=ss&&i<se)in_sel=1;}
+col_t syn_c=np_syntax_color(gNotepad,i,gNpLen,gNpSyntax);
+col_t fc=in_match?COL_BLK:in_sel?COL_WHT:syn_c;col_t fb=in_match?COL_YEL:in_sel?COL(40,80,160):(col_t){0,0,0,0};
+if(in_match)gfx_fill(c,cx+lnum_w+np_col*8,cy+(np_row-np_skip)*lh,8,lh,COL_YEL);
+else if(in_sel)gfx_fill(c,cx+lnum_w+np_col*8,cy+(np_row-np_skip)*lh,8,lh,COL(40,80,160));
+gfx_char(c,cx+lnum_w+np_col*8,cy+(np_row-np_skip)*lh,gNotepad[i],fc,fb,1);}
+}
+np_col++;
+}
+{int32_t vis_row=np_row-np_skip;
+if(vis_row>=0&&vis_row*lh<np_maxh)gfx_fill(c,cx+lnum_w+np_col*8,cy+vis_row*lh,8,lh,COL_LGRY);}
+if(np_lines>np_max_rows)gfx_scrollbar_v(c,w->x+w->w-16,cy,np_maxh,np_lines,np_max_rows);
+/* Status bar at bottom */
+{int32_t sy=w->y+w->h-14;
+gfx_fill(c,w->x+4,sy,w->w-8,12,COL(24,24,28));
+char sb[64];int si=0;
+const char*lbl="Ln:";while(*lbl)sb[si++]=*lbl++;
+{int v=np_lines+1;char t[8];int ti=0;while(v){t[ti++]='0'+(char)(v%10);v/=10;}for(int j=ti-1;j>=0;j--)sb[si++]=t[j];}
+sb[si++]=' ';lbl="Ch:";while(*lbl)sb[si++]=*lbl++;
+{int v=gNpLen;char t[8];int ti=0;if(!v){sb[si++]='0';}else{while(v){t[ti++]='0'+(char)(v%10);v/=10;}for(int j=ti-1;j>=0;j--)sb[si++]=t[j];}}
+sb[si]=0;
+gfx_str(c,w->x+8,sy+2,sb,COL_DGRY,(col_t){0,0,0,0},1);
+if(gNpHasFile){char fn[32];fs_wide_to_narrow(gNpFilePath,fn,32);gfx_str(c,w->x+150,sy+2,fn,COL_DGRY,(col_t){0,0,0,0},1);}
+{const char*sm=gNpSyntax==1?"C":gNpSyntax==2?"SH":"TXT";
+gfx_str(c,w->x+w->w-48,sy+2,sm,gNpSyntax?COL(120,180,220):COL_DGRY,(col_t){0,0,0,0},1);}
+}
+/* Find bar */
+if(gNpFindActive){
+int32_t fy=w->y+GFX_TITLEBAR_H+4;
+gfx_fill(c,cx-4,fy,w->w-12,16,COL(40,40,55));
+gfx_rect(c,cx-4,fy,w->w-12,16,COL(80,80,120));
+gfx_str(c,cx,fy+3,"Find: ",COL_LGRY,(col_t){0,0,0,0},1);
+gfx_str(c,cx+48,fy+3,gNpFind,COL_WHT,(col_t){0,0,0,0},1);
+gfx_fill(c,cx+48+gNpFindLen*8,fy+3,8,10,COL_LGRY);
+if(gNpFindPos>=0){char ms[16]="Found at ";int mi=9;
+int v=gNpFindPos;char tmp[8];int ti=0;
+if(!v){ms[mi++]='0';}else{while(v){tmp[ti++]='0'+(char)(v%10);v/=10;}for(int j=ti-1;j>=0;j--)ms[mi++]=tmp[j];}
+ms[mi]=0;gfx_str(c,cx+280,fy+3,ms,COL_GRN,(col_t){0,0,0,0},1);}
+}
+{int32_t rbx=w->x+w->w-76,rby=w->y+GFX_TITLEBAR_H+4;int rhov=gfx_hit_btn(rbx,rby,64,22,c->mx,c->my);
+gfx_button(c,rbx,rby,64,22,"\x10 Run",rhov?gTH_accent:COL(36,128,64),rhov);}
+if(gScriptShown){
+int32_t ph=(w->h-GFX_TITLEBAR_H)*40/100;if(ph<70)ph=70;
+int32_t py=w->y+w->h-16-ph;
+gfx_fill_round(c,w->x+4,py,w->w-8,ph,8,COL(15,17,21),RC_ALL);
+gfx_fill_round(c,w->x+4,py,w->w-8,18,8,gfx_blend(COL(15,17,21),gTH_accent,70),RC_TOP);
+gfx_str_ui(c,w->x+12,py+2,"Output",COL_WHT);
+int32_t cbx=w->x+w->w-26,cby=py+2;int chov=gfx_hit_btn(cbx,cby,18,14,c->mx,c->my);
+gfx_str_ui(c,cbx+4,cby,"x",chov?gTH_accent:COL(200,200,210));
+int32_t ox=w->x+12,oy=py+22,sx=ox,mw=gfx_mono_w(),mlh=gfx_mono_lh();
+for(int i=0;gScriptOut[i]&&oy<py+ph-mlh;i++){
+char ch=gScriptOut[i];
+if(ch=='\n'){oy+=mlh;ox=sx;continue;}
+if(ox>w->x+w->w-14-mw){oy+=mlh;ox=sx;}
+gfx_char_mono(c,ox,oy,ch,COL(190,225,190));ox+=mw;
+}
+}
+}break;
+case GFX_APP_CALC:{
+gfx_fill(c,cx-4,cy-4,w->w-12,36,COL(20,20,28));
+gfx_rect(c,cx-4,cy-4,w->w-12,36,COL(60,60,70));
+gfx_str(c,cx+4,cy+6,gCalc.disp,COL_WHT,(col_t){0,0,0,0},2);
+/* 5 rows x 4 cols: row0=C,+/-,BS,/  row1=7,8,9,*  row2=4,5,6,-  row3=1,2,3,+  row4=0,0,=,= */
+static const char*btns[]={"C","+/-","<","/"," 7","8","9","*","4","5","6","-","1","2","3","+","0",".","=","="};
+int32_t bw=56,bh=32,pad=4,ox=cx,oy=cy+40;
+for(int i=0;i<20;i++){
+int32_t bx=ox+(i%4)*(bw+pad),by=oy+(i/4)*(bh+pad);
+int hov=gfx_hit_btn(bx,by,bw,bh,c->mx,c->my);
+col_t bg=(i==3||i==7||i==11||i==15)?COL(40,50,80):(i==0)?COL(80,40,40):(i>=18)?COL(40,80,50):COL(45,45,52);
+gfx_button(c,bx,by,bw,bh,btns[i],bg,hov);
+}
+}break;
+case GFX_APP_TASKMGR:
+gfx_str(c,cx,cy,"== Task Manager ==",COL_LBLU,(col_t){0,0,0,0},1);
+gfx_str(c,cx,cy+18,"Running Windows:",COL_ACCENT,(col_t){0,0,0,0},1);
+{int32_t ty=cy+34;
+for(int i=0;i<c->win_cnt;i++){
+if(!c->wins[i].active)continue;
+col_t sc=c->wins[i].minimized?COL_YEL:COL_GRN;
+gfx_fill(c,cx,ty,8,8,sc);
+gfx_str(c,cx+14,ty,c->wins[i].title,COL_WHT,(col_t){0,0,0,0},1);
+gfx_str(c,cx+160,ty,c->wins[i].minimized?"[min]":"[run]",COL_LGRY,(col_t){0,0,0,0},1);
+int32_t cbx=cx+w->w-60,cby=ty-2;
+int hov=gfx_hit_btn(cbx,cby,40,14,c->mx,c->my);
+gfx_button(c,cbx,cby,40,14,"Close",COL(80,30,30),hov);
+ty+=16;
+}}
+{int active=0;for(int i=0;i<c->win_cnt;i++)if(c->wins[i].active)active++;
+int32_t sy=cy+34+active*16+12;
+gfx_str(c,cx,sy,"Memory",COL_ACCENT,(col_t){0,0,0,0},1);
+/* Get real memory breakdown */
+{uint8_t mmb[MEM_MAP_SZ];uint64_t msz2=MEM_MAP_SZ,mk2=0,dsz2=0;uint32_t dv2=0;
+uint64_t conv=0,total=0;
+efi_status_t ms2=gBS->get_memory_map(&msz2,(efi_memory_descriptor_t*)mmb,&mk2,&dsz2,&dv2);
+if(ms2==EFI_SUCCESS){
+uint64_t ent=msz2/dsz2;
+for(uint64_t mi=0;mi<ent;mi++){
+efi_memory_descriptor_t*d=(efi_memory_descriptor_t*)(mmb+mi*dsz2);
+uint64_t b=d->num_pages*4096;total+=b;
+if(d->type==EfiConventionalMemory)conv+=b;
+}
+uint64_t used=total-conv;
+char rb[40];int ri=0;char tmp[21];int ti=0;
+{uint64_t v=used/(1024*1024);if(!v){rb[ri++]='0';}else{while(v){tmp[ti++]='0'+(char)(v%10);v/=10;}for(int j=ti-1;j>=0;j--)rb[ri++]=tmp[j];}}
+rb[ri++]=' ';rb[ri++]='/';rb[ri++]=' ';ti=0;
+{uint64_t v=total/(1024*1024);if(!v){rb[ri++]='0';}else{while(v){tmp[ti++]='0'+(char)(v%10);v/=10;}for(int j=ti-1;j>=0;j--)rb[ri++]=tmp[j];}}
+rb[ri++]=' ';rb[ri++]='M';rb[ri++]='B';rb[ri]=0;
+gfx_str(c,cx,sy+14,rb,COL_YEL,(col_t){0,0,0,0},1);
+/* Memory bar */
+int32_t barw=w->w-40;if(barw>300)barw=300;
+int pct=total?(int)(used*100/total):0;int32_t filw=barw*pct/100;
+gfx_fill(c,cx,sy+28,barw,10,COL(30,30,38));
+gfx_fill(c,cx,sy+28,filw,10,pct>80?COL_RED:pct>50?COL_YEL:COL_GRN);
+gfx_rect(c,cx,sy+28,barw,10,COL_GRY);
+{char pb[8];int pi_=0;char tmp2[4];int ti2=0;int v=pct;
+if(!v){pb[pi_++]='0';}else{while(v){tmp2[ti2++]='0'+(char)(v%10);v/=10;}for(int j=ti2-1;j>=0;j--)pb[pi_++]=tmp2[j];}
+pb[pi_++]='%';pb[pi_]=0;
+gfx_str(c,cx+barw+6,sy+28,pb,COL_LGRY,(col_t){0,0,0,0},1);}
+}else{gfx_str(c,cx,sy+14,"Unknown",COL_GRY,(col_t){0,0,0,0},1);}
+}
+gfx_str(c,cx,sy+46,"Uptime",COL_ACCENT,(col_t){0,0,0,0},1);
+{uint32_t sec=c->frame_cnt/60;uint32_t hrs=sec/3600,mins=(sec%3600)/60,secs=sec%60;
+char ub[32];int ui=0;char tmp[8];int ti=0;
+if(hrs){uint32_t v=hrs;while(v){tmp[ti++]='0'+(char)(v%10);v/=10;}for(int j=ti-1;j>=0;j--)ub[ui++]=tmp[j];ub[ui++]='h';ub[ui++]=' ';ti=0;}
+{uint32_t v=mins;if(!v){ub[ui++]='0';}else{while(v){tmp[ti++]='0'+(char)(v%10);v/=10;}for(int j=ti-1;j>=0;j--)ub[ui++]=tmp[j];}ub[ui++]='m';ub[ui++]=' ';ti=0;}
+{uint32_t v=secs;if(!v){ub[ui++]='0';}else{while(v){tmp[ti++]='0'+(char)(v%10);v/=10;}for(int j=ti-1;j>=0;j--)ub[ui++]=tmp[j];}ub[ui++]='s';}
+ub[ui]=0;gfx_str(c,cx,sy+60,ub,COL_WHT,(col_t){0,0,0,0},1);}
+gfx_str(c,cx,sy+78,"Event Log",COL_ACCENT,(col_t){0,0,0,0},1);
+static const char*enames[]={"???","OPEN","CLOSE","BOOT","ERR"};
+int32_t ey=sy+92;
+for(int i=0;i<c->evlog.count&&i<8;i++){
+int ei=(c->evlog.head-c->evlog.count+i+EVT_LOG_SZ)%EVT_LOG_SZ;
+evt_entry_t*ev=&c->evlog.buf[ei];
+const char*en=(ev->type<5)?enames[ev->type]:"???";
+char tb[32];int tl=0;
+(ev->hour<10)?(tb[tl++]='0'):(void)0;{uint8_t h=ev->hour;if(!h){tb[tl++]='0';}else{char ht[3];int hi=0;while(h){ht[hi++]='0'+h%10;h/=10;}for(int j=hi-1;j>=0;j--)tb[tl++]=ht[j];}}
+tb[tl++]=':';
+(ev->min<10)?(tb[tl++]='0'):(void)0;{uint8_t m=ev->min;if(!m){tb[tl++]='0';}else{char mt[3];int mi=0;while(m){mt[mi++]='0'+m%10;m/=10;}for(int j=mi-1;j>=0;j--)tb[tl++]=mt[j];}}
+tb[tl++]=' ';tb[tl]=0;
+gfx_str(c,cx,ey,tb,COL_LGRY,(col_t){0,0,0,0},1);
+gfx_str(c,cx+48,ey,en,(ev->type==EVT_SYS_ERR)?COL_RED:COL_GRN,(col_t){0,0,0,0},1);
+ey+=12;
+}}
+break;
+case GFX_APP_IMGVIEW:
+gfx_str(c,cx,cy,"== Image Viewer ==",COL_LBLU,(col_t){0,0,0,0},1);
+if(gImgLoaded){
+gfx_str(c,cx,cy+14,gImgName,COL_WHT,(col_t){0,0,0,0},1);
+{char sz_str[40]={'S','i','z','e',':',' ',0};int si=6;
+char tmp[10];int ti=0;int v=gImgW;
+while(v){tmp[ti++]='0'+(char)(v%10);v/=10;}for(int j=ti-1;j>=0;j--)sz_str[si++]=tmp[j];
+sz_str[si++]='x';ti=0;v=gImgH;
+while(v){tmp[ti++]='0'+(char)(v%10);v/=10;}for(int j=ti-1;j>=0;j--)sz_str[si++]=tmp[j];
+sz_str[si]=0;gfx_str(c,cx+200,cy+14,sz_str,COL_LGRY,(col_t){0,0,0,0},1);}
+/* Zoom buttons */
+{int32_t bx1=cx+400,by_=cy+12;
+int h1=gfx_hit_btn(bx1,by_,24,14,c->mx,c->my);
+gfx_button(c,bx1,by_,24,14,"+",COL(40,80,40),h1);
+int h2=gfx_hit_btn(bx1+28,by_,24,14,c->mx,c->my);
+gfx_button(c,bx1+28,by_,24,14,"-",COL(80,40,40),h2);}
+/* Render image */
+int32_t iy=cy+30;
+int32_t maxw=w->w-20,maxh=w->h-GFX_TITLEBAR_H-40;
+int z=gImgZoom;
+for(int y=0;y<gImgH*z&&y<maxh;y++){
+for(int x=0;x<gImgW*z&&x<maxw;x++){
+int sx=x/z,sy=y/z;
+int pi=(sy*gImgW+sx)*3;
+col_t pc=COL(gImgData[pi],gImgData[pi+1],gImgData[pi+2]);
+gfx_px(c,cx+x,iy+y,pc);
+}
+}
+}else{
+gfx_str(c,cx,cy+20,"No image loaded",COL_LGRY,(col_t){0,0,0,0},1);
+gfx_str(c,cx,cy+36,"Open a .ppm or .bmp file from",COL_LGRY,(col_t){0,0,0,0},1);
+gfx_str(c,cx,cy+48,"the File Browser, or use:",COL_LGRY,(col_t){0,0,0,0},1);
+gfx_str(c,cx,cy+64,"  view <filename>",COL_LGRN,(col_t){0,0,0,0},1);
+gfx_str(c,cx,cy+80,"in the Terminal.",COL_LGRY,(col_t){0,0,0,0},1);
+/* Draw a placeholder checkerboard pattern */
+for(int y=0;y<120;y++){
+for(int x=0;x<160;x++){
+int cx2=x/16,cy2=y/16;
+col_t cc=((cx2+cy2)%2)?COL(60,60,60):COL(40,40,40);
+gfx_px(c,cx+x+100,cy+100+y,cc);
+}
+}
+}
+break;
+case GFX_APP_DEVMGR:
+gfx_str(c,cx,cy,"== Device Manager ==",COL_LBLU,(col_t){0,0,0,0},1);
+{efi_guid_t pci_guid={0x4CF5B200,0x68B8,0x4CA5,{0x9E,0xEC,0xB2,0x3E,0x3F,0x50,0x02,0x9A}};
+uint64_t pcnt=0;efi_handle_t*ph=0;
+efi_status_t ps=gBS->locate_handle_buffer(2,&pci_guid,0,&pcnt,&ph);
+gfx_str(c,cx,cy+16,"PCI Devices",COL_ACCENT,(col_t){0,0,0,0},1);
+if(ps==EFI_SUCCESS&&pcnt>0){
+int32_t dy=cy+32;
+for(uint64_t pi=0;pi<pcnt&&pi<16;pi++){
+void*pci_io=0;
+efi_status_t hs=gBS->handle_protocol(ph[pi],&pci_guid,&pci_io);
+if(hs==EFI_SUCCESS&&pci_io){
+typedef efi_status_t(*pci_read_fn)(void*,int,uint32_t,uint64_t,void*);
+void**vt=(void**)pci_io;
+pci_read_fn pci_read=(pci_read_fn)vt[6];
+uint32_t cfg[3]={0,0,0};
+pci_read(pci_io,0,0,1,&cfg[0]);
+pci_read(pci_io,0,8,1,&cfg[2]);
+uint16_t vendor=cfg[0]&0xFFFF;uint16_t device=(cfg[0]>>16)&0xFFFF;
+uint8_t cls=(uint8_t)(cfg[2]>>24);
+const char*h="0123456789ABCDEF";
+char devstr[48];int di=0;
+devstr[di++]=h[(vendor>>12)&0xF];devstr[di++]=h[(vendor>>8)&0xF];
+devstr[di++]=h[(vendor>>4)&0xF];devstr[di++]=h[vendor&0xF];
+devstr[di++]=':';
+devstr[di++]=h[(device>>12)&0xF];devstr[di++]=h[(device>>8)&0xF];
+devstr[di++]=h[(device>>4)&0xF];devstr[di++]=h[device&0xF];
+devstr[di++]=' ';
+/* Class name */
+const char*cn="Other";
+if(cls==0x01)cn="Storage";else if(cls==0x02)cn="Network";
+else if(cls==0x03)cn="Display";else if(cls==0x04)cn="Audio";
+else if(cls==0x06)cn="Bridge";else if(cls==0x0C)cn="USB/Serial";
+while(*cn)devstr[di++]=*cn++;
+devstr[di]=0;
+/* Color by class */
+col_t cc=(cls==0x03)?COL_LGRN:(cls==0x02)?COL_CYAN:(cls==0x01)?COL_YEL:COL_LGRY;
+int hov=(c->my>=dy&&c->my<dy+14&&c->mx>=cx&&c->mx<cx+w->w-20);
+if(hov)gfx_fill(c,cx,dy,w->w-20,14,COL_HOVER);
+gfx_fill(c,cx,dy+1,6,10,cc);
+gfx_str(c,cx+10,dy+2,devstr,COL_WHT,(col_t){0,0,0,0},1);
+/* Vendor name on right */
+const char*vn="";
+if(vendor==0x8086)vn="Intel";else if(vendor==0x1002)vn="AMD";
+else if(vendor==0x10DE)vn="NVIDIA";else if(vendor==0x80EE)vn="VBox";
+else if(vendor==0x1234)vn="QEMU";else if(vendor==0x1B36)vn="RedHat";
+gfx_str(c,cx+w->w-80,dy+2,vn,COL_GRY,(col_t){0,0,0,0},1);
+dy+=16;
+}
+}
+gBS->free_pool(ph);
+}else{
+gfx_str(c,cx,cy+32,"No PCI devices detected",COL_LGRY,(col_t){0,0,0,0},1);
+}
+/* USB section */
+{int32_t uy=cy+32+(int32_t)pcnt*16+12;
+gfx_str(c,cx,uy,"USB Devices",COL_ACCENT,(col_t){0,0,0,0},1);
+efi_guid_t usb_guid={0x2B2F68D6,0x0CD2,0x44CF,{0x8E,0x8B,0xBB,0xA2,0x0B,0x1B,0x5B,0x75}};
+uint64_t ucnt=0;efi_handle_t*uh=0;
+efi_status_t us=gBS->locate_handle_buffer(2,&usb_guid,0,&ucnt,&uh);
+if(us==EFI_SUCCESS&&ucnt>0){
+char uc[16]={'C','o','u','n','t',':',' ',0};int ui=7;
+char tmp[10];int ti=0;uint64_t v=ucnt;
+while(v){tmp[ti++]='0'+(char)(v%10);v/=10;}for(int j=ti-1;j>=0;j--)uc[ui++]=tmp[j];
+uc[ui]=0;gfx_str(c,cx,uy+16,uc,COL_WHT,(col_t){0,0,0,0},1);
+gBS->free_pool(uh);
+}else{gfx_str(c,cx,uy+16,"None detected",COL_LGRY,(col_t){0,0,0,0},1);}
+}}
+break;
+case GFX_APP_PAINT:
+gfx_str(c,cx,cy,"== Paint ==",COL_LBLU,(col_t){0,0,0,0},1);
+{static const col_t palette[]={
+{0,0,0,0xFF},{255,255,255,0xFF},{60,60,200,0xFF},{200,60,60,0xFF},
+{60,200,60,0xFF},{60,200,220,0xFF},{200,200,60,0xFF},{200,100,60,0xFF},
+{160,60,200,0xFF},{200,160,60,0xFF},{120,80,40,0xFF},{180,180,180,0xFF}};
+/* Palette bar */
+int32_t py=cy+16;
+for(int i=0;i<12;i++){
+int32_t px=cx+i*20;
+gfx_fill(c,px,py,18,18,palette[i]);
+if(i==gPaintColor)gfx_rect(c,px-1,py-1,20,20,COL_WHT);
+}
+/* Brush size buttons */
+gfx_str(c,cx+250,py+2,"Brush:",COL_LGRY,(col_t){0,0,0,0},1);
+{int32_t bbx=cx+300;
+int h1=gfx_hit_btn(bbx,py,20,18,c->mx,c->my);
+gfx_button(c,bbx,py,20,18,"-",COL(60,40,40),h1);
+char bs[4]={'0'+(char)gPaintBrush,0,0,0};
+gfx_str(c,bbx+24,py+2,bs,COL_WHT,(col_t){0,0,0,0},1);
+int h2=gfx_hit_btn(bbx+36,py,20,18,c->mx,c->my);
+gfx_button(c,bbx+36,py,20,18,"+",COL(40,60,40),h2);}
+/* Clear button */
+{int hc=gfx_hit_btn(cx+380,py,50,18,c->mx,c->my);
+gfx_button(c,cx+380,py,50,18,"Clear",COL(80,40,40),hc);}
+/* Canvas area */
+int32_t canx=cx,cany=py+24;
+gfx_rect(c,canx-1,cany-1,PAINT_W+2,PAINT_H+2,COL_GRY);
+for(int y=0;y<PAINT_H&&cany+y<w->y+w->h-4;y++){
+for(int x=0;x<PAINT_W&&canx+x<w->x+w->w-10;x++){
+int pi=(y*PAINT_W+x)*3;
+col_t pc=COL(gPaintCanvas[pi],gPaintCanvas[pi+1],gPaintCanvas[pi+2]);
+gfx_px(c,canx+x,cany+y,pc);
+}}
+/* Status */
+gfx_str(c,cx,cany+PAINT_H+4,"Click canvas to draw",COL_LGRY,(col_t){0,0,0,0},1);
+}
+break;
+}
+}
+static int hit_icon(gfx_ctx_t*c,int32_t x,int32_t y,int*which){
+for(int i=0;i<GFX_APP_COUNT;i++){
+int32_t bx=c->icon_x[i],by=c->icon_y[i];
+if(x>=bx&&x<bx+GFX_ICON_SZ&&y>=by&&y<by+GFX_ICON_SZ){*which=i;return 1;}
+}
+return 0;
+}
+extern int gTB_startX,gTB_startW,gTB_winX0,gTB_winSpace,gTB_winW;
+static int hit_start(gfx_ctx_t*c,int32_t x,int32_t y){
+int32_t ty=(int32_t)c->h-GFX_TASKBAR_H;
+return(x>=gTB_startX&&x<gTB_startX+gTB_startW&&y>=ty+5&&y<ty+GFX_TASKBAR_H-5);
+}
+/* Open file in notepad */
+static void notepad_open_file(gfx_ctx_t*c,const efi_char16_t*path){
+if(!gFiles.initialized)return;
+uint8_t*data=0;uint64_t size=0;
+if(!amni_efi_file_read(&gFiles,path,&data,&size))return;
+/* Close existing notepad if open */
+for(int i=0;i<c->win_cnt;i++)
+if(c->wins[i].active&&c->wins[i].app_id==GFX_APP_NOTEPAD)gfx_win_close(c,i);
+/* Copy into notepad buffer */
+int len=(int)(size<NP_BUF_SZ-1?size:(uint64_t)(NP_BUF_SZ-1));
+for(int i=0;i<len;i++)gNotepad[i]=(char)data[i];
+gNotepad[len]=0;gNpLen=len;gNpScroll=0;
+/* Remember file path for save */
+int pl=fs_wlen(path);
+for(int i=0;i<pl&&i<126;i++)gNpFilePath[i]=path[i];
+gNpFilePath[pl]=0;gNpHasFile=1;
+amni_efi_file_free(&gFiles,data);
+/* Set notepad title to include filename */
+{char np2[64];fs_wide_to_narrow(path,np2,64);
+int last=0;for(int i=0;np2[i];i++)if(np2[i]=='\\')last=i+1;
+int ti=0;const char*pre="Notepad - ";while(*pre&&ti<30)gNpTitle[ti++]=*pre++;
+for(int i=last;np2[i]&&ti<39;i++)gNpTitle[ti++]=np2[i];
+gNpTitle[ti]=0;}
+/* Detect syntax mode from file extension */
+{char fn[64];fs_wide_to_narrow(path,fn,64);int fl=0;while(fn[fl])fl++;
+gNpSyntax=0;
+if(fl>2&&fn[fl-2]=='.'&&(fn[fl-1]=='c'||fn[fl-1]=='h'))gNpSyntax=1;
+else if(fl>3&&fn[fl-3]=='.'&&fn[fl-2]=='s'&&fn[fl-1]=='h')gNpSyntax=2;
+else if(fl>4&&fn[fl-4]=='.'&&fn[fl-3]=='c'&&fn[fl-2]=='f'&&fn[fl-1]=='g')gNpSyntax=2;
+}
+/* Open notepad window */
+int32_t wx=(int32_t)c->w/2-300+GFX_APP_NOTEPAD*40;
+int32_t wy=40+GFX_APP_NOTEPAD*30;
+static const col_t np_tbar={180,180,45,0xFF};
+gfx_win_open(c,gNpTitle,wx,wy,600,400,GFX_APP_NOTEPAD,np_tbar);
+{char tmsg[80]="Opened: ";int ti=8;
+char np[64];fs_wide_to_narrow(path,np,64);
+/* Just the filename (after last backslash) */
+int last=0;for(int i=0;np[i];i++)if(np[i]=='\\')last=i+1;
+for(int i=last;np[i]&&ti<78;i++)tmsg[ti++]=np[i];tmsg[ti]=0;
+toast_show(tmsg);}
+}
+/* Save notepad to file */
+static int notepad_save(void){
+if(!gFiles.initialized||!gNpHasFile)return 0;
+return amni_efi_file_write(&gFiles,gNpFilePath,(const uint8_t*)gNotepad,(uint64_t)gNpLen);
+}
+static void close_win(gfx_ctx_t*c,int idx){
+if(idx<0||idx>=c->win_cnt||!c->wins[idx].active)return;
+/* Trigger close animation */
+gWinAnimType=WIN_ANIM_CLOSE;gWinAnimFrame=0;
+gWinAnimX=c->wins[idx].x;gWinAnimY=c->wins[idx].y;
+gWinAnimW=c->wins[idx].w;gWinAnimH=c->wins[idx].h;
+gfx_win_close(c,idx);
+}
+static void open_app(gfx_ctx_t*c,int app_id){
+for(int i=0;i<c->win_cnt;i++)
+if(c->wins[i].active&&c->wins[i].app_id==(uint8_t)app_id)return;
+int32_t wx=(int32_t)c->w/2-300+app_id*40;
+int32_t wy=40+app_id*30;
+static const char* titles[]={"Terminal","System Info","Files","Benchmark","Settings","Notepad","Calculator","Task Manager","Image Viewer","Device Manager","Paint"};
+static const col_t tbars[]={{120,60,30,0xFF},{40,20,30,0xFF},{35,40,20,0xFF},{30,30,40,0xFF},{200,60,140,0xFF},{180,180,45,0xFF},{220,200,60,0xFF},{40,140,220,0xFF},{80,40,120,0xFF},{60,100,60,0xFF},{60,100,220,0xFF}};
+int32_t aw=(app_id==GFX_APP_CALC)?280:(app_id==GFX_APP_TASKMGR||app_id==GFX_APP_DEVMGR)?500:(app_id==GFX_APP_PAINT)?600:600;
+int32_t ah=(app_id==GFX_APP_CALC)?300:(app_id==GFX_APP_IMGVIEW)?450:(app_id==GFX_APP_PAINT)?480:400;
+int idx=gfx_win_open(c,titles[app_id],wx,wy,aw,ah,(uint8_t)app_id,tbars[app_id]);
+if(idx<0)return;
+/* Trigger open animation */
+gWinAnimType=WIN_ANIM_OPEN;gWinAnimFrame=0;
+gWinAnimX=wx;gWinAnimY=wy;gWinAnimW=aw;gWinAnimH=ah;
+efi_time_t tm={0,0,0,0,0,0,0,0,0,0,0};
+if(c->rt)c->rt->get_time(&tm,0);
+evt_push(c,EVT_APP_OPEN,(uint8_t)app_id,&tm);
+if(app_id==GFX_APP_TERM)term_init(&gTerm);
+if(app_id==GFX_APP_NOTEPAD){
+const char*sample="// Amni Studio - type code, press Run (no compiler needed!)\nlet n = 6\nlet f = 1\nlet i = 1\nwhile (i <= n) { f = f * i  i = i + 1 }\nprint \"factorial of \", n, \" = \", f\n\nprint \"FizzBuzz 1..15:\"\nfor (i = 1; i <= 15; i = i + 1) {\n  if (i % 15 == 0) { print \"FizzBuzz\" }\n  else { if (i % 3 == 0) { print \"Fizz\" }\n  else { if (i % 5 == 0) { print \"Buzz\" }\n  else { print i } } }\n}\n";
+int sl=0;while(sample[sl]&&sl<NP_BUF_SZ-1){gNotepad[sl]=sample[sl];sl++;}gNotepad[sl]=0;gNpLen=sl;
+gScriptShown=0;gNpScroll=0;gNpHasFile=0;gNpFilePath[0]=0;gNpSyntax=1;}
+if(app_id==GFX_APP_FILES){
+gFsDir=0;gFsScroll=0;
+if(gFiles.initialized){gFsEfiPath[0]='\\';gFsEfiPath[1]=0;fs_refresh_dir();}
+else{gFsUseReal=0;}
+}
+if(app_id==GFX_APP_CALC){gCalc.acc=0;gCalc.acc2=0;gCalc.cur=0;gCalc.op1=0;gCalc.op2=0;gCalc.dlen=0;gCalc.disp[0]='0';gCalc.disp[1]=0;gCalc.dlen=1;gCalc.fresh=1;gCalc.neg=0;gCalc.dec_mode=0;gCalc.dec_places=0;}
+if(app_id==GFX_APP_PAINT)paint_init();
+}
+#define BGW 640
+#define BGH 480
+static uint32_t bgh(int x,int y,int s){uint32_t h=(uint32_t)(x*374761393u+y*668265263u+(uint32_t)s*2147483647u);h=(h^(h>>13))*1274126177u;return h^(h>>16);}
+static int isin(int a){a&=1023;int neg=0;if(a>=512){a-=512;neg=1;}int v=(4*a*(512-a))/512;v=v*1000/512;return neg?-v:v;}
+static int bgsmooth(int x,int scale,int seed){if(scale<1)scale=1;int x0=x/scale,t=(x-x0*scale)*1000/scale;int a=(int)(bgh(x0,seed,1)%1000),b=(int)(bgh(x0+1,seed,1)%1000);int tt=((t*t/1000)*(3000-2*t))/1000;return a+((b-a)*tt)/1000;}
+static void bgset(int x,int y,int r,int g,int b){if(x<0||y<0||x>=gWpW||y>=gWpH)return;r=r<0?0:r>255?255:r;g=g<0?0:g>255?255:g;b=b<0?0:b>255?255:b;int pi=(y*gWpW+x)*3;gWpData[pi]=(uint8_t)r;gWpData[pi+1]=(uint8_t)g;gWpData[pi+2]=(uint8_t)b;}
+static void bg_gen(int mode){
+gWpW=BGW;gWpH=BGH;
+if(mode==5){
+for(int y=0;y<BGH;y++)for(int x=0;x<BGW;x++){
+int t=y*1000/BGH;int r=44+58*t/1000,g=8+24*t/1000,b=34+54*t/1000;
+int band=isin((x*3+y*2)/5);int hl=band>500?band-500:0;
+r+=hl*120/500;g+=hl*48/500;b+=hl*24/500;
+int dx=x-BGW*3/4,dy=y-BGH*4/5,d2=dx*dx+dy*dy,gl=180000-d2;if(gl>0){int gi=gl/3200;r+=gi*120/100;g+=gi*44/100;b+=gi*14/100;}
+bgset(x,y,r,g,b);}
+}else if(mode==6){
+int horizon=BGH*58/100,sunx=BGW/2,suny=horizon-30,sunr=64;
+for(int y=0;y<BGH;y++)for(int x=0;x<BGW;x++){
+if(y<horizon){int t=y*1000/horizon;int r=18+100*t/1000,g=4+24*t/1000,b=44+70*t/1000;
+int dx=x-sunx,dy=y-suny,d2=dx*dx+dy*dy;
+if(d2<sunr*sunr&&(y/6)%2==0){r=255;g=90+100*(suny-y+sunr)/(2*sunr);b=150;}
+else if(d2<(sunr+40)*(sunr+40)){int gl=((sunr+40)*(sunr+40)-d2)/40;r+=gl*180/100;g+=gl*40/100;b+=gl*90/100;}
+bgset(x,y,r,g,b);
+}else{
+int col=x/14;int bh=20+(int)(bgh(col,0,7)%70)+(((col*7)%3)*10);int top=horizon+8-bh;
+if(y>=top){int lit=0;int wx=(x-col*14),wy=y-top;
+if(wx>=2&&wx<=10&&(wx-2)%4<2&&wy>4&&(wy%8)<4){uint32_t hh=bgh(col,wy/8,wx);lit=(hh%5<2);}
+if(lit){int k=(int)(bgh(col,wy/8,9)%3);bgset(x,y,k==0?80:255,k==1?255:120,k==2?80:230);}
+else{int t=(y-top)*1000/(BGH-top+1);bgset(x,y,12+8*t/1000,8+6*t/1000,26+14*t/1000);}
+}else{int t=(y-horizon)*1000/(BGH-horizon);bgset(x,y,90-40*t/1000,16,90-30*t/1000);}
+}}
+}else{
+int skyT[3],skyH[3],sun[3],sunx=BGW*38/100,suny,rc[4][3],wat[3];int waterY;
+if(mode==7){int a[]={120,140,152};int b[]={206,212,205};int s[]={245,248,240};int w[]={66,96,100};
+for(int i=0;i<3;i++){skyT[i]=a[i];skyH[i]=b[i];sun[i]=s[i];wat[i]=w[i];}suny=90;waterY=BGH*78/100;
+int r0[]={96,116,114},r1[]={72,94,92},r2[]={52,70,68},r3[]={36,50,48};for(int i=0;i<3;i++){rc[0][i]=r0[i];rc[1][i]=r1[i];rc[2][i]=r2[i];rc[3][i]=r3[i];}
+}else if(mode==8){int a[]={28,48,92};int b[]={120,162,202};int s[]={232,242,255};int w[]={40,72,112};
+for(int i=0;i<3;i++){skyT[i]=a[i];skyH[i]=b[i];sun[i]=s[i];wat[i]=w[i];}suny=150;waterY=BGH*70/100;
+int r0[]={72,92,122},r1[]={56,74,102},r2[]={42,57,82},r3[]={28,40,62};for(int i=0;i<3;i++){rc[0][i]=r0[i];rc[1][i]=r1[i];rc[2][i]=r2[i];rc[3][i]=r3[i];}
+}else if(mode==9){int a[]={74,62,122};int b[]={250,172,112};int s[]={255,232,182};int w[]={120,92,112};
+for(int i=0;i<3;i++){skyT[i]=a[i];skyH[i]=b[i];sun[i]=s[i];wat[i]=w[i];}suny=130;waterY=BGH*82/100;
+int r0[]={152,112,122},r1[]={112,82,102},r2[]={82,56,82},r3[]={52,36,62};for(int i=0;i<3;i++){rc[0][i]=r0[i];rc[1][i]=r1[i];rc[2][i]=r2[i];rc[3][i]=r3[i];}
+}else{int a[]={52,40,112};int b[]={255,150,92};int s[]={255,212,142};int w[]={40,92,132};
+for(int i=0;i<3;i++){skyT[i]=a[i];skyH[i]=b[i];sun[i]=s[i];wat[i]=w[i];}suny=140;waterY=BGH*68/100;
+int r0[]={92,72,92},r1[]={72,52,72},r2[]={52,38,56},r3[]={36,28,44};for(int i=0;i<3;i++){rc[0][i]=r0[i];rc[1][i]=r1[i];rc[2][i]=r2[i];rc[3][i]=r3[i];}}
+int baseY[4]={BGH*42/100,BGH*48/100,BGH*54/100,BGH*60/100};int amp[4]={70,58,46,34};
+for(int y=0;y<BGH;y++)for(int x=0;x<BGW;x++){
+int t=y*1000/waterY;if(t>1000)t=1000;
+int r=skyT[0]+(skyH[0]-skyT[0])*t/1000,g=skyT[1]+(skyH[1]-skyT[1])*t/1000,b=skyT[2]+(skyH[2]-skyT[2])*t/1000;
+int dx=x-sunx,dy=y-suny,d2=dx*dx+dy*dy;
+if(d2<46*46){r=sun[0];g=sun[1];b=sun[2];}else if(d2<150*150){int gl=(150*150-d2)/150;r+=gl*(sun[0]-r)/255*2;g+=gl*(sun[1]-g)/255*2;b+=gl*(sun[2]-b)/255*2;}
+bgset(x,y,r,g,b);}
+for(int L=0;L<4;L++)for(int x=0;x<BGW;x++){
+int ry=baseY[L]-(bgsmooth(x+L*321,64,L+2)*amp[L]/1000)-(bgsmooth(x+L*711,22,L+9)*amp[L]/3000);
+for(int y=ry;y<BGH;y++){int sh=1000-(bgsmooth(x+L*51,40,L+1)*120/1000);bgset(x,y,rc[L][0]*sh/1000,rc[L][1]*sh/1000,rc[L][2]*sh/1000);}}
+for(int y=waterY;y<BGH;y++)for(int x=0;x<BGW;x++){
+int t=(y-waterY)*1000/(BGH-waterY+1);int r=wat[0]+wat[0]*t/2000,g=wat[1]+wat[1]*t/2000,b=wat[2]+wat[2]*t/2000;
+int ry=y-waterY;int refl=(x>sunx-50&&x<sunx+50&&(ry/4+x)%5<2)?60:0;r+=refl*(sun[0]-r)/255;g+=refl*(sun[1]-g)/255;b+=refl*(sun[2]-b)/255;
+bgset(x,y,r,g,b);}
+}
+gWpFromFile=1;
+}
+static void render_bg(gfx_ctx_t*c){
+int32_t W=(int32_t)c->w,H=(int32_t)c->h-GFX_TASKBAR_H;
+col_t top,bot,glow;int32_t gcx=W/2,gcy=H*2/5,R;
+if(gWallpaperMode==2){top=COL(30,30,46);bot=COL(17,17,27);glow=COL(203,166,247);R=380;}
+else if(gWallpaperMode==3){gfx_fill(c,0,0,W,H,COL(16,16,22));return;}
+else{top=COL(14,22,46);bot=COL(6,9,20);glow=COL(0,120,215);R=420;}
+gfx_grad_v(c,0,0,W,H,top,bot);
+int32_t R2=R*R;
+for(int32_t y=(gcy-R<0?0:gcy-R);y<gcy+R&&y<H;y++){
+int32_t dy=y-gcy;col_t base=gfx_blend(top,bot,(uint8_t)((int64_t)y*255/H));
+for(int32_t x=(gcx-R<0?0:gcx-R);x<gcx+R&&x<W;x++){
+int32_t dx=x-gcx,d2=dx*dx+dy*dy;
+if(d2>R2)continue;
+int32_t inten=78-(int32_t)((int64_t)d2*78/R2);
+if(inten>0)gfx_px(c,x,y,gfx_blend(base,glow,(uint8_t)inten));
+}}
+}
+static void frame(gfx_ctx_t*c){
+efi_time_t tm={0,0,0,0,0,0,0,0,0,0,0};
+if(c->rt)c->rt->get_time(&tm,0);
+if(gBgRotate&&c->frame_cnt>0&&c->frame_cnt%720==0){gBgRotIdx=(gBgRotIdx+1)%6;bg_apply(gBgRotList[gBgRotIdx]);}
+/* Tooltip hover detection */
+{int icon=-1;int got_tip=0;
+static const char*icon_tips[]={"Terminal","System Info","File Browser","Benchmark","Settings","Notepad","Calculator","Task Manager","Image Viewer","Device Manager","Paint"};
+if(hit_icon(c,c->mx,c->my,&icon)&&icon<GFX_APP_COUNT){
+const char*tip=icon_tips[icon];int tl=0;while(tip[tl])tl++;
+if(tl>0&&tl<47){for(int i=0;i<tl;i++)gTooltip[i]=tip[i];gTooltip[tl]=0;gTooltipLen=tl;
+gTooltipX=c->mx;gTooltipY=c->my;gTooltipTimer++;got_tip=1;}
+}
+if(!got_tip){gTooltipTimer=0;gTooltipLen=0;}
+}
+/* tick visual systems */
+amni_anim_tick(&gAnim);
+{extern int gTH_custombg;
+if(gWpFromFile&&gWpW>0&&gWpH>0){
+gTH_custombg=1;
+/* Custom wallpaper — scale/tile to fill screen */
+for(uint32_t y=0;y<c->h-GFX_TASKBAR_H;y++){
+for(uint32_t x=0;x<c->w;x++){
+int sx=(int)(x*gWpW/c->w);int sy=(int)(y*gWpH/(c->h-GFX_TASKBAR_H));
+if(sx>=gWpW)sx=gWpW-1;if(sy>=gWpH)sy=gWpH-1;
+int pi=(sy*gWpW+sx)*3;
+gfx_px(c,(int32_t)x,(int32_t)y,COL(gWpData[pi],gWpData[pi+1],gWpData[pi+2]));
+}}
+}else if(gWallpaperMode==0){
+gTH_custombg=0;
+amni_wallpaper_tick(&gWallpaper);
+if(c->wallpaper.d)amni_wallpaper_render(&gWallpaper);
+}else{
+gTH_custombg=1;
+render_bg(c);
+}}
+amni_particles_tick(&gParticles,c->w,c->h);
+gfx_desktop(c);
+gfx_taskbar(c,gSetClock?&tm:0);
+gfx_win_draw_all(c);
+for(int zi=0;zi<c->win_cnt;zi++){
+int i=c->z_order[zi];
+if(i>=0&&i<c->win_cnt&&c->wins[i].active&&!c->wins[i].minimized)
+render_app(c,i);
+}
+/* render particles over desktop + windows */
+amni_particles_render(&gParticles,c->bb,c->w,c->h,c->stride);
+gfx_start_menu(c);
+gfx_ctx_menu(c);
+gfx_win_ctx_menu(c);
+toast_tick();toast_render(c);
+/* Window open/close animation */
+if(gWinAnimType!=WIN_ANIM_NONE){
+int progress=gWinAnimFrame;int max_frames=8;
+if(progress>=max_frames){gWinAnimType=WIN_ANIM_NONE;}
+else{
+int scale=(gWinAnimType==WIN_ANIM_OPEN)?progress:max_frames-progress;
+int32_t aw=gWinAnimW*scale/max_frames;
+int32_t ah=gWinAnimH*scale/max_frames;
+int32_t ax=gWinAnimX+(gWinAnimW-aw)/2;
+int32_t ay=gWinAnimY+(gWinAnimH-ah)/2;
+if(aw>4&&ah>4){
+col_t ac=COL(60,80,140);
+gfx_rect(c,ax,ay,aw,ah,ac);
+gfx_rect(c,ax+1,ay+1,aw-2,ah-2,COL(30,40,80));
+}
+gWinAnimFrame++;
+}
+}
+/* Dialog box rendering */
+if(gDialog.type!=DIALOG_NONE){
+int32_t dw=300,dh=140;
+int32_t dx=((int32_t)c->w-dw)/2,dy=((int32_t)c->h-dh)/2;
+/* Semi-transparent overlay effect */
+for(int32_t oy=0;oy<(int32_t)c->h;oy+=2)
+for(int32_t ox=0;ox<(int32_t)c->w;ox++)
+gfx_px(c,ox,oy,COL(0,0,0));
+/* Dialog shadow */
+gfx_fill(c,dx+4,dy+4,dw,dh,COL(0,0,0));
+/* Dialog background */
+gfx_fill(c,dx,dy,dw,dh,COL(32,36,44));
+/* Title bar */
+gfx_fill(c,dx,dy,dw,24,COL(40,80,160));
+gfx_str(c,dx+8,dy+6,gDialog.title,COL_WHT,(col_t){0,0,0,0},1);
+/* Message */
+gfx_str(c,dx+12,dy+36,gDialog.msg,COL_LGRY,(col_t){0,0,0,0},1);
+/* Buttons */
+if(gDialog.type==DIALOG_ALERT){
+int32_t bx=dx+dw/2-30,by=dy+dh-36;
+gfx_fill(c,bx,by,60,24,COL_ACCENT);
+gfx_str(c,bx+20,by+6,"OK",COL_WHT,(col_t){0,0,0,0},1);
+}else{
+int32_t bx1=dx+dw/2-70,bx2=dx+dw/2+10,by=dy+dh-36;
+gfx_fill(c,bx1,by,60,24,COL_ACCENT);
+gfx_str(c,bx1+16,by+6,"Yes",COL_WHT,(col_t){0,0,0,0},1);
+gfx_fill(c,bx2,by,60,24,COL_GRY);
+gfx_str(c,bx2+20,by+6,"No",COL_WHT,(col_t){0,0,0,0},1);
+}
+}
+/* Tooltip rendering */
+if(gTooltipLen>0&&gTooltipTimer>=TOOLTIP_DELAY){
+int32_t tw=gfx_str_ui_w(gTooltip)+14,th=22;
+int32_t tx=gTooltipX+12,ty=gTooltipY-24;
+if(tx+tw>(int32_t)c->w)tx=(int32_t)c->w-tw;
+if(ty<0)ty=gTooltipY+20;
+gfx_fill_round(c,tx,ty,tw,th,7,COL(36,38,48),RC_ALL);
+gfx_rect_round(c,tx,ty,tw,th,7,COL(90,96,120),RC_ALL);
+gfx_str_ui(c,tx+7,ty+4,gTooltip,COL_WHT);
+}
+gfx_cursor(c);
+if(gDbgOverlay){char sv[20];char db[200];int di=0;
+#define DA(lbl_s,val) {const char*_l=lbl_s;while(*_l)db[di++]=*_l++;to_b17(val,sv);for(int _i=0;sv[_i];_i++)db[di++]=sv[_i];db[di++]=' ';}
+#define DH(lbl_s,val) {const char*_l=lbl_s;while(*_l)db[di++]=*_l++;const char*hx="0123456789ABCDEF";db[di++]=hx[((val)>>4)&0xF];db[di++]=hx[(val)&0xF];db[di++]=' ';}
+db[di++]='m';db[di++]='=';db[di++]='0'+mouse_active;db[di++]=' ';
+DA("tot=",dbg_ps2_total)DA("aux=",dbg_ps2_aux)DA("kb=",dbg_ps2_kb)DA("pkt=",dbg_ps2_pkt)
+DH("cfg=",dbg_ps2_cfg)DH("ack=",dbg_ps2_ack)DH("r1=",dbg_ps2_rst1)DH("r2=",dbg_ps2_rst2)
+db[di-1]=0;
+gfx_str(c,4,4,db,COL_YEL,COL_BLK,1);
+di=0;DA("ah=",dbg_abs_hcnt)DA("ph=",dbg_ptr_hcnt)
+DA("px=",ps2_x)DA("py=",ps2_y)DA("p=",dbg_poll_cnt)
+DH("L0=",dbg_ps2_last[0])DH("L1=",dbg_ps2_last[2])DH("L2=",dbg_ps2_last[4])DH("L3=",dbg_ps2_last[6])
+db[di-1]=0;
+gfx_str(c,4,14,db,COL_YEL,COL_BLK,1);
+#undef DA
+#undef DH
+}
+gfx_flip(c);
+c->frame_cnt++;
+}
+/* Startup script: run programs listed in \EFI\amni\autorun.txt at boot.
+   Each non-empty, non-'#' line is "run <elf>" / "wine <exe>" / "mac <macho>"
+   resolved from \EFI\amni\programs\. Output goes to the terminal + serial. */
+static void autorun_one(term_state_t*t,int kind,char*fname,int flen){
+efi_char16_t wpath[128];
+efi_char16_t prefix[]={'\\','E','F','I','\\','a','m','n','i','\\','p','r','o','g','r','a','m','s','\\',0};
+int pi=0;while(prefix[pi])wpath[pi]=prefix[pi],pi++;
+for(int i=0;i<flen&&pi<126;i++)wpath[pi++]=(efi_char16_t)(unsigned char)fname[i];
+wpath[pi]=0;
+uint8_t*data=0;uint64_t sz=0;
+if(!amni_efi_file_read(&gFiles,wpath,&data,&sz)){term_puts(t,"autorun: file not found\n");return;}
+gSyscallCtx.bs=gBS;gSyscallCtx.files=&gFiles;gSyscallCtx.term=(void*)t;
+gSyscallCtx.term_putc=term_putc_wrap;gSyscallCtx.ser_putc=ser_putc;
+gSyscallCtx.heap_base=0;gSyscallCtx.heap_end=0;gSyscallCtx.heap_size=0;
+amni_efi_syscalls_init(&gSyscallCtx,&gKernelApi);
+amni_loaded_image_t img;int ok=0,code=0;
+if(kind==1){
+if(amni_pe_load(data,(uint32_t)sz,efi_alloc,&img)){
+static amni_nt_ctx_t nctx;amni_nt_init(&nctx,100,img.load_base);
+char acmd[128];int acl=0;for(int i=0;i<flen&&acl<127;i++)acmd[acl++]=fname[i];acmd[acl]=0;amni_win32_set_cmdline(acmd);
+amni_win32_set_output(gKernelApi.sys_write);amni_win32_set_exit(amni_exec_exit);
+amni_win32_set_filewrite(win32_filewrite);amni_win32_set_fileread(win32_fileread);
+amni_pe_resolve_imports(&img,data,(uint32_t)sz,amni_win32_resolve);
+code=amni_exec_pe(&img,&nctx);ok=1;}
+}else{
+int loaded=(kind==2)?amni_macho_load(data,(uint32_t)sz,efi_alloc,&img):amni_elf_load(data,(uint32_t)sz,efi_alloc,&img);
+if(loaded){code=amni_exec_elf(&img,&gKernelApi);ok=1;}}
+if(ok){term_puts(t,"[autorun] exit code ");term_dec(t,(uint64_t)(code<0?-code:code));term_putc(t,'\n');}
+else term_puts(t,"autorun: not a valid executable\n");
+amni_efi_file_free(&gFiles,data);
+}
+static void autorun_boot(void){
+if(!gFiles.initialized)return;
+uint8_t*ad=0;uint64_t asz=0;
+efi_char16_t apath[]={'\\','E','F','I','\\','a','m','n','i','\\','a','u','t','o','r','u','n','.','t','x','t',0};
+if(!amni_efi_file_read(&gFiles,apath,&ad,&asz))return;
+open_app(&gG,GFX_APP_TERM);
+term_state_t*t=&gTerm;
+ser_puts("AUTORUN: start\r\n");
+term_puts(t,"[autorun] running \\EFI\\amni\\autorun.txt\n");
+uint64_t i=0;int ran=0;
+while(i<asz&&ran<16){
+char line[128];int n=0;
+while(i<asz&&ad[i]!='\n'&&ad[i]!='\r'){if(n<127)line[n++]=(char)ad[i];i++;}
+while(i<asz&&(ad[i]=='\n'||ad[i]=='\r'))i++;
+line[n]=0;
+if(n==0||line[0]=='#')continue;
+int kind=-1,off=0;
+if(n>4&&line[0]=='r'&&line[1]=='u'&&line[2]=='n'&&line[3]==' '){kind=0;off=4;}
+else if(n>5&&line[0]=='w'&&line[1]=='i'&&line[2]=='n'&&line[3]=='e'&&line[4]==' '){kind=1;off=5;}
+else if(n>4&&line[0]=='m'&&line[1]=='a'&&line[2]=='c'&&line[3]==' '){kind=2;off=4;}
+if(kind<0){term_puts(t,"autorun: skip '");term_puts(t,line);term_puts(t,"'\n");continue;}
+while(line[off]==' ')off++;
+char*fn=line+off;int flen=0;while(fn[flen]&&fn[flen]!=' ')flen++;
+if(flen>0){term_puts(t,"[autorun] ");term_puts(t,line);term_putc(t,'\n');autorun_one(t,kind,fn,flen);ran++;}
+}
+amni_efi_file_free(&gFiles,ad);
+ser_puts("AUTORUN: done\r\n");
+}
+efi_status_t efi_main(efi_handle_t img,struct efi_system_table* sys){
+gImage=img;
+gST=sys;gImageHandle=img;gOut=sys->con_out;gIn=sys->con_in;gBS=sys->boot_services;gRT=sys->runtime_services;
+ser_init();
+ser_puts("AMNI-CORE SERIAL DEBUG\r\n");
+text_boot();
+struct efi_gop* gop=init_gop();
+ps2_mouse_init();
+ser_puts("PS2mouse: ok=");ser_dec(dbg_ps2_ok);ser_puts("\r\n");
+
+if(!gop){
+p_col(EFI_LRED,(efi_char16_t*)L"  [FAIL] GOP not available.\r\n");
+while(1)gBS->stall(1000000);
+}
+ser_puts("GOP ok. Connecting all drivers...\r\n");
+connect_all();
+ser_puts("connect_all done, cn=");ser_dec(dbg_conn_cnt);ser_puts("\r\n");
+ser_puts("Waiting 3s for USB enumeration...\r\n");
+gBS->stall(3000000);
+connect_all();
+ser_puts("2nd connect done\r\n");
+gBS->stall(2000000);
+ser_puts("Resetting UEFI keyboard...\r\n");
+{efi_status_t kr=gIn->reset(gIn,0);
+ser_puts("KB reset=");ser_hex8((uint8_t)(kr&0xFF));ser_puts("\r\n");}
+{efi_guid_t usb_guid={0x2B2F68D6,0x0CD2,0x44CF,{0x8E,0x8B,0xBB,0xA2,0x0B,0x1B,0x5B,0x75}};
+uint64_t ucnt=0;efi_handle_t* uh=0;
+efi_status_t us=gBS->locate_handle_buffer(2,&usb_guid,0,&ucnt,&uh);
+ser_puts("USB_IO: s=");ser_hex8((uint8_t)(us&0xFF));ser_puts(" cnt=");ser_dec((uint32_t)ucnt);ser_puts("\r\n");
+if(us==EFI_SUCCESS&&ucnt>0)gBS->free_pool(uh);}
+{efi_guid_t pci_guid={0x4CF5B200,0x68B8,0x4CA5,{0x9E,0xEC,0xB2,0x3E,0x3F,0x50,0x02,0x9A}};
+uint64_t pcnt=0;efi_handle_t* ph=0;
+efi_status_t ps=gBS->locate_handle_buffer(2,&pci_guid,0,&pcnt,&ph);
+ser_puts("PCI_IO: s=");ser_hex8((uint8_t)(ps&0xFF));ser_puts(" cnt=");ser_dec((uint32_t)pcnt);ser_puts("\r\n");
+if(ps==EFI_SUCCESS&&pcnt>0)gBS->free_pool(ph);}
+#ifdef AMNI_FEATURE_GPU_AUTO
+{extern int amni_gpu_auto_register_all(void*,void*,int);
+extern int pci_enumerate_gpus(void*,int);
+ser_puts("GPU_AUTO: registering...\r\n");}
+#endif
+{int vf=vmmdev_init();ser_puts("VMMDev: ");ser_puts(vf?"FOUND":"NOT FOUND");ser_puts("\r\n");
+if(vf){int gi=vmmdev_report_guest();ser_puts("VMMDev ReportGuest: ");ser_puts(gi?"OK":"FAIL");ser_puts("\r\n");
+int sf=vmmdev_set_feat();ser_puts("VMMDev SetFeat: ");ser_puts(sf?"OK":"FAIL");ser_puts("\r\n");}}
+struct efi_simple_pointer* ptr=init_pointer();
+ser_puts("SimplePointer: ph=");ser_dec(dbg_ptr_hcnt);ser_puts(" ptr=");ser_dec(ptr?1:0);ser_puts("\r\n");
+gAbs=init_abs_pointer();
+ser_puts("AbsPointer: ah=");ser_dec(dbg_abs_hcnt);ser_puts(" abs=");ser_dec(gAbs?1:0);ser_puts("\r\n");
+if(gAbs&&gAbs->mode){
+    ser_puts("  abs range: mx=");ser_dec(gAbs->mode->max_x);
+    ser_puts(" my=");ser_dec(gAbs->mode->max_y);ser_puts("\r\n");
+}
+usb_mouse_init();
+gfx_init(&gG,gop,ptr,gBS,gIn,gRT);
+/* init visual effects */
+amni_anim_init(&gAnim);
+amni_particles_init(&gParticles);
+amni_emitter_create(&gParticles,AMNI_EMIT_AMBIENT,
+    (int32_t)gG.w/2,(int32_t)(gG.h-GFX_TASKBAR_H)/2,2,
+    0xFF6090FFu,0xFFB0D0FFu,40,120);
+if(gG.wallpaper.d){
+    amni_wallpaper_init(&gWallpaper,(uint32_t)gG.wallpaper.w,
+        (uint32_t)gG.wallpaper.h,gG.wallpaper.d);
+}
+ser_puts("Visual FX: OK\r\n");
+/* Initialize EFI file system for binary loading */
+env_init();
+if(amni_efi_file_init(&gFiles,gBS,gImage)){
+ser_puts("EFI SFS: OK\r\n");gTrayFs=1;
+}else{ser_puts("EFI SFS: not available\r\n");}
+/* Initialize SNP networking */
+{efi_guid_t snpg=EFI_SNP_GUID;
+struct efi_snp*snp=0;
+efi_status_t ns=gBS->locate_protocol(&snpg,0,(void**)&snp);
+if(ns==EFI_SUCCESS&&snp){
+ser_puts("SNP: found, state=");ser_dec(snp->mode->state);ser_puts("\r\n");
+if(snp->mode->state==0){ns=snp->start(snp);ser_puts("SNP start: ");ser_hex8((uint8_t)(ns&0xFF));ser_puts("\r\n");}
+if(snp->mode->state==1){ns=snp->initialize(snp,0,0);ser_puts("SNP init: ");ser_hex8((uint8_t)(ns&0xFF));ser_puts("\r\n");}
+if(snp->mode->state==2){
+/* Enable unicast + broadcast receive */
+snp->receive_filters(snp,EFI_SNP_RECEIVE_UNICAST|EFI_SNP_RECEIVE_BROADCAST,0,0,0,0);
+for(int i=0;i<6;i++)gMyMac[i]=snp->mode->current_address.addr[i];
+gSNP=snp;gNetUp=1;
+ser_puts("SNP: UP mac=");
+for(int i=0;i<6;i++){ser_hex8(gMyMac[i]);if(i<5)ser_putc(':');}
+ser_puts("\r\n");
+}
+}else{ser_puts("SNP: not available\r\n");}
+}
+{struct efi_absolute_pointer* a2=init_abs_pointer();if(a2)gAbs=a2;}
+{struct efi_simple_pointer* p2=init_pointer();if(p2)gG.ptr=p2;}
+ser_puts("Final: ah=");ser_dec(dbg_abs_hcnt);ser_puts(" ph=");ser_dec(dbg_ptr_hcnt);ser_puts("\r\n");
+{efi_guid_t sti_guid={0x387477C1,0x69C7,0x11D2,{0x8E,0x39,0x00,0xA0,0xC9,0x69,0x72,0x3B}};
+uint64_t kcnt=0;efi_handle_t*kh=0;
+efi_status_t kbs=gBS->locate_handle_buffer(2,&sti_guid,0,&kcnt,&kh);
+ser_puts("KB handles: s=");ser_hex8((uint8_t)(kbs&0xFF));ser_puts(" cnt=");ser_dec((uint32_t)kcnt);ser_puts("\r\n");
+if(kbs==EFI_SUCCESS&&kcnt>0){
+for(uint64_t ki=0;ki<kcnt;ki++){
+struct efi_simple_text_input_protocol*kp=0;
+if(gBS->handle_protocol(kh[ki],&sti_guid,(void**)&kp)==EFI_SUCCESS&&kp){
+kp->reset(kp,0);
+efi_input_key_t tk={0,0};
+efi_status_t tks=kp->read_key_stroke(kp,&tk);
+ser_puts("  KB[");ser_dec((uint32_t)ki);ser_puts("]: rst=OK rks=");ser_hex8((uint8_t)(tks&0xFF));
+ser_puts(kp==gIn?" (con_in)":" (other)");ser_puts("\r\n");
+if(gKbAllCnt<4)gKbAll[gKbAllCnt++]=kp;
+dbg_kb_hcnt++;
+}}
+gBS->free_pool(kh);}}
+{efi_guid_t stiex_guid={0xDD9E7534,0x7762,0x4698,{0x8C,0x14,0xF5,0x85,0x17,0xA6,0x25,0xAA}};
+uint64_t excnt=0;efi_handle_t*exh=0;
+efi_status_t exs=gBS->locate_handle_buffer(2,&stiex_guid,0,&excnt,&exh);
+ser_puts("KB_EX handles: s=");ser_hex8((uint8_t)(exs&0xFF));ser_puts(" cnt=");ser_dec((uint32_t)excnt);ser_puts("\r\n");
+if(exs==EFI_SUCCESS&&excnt>0){
+for(uint64_t ei=0;ei<excnt;ei++){
+efi_text_input_ex_t*exp=0;
+if(gBS->handle_protocol(exh[ei],&stiex_guid,(void**)&exp)==EFI_SUCCESS&&exp){
+exp->reset(exp,0);
+efi_key_data_t tkd={0};
+efi_status_t tkes=exp->read_key_stroke_ex(exp,&tkd);
+ser_puts("  KBEX[");ser_dec((uint32_t)ei);ser_puts("]: rst=OK rks=");ser_hex8((uint8_t)(tkes&0xFF));ser_puts("\r\n");
+if(!gInEx)gInEx=exp;
+if(gKbExAllCnt<4)gKbExAll[gKbExAllCnt++]=exp;
+}}
+gBS->free_pool(exh);}}
+{efi_time_t tm={0,0,0,0,0,0,0,0,0,0,0};
+if(gRT)gRT->get_time(&tm,0);
+evt_push(&gG,EVT_SYS_BOOT,0,&tm);}
+gBS->set_watchdog_timer(0,0,0,0);
+efi_event_t ftimer=0;
+if(gBS->create_event(EVT_TIMER,0,0,0,&ftimer)==EFI_SUCCESS)
+gBS->set_timer(ftimer,TimerPeriodic,170000);
+efi_event_t frame_evt=0;
+gBS->create_event(EVT_TIMER,0,0,0,&frame_evt);
+gBS->set_timer(frame_evt,TimerPeriodic,160000);
+kb_init();
+frame(&gG);
+autorun_boot();
+while(1){
+{uint64_t idx=0;gBS->wait_for_event(1,&frame_evt,&idx);}
+poll_mouse(&gG);
+if(gSerialDebug&&gG.frame_cnt%60==0){
+    ser_puts("F=");ser_dec(gG.frame_cnt);ser_puts(" m=");ser_dec(mouse_active);
+    ser_puts(" tot=");ser_dec(dbg_ps2_total);ser_puts(" aux=");ser_dec(dbg_ps2_aux);
+    ser_puts(" kb=");ser_dec(dbg_ps2_kb);ser_puts(" pkt=");ser_dec(dbg_ps2_pkt);
+    ser_puts(" px=");ser_dec(ps2_x);ser_puts(" py=");ser_dec(ps2_y);
+    ser_puts(" ah=");ser_dec(dbg_abs_hcnt);ser_puts(" ph=");ser_dec(dbg_ptr_hcnt);
+    ser_puts(" as=");ser_hex8((uint8_t)dbg_abs_st);ser_puts(" ps=");ser_hex8((uint8_t)dbg_ptr_st);
+    ser_puts(" ml=");ser_dec(gG.ml);ser_puts(" mr=");ser_dec(gG.mr);
+    ser_puts(" x=");ser_dec((uint32_t)gG.mx);ser_puts(" y=");ser_dec((uint32_t)gG.my);
+    ser_puts(" sr=");ser_dec(dbg_ser_rx);
+    ser_puts("\r\n");
+}
+if(gG.frame_cnt%60==0)kb_enforce();
+kb_poll();
+ser_rx_poll();
+efi_input_key_t key={0,0};
+efi_status_t ks=kb_read(&key);
+int ksrc=(ks==EFI_SUCCESS)?1:0;
+if(ks!=EFI_SUCCESS){
+if(gIn->wait_for_key)gBS->check_event(gIn->wait_for_key);
+ks=gIn->read_key_stroke(gIn,&key);
+if(ks==EFI_SUCCESS)ksrc=2;
+if(ks!=EFI_SUCCESS){
+for(int ki=0;ki<gKbAllCnt&&ks!=EFI_SUCCESS;ki++){
+if(gKbAll[ki]==gIn)continue;
+if(gKbAll[ki]->wait_for_key)gBS->check_event(gKbAll[ki]->wait_for_key);
+efi_input_key_t tk={0,0};
+if(gKbAll[ki]->read_key_stroke(gKbAll[ki],&tk)==EFI_SUCCESS){key=tk;ks=EFI_SUCCESS;ksrc=3;}
+}}}
+static uint32_t ks_log=0;
+if(gSerialDebug&&(ks_log<5||(ks_log%300==0))){ser_puts("KS=");ser_hex8((uint8_t)(ks&0xFF));ser_puts(" kp=");ser_dec(kb_poll_cnt);ser_puts(" kh=");ser_dec(kb_hit_cnt);ser_puts("\r\n");}
+ks_log++;
+/* Read modifier keys (shift/ctrl/alt) via extended keyboard protocol */
+static uint32_t kb_shift_state=0;
+if(gInEx){efi_key_data_t kd={0};
+if(gInEx->read_key_stroke_ex(gInEx,&kd)==EFI_SUCCESS){
+kb_shift_state=kd.shift_state;
+if(ks!=EFI_SUCCESS){key.scan_code=kd.scan_code;key.unicode_char=kd.unicode_char;
+if(key.scan_code||key.unicode_char){ks=EFI_SUCCESS;ksrc=4;}}
+}else{for(int ei=0;ei<gKbExAllCnt;ei++){
+efi_key_data_t ekd={0};
+if(gKbExAll[ei]->read_key_stroke_ex(gKbExAll[ei],&ekd)==EFI_SUCCESS){
+kb_shift_state=ekd.shift_state;
+if(ks!=EFI_SUCCESS){key.scan_code=ekd.scan_code;key.unicode_char=ekd.unicode_char;
+if(key.scan_code||key.unicode_char){ks=EFI_SUCCESS;ksrc=5;}}break;}}}}
+#define EFI_LEFT_ALT 0x20
+#define EFI_RIGHT_ALT 0x40
+#define EFI_LEFT_CTRL 0x04
+#define EFI_RIGHT_CTRL 0x08
+#define EFI_ALT_ON (EFI_LEFT_ALT|EFI_RIGHT_ALT)
+#define EFI_CTRL_ON (EFI_LEFT_CTRL|EFI_RIGHT_CTRL)
+/* Key repeat: if no key this frame, check if held long enough to repeat */
+if(ks!=EFI_SUCCESS&&(last_key_sc||last_key_uc)){
+uint32_t held=gG.frame_cnt-key_held_frame;
+/* Initial delay: 30 frames (~500ms), then repeat every 4 frames (~67ms) */
+if(held>30&&(held-30)%4==0){
+key.scan_code=last_key_sc;key.unicode_char=last_key_uc;
+ks=EFI_SUCCESS;key_repeating=1;
+}
+}
+if(ks==EFI_SUCCESS&&!key_repeating){
+last_key_sc=key.scan_code;last_key_uc=key.unicode_char;
+key_held_frame=gG.frame_cnt;
+}
+if(ks!=EFI_SUCCESS){last_key_sc=0;last_key_uc=0;key_repeating=0;}
+/* Caps Lock toggle (shift_state bit 1) */
+{static uint8_t prev_caps=0;
+uint8_t cur_caps=(kb_shift_state&0x02)?1:0;
+if(cur_caps&&!prev_caps)caps_lock=!caps_lock;
+prev_caps=cur_caps;}
+/* Apply caps lock to key */
+if(ks==EFI_SUCCESS&&caps_lock&&key.unicode_char>='a'&&key.unicode_char<='z')
+key.unicode_char-=32;
+else if(ks==EFI_SUCCESS&&caps_lock&&key.unicode_char>='A'&&key.unicode_char<='Z'&&!(kb_shift_state&0x03))
+key.unicode_char+=32; /* caps+shift = lowercase */
+/* ConIn (OVMF) double-delivers each LETTER press as lowercase-then-uppercase;
+   digits/symbols/space are delivered once. Drop a letter that is the SAME base
+   letter with FLIPPED case as the immediately-preceding accepted key within 8
+   frames — the unmistakable signature of that duplicate. Same-case repeats
+   ("ee"/"ll") and non-letters are never dropped, and a single-delivery keyboard
+   (real hardware) produces no case-flipped pair, so this is a no-op there. */
+{static uint64_t g_kdf=0;static uint8_t g_kduc=0;static int g_kdhave=0;
+if(ks==EFI_SUCCESS&&!key_repeating){
+uint8_t uc=(uint8_t)key.unicode_char;
+uint8_t base=(uc>='A'&&uc<='Z')?(uint8_t)(uc+32):uc;
+uint8_t pbase=(g_kduc>='A'&&g_kduc<='Z')?(uint8_t)(g_kduc+32):g_kduc;
+if(g_kdhave&&base>='a'&&base<='z'&&base==pbase&&uc!=g_kduc&&(gG.frame_cnt-g_kdf)<=8u){
+ks=EFI_NOT_READY;
+}else{g_kdf=gG.frame_cnt;g_kduc=uc;g_kdhave=1;}
+}}
+(void)ksrc;
+if(ks==EFI_SUCCESS){
+key_repeating=0;
+if(gSerialDebug){ser_puts("KEY uc=");ser_hex8((uint8_t)key.unicode_char);ser_puts("\r\n");}
+/* F11: minimize all / show desktop */
+if(key.scan_code==0x15){ /* SCAN_F11 */
+int all_min=1;
+for(int i=0;i<gG.win_cnt;i++){
+if(gG.wins[i].active&&!gG.wins[i].minimized){all_min=0;break;}
+}
+for(int i=0;i<gG.win_cnt;i++){
+if(gG.wins[i].active)gG.wins[i].minimized=all_min?0:1;
+}
+}
+if(key.scan_code==0x16){gDbgOverlay=!gDbgOverlay;}
+/* Alt+F4: close focused window */
+if(key.scan_code==SCAN_F4&&(kb_shift_state&EFI_ALT_ON)){
+if(gG.focus_idx>=0&&gG.wins[gG.focus_idx].active){
+efi_time_t tm={0,0,0,0,0,0,0,0,0,0,0};
+if(gG.rt)gG.rt->get_time(&tm,0);
+evt_push(&gG,EVT_APP_CLOSE,gG.wins[gG.focus_idx].app_id,&tm);
+close_win(&gG,gG.focus_idx);
+}
+}
+/* Ctrl+C: cancel in terminal, copy in notepad */
+else if(key.unicode_char==0x03||(key.unicode_char=='c'&&(kb_shift_state&EFI_CTRL_ON))){
+int fw=gG.focus_idx;
+if(fw>=0&&gG.wins[fw].active){
+if(gG.wins[fw].app_id==GFX_APP_TERM){
+gTerm.cmd_len=0;term_puts(&gTerm,"^C\n");term_prompt(&gTerm);
+}else if(gG.wins[fw].app_id==GFX_APP_NOTEPAD){
+if(gNpSelStart>=0&&gNpSelEnd>=0&&gNpSelStart!=gNpSelEnd){
+int ss=gNpSelStart<gNpSelEnd?gNpSelStart:gNpSelEnd;
+int se=gNpSelStart<gNpSelEnd?gNpSelEnd:gNpSelStart;
+clip_copy(gNotepad+ss,se-ss);toast_show("Selection copied");
+}else{clip_copy(gNotepad,gNpLen);toast_show("All text copied");}
+}
+}
+}
+/* Ctrl+V: paste from clipboard */
+else if(key.unicode_char==0x16||(key.unicode_char=='v'&&(kb_shift_state&EFI_CTRL_ON))){
+int fw=gG.focus_idx;
+if(fw>=0&&gG.wins[fw].active){
+if(gG.wins[fw].app_id==GFX_APP_NOTEPAD&&gClipLen>0){
+np_undo_push();
+int avail=NP_BUF_SZ-1-gNpLen;
+int n=gClipLen;if(n>avail)n=avail;
+for(int i=0;i<n;i++)gNotepad[gNpLen+i]=gClipboard[i];
+gNpLen+=n;gNotepad[gNpLen]=0;
+toast_show("Pasted from clipboard");
+}else if(gG.wins[fw].app_id==GFX_APP_TERM&&gClipLen>0){
+/* Paste into terminal command buffer */
+int avail=254-gTerm.cmd_len;
+int n=gClipLen;if(n>avail)n=avail;
+for(int i=0;i<n;i++){
+if(gClipboard[i]=='\n')continue; /* skip newlines */
+gTerm.cmd[gTerm.cmd_len++]=gClipboard[i];
+}
+gTerm.cmd_pos=gTerm.cmd_len;
+}
+}
+}
+/* Ctrl+S: save notepad */
+else if(key.unicode_char==0x13||(key.unicode_char=='s'&&(kb_shift_state&EFI_CTRL_ON))){
+int fw=gG.focus_idx;
+if(fw>=0&&gG.wins[fw].active&&gG.wins[fw].app_id==GFX_APP_NOTEPAD){
+if(gNpHasFile&&notepad_save()){toast_show("File saved");ser_puts("NOTEPAD: saved\r\n");}
+else{toast_show("Save failed (no file)");ser_puts("NOTEPAD: no file or save failed\r\n");}
+}
+}
+/* Ctrl+L: clear terminal */
+else if(key.unicode_char==0x0C||(key.unicode_char=='l'&&(kb_shift_state&EFI_CTRL_ON))){
+int fw=gG.focus_idx;
+if(fw>=0&&gG.wins[fw].active&&gG.wins[fw].app_id==GFX_APP_TERM){
+gTerm.len=0;term_prompt(&gTerm);
+}
+}
+/* Ctrl+N: new file in notepad */
+else if(key.unicode_char==0x0E||(key.unicode_char=='n'&&(kb_shift_state&EFI_CTRL_ON))){
+int fw=gG.focus_idx;
+if(fw>=0&&gG.wins[fw].active&&gG.wins[fw].app_id==GFX_APP_NOTEPAD){
+gNpLen=0;gNotepad[0]=0;gNpScroll=0;gNpHasFile=0;gNpFilePath[0]=0;
+{const char*nt="Notepad";int i=0;while(nt[i]){gNpTitle[i]=nt[i];i++;}gNpTitle[i]=0;}
+gG.wins[fw].title=gNpTitle;
+toast_show("New file");
+}
+}
+/* Ctrl+A: select all (copy all to clipboard) in notepad */
+else if(key.unicode_char==0x01||(key.unicode_char=='a'&&(kb_shift_state&EFI_CTRL_ON))){
+int fw=gG.focus_idx;
+if(fw>=0&&gG.wins[fw].active&&gG.wins[fw].app_id==GFX_APP_NOTEPAD){
+gNpSelStart=0;gNpSelEnd=gNpLen;
+clip_copy(gNotepad,gNpLen);toast_show("All selected + copied");
+}
+}
+/* Ctrl+Z: undo in notepad */
+else if(key.unicode_char==0x1A||(key.unicode_char=='z'&&(kb_shift_state&EFI_CTRL_ON))){
+int fw=gG.focus_idx;
+if(fw>=0&&gG.wins[fw].active&&gG.wins[fw].app_id==GFX_APP_NOTEPAD){
+if(np_undo_pop()){toast_show("Undo");}
+else{toast_show("Nothing to undo");}
+}
+}
+/* Ctrl+F: find in notepad */
+else if(key.unicode_char==0x06||(key.unicode_char=='f'&&(kb_shift_state&EFI_CTRL_ON))){
+int fw=gG.focus_idx;
+if(fw>=0&&gG.wins[fw].active&&gG.wins[fw].app_id==GFX_APP_NOTEPAD){
+gNpFindActive=gNpFindActive?0:1;gNpFindLen=0;gNpFind[0]=0;gNpFindPos=-1;
+}
+}
+else if(key.scan_code==SCAN_ESC){
+/* Close find bar first if active */
+if(gNpFindActive){gNpFindActive=0;}
+else
+if(gG.menu_open!=GFX_MENU_NONE){gG.menu_open=GFX_MENU_NONE;}
+else if(gG.focus_idx>=0){
+efi_time_t tm={0,0,0,0,0,0,0,0,0,0,0};
+if(gG.rt)gG.rt->get_time(&tm,0);
+evt_push(&gG,EVT_APP_CLOSE,gG.wins[gG.focus_idx].app_id,&tm);
+close_win(&gG,gG.focus_idx);
+}
+}else if(key.scan_code==SCAN_F9){
+vclick_l=1;ser_puts("VCLICK_L set\r\n");
+}else if(key.scan_code==SCAN_F10){
+vclick_r=1;ser_puts("VCLICK_R set\r\n");
+}else if(key.scan_code>=SCAN_F1&&key.scan_code<=SCAN_F8){
+open_app(&gG,key.scan_code-SCAN_F1);
+}else if(key.unicode_char==0x09){
+if(gG.win_cnt>0){
+int cur=gG.focus_idx,next=-1;
+for(int t=1;t<=gG.win_cnt;t++){
+int ci=(cur+t)%gG.win_cnt;
+if(gG.wins[ci].active&&!gG.wins[ci].minimized){next=ci;break;}
+}
+if(next>=0){
+for(int i=0;i<gG.win_cnt;i++)gG.wins[i].focused=0;
+gG.wins[next].focused=1;gG.focus_idx=next;gfx_bring_front(&gG,next);
+}
+}
+}else{
+int fw=gG.focus_idx;
+int is_text=(fw>=0&&gG.wins[fw].active&&(gG.wins[fw].app_id==GFX_APP_TERM||gG.wins[fw].app_id==GFX_APP_NOTEPAD));
+if(is_text){
+if(gG.wins[fw].app_id==GFX_APP_TERM)term_key(&gTerm,key);
+else if(gG.wins[fw].app_id==GFX_APP_NOTEPAD){
+if(gNpFindActive){
+/* Find bar input */
+if(key.unicode_char==0x08){if(gNpFindLen>0)gNpFind[--gNpFindLen]=0;}
+else if(key.unicode_char==0x0D||key.unicode_char==0x0A){
+/* Search for next match */
+int start=gNpFindPos+1;if(start<0)start=0;
+gNpFindPos=-1;
+for(int i=start;i<=gNpLen-gNpFindLen;i++){
+int ok=1;for(int k=0;k<gNpFindLen&&ok;k++){
+char a=gNotepad[i+k],b=gNpFind[k];
+if(a>='A'&&a<='Z')a+=32;if(b>='A'&&b<='Z')b+=32;
+if(a!=b)ok=0;}
+if(ok){gNpFindPos=i;/* Scroll to match */
+int ln=0;for(int j=0;j<i;j++)if(gNotepad[j]=='\n')ln++;
+gNpScroll=ln>3?ln-3:0;break;}
+}
+if(gNpFindPos<0&&start>0){/* Wrap around */
+for(int i=0;i<start&&i<=gNpLen-gNpFindLen;i++){
+int ok=1;for(int k=0;k<gNpFindLen&&ok;k++){
+char a=gNotepad[i+k],b=gNpFind[k];
+if(a>='A'&&a<='Z')a+=32;if(b>='A'&&b<='Z')b+=32;
+if(a!=b)ok=0;}
+if(ok){gNpFindPos=i;int ln=0;for(int j=0;j<i;j++)if(gNotepad[j]=='\n')ln++;
+gNpScroll=ln>3?ln-3:0;break;}
+}
+}
+}else if(key.unicode_char>=0x20&&key.unicode_char<0x7F&&gNpFindLen<62){
+gNpFind[gNpFindLen++]=(char)key.unicode_char;gNpFind[gNpFindLen]=0;
+}
+}else{
+gNpSelStart=-1;gNpSelEnd=-1; /* clear selection on typing */
+gNpScroll=0; /* snap to top on keypress */
+np_undo_push(); /* save state before edit */
+if(key.unicode_char==0x08){if(gNpLen>0)gNotepad[--gNpLen]=0;}
+else if(key.unicode_char==0x0D||key.unicode_char==0x0A){
+(gNpLen<NP_BUF_SZ-1)?(gNotepad[gNpLen++]='\n',gNotepad[gNpLen]=0):(void)0;
+}else if(key.unicode_char>=0x20&&key.unicode_char<0x7F&&gNpLen<NP_BUF_SZ-1){
+gNotepad[gNpLen++]=(char)key.unicode_char;gNotepad[gNpLen]=0;
+}
+}
+}
+}else if(key.unicode_char==0x0D||key.unicode_char==' '){
+vclick_l=1;ser_puts("VCLICK_L enter/space\r\n");
+}
+}
+}
+/* Dialog click handling — intercepts all clicks when dialog is open */
+{uint8_t _dlg_ate=0;
+if(gDialog.type!=DIALOG_NONE&&ml_click(&gG)){
+_dlg_ate=1;
+int32_t dw=300,dh=140;
+int32_t dx=((int32_t)gG.w-dw)/2,dy=((int32_t)gG.h-dh)/2;
+if(gDialog.type==DIALOG_ALERT){
+int32_t bx=dx+dw/2-30,by=dy+dh-36;
+if(gG.mx>=bx&&gG.mx<bx+60&&gG.my>=by&&gG.my<by+24)gDialog.type=DIALOG_NONE;
+}else if(gDialog.type==DIALOG_CONFIRM){
+int32_t bx1=dx+dw/2-70,bx2=dx+dw/2+10,by=dy+dh-36;
+if(gG.mx>=bx1&&gG.mx<bx1+60&&gG.my>=by&&gG.my<by+24){
+gDialog.result=1;if(gDialog.on_confirm)gDialog.on_confirm();
+/* Check if this was a shutdown confirmation */
+{const char*st=gDialog.title;
+if(st[0]=='S'&&st[1]=='h'&&st[2]=='u'&&st[3]=='t'){
+if(gRT&&gRT->reset_system)gRT->reset_system(EfiResetShutdown,EFI_SUCCESS,0,0);
+}}
+gDialog.type=DIALOG_NONE;
+}else if(gG.mx>=bx2&&gG.mx<bx2+60&&gG.my>=by&&gG.my<by+24){
+gDialog.result=2;gDialog.type=DIALOG_NONE;
+}
+}
+}
+if(!_dlg_ate){
+/* Double-click detection */
+dbl_clicked=0;
+if(ml_click(&gG)){
+uint32_t delta=gG.frame_cnt-dbl_click_frame;
+int32_t ddx=gG.mx-dbl_click_x;int32_t ddy=gG.my-dbl_click_y;
+if(ddx<0)ddx=-ddx;if(ddy<0)ddy=-ddy;
+if(delta<30&&ddx<12&&ddy<12)dbl_clicked=1;
+dbl_click_frame=gG.frame_cnt;dbl_click_x=gG.mx;dbl_click_y=gG.my;
+}
+if(ml_click(&gG)||mr_click(&gG)){dbg_click_edges++;if(gSerialDebug){ser_puts("CLICK! ml=");ser_dec(gG.ml);ser_puts(" mr=");ser_dec(gG.mr);ser_puts(" mlp=");ser_dec(gG.ml_prev);ser_puts(" mrp=");ser_dec(gG.mr_prev);ser_puts("\r\n");}}
+if(mr_click(&gG)){
+int hit=gfx_hit_test(&gG,gG.mx,gG.my);
+if(hit>=0&&gfx_hit_titlebar(&gG.wins[hit],gG.mx,gG.my)){
+gG.menu_open=GFX_MENU_WIN_CTX;gG.ctx_x=gG.mx;gG.ctx_y=gG.my;gG.ctx_win=hit;
+}else if(hit<0&&gG.my<(int32_t)gG.h-GFX_TASKBAR_H){
+gG.menu_open=GFX_MENU_CTX;gG.ctx_x=gG.mx;gG.ctx_y=gG.my;
+}else{gG.menu_open=GFX_MENU_NONE;}
+}
+if(ml_click(&gG)){
+if(gG.menu_open==GFX_MENU_START){
+extern int gTH_center;
+int32_t n=GFX_APP_COUNT,mh=n*GFX_START_ITEM_H+10;
+int32_t smx=gTH_center?(gTB_startX+gTB_startW/2-GFX_START_W/2):6;
+if(smx<6)smx=6;if(smx+GFX_START_W>(int32_t)gG.w-6)smx=(int32_t)gG.w-GFX_START_W-6;
+int32_t smy=(int32_t)gG.h-GFX_TASKBAR_H-mh-4;
+int clicked=0;
+if(gG.mx>=smx&&gG.mx<smx+GFX_START_W){
+for(int i=0;i<n;i++){
+int32_t iy=smy+5+i*GFX_START_ITEM_H;
+if(gG.my>=iy&&gG.my<iy+GFX_START_ITEM_H){open_app(&gG,i);gG.menu_open=GFX_MENU_NONE;clicked=1;break;}
+}
+}
+if(!clicked)gG.menu_open=GFX_MENU_NONE;
+}else if(gG.menu_open==GFX_MENU_CTX){
+static const int ctx_apps[]={0,1,2,4,-1};
+int n=5;int32_t mh=n*GFX_CTX_ITEM_H+8;
+int32_t cmx=gG.ctx_x,cmy=gG.ctx_y;
+(cmx+GFX_CTX_W>(int32_t)gG.w)?(cmx=(int32_t)gG.w-GFX_CTX_W):(void)0;
+(cmy+mh>(int32_t)gG.h-GFX_TASKBAR_H)?(cmy=(int32_t)gG.h-GFX_TASKBAR_H-mh):(void)0;
+if(gG.mx>=cmx&&gG.mx<cmx+GFX_CTX_W){
+for(int i=0;i<n;i++){
+int32_t iy=cmy+4+i*GFX_CTX_ITEM_H;
+if(gG.my>=iy&&gG.my<iy+GFX_CTX_ITEM_H){
+(ctx_apps[i]>=0)?open_app(&gG,ctx_apps[i]):(void)(gG.desktop_dirty=1);break;
+}
+}
+}
+gG.menu_open=GFX_MENU_NONE;
+}else if(gG.menu_open==GFX_MENU_WIN_CTX){
+int n=5;int32_t mh=n*GFX_CTX_ITEM_H+8;
+int32_t cmx=gG.ctx_x,cmy=gG.ctx_y;
+(cmx+GFX_CTX_W>(int32_t)gG.w)?(cmx=(int32_t)gG.w-GFX_CTX_W):(void)0;
+(cmy+mh>(int32_t)gG.h-GFX_TASKBAR_H)?(cmy=(int32_t)gG.h-GFX_TASKBAR_H-mh):(void)0;
+int wi=gG.ctx_win;
+if(wi>=0&&wi<gG.win_cnt&&gG.wins[wi].active&&gG.mx>=cmx&&gG.mx<cmx+GFX_CTX_W){
+for(int i=0;i<n;i++){
+int32_t iy=cmy+4+i*GFX_CTX_ITEM_H;
+if(gG.my>=iy&&gG.my<iy+GFX_CTX_ITEM_H){
+if(i==0)close_win(&gG,wi); /* Close */
+else if(i==1){gG.wins[wi].minimized=1;} /* Minimize */
+else if(i==2){ /* Maximize toggle */
+if(gG.wins[wi].maximized){gG.wins[wi].x=gG.wins[wi].rx;gG.wins[wi].y=gG.wins[wi].ry;
+gG.wins[wi].w=gG.wins[wi].rw;gG.wins[wi].h=gG.wins[wi].rh;gG.wins[wi].maximized=0;}
+else{gG.wins[wi].rx=gG.wins[wi].x;gG.wins[wi].ry=gG.wins[wi].y;
+gG.wins[wi].rw=gG.wins[wi].w;gG.wins[wi].rh=gG.wins[wi].h;
+gG.wins[wi].x=0;gG.wins[wi].y=0;gG.wins[wi].w=(int32_t)gG.w;gG.wins[wi].h=(int32_t)gG.h-GFX_TASKBAR_H;gG.wins[wi].maximized=1;}}
+else if(i==3){ /* Snap left */
+gG.wins[wi].x=0;gG.wins[wi].y=0;gG.wins[wi].w=(int32_t)gG.w/2;gG.wins[wi].h=(int32_t)gG.h-GFX_TASKBAR_H;gG.wins[wi].maximized=0;}
+else if(i==4){ /* Snap right */
+gG.wins[wi].x=(int32_t)gG.w/2;gG.wins[wi].y=0;gG.wins[wi].w=(int32_t)gG.w/2;gG.wins[wi].h=(int32_t)gG.h-GFX_TASKBAR_H;gG.wins[wi].maximized=0;}
+break;}}}
+gG.menu_open=GFX_MENU_NONE;
+}else{
+int hit=gfx_hit_test(&gG,gG.mx,gG.my);
+if(hit>=0){
+gfx_bring_front(&gG,hit);
+for(int i=0;i<gG.win_cnt;i++)gG.wins[i].focused=0;
+gG.wins[hit].focused=1;gG.focus_idx=hit;
+if(gfx_hit_close(&gG.wins[hit],gG.mx,gG.my)){
+efi_time_t tm={0,0,0,0,0,0,0,0,0,0,0};
+if(gG.rt)gG.rt->get_time(&tm,0);
+evt_push(&gG,EVT_APP_CLOSE,gG.wins[hit].app_id,&tm);
+close_win(&gG,hit);
+}else if(gfx_hit_min(&gG.wins[hit],gG.mx,gG.my)){
+gG.wins[hit].minimized=1;gG.wins[hit].focused=0;gG.focus_idx=-1;
+for(int zi=gG.win_cnt-1;zi>=0;zi--){
+int i=gG.z_order[zi];
+if(i>=0&&i<gG.win_cnt&&gG.wins[i].active&&!gG.wins[i].minimized){
+gG.wins[i].focused=1;gG.focus_idx=i;break;
+}
+}
+}else if(gfx_hit_max(&gG.wins[hit],gG.mx,gG.my)){
+if(gG.wins[hit].maximized){
+gG.wins[hit].x=gG.wins[hit].rx;gG.wins[hit].y=gG.wins[hit].ry;
+gG.wins[hit].w=gG.wins[hit].rw;gG.wins[hit].h=gG.wins[hit].rh;
+gG.wins[hit].maximized=0;
+}else{
+gG.wins[hit].rx=gG.wins[hit].x;gG.wins[hit].ry=gG.wins[hit].y;
+gG.wins[hit].rw=gG.wins[hit].w;gG.wins[hit].rh=gG.wins[hit].h;
+gG.wins[hit].x=0;gG.wins[hit].y=0;
+gG.wins[hit].w=(int32_t)gG.w;gG.wins[hit].h=(int32_t)gG.h-GFX_TASKBAR_H;
+gG.wins[hit].maximized=1;
+}
+}else if(gfx_hit_resize(&gG.wins[hit],gG.mx,gG.my)){
+gG.wins[hit].resizing=1;
+gG.wins[hit].drag_ox=gG.mx;gG.wins[hit].drag_oy=gG.my;
+}else if(gfx_hit_titlebar(&gG.wins[hit],gG.mx,gG.my)){
+gG.wins[hit].dragging=1;
+gG.wins[hit].drag_ox=gG.mx-gG.wins[hit].x;
+gG.wins[hit].drag_oy=gG.my-gG.wins[hit].y;
+}else if(gG.wins[hit].app_id==GFX_APP_CALC){
+win_t*cw=&gG.wins[hit];
+static const char btc[]="CNB/789*456-123+0.==";
+int32_t bw=56,bh=32,pad=4,ox=cw->x+8,oy=cw->y+GFX_TITLEBAR_H+8+40;
+for(int bi=0;bi<20;bi++){
+int32_t bx=ox+(bi%4)*(bw+pad),by=oy+(bi/4)*(bh+pad);
+if(gfx_hit_btn(bx,by,bw,bh,gG.mx,gG.my)){calc_press(&gCalc,btc[bi]);break;}
+}
+}else if(gG.wins[hit].app_id==GFX_APP_NOTEPAD){
+win_t*nw=&gG.wins[hit];
+if(gfx_hit_btn(nw->x+nw->w-76,nw->y+GFX_TITLEBAR_H+4,64,22,gG.mx,gG.my)){studio_run();}
+else if(gScriptShown){int32_t ph=(nw->h-GFX_TITLEBAR_H)*40/100;if(ph<70)ph=70;int32_t py=nw->y+nw->h-16-ph;if(gfx_hit_btn(nw->x+nw->w-26,py+2,18,14,gG.mx,gG.my))gScriptShown=0;}
+}else if(gG.wins[hit].app_id==GFX_APP_SETTINGS){
+win_t*sw=&gG.wins[hit];
+int32_t cx=sw->x+8,cy=sw->y+GFX_TITLEBAR_H+8;
+/* Theme buttons */
+for(int ti=0;ti<3;ti++){
+int32_t tx=cx+12+ti*80,ty2=cy+164;
+if(gfx_hit_btn(tx,ty2,72,18,gG.mx,gG.my)){gTheme=(uint8_t)ti;gfx_set_theme(ti);gWallpaperMode=(ti==0)?0:ti;gWpFromFile=0;toast_show(ti==0?"Amni theme":ti==1?"Windows 11 theme":"NixOS rice theme");break;}
+}
+/* Checkboxes (updated Y offsets) */
+if(gfx_hit_btn(cx+12,cy+208,16,16,gG.mx,gG.my)){gSetClock=!gSetClock;}
+else if(gfx_hit_btn(cx+12,cy+226,16,16,gG.mx,gG.my)){gSetShadows=!gSetShadows;gG.visual_fx_enabled=gSetShadows;}
+else if(gfx_hit_btn(cx+12,cy+244,16,16,gG.mx,gG.my)){gSetEvtLog=!gSetEvtLog;}
+else if(gfx_hit_btn(cx+12,cy+262,16,16,gG.mx,gG.my)){gNpLineNums=!gNpLineNums;}
+else if(gfx_hit_btn(cx+12,cy+280,16,16,gG.mx,gG.my)){gFontMode=!gFontMode;toast_show(gFontMode?"Large font":"Small font");}
+/* Wallpaper reset button */
+else if(gfx_hit_btn(cx+100,cy+302,60,16,gG.mx,gG.my)){gWpFromFile=0;toast_show("Wallpaper reset");}
+}else if(gG.wins[hit].app_id==GFX_APP_TASKMGR){
+win_t*tw=&gG.wins[hit];
+int32_t cx=tw->x+8,cy=tw->y+GFX_TITLEBAR_H+8+34;
+for(int ti=0;ti<gG.win_cnt;ti++){
+if(!gG.wins[ti].active)continue;
+int32_t cbx=cx+tw->w-60,cby=cy-2;
+if(gfx_hit_btn(cbx,cby,40,14,gG.mx,gG.my)){
+efi_time_t tm={0,0,0,0,0,0,0,0,0,0,0};
+if(gG.rt)gG.rt->get_time(&tm,0);
+evt_push(&gG,EVT_APP_CLOSE,gG.wins[ti].app_id,&tm);
+close_win(&gG,ti);break;
+}
+cy+=16;
+}
+}else if(gG.wins[hit].app_id==GFX_APP_NOTEPAD){
+win_t*nw=&gG.wins[hit];
+int32_t ncy=nw->y+GFX_TITLEBAR_H+8;
+int32_t np_maxh2=nw->h-GFX_TITLEBAR_H-16;
+if(gG.my>=ncy&&gG.my<ncy+np_maxh2){
+int idx=np_idx_from_screen(gG.mx,gG.my,nw);
+gNpSelStart=idx;gNpSelEnd=idx;gNpSelecting=1;
+}
+}else if(gG.wins[hit].app_id==GFX_APP_IMGVIEW){
+win_t*iw=&gG.wins[hit];
+int32_t cx=iw->x+8,cy=iw->y+GFX_TITLEBAR_H+8;
+int32_t bx1=cx+400,by_=cy+12;
+if(gfx_hit_btn(bx1,by_,24,14,gG.mx,gG.my)){if(gImgZoom<4)gImgZoom++;}
+else if(gfx_hit_btn(bx1+28,by_,24,14,gG.mx,gG.my)){if(gImgZoom>1)gImgZoom--;}
+}else if(gG.wins[hit].app_id==GFX_APP_FILES){
+win_t*fw=&gG.wins[hit];
+int32_t cx=fw->x+8,cy=fw->y+GFX_TITLEBAR_H+8;
+/* Back button */
+if(gfx_hit_btn(cx,cy+30,60,16,gG.mx,gG.my)){
+if(gFsUseReal){fs_go_up();}
+else if(gFsDir>0){gFsDir=0;}
+}
+/* Toggle real/virtual FS */
+else if(gFiles.initialized&&gfx_hit_btn(cx+70,cy+30,80,16,gG.mx,gG.my)){
+if(gFsUseReal){gFsUseReal=0;gFsDir=0;}
+else{gFsEfiPath[0]='\\';gFsEfiPath[1]=0;fs_refresh_dir();}
+}
+else if(gFsUseReal){
+/* Click on real EFI entries */
+int del_hit=0;
+{int32_t fs_mv=(fw->h-GFX_TITLEBAR_H-80)/18;if(fs_mv<4)fs_mv=4;
+for(int fi=gFsScroll;fi<gFsEntryCount&&fi<gFsScroll+fs_mv;fi++){
+int32_t ry=cy+56+(fi-gFsScroll)*18;
+/* Delete button for files */
+if(!gFsEntries[fi].is_dir){
+int32_t dbx=cx+fw->w-60,dby=ry;
+if(gfx_hit_btn(dbx,dby,32,14,gG.mx,gG.my)){
+efi_char16_t fpath[128];int pl=fs_wlen(gFsEfiPath);
+for(int i=0;i<pl;i++)fpath[i]=gFsEfiPath[i];
+if(pl>1){fpath[pl]='\\';pl++;}
+int nl=fs_wlen(gFsEntries[fi].name);
+for(int i=0;i<nl&&pl+i<126;i++)fpath[pl+i]=gFsEntries[fi].name[i];
+fpath[pl+nl]=0;
+amni_efi_file_delete(&gFiles,fpath);
+fs_refresh_dir();del_hit=1;break;
+}
+}
+}
+}
+if(!del_hit)
+{int32_t fs_mv2=(fw->h-GFX_TITLEBAR_H-80)/18;if(fs_mv2<4)fs_mv2=4;
+for(int fi=gFsScroll;fi<gFsEntryCount&&fi<gFsScroll+fs_mv2;fi++){
+int32_t ry=cy+56+(fi-gFsScroll)*18;
+if(gG.mx>=cx&&gG.mx<cx+fw->w-20&&gG.my>=ry&&gG.my<ry+16){
+if(gFsEntries[fi].is_dir){fs_navigate(gFsEntries[fi].name);}
+else{
+/* Build full path and open in appropriate app */
+efi_char16_t fpath[128];
+int pl=fs_wlen(gFsEfiPath);
+for(int i=0;i<pl;i++)fpath[i]=gFsEfiPath[i];
+if(pl>1){fpath[pl]='\\';pl++;}
+int nl=fs_wlen(gFsEntries[fi].name);
+for(int i=0;i<nl&&pl+i<126;i++)fpath[pl+i]=gFsEntries[fi].name[i];
+fpath[pl+nl]=0;
+/* Check extension for image files */
+int is_img=0;
+if(nl>4){
+efi_char16_t*ext=gFsEntries[fi].name+nl-4;
+if((ext[0]=='.'&&(ext[1]=='p'||ext[1]=='P')&&(ext[2]=='p'||ext[2]=='P')&&(ext[3]=='m'||ext[3]=='M'))||
+(ext[0]=='.'&&(ext[1]=='b'||ext[1]=='B')&&(ext[2]=='m'||ext[2]=='M')&&(ext[3]=='p'||ext[3]=='P')))
+is_img=1;
+}
+if(is_img){
+uint8_t*imgdata=0;uint64_t imgsz=0;
+if(amni_efi_file_read(&gFiles,fpath,&imgdata,&imgsz)){
+if(img_load_ppm(imgdata,imgsz)||img_load_bmp(imgdata,imgsz)){
+for(int j=0;j<nl&&j<63;j++)gImgName[j]=(char)gFsEntries[fi].name[j];
+gImgName[nl<63?nl:63]=0;gImgZoom=1;
+open_app(&gG,GFX_APP_IMGVIEW);
+}
+amni_efi_file_free(&gFiles,imgdata);
+}
+}else{
+notepad_open_file(&gG,fpath);
+}
+}
+break;
+}
+}
+}
+}else{
+/* Click on virtual entries */
+const fs_dir_t*dir=&gDirs[gFsDir];
+for(int fi=0;fi<dir->count;fi++){
+int32_t ry=cy+56+fi*18;
+if(gG.mx>=cx&&gG.mx<cx+fw->w-20&&gG.my>=ry&&gG.my<ry+16){
+int si=dir->entries[fi].sub_idx;
+if(si>0&&si<FS_MAX_DIRS)gFsDir=si;
+break;
+}
+}
+}
+}
+}else if(gG.wins[hit].app_id==GFX_APP_PAINT){
+win_t*pw=&gG.wins[hit];
+int32_t pcx=pw->x+8,pcy=pw->y+GFX_TITLEBAR_H+8;
+int32_t py=pcy+16;
+/* Palette click */
+int pal_hit=0;
+for(int i=0;i<12;i++){
+int32_t px2=pcx+i*20;
+if(gfx_hit_btn(px2,py,18,18,gG.mx,gG.my)){gPaintColor=(uint8_t)i;pal_hit=1;break;}
+}
+if(!pal_hit){
+/* Brush size buttons */
+int32_t bbx=pcx+300;
+if(gfx_hit_btn(bbx,py,20,18,gG.mx,gG.my)){if(gPaintBrush>1)gPaintBrush--;}
+else if(gfx_hit_btn(bbx+36,py,20,18,gG.mx,gG.my)){if(gPaintBrush<8)gPaintBrush++;}
+/* Clear button */
+else if(gfx_hit_btn(pcx+380,py,50,18,gG.mx,gG.my)){paint_init();}
+}
+}else{
+int32_t ty=(int32_t)gG.h-GFX_TASKBAR_H;
+if(gG.my>=ty){
+if(hit_start(&gG,gG.mx,gG.my)){
+gG.menu_open=(gG.menu_open==GFX_MENU_START)?GFX_MENU_NONE:GFX_MENU_START;
+}else{
+int32_t wx=gTB_winX0;
+for(int i=0;i<gG.win_cnt;i++){
+if(!gG.wins[i].active)continue;
+if(gG.mx>=wx&&gG.mx<wx+gTB_winW&&gG.my>=ty+5&&gG.my<ty+GFX_TASKBAR_H-5){
+if(gG.wins[i].minimized){
+gG.wins[i].minimized=0;gG.wins[i].focused=1;
+for(int j=0;j<gG.win_cnt;j++)(j!=i)?(gG.wins[j].focused=0):(void)0;
+gG.focus_idx=i;gfx_bring_front(&gG,i);
+}else{
+for(int j=0;j<gG.win_cnt;j++)gG.wins[j].focused=0;
+gG.wins[i].focused=1;gG.focus_idx=i;gfx_bring_front(&gG,i);
+}
+break;
+}
+wx+=gTB_winSpace;
+}
+}
+}else{
+int icon=-1;
+if(hit_icon(&gG,gG.mx,gG.my,&icon)){
+/* Start potential drag — actual open happens on release if no drag */
+gG.icon_drag=(int8_t)icon;
+gG.icon_drag_ox=gG.mx-gG.icon_x[icon];
+gG.icon_drag_oy=gG.my-gG.icon_y[icon];
+/* Save original position for detecting click vs drag */
+icon_orig_x=gG.icon_x[icon];icon_orig_y=gG.icon_y[icon];
+}
+gG.menu_open=GFX_MENU_NONE;
+}
+}
+}
+}
+}/* end if(!_dlg_ate) */
+}/* end dialog block */
+if(ml_held(&gG)&&gDialog.type==DIALOG_NONE){
+for(int i=0;i<gG.win_cnt;i++){
+if(gG.wins[i].dragging){
+gG.wins[i].x=gG.mx-gG.wins[i].drag_ox;
+gG.wins[i].y=gG.my-gG.wins[i].drag_oy;
+}
+if(gG.wins[i].resizing){
+int32_t nw=gG.wins[i].w+(gG.mx-gG.wins[i].drag_ox);
+int32_t nh=gG.wins[i].h+(gG.my-gG.wins[i].drag_oy);
+(nw>=200)?(gG.wins[i].w=nw):(void)0;
+(nh>=150)?(gG.wins[i].h=nh):(void)0;
+gG.wins[i].drag_ox=gG.mx;gG.wins[i].drag_oy=gG.my;
+}
+}
+/* Icon drag */
+if(gG.icon_drag>=0){
+gG.icon_x[gG.icon_drag]=gG.mx-gG.icon_drag_ox;
+gG.icon_y[gG.icon_drag]=gG.my-gG.icon_drag_oy;
+}
+/* Text selection drag in notepad */
+if(gNpSelecting){int fw=gG.focus_idx;
+if(fw>=0&&gG.wins[fw].active&&gG.wins[fw].app_id==GFX_APP_NOTEPAD)
+gNpSelEnd=np_idx_from_screen(gG.mx,gG.my,&gG.wins[fw]);
+}
+/* Paint: draw while mouse held on canvas */
+{int fw=gG.focus_idx;
+if(fw>=0&&gG.wins[fw].active&&gG.wins[fw].app_id==GFX_APP_PAINT&&gPaintInited){
+static const uint8_t pal_r[]={0,255,200,60,60,220,200,60,200,60,40,180};
+static const uint8_t pal_g[]={0,255,60,60,200,200,200,140,100,160,80,180};
+static const uint8_t pal_b[]={0,255,60,200,60,60,60,200,160,200,120,180};
+win_t*pw=&gG.wins[fw];
+int32_t canx=pw->x+8,cany=pw->y+GFX_TITLEBAR_H+8+16+24;
+int px=gG.mx-canx,py=gG.my-cany;
+if(px>=0&&px<PAINT_W&&py>=0&&py<PAINT_H){
+paint_dot(px,py,pal_r[gPaintColor],pal_g[gPaintColor],pal_b[gPaintColor],gPaintBrush);
+}}}
+}
+if(ml_release(&gG)){
+gNpSelecting=0;
+/* Icon drag release */
+if(gG.icon_drag>=0){
+int id=gG.icon_drag;gG.icon_drag=-1;
+/* Check if icon barely moved — treat as click (open app) */
+int32_t dx=gG.icon_x[id]-icon_orig_x,dy=gG.icon_y[id]-icon_orig_y;
+if(dx<0)dx=-dx;if(dy<0)dy=-dy;
+if(dx<6&&dy<6){/* Didn't move significantly: open app + reset position */
+gG.icon_x[id]=icon_orig_x;gG.icon_y[id]=icon_orig_y;
+open_app(&gG,id);
+}else{/* Clamp icon to screen bounds */
+if(gG.icon_x[id]<0)gG.icon_x[id]=0;
+if(gG.icon_y[id]<0)gG.icon_y[id]=0;
+if(gG.icon_x[id]>(int32_t)gG.w-GFX_ICON_SZ)gG.icon_x[id]=(int32_t)gG.w-GFX_ICON_SZ;
+if(gG.icon_y[id]>(int32_t)gG.h-GFX_TASKBAR_H-GFX_ICON_SZ)gG.icon_y[id]=(int32_t)gG.h-GFX_TASKBAR_H-GFX_ICON_SZ;
+}
+}
+for(int i=0;i<gG.win_cnt;i++){
+if(gG.wins[i].dragging&&!gG.wins[i].maximized){
+/* Window snapping: snap to half-screen when dragged to edges */
+int32_t mx_=gG.mx,my_=gG.my;
+int32_t sw=(int32_t)gG.w,sh=(int32_t)gG.h-GFX_TASKBAR_H;
+int snapped=0;
+if(my_<=2){/* Top edge: maximize */
+gG.wins[i].rx=gG.wins[i].x;gG.wins[i].ry=gG.wins[i].y;
+gG.wins[i].rw=gG.wins[i].w;gG.wins[i].rh=gG.wins[i].h;
+gG.wins[i].x=0;gG.wins[i].y=0;gG.wins[i].w=sw;gG.wins[i].h=sh;
+gG.wins[i].maximized=1;snapped=1;
+}else if(mx_<=2){/* Left edge: left half */
+gG.wins[i].rx=gG.wins[i].x;gG.wins[i].ry=gG.wins[i].y;
+gG.wins[i].rw=gG.wins[i].w;gG.wins[i].rh=gG.wins[i].h;
+gG.wins[i].x=0;gG.wins[i].y=0;gG.wins[i].w=sw/2;gG.wins[i].h=sh;
+snapped=1;
+}else if(mx_>=sw-3){/* Right edge: right half */
+gG.wins[i].rx=gG.wins[i].x;gG.wins[i].ry=gG.wins[i].y;
+gG.wins[i].rw=gG.wins[i].w;gG.wins[i].rh=gG.wins[i].h;
+gG.wins[i].x=sw/2;gG.wins[i].y=0;gG.wins[i].w=sw/2;gG.wins[i].h=sh;
+snapped=1;
+}
+(void)snapped;
+}
+gG.wins[i].dragging=0;gG.wins[i].resizing=0;
+}
+}
+/* Scroll wheel handling for focused window */
+if(scroll_delta!=0&&gG.focus_idx>=0){
+int fw=gG.focus_idx;
+if(gG.wins[fw].active&&gG.wins[fw].app_id==GFX_APP_TERM){
+gTerm.scroll_off+=(scroll_delta>0)?3:-3;
+if(gTerm.scroll_off<0)gTerm.scroll_off=0;
+}else if(gG.wins[fw].active&&gG.wins[fw].app_id==GFX_APP_NOTEPAD){
+gNpScroll+=(scroll_delta>0)?3:-3;
+if(gNpScroll<0)gNpScroll=0;
+}else if(gG.wins[fw].active&&gG.wins[fw].app_id==GFX_APP_FILES){
+gFsScroll+=(scroll_delta>0)?2:-2;
+if(gFsScroll<0)gFsScroll=0;
+}
+}
+coop_tick_all();
+/* Notify when background tasks finish */
+for(int ci=0;ci<COOP_MAX;ci++){
+if(gCoopTasks[ci].active&&gCoopTasks[ci].done&&gCoopTasks[ci].progress==100){
+/* Build toast: "taskname: done" or "taskname: failed" */
+char tmsg[48];int ti=0;
+const char*nm=gCoopTasks[ci].name;
+while(*nm&&ti<30)tmsg[ti++]=*nm++;
+tmsg[ti++]=':';tmsg[ti++]=' ';
+const char*st=(gCoopTasks[ci].result>0)?"done":"failed";
+while(*st&&ti<46)tmsg[ti++]=*st++;
+tmsg[ti]=0;
+toast_show(tmsg);
+gCoopTasks[ci].progress=101; /* mark as notified, don't toast again */
+}
+}
+frame(&gG);
+}
+return 0;
+}

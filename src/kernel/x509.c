@@ -1,0 +1,126 @@
+#include <string.h>
+#include "amni_core/x509.h"
+static int read_len(const uint8_t* p, uint32_t avail, uint32_t* out_len, uint32_t* out_consumed){
+    if(avail<1u)return 0;
+    uint8_t b=p[0];
+    if((b&0x80u)==0u){*out_len=b;*out_consumed=1u;return 1;}
+    uint32_t nbytes=b&0x7Fu;
+    if(nbytes==0u||nbytes>4u||nbytes+1u>avail)return 0;
+    uint32_t v=0u;
+    for(uint32_t i=0;i<nbytes;i++)v=(v<<8)|p[1+i];
+    *out_len=v;*out_consumed=1u+nbytes;
+    return 1;
+}
+static int parse_utc(const uint8_t* s, uint32_t len, uint64_t* out_ms){
+    if(len!=13u||s[12]!='Z')return 0;
+    for(uint32_t i=0;i<12;i++)if(s[i]<'0'||s[i]>'9')return 0;
+    uint32_t yy=(s[0]-'0')*10u+(s[1]-'0');
+    uint32_t year=yy<50u?2000u+yy:1900u+yy;
+    uint32_t mo=(s[2]-'0')*10u+(s[3]-'0');
+    uint32_t da=(s[4]-'0')*10u+(s[5]-'0');
+    uint32_t hh=(s[6]-'0')*10u+(s[7]-'0');
+    uint32_t mi=(s[8]-'0')*10u+(s[9]-'0');
+    uint32_t se=(s[10]-'0')*10u+(s[11]-'0');
+    if(mo<1u||mo>12u||da<1u||da>31u||hh>23u||mi>59u||se>60u)return 0;
+    static const uint32_t md[12]={31,28,31,30,31,30,31,31,30,31,30,31};
+    uint64_t days=0;
+    for(uint32_t y=1970;y<year;y++){
+        int leap=((y%4==0&&y%100!=0)||y%400==0)?1:0;
+        days+=leap?366u:365u;
+    }
+    for(uint32_t m=1;m<mo;m++){
+        uint32_t d=md[m-1];
+        if(m==2){int leap=((year%4==0&&year%100!=0)||year%400==0)?1:0;if(leap)d=29;}
+        days+=d;
+    }
+    days+=da-1u;
+    *out_ms=(days*86400ull+hh*3600ull+mi*60ull+se)*1000ull;
+    return 1;
+}
+static int copy_str(char* dst, uint32_t cap, const uint8_t* src, uint32_t len){
+    uint32_t n=len<cap-1u?len:cap-1u;
+    for(uint32_t i=0;i<n;i++)dst[i]=(char)src[i];
+    dst[n]='\0';
+    return 1;
+}
+static int find_cn_in_name(const uint8_t* p, uint32_t len, char* out, uint32_t cap){
+    static const uint8_t oid_cn[3]={0x55,0x04,0x03};
+    uint32_t i=0;
+    while(i+1u<len){
+        if(p[i]==0x06u&&p[i+1]==3u&&i+5u<=len&&memcmp(p+i+2,oid_cn,3)==0){
+            if(i+5u>=len)return 0;
+            uint32_t vl=0u,vc=0u;
+            if(p[i+5]!=0x0Cu&&p[i+5]!=0x13u&&p[i+5]!=0x16u){i++;continue;}
+            if(!read_len(p+i+6,len-i-6,&vl,&vc))return 0;
+            if(i+6u+vc+vl>len)return 0;
+            return copy_str(out,cap,p+i+6+vc,vl);
+        }
+        i++;
+    }
+    return 0;
+}
+void amni_x509_ctx_init(amni_x509_ctx_t* ctx){if(ctx)memset(ctx,0,sizeof(*ctx));}
+int amni_x509_parse(amni_x509_ctx_t* ctx, const uint8_t* der, uint32_t len, amni_x509_cert_t* out){
+    if(!ctx||!der||!out)return 0;
+    if(len<8u||len>AMNI_X509_MAX_SIZE){ctx->rejected_size++;return 0;}
+    memset(out,0,sizeof(*out));
+    if(der[0]!=AMNI_X509_TAG_SEQUENCE){ctx->rejected_tag++;return 0;}
+    uint32_t outer_len=0u,outer_hdr=0u;
+    if(!read_len(der+1,len-1,&outer_len,&outer_hdr)){ctx->rejected_length++;return 0;}
+    if(1u+outer_hdr+outer_len>len){ctx->rejected_length++;return 0;}
+    const uint8_t* p=der+1u+outer_hdr;
+    uint32_t rem=outer_len;
+    if(rem<1u||p[0]!=AMNI_X509_TAG_SEQUENCE){ctx->rejected_tag++;return 0;}
+    uint32_t tbs_len=0u,tbs_hdr=0u;
+    if(!read_len(p+1,rem-1,&tbs_len,&tbs_hdr)){ctx->rejected_length++;return 0;}
+    if(1u+tbs_hdr+tbs_len>rem){ctx->rejected_length++;return 0;}
+    const uint8_t* tbs=p+1u+tbs_hdr;
+    uint32_t tbs_rem=tbs_len;
+    uint32_t off=0u;
+    if(tbs_rem>=1u&&tbs[0]==0xA0u){
+        uint32_t vl=0u,vc=0u;
+        if(read_len(tbs+1,tbs_rem-1,&vl,&vc)&&vl>=1){
+            out->version=tbs[1+vc+vl-1]+1u;
+            off=1u+vc+vl;
+        }
+    }
+    if(off>=tbs_rem||tbs[off]!=AMNI_X509_TAG_INTEGER){ctx->rejected_tag++;return 0;}
+    uint32_t sl=0u,sc=0u;
+    if(!read_len(tbs+off+1,tbs_rem-off-1,&sl,&sc)){ctx->rejected_length++;return 0;}
+    if(sl>AMNI_X509_SERIAL_MAX)sl=AMNI_X509_SERIAL_MAX;
+    memcpy(out->serial,tbs+off+1+sc,sl);
+    out->serial_len=sl;
+    off+=1u+sc+sl;
+    if(off>=tbs_rem||tbs[off]!=AMNI_X509_TAG_SEQUENCE){ctx->rejected_tag++;return 0;}
+    uint32_t sig_len=0u,sig_hdr=0u;
+    if(!read_len(tbs+off+1,tbs_rem-off-1,&sig_len,&sig_hdr)){ctx->rejected_length++;return 0;}
+    off+=1u+sig_hdr+sig_len;
+    if(off>=tbs_rem||tbs[off]!=AMNI_X509_TAG_SEQUENCE){ctx->rejected_tag++;return 0;}
+    uint32_t iss_len=0u,iss_hdr=0u;
+    if(!read_len(tbs+off+1,tbs_rem-off-1,&iss_len,&iss_hdr)){ctx->rejected_length++;return 0;}
+    find_cn_in_name(tbs+off+1+iss_hdr,iss_len,out->issuer_cn,AMNI_X509_CN_MAX);
+    off+=1u+iss_hdr+iss_len;
+    if(off>=tbs_rem||tbs[off]!=AMNI_X509_TAG_SEQUENCE){ctx->rejected_tag++;return 0;}
+    uint32_t val_len=0u,val_hdr=0u;
+    if(!read_len(tbs+off+1,tbs_rem-off-1,&val_len,&val_hdr)){ctx->rejected_length++;return 0;}
+    const uint8_t* vp=tbs+off+1+val_hdr;
+    uint32_t vrem=val_len;
+    if(vrem<2u||(vp[0]!=AMNI_X509_TAG_UTCTIME&&vp[0]!=AMNI_X509_TAG_GENTIME)){ctx->rejected_time++;return 0;}
+    uint32_t nl=0u,nc=0u;
+    if(!read_len(vp+1,vrem-1,&nl,&nc)){ctx->rejected_time++;return 0;}
+    if(vp[0]==AMNI_X509_TAG_UTCTIME){if(!parse_utc(vp+1+nc,nl,&out->not_before_ms)){ctx->rejected_time++;return 0;}}
+    uint32_t vo=1u+nc+nl;
+    if(vo+2u>vrem){ctx->rejected_time++;return 0;}
+    if(!read_len(vp+vo+1,vrem-vo-1,&nl,&nc)){ctx->rejected_time++;return 0;}
+    if(vp[vo]==AMNI_X509_TAG_UTCTIME){if(!parse_utc(vp+vo+1+nc,nl,&out->not_after_ms)){ctx->rejected_time++;return 0;}}
+    off+=1u+val_hdr+val_len;
+    if(off<tbs_rem&&tbs[off]==AMNI_X509_TAG_SEQUENCE){
+        uint32_t sub_len=0u,sub_hdr=0u;
+        if(read_len(tbs+off+1,tbs_rem-off-1,&sub_len,&sub_hdr)){
+            find_cn_in_name(tbs+off+1+sub_hdr,sub_len,out->subject_cn,AMNI_X509_CN_MAX);
+        }
+    }
+    out->valid=1u;
+    ctx->parsed++;
+    return 1;
+}

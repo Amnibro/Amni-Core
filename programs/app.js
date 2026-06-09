@@ -1,0 +1,15 @@
+import { range, sum, clamp } from "./util.js";
+import { Store } from "./store.js";
+import * as std from "std";
+var items = range(17);
+var total = sum(items);
+print("app: built " + items.length + " items via util.range, sum = " + total);
+var store = new Store();
+store.set("count", items.length).set("sum", total).set("clamped", clamp(99, 0, 17)).set("name", "Amni-Core");
+var json = store.toJSON();
+var f = std.open("app.json", "w"); f.puts(json); f.close();
+print("app: saved store to app.json (" + json.length + " bytes)");
+var g = std.open("app.json", "r"); var loaded = JSON.parse(g.readAsString()); g.close();
+var ok = (loaded.count === 17 && loaded.sum === 153 && loaded.clamped === 17 && loaded.name === "Amni-Core");
+print("app: loaded " + Object.keys(loaded).length + " keys; count=" + loaded.count + " sum=" + loaded.sum + " clamped=" + loaded.clamped + " name=" + loaded.name);
+print("app: multi-module JS app (util + store modules + JSON + file persistence) " + (ok ? "ALL OK" : "FAILED") + " on Amni-Core");

@@ -1,0 +1,29 @@
+import * as std from "std";
+export function fetch(url, opts) {
+    opts = opts || {};
+    var u = url.indexOf("https://") === 0 ? "amnis://" + url.substring(8) : url.indexOf("http://") === 0 ? "amni://" + url.substring(7) : url;
+    var method = (opts.method || "GET").toUpperCase();
+    if (method !== "GET" && opts.body != null) u = u + "#" + (typeof opts.body === "string" ? opts.body : JSON.stringify(opts.body));
+    var f = std.open(u, "r");
+    if (!f) return null;
+    var raw = f.readAsString();
+    f.close();
+    var sep = raw.indexOf("\r\n\r\n");
+    var hp = sep >= 0 ? raw.substring(0, sep) : raw;
+    var body = sep >= 0 ? raw.substring(sep + 4) : "";
+    var lines = hp.split(/\r?\n/);
+    var sm = (lines[0] || "").match(/\s(\d{3})(\s|$)/);
+    var status = sm ? parseInt(sm[1], 10) : 0;
+    var headers = {};
+    for (var i = 1; i < lines.length; i++) {
+        var c = lines[i].indexOf(":");
+        if (c > 0) headers[lines[i].substring(0, c).trim().toLowerCase()] = lines[i].substring(c + 1).trim();
+    }
+    return {
+        status: status,
+        statusLine: lines[0] || "",
+        headers: headers,
+        body: body,
+        json: function () { return JSON.parse(body); }
+    };
+}

@@ -1,0 +1,53 @@
+typedef unsigned int UINT;
+typedef unsigned long DWORD;
+typedef unsigned long long ULL;
+__declspec(dllimport) long long DefWindowProcA(void*, UINT, ULL, ULL);
+__declspec(dllimport) unsigned short RegisterClassA(const void*);
+__declspec(dllimport) void* CreateWindowExA(DWORD, const char*, const char*, DWORD, int, int, int, int, void*, void*, void*, void*);
+__declspec(dllimport) int ShowWindow(void*, int);
+__declspec(dllimport) int UpdateWindow(void*);
+__declspec(dllimport) void* BeginPaint(void*, void*);
+__declspec(dllimport) int EndPaint(void*, void*);
+__declspec(dllimport) void* GetStockObject(int);
+__declspec(dllimport) int FillRect(void*, const int*, void*);
+__declspec(dllimport) unsigned long SetTextColor(void*, unsigned long);
+__declspec(dllimport) int TextOutA(void*, int, int, const char*, int);
+__declspec(dllimport) int Rectangle(void*, int, int, int, int);
+__declspec(dllimport) void ExitProcess(UINT);
+typedef struct { void* hdc; int fErase; int rc[4]; int fRestore; int fIncUpdate; char rgb[32]; } PAINTSTRUCT;
+typedef struct {
+    UINT style;
+    void* lpfnWndProc;
+    int cbClsExtra;
+    int cbWndExtra;
+    void* hInstance;
+    void* hIcon;
+    void* hCursor;
+    void* hbrBackground;
+    const char* lpszMenuName;
+    const char* lpszClassName;
+} WNDCLASSA;
+static long long WndProc(void* h, UINT m, ULL w, ULL l) { return DefWindowProcA(h, m, w, l); }
+void mainCRTStartup(void) {
+    WNDCLASSA wc;
+    for (unsigned i = 0; i < sizeof(wc); i++) ((char*)&wc)[i] = 0;
+    wc.lpfnWndProc = (void*)WndProc;
+    wc.lpszClassName = "AmniWin32Class";
+    RegisterClassA(&wc);
+    void* h = CreateWindowExA(0, "AmniWin32Class", "Hello Win32 on Amni-Core", 0x00CF0000u, 140, 100, 470, 330, 0, 0, 0, 0);
+    ShowWindow(h, 5);
+    UpdateWindow(h);
+    PAINTSTRUCT ps;
+    void* hdc = BeginPaint(h, &ps);
+    int rc[4] = {14, 12, 220, 54};
+    FillRect(hdc, rc, GetStockObject(2));
+    SetTextColor(hdc, 0x00882211u);
+    TextOutA(hdc, 26, 24, "GDI: FillRect + TextOutA", 24);
+    SetTextColor(hdc, 0x00207020u);
+    TextOutA(hdc, 16, 78, "TextOutA renders real text into the window!", 43);
+    Rectangle(hdc, 14, 110, 400, 168);
+    SetTextColor(hdc, 0x00303030u);
+    TextOutA(hdc, 30, 132, "Rectangle() outline drawn by gdi32", 34);
+    EndPaint(h, &ps);
+    ExitProcess(0);
+}

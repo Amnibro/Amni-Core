@@ -1,0 +1,4 @@
+Rao! This is a REAL file on the Amni-Core filesystem,
+opened and read by a REAL static-musl libc binary via open()/read()/close().
+The Linux personality now does genuine file I/O over the OS FS.
+Septidecimal salute: 17 is prime. Light over evil. Fryd's ib!

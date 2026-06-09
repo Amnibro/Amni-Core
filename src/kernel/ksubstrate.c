@@ -1,0 +1,296 @@
+#include "amni_core/ksubstrate.h"
+uint8_t g_sub_gdt[24] __attribute__((aligned(16)));
+uint8_t g_sub_newgdtr[10];
+uint8_t g_sub_oldgdtr[10];
+uint64_t g_sub_cs_seen;
+static void wr_desc(uint8_t* d, uint64_t v){ for(int i=0;i<8;i++)d[i]=(uint8_t)(v>>(i*8)); }
+void amni_sub_build_gdt(uint8_t gdt[24]){
+    wr_desc(gdt+0,0ull);
+    wr_desc(gdt+8,0x00AF9A000000FFFFull);
+    wr_desc(gdt+16,0x00CF92000000FFFFull);
+}
+int amni_sub_gdt_probe(uint64_t* cs_before, uint64_t* cs_during){
+    uint64_t csb=0; __asm__ volatile("mov %%cs,%0":"=r"(csb));
+    if(cs_before)*cs_before=csb;
+    amni_sub_build_gdt(g_sub_gdt);
+    __asm__ volatile("sgdt %0":"=m"(g_sub_oldgdtr));
+    uint16_t lim=23; uint64_t base=(uint64_t)(uintptr_t)g_sub_gdt;
+    g_sub_newgdtr[0]=(uint8_t)lim; g_sub_newgdtr[1]=(uint8_t)(lim>>8);
+    for(int i=0;i<8;i++)g_sub_newgdtr[2+i]=(uint8_t)(base>>(i*8));
+    g_sub_cs_seen=0;
+    __asm__ volatile(
+        "cli\n\t"
+        "lgdt g_sub_newgdtr(%%rip)\n\t"
+        "pushq $0x08\n\t"
+        "leaq 1f(%%rip), %%rax\n\t"
+        "pushq %%rax\n\t"
+        "lretq\n\t"
+        "1:\n\t"
+        "movq %%cs, %%rax\n\t"
+        "movq %%rax, g_sub_cs_seen(%%rip)\n\t"
+        "lgdt g_sub_oldgdtr(%%rip)\n\t"
+        "pushq %[csb]\n\t"
+        "leaq 2f(%%rip), %%rax\n\t"
+        "pushq %%rax\n\t"
+        "lretq\n\t"
+        "2:\n\t"
+        "sti\n\t"
+        :
+        : [csb] "r"(csb)
+        : "rax","memory","cc");
+    if(cs_during)*cs_during=g_sub_cs_seen;
+    return (g_sub_cs_seen==0x08)?1:0;
+}
+uint8_t g_sub_idt[4096] __attribute__((aligned(16)));
+uint8_t g_sub_newidtr[10];
+uint8_t g_sub_oldidtr[10];
+volatile uint32_t g_sub_trap_count;
+volatile uint32_t g_sub_trap_vec;
+void amni_sub_make_idt_gate(uint8_t* e, uint64_t handler, uint16_t sel, uint8_t type){
+    e[0]=(uint8_t)handler; e[1]=(uint8_t)(handler>>8);
+    e[2]=(uint8_t)sel; e[3]=(uint8_t)(sel>>8);
+    e[4]=0; e[5]=type;
+    e[6]=(uint8_t)(handler>>16); e[7]=(uint8_t)(handler>>24);
+    for(int i=0;i<4;i++)e[8+i]=(uint8_t)(handler>>(32+i*8));
+    e[12]=e[13]=e[14]=e[15]=0;
+}
+void amni_sub_isr_dispatch(uint32_t vec){ g_sub_trap_vec=vec; g_sub_trap_count++; }
+volatile uint32_t g_sub_tick;
+void amni_sub_timer_dispatch(void){ g_sub_tick++; }
+extern void amni_sub_isr_bp(void);
+extern void amni_sub_isr_def(void);
+extern void amni_sub_isr_timer(void);
+__asm__(
+".text\n"
+".globl amni_sub_isr_bp\n"
+"amni_sub_isr_bp:\n\t"
+"push %rbx\n\t push %rax\n\t push %rcx\n\t push %rdx\n\t push %r8\n\t push %r9\n\t push %r10\n\t push %r11\n\t"
+"mov %rsp, %rbx\n\t and $-16, %rsp\n\t sub $32, %rsp\n\t mov $3, %ecx\n\t call amni_sub_isr_dispatch\n\t mov %rbx, %rsp\n\t"
+"pop %r11\n\t pop %r10\n\t pop %r9\n\t pop %r8\n\t pop %rdx\n\t pop %rcx\n\t pop %rax\n\t pop %rbx\n\t iretq\n"
+".globl amni_sub_isr_def\n"
+"amni_sub_isr_def:\n\t"
+"push %rbx\n\t push %rax\n\t push %rcx\n\t push %rdx\n\t push %r8\n\t push %r9\n\t push %r10\n\t push %r11\n\t"
+"mov %rsp, %rbx\n\t and $-16, %rsp\n\t sub $32, %rsp\n\t mov $255, %ecx\n\t call amni_sub_isr_dispatch\n\t mov %rbx, %rsp\n\t"
+"pop %r11\n\t pop %r10\n\t pop %r9\n\t pop %r8\n\t pop %rdx\n\t pop %rcx\n\t pop %rax\n\t pop %rbx\n\t iretq\n"
+".globl amni_sub_isr_timer\n"
+"amni_sub_isr_timer:\n\t"
+"push %rbx\n\t push %rax\n\t push %rcx\n\t push %rdx\n\t push %r8\n\t push %r9\n\t push %r10\n\t push %r11\n\t"
+"mov %rsp, %rbx\n\t and $-16, %rsp\n\t sub $32, %rsp\n\t call amni_sub_timer_dispatch\n\t mov %rbx, %rsp\n\t"
+"mov $0x20, %al\n\t out %al, $0x20\n\t"
+"pop %r11\n\t pop %r10\n\t pop %r9\n\t pop %r8\n\t pop %rdx\n\t pop %rcx\n\t pop %rax\n\t pop %rbx\n\t iretq\n"
+);
+static void build_our_idt(uint16_t sel){
+    for(int i=0;i<256;i++)amni_sub_make_idt_gate(g_sub_idt+i*16,(uint64_t)(uintptr_t)&amni_sub_isr_def,sel,0x8E);
+    amni_sub_make_idt_gate(g_sub_idt+3*16,(uint64_t)(uintptr_t)&amni_sub_isr_bp,sel,0x8E);
+    amni_sub_make_idt_gate(g_sub_idt+0x20*16,(uint64_t)(uintptr_t)&amni_sub_isr_timer,sel,0x8E);
+}
+int amni_sub_idt_probe(uint32_t* trap_vec, uint32_t* trap_count){
+    uint16_t sel=0; __asm__ volatile("mov %%cs,%0":"=r"(sel));
+    build_our_idt(sel);
+    __asm__ volatile("sidt %0":"=m"(g_sub_oldidtr));
+    uint16_t lim=256*16-1; uint64_t base=(uint64_t)(uintptr_t)g_sub_idt;
+    g_sub_newidtr[0]=(uint8_t)lim; g_sub_newidtr[1]=(uint8_t)(lim>>8);
+    for(int i=0;i<8;i++)g_sub_newidtr[2+i]=(uint8_t)(base>>(i*8));
+    g_sub_trap_count=0; g_sub_trap_vec=0;
+    __asm__ volatile(
+        "cli\n\t"
+        "lidt g_sub_newidtr(%%rip)\n\t"
+        "int3\n\t"
+        "lidt g_sub_oldidtr(%%rip)\n\t"
+        "sti\n\t"
+        ::: "memory","cc");
+    if(trap_vec)*trap_vec=g_sub_trap_vec;
+    if(trap_count)*trap_count=g_sub_trap_count;
+    return (g_sub_trap_count==1u&&g_sub_trap_vec==3u)?1:0;
+}
+static uint64_t g_sub_pml4[512] __attribute__((aligned(4096)));
+static uint64_t g_sub_pdpt[512] __attribute__((aligned(4096)));
+static uint64_t g_sub_pd[16][512] __attribute__((aligned(4096)));
+uint64_t amni_sub_pte(uint64_t addr, uint64_t flags){ return (addr&0x000FFFFFFFFFF000ull)|flags; }
+static int cpuid_has_1gib(void){
+    uint32_t a,b,c,d;
+    __asm__ volatile("cpuid":"=a"(a),"=b"(b),"=c"(c),"=d"(d):"a"(0x80000001u),"c"(0u));
+    (void)a;(void)b;(void)c;
+    return (int)((d>>26)&1u);
+}
+static int amni_sub_build_paging(void){
+    const uint64_t P=1ull,RW=2ull,PS=0x80ull;
+    for(int i=0;i<512;i++)g_sub_pml4[i]=0;
+    g_sub_pml4[0]=amni_sub_pte((uint64_t)(uintptr_t)g_sub_pdpt,P|RW);
+    int gib=cpuid_has_1gib();
+    if(gib){
+        for(int i=0;i<512;i++)g_sub_pdpt[i]=amni_sub_pte((uint64_t)i<<30,P|RW|PS);
+    }else{
+        for(int i=0;i<512;i++)g_sub_pdpt[i]=0;
+        for(int i=0;i<16;i++){
+            g_sub_pdpt[i]=amni_sub_pte((uint64_t)(uintptr_t)g_sub_pd[i],P|RW);
+            for(int j=0;j<512;j++)g_sub_pd[i][j]=amni_sub_pte(((uint64_t)i<<30)|((uint64_t)j<<21),P|RW|PS);
+        }
+    }
+    return gib;
+}
+int amni_sub_paging_probe(uint64_t* our_cr3, int* using_1gib, uint64_t fb_base){
+    int gib=amni_sub_build_paging();
+    if(using_1gib)*using_1gib=gib;
+    uint64_t ourcr3=(uint64_t)(uintptr_t)g_sub_pml4;
+    if(our_cr3)*our_cr3=ourcr3;
+    uint64_t saved=0; __asm__ volatile("mov %%cr3,%0":"=r"(saved));
+    volatile uint32_t testvar=0; uint32_t readback=0; volatile uint8_t fbbyte=0;
+    __asm__ volatile("cli\n\tmov %0,%%cr3\n\t"::"r"(ourcr3):"memory");
+    testvar=0xA5A5A5A5u;
+    readback=testvar;
+    if(fb_base)fbbyte=*(volatile uint8_t*)(uintptr_t)fb_base;
+    __asm__ volatile("mov %0,%%cr3\n\tsti\n\t"::"r"(saved):"memory");
+    (void)fbbyte;
+    return (readback==0xA5A5A5A5u)?1:0;
+}
+static void outb(uint16_t port, uint8_t val){ __asm__ volatile("outb %0,%1"::"a"(val),"Nd"(port)); }
+static uint8_t inb(uint16_t port){ uint8_t r; __asm__ volatile("inb %1,%0":"=a"(r):"Nd"(port)); return r; }
+uint32_t amni_sub_pit_divisor(uint32_t hz){ return hz?(1193182u/hz):0u; }
+static void pic_remap(void){
+    outb(0x20,0x11); outb(0xA0,0x11);
+    outb(0x21,0x20); outb(0xA1,0x28);
+    outb(0x21,0x04); outb(0xA1,0x02);
+    outb(0x21,0x01); outb(0xA1,0x01);
+}
+static void pit_init(uint32_t hz){
+    uint32_t d=amni_sub_pit_divisor(hz);
+    outb(0x43,0x34); outb(0x40,(uint8_t)d); outb(0x40,(uint8_t)(d>>8));
+}
+int amni_sub_timer_probe(uint32_t* ticks){
+    uint16_t sel=0; __asm__ volatile("mov %%cs,%0":"=r"(sel));
+    build_our_idt(sel);
+    __asm__ volatile("sidt %0":"=m"(g_sub_oldidtr));
+    uint16_t lim=256*16-1; uint64_t base=(uint64_t)(uintptr_t)g_sub_idt;
+    g_sub_newidtr[0]=(uint8_t)lim; g_sub_newidtr[1]=(uint8_t)(lim>>8);
+    for(int i=0;i<8;i++)g_sub_newidtr[2+i]=(uint8_t)(base>>(i*8));
+    uint8_t m0=inb(0x21), m1=inb(0xA1);
+    g_sub_tick=0;
+    __asm__ volatile("cli\n\tlidt g_sub_newidtr(%%rip)\n\t":::"memory");
+    pic_remap();
+    outb(0x21,0xFE); outb(0xA1,0xFF);
+    pit_init(1000);
+    __asm__ volatile("sti":::"memory");
+    volatile uint32_t spins=0;
+    while(g_sub_tick<3u&&spins<200000000u){ __asm__ volatile("pause"); spins++; }
+    __asm__ volatile("cli":::"memory");
+    outb(0x21,0xFF); outb(0xA1,0xFF);
+    __asm__ volatile("lidt g_sub_oldidtr(%%rip)":::"memory");
+    outb(0x21,m0); outb(0xA1,m1);
+    __asm__ volatile("sti":::"memory");
+    if(ticks)*ticks=g_sub_tick;
+    return (g_sub_tick>=3u)?1:0;
+}
+uint32_t amni_sub_pack_pixel(uint8_t r, uint8_t g, uint8_t b, int bgr){
+    return bgr?((uint32_t)b|((uint32_t)g<<8)|((uint32_t)r<<16)|0xFF000000u)
+              :((uint32_t)r|((uint32_t)g<<8)|((uint32_t)b<<16)|0xFF000000u);
+}
+uint32_t amni_sub_tick(void){ return g_sub_tick; }
+void amni_sub_prepare(void){
+    amni_sub_build_gdt(g_sub_gdt);
+    build_our_idt(0x08);
+    amni_sub_build_paging();
+}
+void amni_sub_takeover_install(void){
+    uint16_t glim=23; uint64_t gbase=(uint64_t)(uintptr_t)g_sub_gdt;
+    g_sub_newgdtr[0]=(uint8_t)glim; g_sub_newgdtr[1]=(uint8_t)(glim>>8);
+    for(int i=0;i<8;i++)g_sub_newgdtr[2+i]=(uint8_t)(gbase>>(i*8));
+    uint16_t ilim=256*16-1; uint64_t ibase=(uint64_t)(uintptr_t)g_sub_idt;
+    g_sub_newidtr[0]=(uint8_t)ilim; g_sub_newidtr[1]=(uint8_t)(ilim>>8);
+    for(int i=0;i<8;i++)g_sub_newidtr[2+i]=(uint8_t)(ibase>>(i*8));
+    uint64_t cr3=(uint64_t)(uintptr_t)g_sub_pml4;
+    __asm__ volatile(
+        "lgdt g_sub_newgdtr(%%rip)\n\t"
+        "pushq $0x08\n\t leaq 1f(%%rip),%%rax\n\t pushq %%rax\n\t lretq\n\t"
+        "1:\n\t movw $0x10,%%ax\n\t movw %%ax,%%ds\n\t movw %%ax,%%es\n\t movw %%ax,%%ss\n\t"
+        "lidt g_sub_newidtr(%%rip)\n\t"
+        "mov %0,%%cr3\n\t"
+        ::"r"(cr3):"rax","memory","cc");
+    pic_remap();
+    outb(0x21,0xFE); outb(0xA1,0xFF);
+    pit_init(1000);
+}
+uint64_t amni_sub_seed_stack(uint8_t* stack, uint32_t size, void(*entry)(void)){
+    uint64_t top=(((uint64_t)(uintptr_t)stack+size)&~0xFull)-8u;
+    uint64_t* sp=(uint64_t*)(uintptr_t)top;
+    *(--sp)=(uint64_t)(uintptr_t)entry;
+    for(int i=0;i<8;i++)*(--sp)=0;
+    return (uint64_t)(uintptr_t)sp;
+}
+__asm__(
+".text\n"
+".globl amni_sub_switch\n"
+"amni_sub_switch:\n\t"
+"push %rbx\n\t push %rbp\n\t push %rdi\n\t push %rsi\n\t push %r12\n\t push %r13\n\t push %r14\n\t push %r15\n\t"
+"mov %rsp, (%rcx)\n\t"
+"mov %rdx, %rsp\n\t"
+"pop %r15\n\t pop %r14\n\t pop %r13\n\t pop %r12\n\t pop %rsi\n\t pop %rdi\n\t pop %rbp\n\t pop %rbx\n\t"
+"ret\n"
+);
+static amni_kthread_t g_kt[3];
+static int g_cur;
+static char g_sched_log[256];
+static int g_sched_logn;
+static uint8_t g_stack_a[16384] __attribute__((aligned(16)));
+static uint8_t g_stack_b[16384] __attribute__((aligned(16)));
+static void sched_emit(char c, int n){ if(g_sched_logn<250){ g_sched_log[g_sched_logn++]=c; g_sched_log[g_sched_logn++]=(char)('0'+n); g_sched_log[g_sched_logn++]=' '; g_sched_log[g_sched_logn]=0; } }
+static void yield_to(int next){ int prev=g_cur; g_cur=next; amni_sub_switch(&g_kt[prev].rsp,g_kt[next].rsp); }
+static void thread_a(void){ for(int i=0;i<5;i++){ sched_emit('A',i); yield_to(2); } yield_to(0); }
+static void thread_b(void){ for(int i=0;i<5;i++){ sched_emit('B',i); yield_to(1); } yield_to(0); }
+int amni_sub_sched_demo(char** out_log){
+    g_sched_logn=0; g_sched_log[0]=0;
+    g_kt[1].rsp=amni_sub_seed_stack(g_stack_a,sizeof(g_stack_a),thread_a);
+    g_kt[2].rsp=amni_sub_seed_stack(g_stack_b,sizeof(g_stack_b),thread_b);
+    g_cur=0;
+    yield_to(1);
+    if(out_log)*out_log=g_sched_log;
+    return g_sched_logn;
+}
+static amni_kthread_t g_pt[4];
+static int g_pcur, g_pn;
+volatile uint32_t g_ptick;
+static uint8_t g_pstack_b[16384] __attribute__((aligned(16)));
+static uint8_t g_pstack_c[16384] __attribute__((aligned(16)));
+uint64_t amni_sub_seed_preempt(uint8_t* stack, uint32_t size, void(*entry)(void), uint64_t cs, uint64_t ss){
+    uint64_t top16=((uint64_t)(uintptr_t)stack+size)&~0xFull;
+    uint64_t run_top=top16-8u;
+    uint64_t* p=(uint64_t*)(uintptr_t)run_top;
+    *(--p)=ss;
+    *(--p)=run_top;
+    *(--p)=0x202ull;
+    *(--p)=cs;
+    *(--p)=(uint64_t)(uintptr_t)entry;
+    for(int i=0;i<15;i++)*(--p)=0;
+    return (uint64_t)(uintptr_t)p;
+}
+uint64_t amni_sub_preempt(uint64_t frame_top){
+    g_ptick++;
+    g_pt[g_pcur].rsp=frame_top;
+    g_pcur=(g_pcur+1)%g_pn;
+    return g_pt[g_pcur].rsp;
+}
+extern void amni_sub_isr_timer_preempt(void);
+__asm__(
+".text\n"
+".globl amni_sub_isr_timer_preempt\n"
+"amni_sub_isr_timer_preempt:\n\t"
+"push %rax\n\t mov $0x20,%al\n\t out %al,$0x20\n\t pop %rax\n\t"
+"push %rax\n\t push %rcx\n\t push %rdx\n\t push %rbx\n\t push %rbp\n\t push %rsi\n\t push %rdi\n\t"
+"push %r8\n\t push %r9\n\t push %r10\n\t push %r11\n\t push %r12\n\t push %r13\n\t push %r14\n\t push %r15\n\t"
+"mov %rsp,%rcx\n\t and $-16,%rsp\n\t sub $32,%rsp\n\t call amni_sub_preempt\n\t mov %rax,%rsp\n\t"
+"pop %r15\n\t pop %r14\n\t pop %r13\n\t pop %r12\n\t pop %r11\n\t pop %r10\n\t pop %r9\n\t pop %r8\n\t"
+"pop %rdi\n\t pop %rsi\n\t pop %rbp\n\t pop %rbx\n\t pop %rdx\n\t pop %rcx\n\t pop %rax\n\t"
+"iretq\n"
+);
+void amni_sub_start_preempt(void(*tb)(void), void(*tc)(void)){
+    uint16_t sel=0; __asm__ volatile("mov %%cs,%0":"=r"(sel));
+    amni_sub_make_idt_gate(g_sub_idt+0x20*16,(uint64_t)(uintptr_t)&amni_sub_isr_timer_preempt,sel,0x8E);
+    g_pt[1].rsp=amni_sub_seed_preempt(g_pstack_b,sizeof(g_pstack_b),tb,0x08,0x10);
+    g_pt[2].rsp=amni_sub_seed_preempt(g_pstack_c,sizeof(g_pstack_c),tc,0x08,0x10);
+    g_pn=3; g_pcur=0; g_ptick=0;
+}
+uint32_t amni_pci_cfg_addr(uint8_t bus, uint8_t dev, uint8_t fn, uint8_t reg){
+    return 0x80000000u|((uint32_t)bus<<16)|((uint32_t)dev<<11)|((uint32_t)fn<<8)|((uint32_t)reg&0xFCu);
+}
+uint64_t amni_pci_bar_base(uint32_t bar){ return (uint64_t)(bar&0xFFFFFFF0u); }
+int amni_pci_bar_is_mem64(uint32_t bar){ return ((bar&0x1u)==0u)&&(((bar>>1)&0x3u)==0x2u); }

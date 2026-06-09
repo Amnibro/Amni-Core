@@ -1,0 +1,2104 @@
+# Amni-Core OS Architecture Map
+
+> v2.2.1 (2026-06-07) — **File-write truncation fix + robust keyboard fix.** `amni_efi_file_write` now deletes-then-recreates (true truncation; was leaving a stale tail on shorter overwrites); `touch` uses new non-truncating `amni_efi_file_create`. Keyboard: replaced v2.1.9's unreliable timing-dedup (corrupted `keepme777`→`keEpme77`) — instrumentation showed ConIn double-delivers only LETTERS (lowercase→UPPERCASE), digits/symbols single, caps off; new rule drops a letter that is the same base + flipped case as the previous key (8-frame window), so `ee`/`777`/repeats survive. Verified live: keepme777 round-trips, wine wincalc.exe→Sum=5050, ls/help/cat/cp/touch clean. Suite 5399/0. (ConIn double = QEMU/OVMF artifact; dedup is a no-op on real single-delivery HW.)
+
+> v2.2.0 (2026-06-07) — **Serial console + the booted shell is verified usable.** `term_putc` mirrors the console char stream to COM1 (headless `ttyS0`-style console, gated by `gSerialConsole`); `efi_sys_write` de-duped (term_putc when a terminal is attached, else ser_putc) so program output isn't doubled. This unblocked verifying real shell flows on the live boot path: typed `write greet.txt amnipersist123` → `cat greet.txt` → "amnipersist123" round-trips; `ls` lists programs; `help` works; autorun + typing intact. Boot smoke PASS, suite 5399/0. (EFI shrank 442880→341504 — benign de-inlining of term_putc.)
+
+> v2.1.9 (2026-06-07) — **Interactive typing in the shell works now.** Fixed a keyboard double-input bug: UEFI ConIn + ConInEx both deliver each press (~3 frames apart in OVMF, second uppercased), so every typed char doubled. Fix = source-agnostic dedup at key dispatch (drop a non-repeat key matching the last accepted key's scancode + case-folded char within 4 frames); repeated letters ("ll") and single-source USB keyboards unaffected, held-key repeat excluded. Boot-verified: typed `wine wincalc.exe` → "Sum = 5050"; typed `run hello.elf` → executes with "ll" intact. boot_smoke PASS, suite 5399/0. (F1→0x05 in the harness was a test artifact, not the OS.)
+
+> v2.1.8 (2026-06-07) — **The booted OS runs Windows/Linux/Mac programs off the USB — proven end-to-end.** Fixed a load-bearing bug: `EFI_SFS_GUID` was `0x0964e5b2` (wrong) → must be `0x964e5b22`; with it wrong the filesystem never mounted, so `run`/`ls`/`cat` always failed (why v2.0.8 `run` was never verified). Added **autorun** (`\EFI\amni\autorun.txt` → `run`/`wine`/`mac` lines at boot, `autorun_one` mirrors the shell handlers; `build_all.sh` ships a demo). QEMU+OVMF serial now shows: `EFI SFS: OK` → ELF + PE + Mach-O all print their output. `boot_smoke.ps1` reports `filesystem mounted` + `autorun programs ran`. Full suite 5399/0. Logged (not fixed pre-deadline): keyboard double-input (PS/2+ConIn) and F-key scancodes (F1→0x05).
+
+> v2.1.7 (2026-06-07) — **Verified it actually boots.** `scripts/boot_smoke.ps1` boots the real `build/efi_boot/` tree under QEMU+OVMF headless, captures COM1 serial, and asserts PASS: OVMF → splash (all subsystems OK, RAM 505 MB) → "Boot complete" → GOP graphical → stable main loop, **0 panics**. Reproducible. Confirmed USB file **persistence is real** (`amni_efi_file_write` = UEFI SFSP, wired to shell touch/write/rm/cp/mv/notepad). No OS C code changed. QEMU installed. (Edge logged: no truncate-on-shrink in the file write path.)
+
+> v2.1.6 (2026-06-07) — **Bootable from a USB flash drive + the DeFi `_gw` padding is gone.** Amni-Core is a UEFI app (firmware auto-loads `\EFI\BOOT\BOOTX64.EFI`): `scripts/build_all.sh` assembles `build/efi_boot/`, `scripts/make_usb.ps1` writes it to a FAT32 USB (safe-by-default: refuses system/oversized/non-removable disks, dry-run unless `-Force`), `docs/BOOT_USB.md` documents it. Real-HW input is UEFI ConIn + GOP (works on real laptops). **Purged the 1572 `*_gw.c` + 1572 `*_gw.h` padding files** to `archive/defi_gw_padding/` (never in the boot image); stripped them from `test_kernel.c` (516 real test fns kept) + Makefile. Test suite is now **5399 real tests, 0 failed** (was ~12,943 padded). New `scripts/run_tests.sh`. EFI image unchanged (438784 B).
+>
+> NOTE: the older `*_gw` changelog lines below refer to that now-archived padding — historical only.
+
+> v2.1.5 (2026-06-07) — **Real ChaCha20-Poly1305 AEAD replaces the XOR placeholder.** New `chacha20poly1305.c` (RFC 8439: ChaCha20 §2.3 + Poly1305 donna-32 §2.5 + AEAD seal/open §2.8, constant-time fail-closed `open`). Bit-exact vs RFC 8439 §2.5.2 + §2.8.2 known-answer vectors (`test_chacha20poly1305.c`, 6/6). `amni_tls_wrap`/`unwrap` rewritten to real TLS 1.3 record protection (RFC 8446 §5.2/§5.3: AAD = record header, content-type in last inner byte, 16-byte tag) — round-trips + rejects tampering (`test_tls_aead.c`). Scope: real AEAD + real record auth. **TLS 1.3 key schedule (v2.32.0):** the HKDF chain landed — `amni_hkdf_extract`/`amni_hkdf_expand`/`amni_tls_expand_label` (HkdfLabel)/`amni_tls_derive_secret`/`amni_tls_key_schedule` (Early→Handshake secret + c/s handshake-traffic secrets from ECDHE + transcript hash), **byte-exact vs RFC 8448** (`test_tls_keysched.c`, 7/7: secrets + server key/iv). **X25519 (v2.33.0):** `src/kernel/x25519.c` (`amni_x25519`/`amni_x25519_base`) — Curve25519 scalar mult (field arith mod 2²⁵⁵−19, Montgomery ladder, clamp; TweetNaCl-style), **byte-exact vs RFC 7748** (`test_x25519.c`, 6/6: §5.2 vectors + the §6.1 Diffie-Hellman shared secret `4a5d9d5b…` agreeing on both sides). Both halves of the TLS 1.3 key exchange (X25519 + HKDF key schedule) now exist + are RFC-verified. **Handshake wired (v2.34.0):** ClientHello carries a real key_share (x25519) + signature_algorithms; `amni_tls_parse_server_hello` extracts the server key_share; `amni_tls_set_x25519_priv`/`amni_tls_handshake_secrets`/`amni_tls_traffic_key_iv` run `ecdhe=X25519(priv,server_pub)` → key schedule → handshake keys. End-to-end **byte-exact vs RFC 8448** (`test_tls_handshake.c`, 7/7: key_share assembled, server share parsed, secrets + server key/iv). **Transcript + Finished (v2.35.0):** `amni_tls_transcript_init`/`_update`/`_hash` (running SHA-256 over handshake bodies, non-destructive) + `amni_tls_finished_key`/`_finished_verify_data` (Expand-Label "finished" + HMAC). Feeding RFC 8448's exact CH+SH reproduces the canonical hello hash `860c06ed…` (`test_tls_transcript.c`, 5/5). **Application key schedule (v2.37.0):** `amni_tls_master_secret` (Master = HKDF-Extract(Derive-Secret(Handshake-Secret,"derived",""), 0)) + `amni_tls_app_traffic_secrets` (Derive-Secret(Master,"c/s ap traffic", transcript-through-Finished)) + ctx wrapper `amni_tls_application_secrets`; `amni_tls_handshake_secrets` now persists `hs_secret` on the ctx. **The ENTIRE RFC 8448 1-RTT key schedule reproduces byte-exact, ECDHE → application write keys** (`test_tls_appsecrets.c`, 9/9: handshake `1dc826e9…` → master `18df0684…` → c/s app secrets `9e40646c…`/`a11af9f0…` → server app key `9f02283b…`/iv `cf782b88…aadf1e984` + client app key `17422dda…`/iv `5b78923d…`; the app-secret asserts self-validate the transcript-through-Finished hash `9608102a…000eaada…`). **The TLS 1.3 crypto is complete** — ECDHE, HKDF schedule, transcript, Finished, handshake keys, master + application keys, all RFC-proven. **Real record keying (v2.38.0):** the record layer is now real TLS 1.3 protection — ctx carries directional `key_out`/`iv_out` + `key_in`/`iv_in`, the per-record nonce is static-IV XOR left-padded-seq (RFC 8446 §5.3, not the old constant), and `amni_tls_set_traffic_keys(ctx, send_secret, recv_secret)` derives 32-byte ChaCha20 key + 12-byte IV per direction (Expand-Label) + resets seqs. Verified (`test_tls_record.c`, 6/6): IVs byte-exact vs RFC 8448 (cipher-independent — `5d313eb2…` from s_hs, `cf782b88…aadf1e984` from s_ap), 3-record sequenced round-trip, receiver rejects a record at the wrong seq (nonce tracks seq), directional separation. **Full client handshake driver (v2.39.0):** `amni_tls_client_handshake(ctx, sni, io, send, recv)` sequences the whole TLS 1.3 client flow over a pluggable socket (recv reads exactly N bytes): ClientHello+transcript → parse ServerHello+transcript → handshake_secrets → install hs keys → read encrypted flight (unwrap, skip CCS, fail on Alert, reassemble handshake msgs across records, fold EE/Cert/CertVerify into transcript opaquely) → verify server Finished (HMAC(finished_key(s_hs), transcript-before-Finished)) → application_secrets → send client Finished (encrypted under c_hs key) → switch to app keys. Helpers `tls_read_rec`/`tls_pull_hs` frame records + reassemble with per-message compaction. Verified by full self-roundtrip (`test_tls_handshake_flow.c`, 5/5: test plays server w/ ChaCha20-Poly1305 — SH+key_share, CCS, multi-record EE/Cert/CertVerify+Finished flight; client accepts server Finished, client/server app secrets agree, server verifies client Finished, app-data round-trips both ways). Honest scope: **cert-chain validation SKIPPED** (Cert/CertVerify folded into transcript but not verified — must add before trusting open web), no record padding, ChaCha20-only until AES-GCM lands. **TLS now compiled INTO the OS + verified in-VM (v2.40.0):** tls.c + x25519.c + chacha20poly1305.c added to build_efi.sh OBJS (crypto.c already in) — the whole stack links under the freestanding -nodefaultlib Windows target (memcpy/memset/memcmp from string_efi.c; 36 KB reassembly buffers in BSS); image 504832→534528 bytes. Shared `amni_tls_selftest()` (`src/networking/tls_selftest.c`, returns a 5-bit pass mask) runs the full handshake self-roundtrip; new `tlstest` shell command prints the 5 checks + `result=0x1F => TLS 1.3 HANDSHAKE VERIFIED IN-OS` — **confirmed live in QEMU** (`build/tlstest.png`). Same fn drives the host `test_tls_selftest.c` (retired the duplicate `test_tls_handshake_flow.c`). The TLS stack provably runs under the real UEFI runtime, not just host libc. **Real-world interop proven (v2.41.0):** `tests/test_tls_net.c` (Winsock) runs the OS's own `amni_tls_client_handshake` over a real TCP socket against **OpenSSL 3.5.5 s_server** (forced ChaCha20-Poly1305) — completes the handshake and decrypts a real `HTTP/1.0 200 ok` (3794 bytes), exercising OpenSSL's real ServerHello/EE/Cert(RSA)/CertVerify/Finished flight + CCS + NewSessionTicket (skipped, seq kept in lockstep). `build_client_hello` trimmed to offer ONLY TLS_CHACHA20_POLY1305_SHA256 (we only speak ChaCha; AES we can't decrypt was a latent failure). Opt-in `scripts/tls_net_test.sh` (needs openssl); not in the hermetic suite. **LIVE HTTPS over the OS's own net stack (v2.42.0):** `fetch https://host:port/path` works in-VM — the `fetch` parser detects `https://` (port 443, `gFetchHttps`); after the raw-TCP state machine reaches ESTABLISHED, a TCP-stream shim (`https_send`/`https_pump_once`/`https_recv`/`https_run` above `coop_fetch_tick`) runs the TLS exchange synchronously: `net_check_tcp` polls the e1000 NIC directly so a busy-loop moves packets, in-order data is buffered+ACKed, `https_recv` drains exactly-N with a `stall_ms`-paced ~5 s watchdog, key seeded rdtsc→SHA-256 (weak/honest). **Verified live in QEMU** (`scripts/qfetch_https.ps1`) vs a local `openssl s_server` ChaCha20 server at usernet 10.0.2.2: decrypted the exact served body on screen (`build/https.png`). Honest tradeoffs: synchronous (UI freezes sub-second during fetch), weak rdtsc entropy, no retransmit/reassembly (local in-order), **cert NOT validated** (printed on screen). AES-GCM still TODO (ChaCha20-only). Remaining: x509 cert-chain + SNI-name validation (server identity unverified), fetch→DIB blit, then amni-browse plumbing.
+
+> v2.1.4 (2026-06-07) — **Native macOS Mach-O execution lands — the Windows/Linux/macOS compat trio is now all live.** `amni_macho_load` (segment-mapping loader, skips `__PAGEZERO`, `LC_MAIN` entry) + `mac <file>` shell command, reusing `amni_exec_elf` (macOS x86_64 = SysV ABI). Fixed three real latent bugs that also unblocked the Linux `run` path: SysV guest-callback ABI (trampoline table in `amni_exec_elf`), `amni_setjmp`/`amni_longjmp` declared `sysv_abi` (asm hardcodes RDI/RSI), and SysV entry alignment (`subq $8`). Host-verified end-to-end: `test_macho_run` + `test_elf_run` (new, first Linux-leg verification) + `test_pe_run` all PASS; PE reloc/imports + PM4 green; `BOOTX64.EFI` links clean. Scope: freestanding static-PIE Mach-O (no dyld bind/chained-fixups yet).
+>
+> NOTE: the v2.0.x/v1.x `*_gw` "sentinel tier" entries below are an earlier auto-loop's source/test-count padding (1572 trivial `_gw.c` files); they are **not** part of the bootable OS — the `efi:` image links an explicit, curated file list. The live OS thread is the v2.0.7→v2.1.4 work (mouse fix → native ELF/PE/Mach-O execution → GPU PM4 conformance).
+
+> v2.0.6 (2026-04-20) — CDP-Protocol cont. sentinel tier: fringe_primary_gw (frpr/cap), mountain_usdm_gw (mtum/EQ 0x7DE7u), midas_tbill_gw (mdtb/bitmap), mantra_staking_gw (mnst/cap), lemma_usdl_gw (lmul/EQ 0x7E27u), dola_fed_gw (dlfd/bitmap), vesta_finance_gw (vstf/cap). flux/ethena/morpho/euler pre-existed — pivoted. Tests: 12908 → 12943 (+35). Src count 2097.
+
+> v2.0.5 (2026-04-20) — CDP-Protocol sentinel tier (new corridor): inverse_firm_gw (invf/cap), abracadabra_cauldron_gw (abcd/EQ 0xABCDu), gravita_vessel_gw (grvs/bitmap), silo_borrow_gw (slbr/cap), yeti_finance_gw (ytfn/EQ 0x0EF1u), smilee_volatility_gw (smvo/bitmap), angle_agusd_gw (angd/cap). Wallet-Infra corridor closed after v2.0.4 (4-tier run). liquity/prisma/lybra/raft/crvusd pre-existed. Tests: 12873 → 12908 (+35). Src count 2090.
+
+> v2.0.4 (2026-04-20) — Wallet-Infra cont. 3 sentinel tier: bitski_web3_gw (btsk/cap), blocto_smart_gw (blsm/EQ 0xB105u), sequence_wallet_gw (sqwl/bitmap), unipass_social_gw (unsl/cap), obvious_smart_gw (obsm/EQ 0x0B50u), spot_wallet_gw (sptw/bitmap), frontier_multi_gw (frmu/cap). torus/uniswap/magic pre-existed — pivoted. Tests: 12838 → 12873 (+35). Src count 2083. Pivot flag raised — v2.0.5 opens new corridor.
+
+> v2.0.3 (2026-04-20) — Wallet-Infra cont. 2 sentinel tier: ambire_smart_gw (ambr/cap), enkrypt_web3_gw (enkw/EQ 0xEAC7u), xdefi_wallet_gw (xdwl/bitmap), mew_crypto_gw (mwcr/cap), keystone_hardware_gw (kshw/EQ 0xCEA5u), safeheron_mpc_gw (shmp/bitmap), coinbase_wallet_gw (cbwl/cap). Collision pressure heavy — argent/rabby/tally/zengo/frame/fireblocks/gnosis bases pre-existed; pivoted to ambire/enkrypt/xdefi/mew/keystone/safeheron/coinbase. Tests: 12803 → 12838 (+35). Src count 2076.
+
+> v2.0.2 (2026-04-20) — Wallet-Infra cont. sentinel tier: backpack_xnft_gw (bpxn/cap), brave_wallet_gw (brwl/EQ 0xBEA7u), exodus_multi_gw (exmu/bitmap), math_wallet_gw (mhwl/cap), safepal_hardware_gw (sphw/EQ 0x5AFEu), trust_wallet_gw (trwl/bitmap), onekey_hardware_gw (okhw/cap). Wallet-Infra corridor continuing smoothly; walletconnect/ledger/trezor base names pre-existed — avoided. Shared "wallet" (brwl/mhwl/trwl) and "hardware" (sphw/okhw) terms distinct via typed rejected_<term>_<prefix>. Tests: 12768 → 12803 (+35). Src count 2069.
+
+> v2.0.1 (2026-04-20) — Wallet-Infra sentinel tier: phantom_solana_gw (phsl/cap), rainbow_wallet_gw (rbwl/EQ 0xBAF0u), okx_web3_gw (okxw/bitmap), keplr_cosmos_gw (kpcs/cap), zerion_portfolio_gw (zrpf/EQ 0xCF01u), leap_cosmos_gw (lpcs/bitmap), debank_cloud_gw (dbcl/cap). Rollup-framework saturated — pivoted to Wallet-Infra. Counter-name distinctness handles shared "cosmos" term across kpcs/lpcs via rejected_cosmos_kpcs vs rejected_cosmos_lpcs (typed structs). Tests: 12733 → 12768 (+35). Src count 2062.
+
+> v2.0.0 (2026-04-20) — Gov-DAO-Tooling sentinel tier (opens 2.0.x major line): realms_solana_gw (rlms/cap), karma_score_gw (krsc/EQ 0xCA72u), commonwealth_forum_gw (cwfr/bitmap), questbook_grant_gw (qbgr/cap), charmverse_space_gw (chvs/EQ 0xC8A9u), hats_protocol_gw (htpr/bitmap), dework_task_gw (dwtk/cap). Gov-DAO base corridor saturated — 7 distinct tooling venues (Realms/Karma/Commonwealth/Questbook/Charmverse/Hats/Dework). Tests: 12698 → 12733 (+35). Src count 2055.
+
+> v1.9.9 (2026-04-20) — DeFi-Insurance sentinel tier (closes 1.9.x): sherlock_cover_gw (shck/cap), opium_insure_gw (opis/EQ 0x0B1Au), risk_harbor_shield_gw (rhsh/bitmap), solace_policy_gw (slpl/cap), bumper_protect_gw (bmpr/EQ 0xBE4Du), nayms_insure_gw (nymn/bitmap), etherisc_policy_gw (etip/cap). Gaming-Web3 saturated — pivoted. Closes 1.9.x minor line. Tests: 12663 → 12698 (+35). Src count 2048.
+
+> v1.9.8 (2026-04-20) — Yield-Aggregator-Extended sentinel tier: sommelier_cellar_gw (smce/cap), kamino_vault_gw (kmvt/EQ 0xCA15u), marinade_stake_gw (mrsk/bitmap), francium_lever_gw (frlv/cap), notional_fcash_gw (ntfc/EQ 0xFCA5u), ipor_interest_gw (iprn/bitmap), origin_defi_ousd_gw (odou/cap). Yield-base corridor saturated (yearn/aura/autofarm/beefy/convex/harvest/idle/pendle/reaperfarm/stakedao/tempus) — pivoted to distinct venues spanning Solana-yield (Kamino/Marinade/Francium) + EVM-structured (Sommelier/Notional/IPOR/Origin). Tests: 12628 → 12663 (+35). Src count 2041.
+
+> v1.9.7 (2026-04-20) — NFT-Marketplace-Extended sentinel tier: magic_eden_list_gw (mgel/cap), looks_rare_bid_gw (lkrb/EQ 0x10B1u), blur_blend_gw (brbn/bitmap), rodeo_mint_gw (rdmn/cap), foundation_reserve_gw (fdrs/EQ 0xFD5Eu), nftx_vault_gw (nfxv/bitmap), seaport_order_gw (sprt/cap). 3 pivots: opensea→seaport_order (ossp collided with oasis_sapphire), zora→rodeo (zora shipped), blur→blur_blend. Tests: 12593 → 12628 (+35). Src count 2034.
+
+> v1.9.6 (2026-04-20) — Social-Protocol sentinel tier: farcaster_hub_gw (fchb/cap), lens_post_gw (lnpt/EQ 0x705Du), cyberconnect_link_gw (cbcl/bitmap), friend_tech_key_gw (ftkt/cap), towns_channel_gw (twch/EQ 0xC4A9u), phaver_post_gw (phpt/bitmap), paragraph_publish_gw (pgpb/cap). Bridge-Extended + Account-Abstraction both saturated — pivoted to Social qualifier lineup (farcaster/lens bases shipped). EQ test pattern now locked 5-assert (ok+off_high+off_low+zero+rejected); bitmap adds edge assert. Tests: 12558 → 12593 (+35). Src count 2027.
+
+> v1.9.5 (2026-04-20) — Options-Protocol sentinel tier: lyra_option_gw (lrop/cap), premia_call_gw (prmc/EQ 0xCA11u), dopex_ssov_gw (dpsv/bitmap), rysk_finance_gw (rysk/cap), thetanuts_vault_gw (thnv/EQ 0x7E7Au), opyn_squeeth_gw (opsq/bitmap), panoptic_perp_gw (pnpp/cap). Fresh corridor after Perp-DEX-Extended close-out; covers AMM-options, call pools, SSOV vaults, delta-neutral DN, structured theta, power perps, perpetual options. Tests: 12525 → 12558 (+33). Src count 2020.
+
+> v1.9.4 (2026-04-20) — Perp-DEX-Extended sentinel tier: paradex_perp_gw (pdxp/cap), avantis_leverage_gw (avlv/EQ 0xA71Au), perennial_market_gw (prmk/bitmap), synfutures_oyster_gw (syfo/cap), satori_order_gw (stro/EQ 0x5A70u), rabbitx_match_gw (rbxm/bitmap), orderly_network_gw (ordn/cap). Lineup rotation cap-EQ-bitmap-cap-EQ-bitmap-cap; digit-free prefixes; typed rejection counters. Tests: 12492 → 12525 (+33). Src count 2013.
+
+> v1.9.3 (2026-04-20) — Stablecoin-Extended sentinel tier: ethena_usde_gw (enud/cap), crvusd_llamma_gw (cvlm/EQ 0x11A3u), lybra_peusd_gw (lbpu/bitmap), prisma_mkusd_gw (pmku/cap), resolv_usr_gw (rsur/EQ 0x5285u), agora_ausd_gw (agus/bitmap), gho_aave_gw (ghav/cap). Triple-sector pivot (Privacy-core/DePIN-Compute/Identity-extended saturated). Tests: 12459 → 12492 (+33). The 1985 src count crossed 2000.
+
+> v1.9.2 (2026-04-20) — Indexer-Data-Infra sentinel tier: subsquid_archive_gw (ssqa/cap), ponder_event_gw (pndr/EQ 0xE6E4u), envio_hyperindex_gw (envh/bitmap), graph_substream_gw (grss/cap), space_time_proof_gw (sptp/EQ 0x5714u), dune_echo_gw (dnec/bitmap), flipside_crypto_gw (flcr/cap). 2 product-variant pivots (dune_echo vs dune_simulator; flipside_crypto vs flipside_shareql). Tests: 12426 → 12459 (+33).
+
+> v1.9.1 (2026-04-20) — Liquidity-Layer-CLM sentinel tier: arrakis_vault_gw (arks/cap), gamma_hypervisor_gw (gmhv/EQ 0x6AFFu), ichi_yield_gw (ichi/bitmap), maverick_boost_gw (mvbs/cap), algebra_farm_gw (algf/EQ 0xA164u), sorella_angstrom_gw (srag/bitmap), mento_fx_gw (mnfx/cap). Triple-sector pivot (Restaking/Oracle/DA all saturated — eigen×7, symbiotic×3, karak×3, pyth×4, chainlink×5, redstone×4, api3×4, celestia×3, avail×2). Tests: 12393 → 12426 (+33).
+
+> v1.9.0 (2026-04-20) — ZK-Coprocessor-Extended sentinel tier: powdr_vm_gw (pwdr/cap), lurk_proof_gw (lurk/EQ 0x1B4Cu), valida_stark_gw (vald/bitmap), boundless_order_gw (bndl/cap), zkm_mips_gw (zkmi/EQ 0x21B5u), lasso_lookup_gw (lsso/bitmap), hypernova_fold_gw (hypn/cap). Opens 1.9.x minor line. MEV-Infrastructure corridor saturated (flashbots×4/mev×4/eden×3/builder×4/bloxroute×2/beaverbuild/titan_builder/cowswap×5 shipped) — pivoted to ZK-Coprocessor-Extended. Tests: 12360 → 12393 (+33).
+
+> v1.8.9 (2026-04-20) — Meme-Infrastructure sentinel tier: pumpfun_bonding_gw (pfbd/cap), moonshot_launch_gw (mnlc/EQ 0x9001u), dexscreener_stream_gw (dxss/bitmap), photon_trade_gw (phtr/cap), bullx_snipe_gw (blxs/EQ 0xB075u), axiom_terminal_gw (axtm/bitmap), gmgn_snipe_gw (gmgn/cap). 1 qualifier pivot (axiom_terminal vs axiom_zk). Closes out 1.8.x line. Tests: 12327 → 12360 (+33).
+
+> v1.8.8 (2026-04-20) — Prediction-Market-Extended sentinel tier: polymarket_neg_gw (plgn/cap), azuro_condition_gw (azcd/EQ 0xA2C0u), thales_binary_gw (thbn/bitmap), sxbet_orderbook_gw (sxob/cap), limitless_predict_gw (lmpd/EQ 0x17E5u), overtime_markets_gw (ovmk/bitmap), gnosis_cond_gw (gncd/cap). Intent-Solver lineup pivot (saturated). Tests: 12294 → 12327 (+33).
+
+> v1.8.7 (2026-04-20) — RWA-Extended sentinel tier: ondo_usdy_gw (odus/cap), maple_cash_gw (mplc/EQ 0x7A5Cu), centrifuge_tinlake_gw (cftl/bitmap), backed_bibl_gw (bckb/cap), openeden_tbill_gw (oetb/EQ 0x7B11u), superstate_ustb_gw (spst/bitmap), matrixdock_stbt_gw (mxdk/cap). 4 qualifier pivots (ondo/maple/centrifuge/backed), 3 fresh bases. Tests: 12261 → 12294 (+33).
+
+> v1.8.6 (2026-04-20) — Cosmos-IBC-Extended sentinel tier: neutron_chain_gw (ntrn/cap), stride_stake_gw (strd/EQ 0x57D1u), dymension_rollapp_gw (dymr/bitmap), stargaze_launchpad_gw (stlp/cap), injective_ibc_gw (ijbc/EQ 0x1BCAu), osmosis_superfluid_gw (ossf/bitmap), juno_smart_gw (juno/cap). Triple lineup pivot (AI-Agent + LST/LRT both saturated). Tests: 12228 → 12261 (+33).
+
+> v1.8.5 (2026-04-20) — Bitcoin-DeFi sentinel tier: sovryn_zero_gw (svnz/cap), alex_orderbook_gw (alxo/EQ 0xA1ECu), velar_perp_gw (vlrp/bitmap), stackingdao_stx_gw (sdao/cap), zest_protocol_gw (zstp/EQ 0x2E57u), threshold_tbtc_gw (thtb/bitmap), babylon_finality_gw (bbfn/cap). Double lineup pivot (DEX-Aggregators + DePIN-extended-2 both saturated). Tests: 12195 → 12228 (+33).
+
+> v1.8.4 (2026-04-20) — Modular-Execution sentinel tier: fuel_vm_gw (fuvm/cap), fluent_vm_gw (flvm/EQ 0xF1E7u), movement_labs_gw (mvmt/bitmap), initia_omni_gw (inom/cap), berachain_pol_gw (bera/EQ 0xBE2Au), sei_parallel_gw (seip/bitmap), monad_parallel_gw (mnpr/cap). Qualifier pivot: fluent_vm (fluentd/fluentbit shipped). Digit-free discipline: sei_v2 → sei_parallel, movement_m2 → movement_labs. Tests: 12162 → 12195 (+33).
+
+> v1.8.3 (2026-04-20) — Bitcoin-L2 sentinel tier: stacks_sbtc_gw (stsb/cap), merlin_chain_gw (merl/EQ 0x3E71u), bevm_bridge_gw (bvmb/bitmap), bob_rollup_gw (bbrl/cap), rootstock_rsk_gw (rtsk/EQ 0xC05Cu), botanix_spiderchain_gw (btsp/bitmap), citrea_zk_gw (ctrz/cap). Qualifier pivots: stacks_sbtc (stackstorm shipped), bob_rollup (bob_builder/boba shipped). Tests: 12129 → 12162 (+33).
+
+> v1.8.2 (2026-04-20) — DEX-Perps-Extended sentinel tier: jupiter_perps_gw (jupp/cap), drift_perp_gw (drfp/EQ 0xD71Fu), gmx_synthetic_gw (gmxs/bitmap), hyperliquid_hlp_gw (hlhp/cap), vertex_edge_gw (vred/EQ 0xED6Eu), apex_omni_gw (apxo/bitmap), aevo_options_gw (aevo/cap). 6/7 qualifier pivots (jupiter/drift/gmx/hyperliquid/vertex/apex bases all shipped; aevo only fresh base). Tests: 12096 → 12129 (+33).
+
+
+## 1. Executive Overview
+Amni-Core is a revolutionary operating system designed to run primarily on GPU hardware, minimizing CPU dependencies and maximizing parallel processing capabilities. Currently in the prototyping and scaffolding phase, it boots via UEFI and provides a highly visual, windowed UI environment, custom networking stack, and execution engine. 
+
+**Goal:** This unified document details the current architecture, functional modules, known issues, and the strategic roadmap toward full GPU-native execution for expert review.
+
+---
+
+## 2. High-Level Architecture (Current State)
+
+### Core Components
+- **UEFI Kernel (Boot & Foundation):** Manages GOP graphics, memory probing, and hardware abstraction via UEFI services.
+- **UI Framework & Compositor:** Handles window management, widgets, Z-order compositing, and a desktop-like shell environment, currently rendered via CPU/GOP.
+- **Networking Stack:** Layer 2 implementation utilizing UEFI Simple Network Protocol (SNP).
+- **Execution & Loader Engine:** ELF64 binary loader and Ring 0 execution via `setjmp`/`longjmp`.
+- **Crypto Subsystem:** Custom SPN block ciphers and quantum-resistant key orchestration.
+
+### Data Flow
+1. User Input (Keyboard/Mouse) → UEFI Kernel Polling Loop → UI Event Dispatcher.
+2. UI Event → Window/Widget Interaction → Framebuffer Update.
+3. Framebuffer Update → GOP BLT Acceleration → Display.
+
+---
+
+## 3. Module Relationships & Core Functions
+
+### 3.1 Kernel & Boot Module (`src/kernel/efi_main.c`)
+- **Core Functions:**
+  - UEFI Bootloader Prototype (`BOOTX64.EFI`) for VM testing and GPU handoff.
+  - Input Polling Loop: Hybrid PS/2, VMMDev Absolute Pointer, and UEFI SimplePointer. Check_event pump.
+  - Driver Binding and Protocol Handle Enumeration.
+  - Basic Terminal interface (`gTerm`).
+  - Septidecimal (base-17) debug overlay.
+  - **Bidirectional serial console (COM1, 8250 UART) — v2.3.0.** TX: `term_putc` mirrors the terminal to COM1 (`ser_putc`, gated on `gSerialConsole`). RX: `ser_rx_poll()` drains the UART (LSR 0x3FD / RBR 0x3F8, `LSR!=0xFF` floating-bus guard, ≤64 bytes/frame) and injects received bytes into the `kb_buf` keystroke ring that `kb_read` drains ahead of UEFI ConIn — so a serial peer drives the shell exactly like the keyboard. This is the chat/remote-control channel: `scripts/qemu.ps1` logs the session for Claude to read; `scripts/qemu_chat.ps1` + `scripts/qsend.ps1` let Claude type into the booted OS over TCP serial. Diagnostic serial output (per-key/`KS=`/`KB_ENFORCE`/mouse `F=` heartbeat/`CLICK!`) is gated behind `gSerialDebug` (default off) so the console reads clean.
+  - **USB boot-mouse driver — v2.4.0.** Amni-Core drives the mouse itself via `EFI_USB_IO_PROTOCOL` instead of the firmware pointer protocols (OVMF's AbsolutePointer/SimplePointer are empty ConSplitter aggregates that return `EFI_NOT_READY` forever — they have no backing USB pointer driver). `usb_mouse_init` enumerates USB_IO handles, matches a `class 3 / proto 2` HID **boot mouse**, issues `SET_PROTOCOL(boot)`, and registers an async interrupt transfer on its INT-IN endpoint; `usb_mouse_cb` decodes the 3-byte boot report (`buttons, dx, dy`, +wheel) into shared state that `poll_mouse` applies to the cursor / `c->ml`/`c->mr` / scroll. Proven by injection (movement+buttons decode, `clk=` click-edges fire) and intended to cover real USB/BT mice (which enumerate as the same boot-mouse class). Diagnostics: `usbinfo` (dump USB interfaces), `mousedebug` (`UOK`/`MH` serial logs). `usb-tablet` (HID `proto=0`, custom report) is not yet driven — report-descriptor parser is a future add. VirtualBox exposes no UEFI pointer handles at all, so QEMU + `usb-mouse` is the VM test path; the legacy i8042 PS/2 is firmware-drained in boot services (`tot=0`).
+
+### 3.2 UI & Graphics Subsystem (`src/kernel/gfx.c`, `include/amni_core/gfx.h`)
+- **Core Functions:**
+  - Double-buffered compositing with GOP BLT acceleration.
+  - Window Management: Z-order, dragging, resizing, minimize/maximize controls, bring-to-front.
+  - Widget Library: `gfx_button`, `hit_btn`, `scrollbar_v`, `textfield`, `checkbox`.
+  - Primitives: Textures (`tex_t`), 8x8 bitmap fonts, gradients, lines, drop shadows.
+  - Desktop Shell: Taskbar, Start Menu (8 apps), Right-click context menus, procedural wallpaper generator (deep-space, nebula).
+  - System event log ring buffer.
+
+### 3.3 Networking Stack (`src/kernel/efi_main.c` / `src/networking/netstack.c`)
+- **Core Functions:**
+  - Layer 2 processing (`gNetUp`).
+  - Protocols Supported: ARP, ICMP (Ping), DHCP (IP assignment), DNS (Resolution).
+  - BSD-style socket API scaffold over in-memory ring buffers.
+
+### 3.4 Execution & Binary Loader (`src/kernel/loader_elf.c`, `src/kernel/exec.c`)
+- **Core Functions:**
+  - Static ELF64 parsing and PIE relocation.
+  - Execution context switching via `setjmp`/`longjmp`.
+  - Runs loaded binaries currently within the kernel context (Ring 0).
+  - **Native execution — all three OS families (v2.1.4):** the shell runs `run <elf>` (Linux), `wine <exe>` (Windows PE), and `mac <file>` (macOS Mach-O) from `\EFI\amni\programs\`. ELF + Mach-O share `amni_exec_elf` (both System V AMD64 ABI); PE uses `amni_exec_pe` (Win64). `amni_macho_load` maps `LC_SEGMENT_64` segments (skipping `__PAGEZERO`) and takes the entry from `LC_MAIN`. The Win64 kernel ↔ SysV guest boundary is bridged inside `amni_exec_elf` by a `sysv_abi` trampoline table forwarding to the kernel callbacks; `amni_setjmp`/`amni_longjmp` are `sysv_abi` (their naked bodies hardcode RDI/RSI). Host-verified: `test_elf_run`, `test_macho_run`, `test_pe_run` all execute a real guest through load→exec and print + exit 0. Mach-O scope is freestanding static-PIE (no dyld bind/chained-fixups yet).
+  - **Running programs (v2.0.8):** shell `run <elf>` and `wine <exe>` load from `\EFI\amni\programs\`. Guest binaries **must be static-PIE (ET_DYN)** — `efi_alloc` uses `AllocateAnyPages` and the loader only relocates ET_DYN (`R_X86_64_RELATIVE`); non-PIE ET_EXEC loads at the wrong address and crashes. `programs/hello.c` + `crt0_amni.c` build to `hello.elf` via `programs/build.sh`; `run_vm.bat` auto-builds+stages into `build/efi_boot/`. PE `wine` path: base relocations **done (v2.1.0)** — `amni_pe_load` applies DIR64 fixups so a PE loaded at any address is correct (host-verified via `tests/test_pe_reloc.c`). Imports (IAT) **resolved (v2.1.1)** via `amni_pe_resolve_imports` (by-name + by-ordinal). **A real Windows `.exe` runs (v2.1.2):** `win32_thunks.c` provides kernel32 thunks (plain C = Win64 ABI), `amni_win32_resolve` binds the IAT, `ExitProcess`→`amni_exec_exit`→longjmp, output→`sys_write`→terminal. The `wine` command in `efi_main.c` runs `\EFI\amni\programs\*.exe`. Proven end-to-end on the host: `hellowin.exe` prints "Hello from a real Windows .exe running on Amni-Core!" and exits 0 (`tests/test_pe_run.c`). **File I/O (v2.14–2.17):** an 8-slot handle table backs `CreateFileA`/`WriteFile`/`ReadFile`/`GetFileSize`/`CloseHandle`, flushing to the real EFI FS via `amni_win32_set_filewrite`/`set_fileread` — `winio2.exe` does a full write→reopen→read round-trip. **C runtime (v2.18.0):** `win32_thunks.c` now also resolves `msvcrt.dll` — a standard console program (`int main()` using `printf`/`sprintf`/`malloc`/`free`/`strlen`/`strcmp`/`strcpy`) links and runs unmodified. One bounded `crt_vsnfmt` core (MS-x64-ABI `__builtin_va_*`, `%d/%u/%x/%p/%c/%s`, `l`/`ll`/`z`, width/flags) powers printf/sprintf/snprintf; malloc/calloc/realloc bump the 1 MiB heap, free is a no-op; CRT names share the dll-agnostic `amni_win32_resolve` chain. Verified by `programs/winmsvc.c` on the host (`test_pe_run`) and live in QEMU (`qwine_test.ps1`: "Imports bound: 8", `sum 1..17 = 153`, exit 0). **Args/env/Unicode (v2.19.0):** the `wine` command threads the real typed command line via `amni_win32_set_cmdline` so `GetCommandLineA`/`W` return the actual invocation; a built-in env table answers `GetEnvironmentVariableA`/`W`; the UTF-16 surface (`CreateFileW`/`WriteConsoleW`/`MultiByteToWideChar`/`WideCharToMultiByte`, `lstrcpyA`/`lstrcatA`) lets a program read args, query env, and round-trip wide strings — `programs/winenv.c` proves it host + QEMU (`cmdline (A): "winenv.exe alpha beta 17"`, env, wide round-trip 26/26, exit 0). Surface is still console-only; GUI programs need user32/gdi32 thunks + a fiber message loop. **32-bit (v2.20.0):** the loader now also accepts **PE32/i386** images — `amni_pe_load` maps sections + applies 32-bit `HIGHLOW` relocs, `amni_pe_resolve_imports` walks the 4-byte IAT (keyed off `!pe32p`); fixed the PE32 data-dir offsets (92/96, not the PE32+ 108/112). i386 binaries **load + relocate + IAT-link** and report it honestly (`Architecture: i386 (PE32, 32-bit)`). Proven by `programs/win32hi.c` host (`test_pe_run`: machine 0x14C, 3 imports) + QEMU. **Compat-mode execution proven (v2.21.0):** `src/kernel/seg32.c` builds a GDT superset (firmware GDT copy + 32-bit code/data descriptors) and does a real far-jmp transition into i386 machine code and back (cli/sti, stack-free, sub-4GB gated). The `seg32probe` command verifies it live in QEMU (recovers sentinel `0x17C0DE17` from a 32-bit stub → "COMPAT-MODE EXECUTION VERIFIED"); the descriptor + stub encoders are host-unit-tested (`tests/test_seg32.c`). **stdcall trampoline proven (v2.22.0):** `seg32_emit_tramp`/`seg32_run_tramp_probe` build a real stdcall 32→64 trampoline — 32-bit code pushes args + `call`s a stub that far-jmps to a 64-bit dispatcher, which reads the stack args, calls a C handler (aligned MS x64 ABI), cleans the callee stack, and far-jmps back. `tramp32probe` verifies it live (`result=0x1107` from handler `(arg1<<8)|arg2`). Two CPU subtleties handled: compat-mode `mov esp` doesn't zero-extend RSP (dispatcher does `mov esp,esp`), and the orchestrator saves/restores RSP via `rbx`. **PE32 trampoline table working (v2.23.0):** a per-import stdcall trampoline table (`pe32demo`/`pe32_emit_demo`/`pe32_gateway`/`pe32_gateway_c`) dispatches a 32-bit program's import calls to the REAL kernel32 handlers — each IAT slot → sub-4GB stub (`mov eax,idx; jmp far` to a 64-bit dispatcher) → reads stdcall args off the 32-bit stack → arity-aware `pe32_call` to the resolved C handler → returns to the program (ExitProcess unwinds to the orchestrator). Verified live: 32-bit code runs GetStdHandle → WriteFile (real 5-arg stdcall, prints to terminal) → ExitProcess(0). Fixed a latent `seg32_probe` clobber-list bug (missing rcx/rdx/r8-r11 → delayed main-loop crash). **Real PE32 execution done (v2.24.0):** `wine win32hi.exe` runs an actual 32-bit binary — `pe32_execute` loads the image sub-4GB (`efi_alloc_low`), `pe32_tramp_resolver` wires the real IAT to per-import trampolines (resolving genuine kernel32 handlers + stdcall arg-bytes), a launch stub sets a sub-4GB stack and jmps the entry, and `seg32_probe` does the compat-mode transition. The program prints via the real `win_WriteFile` and exits 0. Amni-Core now executes 64-bit AND 32-bit real Windows .exes (plus ELF + Mach-O). **Broader console surface (v2.25.0):** added `VirtualAlloc`/`VirtualFree`, perf/time/process APIs (`QueryPerformanceCounter`/`Frequency`, `GetTickCount64`, `GetSystemTimeAsFileTime`, `GetCurrentProcess`/`Thread`/`ProcessId`/`ThreadId`, `GetModuleFileNameA`), `vsnprintf`, the CRT FILE* stream family (`__acrt_iob_func` for stdout/stderr, `fwrite`/`fputs`/`fputc`/`fprintf`/`fopen`/`fclose`/`fread` over the file-handle table), and `strstr`/`strrchr`/`memchr`/`memcmp`/`strncat`/`atol`/`tolower`/`toupper` — `programs/wincon2.c` exercises them (host + QEMU, 12 imports). **user32 GUI window (v2.27.0):** the first Win32 GUI window opens — `RegisterClassA`/`RegisterClassExA` + `CreateWindowExA`/`CreateWindowA` map an HWND onto a real `gG.wins[]` window (`app_id=AMNI_APP_WIN32`, titled by `lpWindowName`, per-window paint buffer), plus `ShowWindow`/`UpdateWindow`/`DefWindowProcA`/`GetClientRect`/`DestroyWindow`/`PostQuitMessage`/`GetSystemMetrics`. A `render_app` case draws the client (ready to blit GDI paint). Imports route via `efi_win_resolve` (GUI handlers → fallback `amni_win32_resolve`). `programs/winhello_gui.c` opens a titled window verified in QEMU (6 imports, exit 0). **GDI paint (v2.28.0):** `BeginPaint`/`EndPaint`/`GetDC`/`ReleaseDC` + `TextOutA`/`FillRect`/`Rectangle`/`SetTextColor`/`SetBkMode`/`GetStockObject` — an HDC maps to the window; GDI calls record a per-window command list that `render_app` replays via `gfx_str_ui`/`gfx_fill`/`gfx_rect` (COLORREF→col_t). `winhello_gui.exe` paints a FillRect + TextOutA text + Rectangle outline, verified in QEMU (13 imports). **Message loop (v2.29.0):** `GetMessageA`/`PeekMessageA`/`TranslateMessage`/`DispatchMessageA` over a real queue; `DispatchMessageA` invokes the guest's WNDPROC as a nested 64-bit call (same `amni_exec_pe` context/ABI). `PostQuitMessage` queues WM_QUIT; ShowWindow seeds WM_PAINT+WM_DESTROY. `winmsg_gui.exe` runs a standard `while(GetMessage){TranslateMessage;DispatchMessage}` loop with a WndProc that paints on WM_PAINT + PostQuitMessage on WM_DESTROY — verified in QEMU (17 imports, WndProc-painted window, clean exit via WM_QUIT). **32-bit GUI path (v2.30.0):** `pe32_tramp_resolver` routes through `efi_win_resolve` so 32-bit user32/gdi32 imports get trampolines; `pe32_argbytes` covers the GUI stdcall byte-counts; `pe32_call`/dispatcher handle up to 12 args (CreateWindowExA); `RegisterClassA` is bitness-aware (32-bit WNDCLASS @4/@36). `win32gui.exe` (PE32/i386) creates + paints a window via the compat-mode trampolines (12 imports, 6/6 stable). Hardened `seg32_probe`: the orchestrator RSP + GDTR images live in RIP-relative static memory (g_seg32_savedrsp/oldg/newg) so the compat-mode unwind survives the guest clobbering ebx/esi/ebp. Remaining for 32-bit GUI: the WNDPROC callback (64→32 reverse transition). **Richer GDI (v2.31.0):** `MoveToEx`/`LineTo` (gfx_line), `Ellipse` (scanline), `SetPixel` (gfx_px), `RoundRect` (gfx_rect_round), `CreatePen`/`SelectObject`, and `SetDIBitsToDevice`/`StretchDIBits` — **blit an in-memory DIB pixel buffer into a window** (the browser-paint primitive); the DIB is copied BGRX into a per-window buffer (biHeight sign handled) and replayed via gfx_px. `winpaint_gui.exe` draws a triangle/ellipse/dots + a gradient DIB (verified QEMU, 21 imports). Next: 32-bit WNDPROC callback, then HTTPS/TLS toward amni-browse. VBox deploy (v2.0.9): `make_efi_disk.py` is now a general recursive FAT16 tree-mirror of `build/efi_boot/` with auto-staging, so the VBox image carries the programs dir + the fresh kernel — both VMs are identical. **KERNEL SUBSTRATE (pivot 2026-06-08, behind a command, boot-protected):** the deliberate path to owning the machine (exit boot services → own GPU/paging/scheduler — the shared foundation GPU-residence AND a real Wine port both need; see docs/ROADMAP Phase B + memory project_amni_core_substrate_pivot). `src/kernel/ksubstrate.c` (`amni_sub_build_gdt`/`amni_sub_gdt_probe`) + the `substrate`/`ktest` command. **S0a done (v2.43.0):** `efi_main` saves the EFI image handle (`gImageHandle`, needed by ExitBootServices); we build a 64-bit GDT (code `0x00AF9A000000FFFF` L-bit set, data `0x00CF92...`), sgdt-save firmware GDTR, cli, lgdt ours, far-return to reload CS to our `0x08`, capture it, restore firmware's GDTR, far-return back to the original CS (`0x38`), sti — only CS touched (DS/ES/SS flat in long mode), fully **reversible** (boot services intact). Verified live in QEMU (`build/substrate.png`: `ran on OUR GDT, CS =0x8 => GDT OWNERSHIP VERIFIED`) + host `test_ksubstrate.c`. **S0b done (v2.44.0):** `amni_sub_idt_probe` builds our own IDT (256 64-bit interrupt gates via `amni_sub_make_idt_gate`, sel=current CS, type 0x8E), sidt-saves firmware IDTR, cli, lidt ours (all vectors→a present stub; vec3→breakpoint stub), `int3`, restores firmware IDTR, sti — module-level asm ISR stubs (`amni_sub_isr_bp`/`_def`: save volatiles+rbx, 16-align+shadow, call C dispatch that bumps a counter+records vec, iretq). Verified live (`build/substrate_idt.png`) + host gate-encoding test. **S1 done (v2.45.0):** `amni_sub_paging_probe` builds our own 4-level page tables (`amni_sub_pte` masks addr bits 12–51 + ORs flags; `cpuid_has_1gib` → 1GiB pages map 0..512GiB with PML4+PDPT, else 2MiB fallback maps 0..16GiB with PML4+PDPT+16 PDs), then save firmware CR3, cli, load OUR CR3, write+readback a stack var through our map + touch the framebuffer, restore firmware CR3, sti — reversible. Verified live (`build/substrate_paging.png`: `2MiB pages 0..16GiB, OUR CR3=0x3DA38000, RW through our map=OK, fb base=0x80000000 => PAGING OWNERSHIP VERIFIED`) + host PTE test. **GDT+IDT+paging (machine-ownership trio) all ours, all reversible.** **S2 done (v2.47.0):** `amni_sub_timer_probe` programs the PIT (8254 ch0 mode2 ~1000Hz via `amni_sub_pit_divisor`) + remaps the PIC (8259→0x20-0x2F), installs our IDT (shared `build_our_idt`: all→def, 3→bp, 0x20→`amni_sub_isr_timer` which bumps `g_sub_tick`+EOIs), unmasks only IRQ0, sti, spins until ≥3 ticks, then masks all + restores firmware IDT + PIC masks. Verified live (`build/substrate_timer.png`: `ticks=3 => TIMER VERIFIED -- our IDT handler fired on real hardware IRQs`). **We own GDT+IDT+paging+timer.** **S3 DONE (v2.48.0) — AMNI-CORE OWNS THE MACHINE:** the `kgo`/`takeover` command (SEPARATE one-way command) captures the fb, `amni_sub_prepare` (build GDT+IDT sel 0x08 + PML4), cli, final get_memory_map into a static buffer + `exit_boot_services(gImageHandle,key)` (retry dance), then on SUCCESS `amni_sub_takeover_install` (lgdt+CS 0x08+DS/ES/SS 0x10, lidt, load CR3, PIC remap+PIT+unmask IRQ0) permanently, sti, and draws to the RAW framebuffer (no firmware GOP — raw pixel writes via `amni_sub_pack_pixel` + FONT8X8) + spins on our timer. Verified live (`build/kgo.png`: framebuffer shows "AMNI-CORE OWNS THE MACHINE / EXIT BOOT SERVICES: SUCCESS / POST-EBS TIMER TICKS: 2630" + serial ticks 500→2000 over raw COM1, NO firmware). If exit fails it reports rc + stays in boot services (no brick). Reversible S0–S2 probes (`substrate`) + normal boot UNTOUCHED. **S4a done (v2.49.0):** cooperative kernel threads — `amni_sub_switch` (module asm: push 8 GP callee-saved, save rsp→*rcx, load rsp←rdx, pop, ret) + `amni_sub_seed_stack` (seed [8 zero regs][ret=entry], entry rsp≡8 mod16) + `amni_sub_sched_demo` (main spawns thread A/B on 16KiB stacks, round-robin `yield_to`). Verified live via reversible `schedtest` (`build/schedtest.png`: interleave `A0 B0 A1 B1 A2 B2 A3 B3 A4 B4` → 2 contexts time-share one CPU; shell returns) + host stack-seed test. Cooperative (S4a); GP callee-saved saved, XMM6-15 not yet (noted). **S4b done (v2.50.0) — PREEMPTIVE scheduler:** a dedicated preemptive timer ISR `amni_sub_isr_timer_preempt` (EOI, push 15 GP, frame-top→`amni_sub_preempt` round-robin, mov rax→rsp swaps stacks mid-interrupt, pop 15, iretq → resumes a DIFFERENT thread) + `amni_sub_seed_preempt` (seed [15 zero regs][RIP][CS=0x08][RFLAGS=0x202][RSP=run_top][SS=0x10] mirroring the ISR layout) + `amni_sub_start_preempt` (re-point IDT[0x20]→preempt ISR, seed B/C, main=thread A). One-way `kgo2`/`ksched` command. Verified live (`build/kgo2.png`: 3 threads A/B/C each spinning a counter with NO yields, all reach ≈450M roughly equal → timer fair-shares them). The exit-EBS dance factored into shared `kgo_exit_firmware`. **The substrate now has own GDT+IDT+paging+timer+preemptive scheduler — a real kernel.** **S5 gpuscan done (v2.51.0):** raw PCI config-space enumeration (mechanism #1 via 0xCF8/0xCFC; pure decode `amni_pci_cfg_addr`/`amni_pci_bar_base`/`amni_pci_bar_is_mem64` host-tested) — `gpuscan` command (read-only, reversible) walks the bus, finds the class-0x03 display controller, compares its framebuffer BAR to gG.fb. Verified live (`build/gpuscan.png`: 6 devices, display ctrl 0:2.0 1234:1111, BAR0=0x80000000 == GOP fb → GPU LOCATED). HONEST: locates the GPU; a live PM4 compute dispatch needs real AMD silicon (7800 XT bare-metal / virtio-gpu), NOT QEMU std-vga (noted on-screen). Roadmap: map the GPU MMIO BAR → wire pm4.c into the OS (`pm4test` dumps a real PM4 ring in-OS) → the real-silicon boundary (propose bare-metal 7800 XT test to the maintainer). boot_smoke must stay green. **AMNI-LAYER (north star, 2026-06-08):** multi-personality binary exec to run REAL binaries (goal = Claude Code on the maintainer's subscription, with telemetry). Loaders ELF/PE/Mach-O already done; per-personality ABI handlers over shared services. **Linux personality toehold done (v2.52.0):** `src/kernel/linuxabi.c` sets up SYSCALL/SYSRET MSRs (EFER.SCE + STAR=current CS + LSTAR=trap entry + FMASK), module-asm `amni_linux_syscall_entry` traps the guest `syscall` (Linux ABI nr=rax,args rdi/rsi/rdx/r10/r8/r9), `amni_linux_dispatch` routes write/read/exit/brk/mmap/arch_prctl→gKernelApi, jmp-back (ring0, no sysret); `amni_linux_run` saves/restores MSRs + SS/DS/ES (syscall leaves a synth SS → restore avoids a delayed firmware #GP). `linux <file>` command + real fixture `programs/linuxhello` (raw syscall, no crt0). Verified live: `linux linuxhello` → "Hello from a REAL Linux ELF on Amni-Core" + clean exit in the NORMAL bootable OS (`build/linuxhello.png`); host `test_linuxabi` 4/4. Runs in the normal click+type OS (not the one-way kgo). **Broadened (v2.53.0):** `amni_linux_dispatch` adds arch_prctl ARCH_SET_FS (wrmsr IA32_FS_BASE for libc TLS), clock_gettime (TSC→timespec), getrandom (xorshift), set_tid_address/set_robust_list/getuid/getgid/getpid/ioctl/getcwd/munmap/close/lseek + readlink/openat stubs; `amni_linux_run` builds a real auxv (AT_PAGESZ/AT_RANDOM/AT_NULL) + saves/restores FS base. Verified via `programs/linuxhello2` (brk+arch_prctl+clock_gettime+getrandom ALL OK, `build/linuxhello2.png`), host test_linuxabi 10/10. NOTE: C `_start` fixtures need `-mstackrealign` (Linux entry rsp%16==0 vs C-call %16==8; kernel stack is correct for real glibc/musl asm _start). **libc-ready (v2.54.0):** `amni_linux_run` builds the full program-header auxv a real glibc/musl `_start` reads — AT_PHDR (`load_base+e_phoff`)/AT_PHENT/AT_PHNUM/AT_ENTRY/AT_EXECFN + AT_PAGESZ/AT_RANDOM/AT_NULL — via pure host-tested helpers `amni_linux_auxv_from_elf` (reads e_phoff@0x20/e_phentsize@0x36/e_phnum@0x38) + `amni_linux_build_stack` (20-slot, 16-aligned); `amni_linux_dispatch` adds the startup syscalls uname 63 (fills utsname Linux/amni-core/x86_64), futex 202→0, prlimit64 302→0 (fills old_limit), sysinfo 99→0 (rseq 334→-ENOSYS). **Real fix:** `amni_linux_run` now `cli`/`sti` around the cooperative guest — longer guests #GP'd (err 0x40 = the SS the `syscall` instruction synthesizes from STAR_CS) when a firmware timer ISR fired mid-guest; masking interrupts for the guest lifetime fixes it (a dedicated per-syscall kernel stack to also protect the SysV red zone is the next rung — prototyped, #GP'd on firmware ConOut, reverted not shipped). Verified live: `linux linuxauxv` (crt0-style fixture parses its own argc/argv/envp/auxv + uname + futex) → AT_ENTRY exactly matches the loader entry, AUXV+uname+futex ALL OK, clean exit (`build/linuxauxv.png`); host test_linuxabi 15/15. HONEST: no musl/zig/gcc toolchain on this box yet (WSL disk detached) so a real static-musl binary is the next rung — we're now READY for it. **stdio write path (v2.55.0):** `amni_linux_dispatch` adds writev 20 (walks the iovec array → `gKernelApi.sys_write` per segment, returns total — the call musl/glibc stdio flush through), fstat 5 (zeros struct stat + st_mode=S_IFCHR so libc line-buffers stdout), nanosleep 35→0; all pure host-tested. Verified live: `linux linuxwritev` (raw-syscall fixture) gathered 3 iovecs into one writev + fstat + nanosleep ALL OK, clean exit (`build/linuxwritev.png`); host test_linuxabi 18/18. `programs/hellomusl.c` (real libc printf/puts) written + `scoop install zig` (zig cc -target x86_64-linux-musl) fetched in background for the actual static-musl build. **REAL MUSL LIBC RUNS (v2.57.0, MILESTONE):** `zig cc -target x86_64-linux-musl -fPIE -pie` builds `hellomusl` into a ~1.3MB static-PIE ELF (ET_DYN, no PT_INTERP) that the existing loader places+relocates; `linux hellomusl` printed via REAL libc "hello from a REAL static-musl libc binary on Amni-Core / argc=1 argv0=linux / sum 1..17=153 / puts works -- libc stdio is LIVE" + clean exit (build/hellomusl.png). Exercises the full musl crt0: static-PIE self-relocation, TLS via arch_prctl(SET_FS), __libc_start_main, printf (varargs→FILE→writev), puts, exit-flush. NEEDED ZERO NEW KERNEL CODE -- the v2.52-2.55 libc-readiness was already complete. build.sh builds hellomusl via zig (guarded). Note: zig -static-pie -> ET_EXEC (loader can't place); -fPIE -pie -> ET_DYN (correct). Creed fix: boot-splash VER macros 6/6 (v0.6.6) -> 17/0 (v0.17.0). **REAL FILE I/O + ARGV (v2.58.0):** amni_kernel_api_t += sys_open/sys_close/sys_lseek/sys_fsize (appended); efi_syscalls.c has a read-whole-file fd table (EFI_NFD=16) over amni_efi_file_read (paths under \EFI\amni\programs\); linuxabi.c routes openat(257)/open(2)->sys_open (was -2 stub), read serves file fds, close(3)/lseek(8), fstat(5)->S_IFREG+st_size for files; amni_linux_run/build_stack take real argc/argv, the `linux <file> [args...]` cmd tokenizes them. Robustness fix: syscall entry handler loads a VALID SS (g_lx_ss=firmware SS) before EFI calls -- sys_open enters EFI firmware which re-enables interrupts, so a timer ISR could fire with the synthesized SS=0x40 (#GP err 0x40); loading firmware SS fixes it. Verified live: `linux muslcat hello.txt` -> argc=2/argv[1]=hello.txt, opened+read the real 257-byte file via libc open/read/close, exit 0 (build/muslcat.png); host test_linuxabi 23/23. programs/muslcat.c + programs/hello.txt staged. **REAL FILE WRITE (v2.59.0):** efi_syscalls.c fd table gained write-mode -- open O_WRONLY/O_RDWR/O_CREAT allocates a 64KiB buffer, write(fd>=3) appends (bounded), close flushes to the FS via amni_efi_file_write (the path wine's round-trip uses) + frees; efi_sys_open detects write intent from flags ((flags&3)||(flags&O_CREAT)) and stores the wide path for the flush. Verified live: `linux muslwrite amniout.txt` (programs/muslwrite.c) = open(O_CREAT)+write 124B+close(flush)+reopen+read-back match, round-trip OK real persistence, exit 0 (build/muslwrite.png); host test_linuxabi 25/25. **ENV + TIME + COMBINED TOOL (v2.70.0):** build_stack threads a real envp (argc/argv/NULL/envp/NULL/auxv); amni_linux_run provides PATH=/EFI/amni/programs,HOME=/,TERM=amni,USER=root,PWD,SHELL so getenv() works; dispatch += gettimeofday(96 TSC->timeval)+time(201). Verified `linux musltool hello.txt out.txt` (programs/musltool.c) chains getenv+gettimeofday+open/read+uppercase+open(O_CREAT)/write+read-back, CHAINED OK exit 0 (build/musltool.png); host test_linuxabi 29/29. NODE-GAP PROBE: programs/muslthread.c pthread_create -> rc=11 EAGAIN (clone(56) is ENOSYS, musl degrades cleanly, exit 0) => threads need real clone+futex wait/wake = next Node rung (libuv thread pool). **DIRECTORY LISTING (v2.71.0):** efi_syscalls.c fd table dir-mode -- open a directory serializes amni_efi_file_list entries into a linux_dirent64 buffer; getdents64(217)->sys_read serves them; fstat dir-aware (sys_fsize=-2 -> S_IFDIR); amni_efi_file_read now rejects dirs (EFI_FILE_DIRECTORY) so open falls to the dir branch; fcntl(72)->0. Verified `linux musldir .` (programs/musldir.c opendir/readdir) listed all 25 \EFI\amni\programs\ entries, exit 0 (build/musldir.png); host test_linuxabi 31/31. **STAT-BY-PATH + SIGNALS (v2.72.0):** newfstatat(262)/stat(4) resolve a path via sys_open/sys_fsize/sys_close -> fill struct stat (S_IFREG/S_IFDIR + st_size); rt_sigaction(13)/rt_sigprocmask(14)/sigaltstack(131)->0. Verified `linux muslstat hello.txt` -> size=257, regular file, exit 0 (build/muslstat.png); host test_linuxabi 34/34. CLONE BLOCKER FOUND (honest): cooperative run-to-completion clone HANGS because musl holds __thread_list_lock across clone; child run synchronously inside clone deadlocks on __tl_lock futex -> clone reverted to graceful EAGAIN (muslthread rc=11 clean). FIX = DEFERRED model: clone records pending thread+returns tid, child runs at pthread_join's FUTEX_WAIT (parent released __tl_lock) -- next pass. **REAL PTHREADS via DEFERRED CLONE (v2.73.0, MILESTONE):** clone(56) records a pending thread {child_stack,fn,tls,ctid,ret_rip,flags,tid} + returns tid immediately (parent releases __tl_lock); the child runs at pthread_join's FUTEX_WAIT (amni_linux_futex_wait: save parent state+FS, amni_setjmp, FS=tls, jmp clone ret_rip on child_stack rax=0/r9=fn/rbp=0); worker __pthread_exit succeeds (lock free), SYS_exit intercepted as THREAD-exit (clear *ctid=0 + longjmp to futex call site). Shared addr space (CLONE_VM) so g_val visible. KEY: match the deferred run on ANY FUTEX_WAIT with a pending thread (musl join waits on t->detach_state NOT ctid). mprotect(10)/madvise(28)->0. Verified `linux muslthread` -> pthread_create rc=0, joined g_val=153, exit 0 (build/muslthread.png). Cooperative-deferred (run-to-completion at join), not preemptive. **MULTI-THREAD + MUTEX (v2.74.0):** programs/muslthreads.c = 3 pthread_create + 3 pthread_join + a pthread_mutex; verified `linux muslthreads` -> thread results 17/34/51, mutex counter=102, ALL OK exit 0 (build/muslthreads.png). NO kernel change -- the deferred model scaled (8-slot pending table holds 3; sequential joins run next-pending; mutex trivially uncontended under cooperative one-at-a-time exec). **EVENT-LOOP PRIMITIVES (v2.75.0):** efi_syscalls.c fd table += kind (file/dir/write/eventfd/pipe/epoll) + g_pipes[8] 4KB buffers; api hooks sys_eventfd/sys_pipe/sys_epoll; eventfd2(290) counter fd (write adds/read returns+resets), pipe2(293)/pipe(22) two fds sharing a buffer, epoll_create1(291)/epoll_create(213) marker fd, epoll_ctl(233)->0, epoll_wait(232)/epoll_pwait(281)->0. read/write/close route by kind. Verified `linux musleventfd` -> eventfd write17/read17 OK + pipe round-trip 24 bytes 'Rao! through a real pipe', ALL OK exit 0 (build/musleventfd.png); host test_linuxabi 38/38. **EPOLL READINESS (v2.77.0):** g_epolls[4] interest table (16 fds each); api sys_epoll_ctl/sys_epoll_wait; epoll_ctl(233) ADD/MOD/DEL records {fd,events,data} (packed struct epoll_event: u32 events@0, u64 data@4); epoll_wait(232)/epoll_pwait(281) scans interest + checks efi_fd_readable (eventfd evcount>0 / pipe buffered / file always) + emits epoll_event{EPOLLIN,data} per ready fd -> returns count. Verified `linux muslepoll` (epoll_create1+eventfd+epoll_ctl ADD+write eventfd+epoll_wait) -> reported 1 ready fd, data=0x1717, eventfd read=1, ALL OK exit 0 (build/muslepoll.png); host test_linuxabi 39/39. A real libuv-style loop dispatch works. **REAL JAVASCRIPT via QuickJS (v2.78.0, HUGE MILESTONE):** fetched QuickJS (bellard 2024-01-13, curl) + built static-PIE musl qjs with zig cc (~6.8MB ET_DYN; repl_stub.c for qjsc_repl; scripts/build_qjs.sh reproducible). `linux qjs hello.js` ran REAL JS: "Real JavaScript running on Amni-Core via QuickJS / sum 1..17=153 / 17 is prime: true / Math.sqrt(289)=17", exit 0 (build/qjs.png). One blocker found+fixed: musl stdio fread reads via readv(19) (had only writev) -> added readv(19) (scatter sys_read across iovecs). host test_linuxabi 40/40. THE CODING PILLAR FOUNDATION -- a real JS engine runs on Amni-Core. **ROBUST JS + ASYNC (v2.79.0):** `linux qjs jstest.js` runs rich JS (arrays/sort/map/filter/reduce, JSON round-trip, regex, fib(17)=1597, try/catch, Map, template literals) ALL OK (build/jstest.png); `linux qjs -m jsasync.js` (ES module, os.setTimeout) -> the deferred TIMER CALLBACK FIRES after the script via qjs js_std_loop = a WORKING ASYNC EVENT LOOP (build/jsasync.png). ZERO new kernel code -- the threads/epoll/timer surface already covers it. A real JS runtime with working async runs on Amni-Core (Node's execution model proven). **JS REAL FILE I/O (v2.80.0):** `linux qjs -m jsfile.js` -> std.open("w")+puts+close (flush to FS) -> reopen std.open("r")+readAsString -> content round-trips ("written by JavaScript ... sum 1..17=153"), ALL OK exit 0 (build/jsfile.png). ZERO new kernel code -- QuickJS std (fopen/fwrite/fread/fclose) maps onto existing sys_open write-mode+flush + readv + fstat. The JS runtime now has compute + async + REAL FILE I/O. **MULTI-FILE JS MODULES + JS TOOL (v2.81.0):** `linux qjs -m jsmain.js` -> qjs ES module loader resolves+loads ./mathmod.js from the OS FS, import {add17,PRIME,isPrime} -> add17(136)=153, isPrime(17)=true (build/jsmain.png) = a REAL JS MODULE SYSTEM; `linux qjs -m jstool.js` -> std reads hello.txt (257B/5 lines/43 words), uppercases, writes+rereads jstool.out (319B) (build/jstool.png) = a real JS tool. ZERO new kernel code (module loader + std ride existing openat/read/write/fstat). JS runtime now = compute + async + file I/O + multi-file modules. **MULTI-MODULE JS APP (v2.82.0):** util.js + store.js + app.js -> `linux qjs -m app.js` imports both modules, range/sum=153, Store class -> JSON -> std file persist -> reload+JSON.parse+verify ALL OK exit 0 (build/app.png) = a real multi-module JS application; ZERO new kernel code; the JS runtime is a real app platform on Amni-Core. **JS CLI (v2.83.0):** `linux qjs -m jscli.js add 17 136` -> scriptArgs=["jscli.js","add","17","136"], add=>153 (build/jscli.png) = JS acts on real CLI args (argv->qjs->JS->action, what every CLI incl Claude Code uses). NODE-GAP SURVEY docs/node_gap.md: Node needs V8(PROT_EXEC JIT)+libuv(have prims)+sockets(have in-kernel TLS, NOT exposed)+crypto; RECOMMENDATION = expose socket syscalls over the in-kernel DNS->TCP->TLS so JS makes HTTPS requests = the north-star telemetry enabler (next direction). **SOCKET SCAFFOLDING (v2.84.0):** socket(41)->FK_SOCKET fd (AF_INET/SOCK_STREAM), setsockopt(54)/getsockopt(55)->0, pure amni_linux_parse_sockaddr (family@0 LE/port@2 BE/ip@4 BE), connect(42) parses + returns -ENETUNREACH honestly (TCP pump not wired). Verified `linux linuxnet` -> socket() fd 3, connect(10.0.2.2:80) -> -101, exit 0 (build/linuxnet.png); host test_linuxabi 44/44. docs/socket_plan.md: net stack found (netstack_*/tcp.c/https_client.c); CHALLENGE = guest blocks in the `linux` cmd so the NIC-poll main loop is paused -> connect/send/recv must pump the net loop themselves; next-pass plan documented. **NET RECON (v2.85.0):** CONFIRMED real transport -- qnet_test.ps1 -> OS dhcp got 10.0.2.15 + nslookup example.com resolved + arpcache gateway 10.0.2.2 (real DHCP/DNS/ARP over e1000 NIC). Working net code is hand-rolled in efi_main.c (net_send=SNP transmit, net_recv=SNP receive, ARP/ICMP/DHCP/DNS) driven by the main-loop poll. New scripts/qshot_net.ps1 = net-enabled qshot (e1000) for testing Linux WITH networking; verified linuxnet runs in it (build/linuxnet_net.png). **REAL HTTP FROM A PROGRAM + FROM JS (v2.87.0, HUGE):** amni_net_tcp_fetch (efi_main.c) = SYNCHRONOUS HTTP-over-TCP (ARP gateway -> SYN/SYN-ACK/ACK -> GET -> recv, pumped with stall_ms since the main-loop net poll pauses during a blocking guest); exposed as `open("amni://IP:PORT/path")` (efi_syscalls.c, served as a read-whole-file). Verified in qshot_net + a host python http.server (10.0.2.2:8099): `linux linuxget` (C) read 1212 bytes HTTP/1.0 200 OK (build/linuxget_fetch.png); `linux qjs -m jsfetch.js` (std.open amni://) fetched 1212 bytes from JavaScript (build/jsfetch.png). A JS program on Amni-Core made a REAL HTTP request = THE NORTH-STAR TELEMETRY ENABLER (JS -> network -> POST to an API). **REAL HTTPS over TLS 1.3 FROM JS (v2.88.0, THE TELEMETRY RUNG):** amni_net_https_fetch(ip,port,host,path,out,cap) (efi_main.c) = sync ARP -> TCP SYN/SYN-ACK/ACK (src-seq base 0x71C0) then runs the in-kernel TLS path + copies DECRYPTED appdata to a buffer; built by EXTENDING the terminal `fetch https://` driver https_run() -> https_run_to(out,outcap,outlen) (out==0 keeps on-screen behavior verbatim, out!=0 -> buffer; one code path two sinks). Exposed as `open("amnis://HOST:443/path")` (HOST=TLS SNI + dotted IP, port default 443; efi_syscalls.c served as a read-whole-file); new ctx fn-ptr https_fetch wired in the `linux` cmd; honest errno (ARP->-113, no SYN-ACK->-111, TLS-fail->-71 ECOMM). Verified in qhttps_js.ps1 + a host `openssl s_server -tls1_3 -ciphersuites TLS_CHACHA20_POLY1305_SHA256 -www` (10.0.2.2:8443): `linux qjs -m jshttps.js` (std.open amnis://) -> TLS 1.3 handshake completed, fetched 3895 bytes DECRYPTED "HTTP/1.0 200 ok ... <HTML>...", the server echoed its own ChaCha20-Poly1305 config back through the encrypted channel, exit 0 (build/jshttps.png). Cert NOT verified yet (printed honestly). build_all now copies programs/*.js -> build/. A JS program on a from-scratch OS made a REAL HTTPS request over its own net+crypto stack = the secure-API foundation of "Claude on the OS with telemetry". **REAL HTTPS POST w/ JSON body FROM JS (v2.89.0, THE API SHAPE):** the literal "talk to an API" request -- method + body + headers over TLS, round-tripped. https_run_to extended to (method,body,bodylen,out,outcap,outlen) -- GET when no body, POST builds Content-Type: application/json + Content-Length + body (req[640]/rec[800] = one TLS record); https_run() -> https_run_to("GET",...); amni_net_https_fetch -> amni_net_https_req(...,method,body,bodylen,...) (same ARP+TCP setup, verb passed through). JS-callable with ZERO new syscalls: the `amnis://HOST:PORT/path` scheme treats a `#` after the path as POST + the trailing raw bytes = body, so `std.open('amnis://10.0.2.2:8443/echo#{"q":17}',"r").readAsString()` POSTs + returns the decrypted reply (read-whole-file fd, same as GET). ctx fn-ptr https_fetch -> https_req. Verified: scripts/qpost_js.ps1 + an INDEPENDENT scripts/tls_echo_server.py (Python 3.12 http.server+ssl TLS1.3, do_POST echoes body) on 10.0.2.2:8443 -> `linux qjs -m jspost.js` POSTed {"q":17,"msg":"Rao from Amni-Core"}, got 233 bytes back HTTP/1.0 200 with {"echo":{"q":17,...},"server":"amni-tls-echo"} = BODY ROUND-TRIPPED (Python server log confirms POST /echo received), exit 0 (build/jspost.png). The JSON body survived encrypt->server-decrypt->echo->encrypt->client-decrypt intact -- the full request/response cycle a real API call needs, negotiated TLS 1.3 ChaCha20-Poly1305 with Python's OpenSSL. **DNS-BY-NAME + a JS fetch() API (v2.90.0, the full by-name stack):** JS fetched a REAL public site BY HOSTNAME over the open internet + a clean fetch() composes GET/POST. amni_net_dns_resolve(host,out_ip) (efi_main.c) = synchronous resolver mirroring amni_net_tcp_fetch (ARP gateway -> dns_build_query -> net_send_udp(gDnsServer,53) -> poll net_check_dns w/ stall_ms, 5 retransmits; prints `[dns] host -> a.b.c.d` to serial), wired as ctx->dns_resolve. The amni://+amnis:// schemes detect a non-numeric host -> dns_resolve -> ip, keeping the hostname as the real Host: header (was hardcoded "amni") + TLS SNI; plain amni:// also gained `#body`->POST (req[640]) for uniformity. programs/fetch.js = a real fetch(url,{method,body}) (http->amni / https->amnis, #body for non-GET, parses ->{status,headers,body,json()}, ZERO new syscalls, rides std.open). Verified live (scripts/qname_js.ps1 + dns server 10.0.2.3 + Python TLS echo): `linux qjs -m jsname.js` -> [dns] example.com -> 104.20.23.154, fetched 797 bytes HTTP/1.1 200 Server: cloudflare, GOT 'Example Domain' over real internet (build/jsname.png); `linux qjs -m jsfetchapi.js` -> fetch() GET example.com by name (200, Example Domain) + fetch() POST {q:17,who:'Rikku'} -> {"echo":{"q":17,"who":"Rikku"},...} round-tripped -> a real fetch() API ALL OK, exit 0 (build/jsfetchapi.png). DNS returned different Cloudflare IPs per call = genuine live DNS. The addressing piece is DONE -- JS names a host, resolves it, GET/POSTs it through a clean API. Repo now under git + pushed PRIVATE GitHub. Next: cert-chain verification (x509.c) -> a real HTTPS API call from JS = Claude on the subscription. Linux personality now: printf/puts, full file read+write+persistence, dir listing, stat, signals, REAL THREADS (multi+mutex), eventfd/pipe/epoll event loop, readv/writev, REAL JS RUNTIME (robust + async + file I/O + multi-module apps + CLI args), SOCKET scaffold, argv, ENV, time, ~48 syscalls. Next rungs: a multi-module JS app / JSON-config JS tool -> a real JS application -> Node-class -> Claude Code -> telemetry.
+
+### 3.5 Security & Cryptography (`src/kernel/crypto.c`, `reffelt.c`, `qcrypto.c`)
+- **Core Functions:**
+  - Proprietary methods from `ai/` directory.
+  - Custom SPN block cipher implementation.
+  - Quantum-resistant key orchestration.
+
+### 3.6 Hardware Abstraction Layer (HAL) & Phase 1 Modular Interfaces
+- **Modular Core Interfaces:**
+  - `constants.h`: Shared register/protocol constants.
+  - `backend.c`: Backend selector facade (`sim` vs `real`).
+  - `pci_sim.c` / `mmio_sim.c`: PCI and MMIO abstraction + simulation backends.
+  - `ring_buffer.c`: Command ring buffer module.
+  - `framebuffer_ppm.c`: Display buffer/output module logic.
+  - `pipeline_phase1.c`: Bootstrap orchestration pipeline.
+  - `gpu_governor.c`: Overload prevention policy (`ACTIVE_GPU`, `IDLE_FRAMEBUFFER`, `CPU_HANDOFF`).
+  - `compat_layer.c`: OS compatibility capability (Windows/macOS/Linux) and syscall translation scaffolding.
+  - `security_ticket.c`: Capability ticket issue/verify and metadata-wrap pattern.
+  - `core_broker.c`: Privileged operation broker for core MMIO/security boundaries.
+
+### 3.7 Phase 2 & 3 Kernel Modules (Scaffolding)
+- `gpu_mem.c`: VRAM pool allocator (256-block slab, alignment-aware).
+- `process.c`: Process table (PCB: pid, vram, priority), create/terminate/block/reap.
+- `scheduler.c`: Cooperative round-robin with priority.
+- `sync.c`: Spinlock, counting semaphore, generation barrier.
+- `interrupts.c`: GPU interrupt handling (ISR registration/dispatch).
+- `syscalls.c`: System call dispatch mechanism.
+- `load_balancer.c`: SM load balancing and task migration.
+- `driver_registry.c`: Driver registration (probe, init, shutdown).
+- `driver_vendor.c`: Vendor detection (AMD/NVIDIA/Intel) + **generation detection** via `GEN_TABLE` (GCN1-5, RDNA1-4, Maxwell→Blackwell, Gen9→Xe-LPG).
+- `gpu_auto.c` + `gpu_amd.c` / `gpu_nvidia.c` / `gpu_intel.c`: Auto-registering multi-vendor GPU driver stubs. `amni_gpu_auto_register_all` enumerates PCI class 0x03 display devices via `pci_enumerate_gpus`, picks the matching vendor driver, populates `amni_gpu_ident_t` (vendor, generation, family name), and registers with the driver registry.
+- `pci_sim.c`: Table-driven simulation (AMD RDNA2/RDNA3, NV Ampere, Intel Arc) + `pci_enumerate_gpus` scanning for class 0x03.
+- `pci_real.c`: `0xCF8/0xCFC` config-space reads via `sys/io.h` outl/inl (Linux) + `pci_enumerate_gpus_real`; Windows stub returns 0 (deferred to M2 UEFI PCI Root Bridge protocol path).
+- `pm4.c` / `pm4.h` (v0.7.0; PACKET3-conformant v2.1.3): AMD PM4 command ring — packet-3 header builder, NOP/CLEAR/DISPATCH packet writers, ring submit. Writers now follow the AMD `count = body_dwords - 1` rule (DISPATCH emits the real 4-dword body incl `dispatch_initiator`); host-verified ring conformance via `tests/test_pm4_conformance.c`. NOTE: pm4/sdma/gpu_draw are compiled into the host test/phase1 builds, **not yet linked into the bootable `efi:` image** — the running OS still composites via GOP/CPU; real ring/doorbell submission is future hardware bring-up.
+- `sdma.c` / `sdma.h` (v0.7.0): SDMA copy engine ring — COPY_LINEAR packet builder, ring submit.
+- `gpu_draw.c` / `gpu_draw.h` (v0.7.0): backend-aware `amni_gpu_clear`/`amni_gpu_blit`/`amni_gpu_flush` dispatching to PM4/SDMA rings (real) or direct framebuffer ops (sim).
+- `scanout.c` / `scanout.h` (v0.7.0): `amni_scanout_init`/`present`/`shutdown` — mode tracking + frame counter; real scanout takeover deferred to M6.
+- `tls.c` / `tls.h` (v0.7.0): TLS 1.3 skeleton — RFC 8446 ClientHello builder with supported_versions/supported_groups/SNI extensions, record wrap/unwrap with placeholder AEAD (XOR), ready for qcrypto hook.
+- `udp.c` / `udp.h` (v0.8.0): RFC 768 UDP — socket bind/close, header parse/build, pseudo-header checksum, port-keyed demux, sendto/recv.
+- `icmp.c` / `icmp.h` (v0.8.0): RFC 792 ICMP — echo request/reply (type 8/0), one's-complement checksum, `amni_icmp_make_reply` flips request to reply.
+- `clock.c` / `clock.h` (v0.8.0): monotonic `now_ms`, 32-slot one-shot + periodic timers, `datetime_to_epoch_ms` conversion.
+- `rng.c` / `rng.h` (v0.8.0): Keccak-based CSPRNG with 64-byte entropy pool; `add_entropy` reseeds via SHAKE-256, `amni_rng_bytes/u32/u64/range` non-blocking.
+- `power.c` / `power.h` (v0.8.0): ACPI C-state hints (C1/C2/C3), battery percent tracking, suspend/resume/shutdown/reboot state machine.
+- `klog.c` / `klog.h` (v0.8.0): 256-entry ring buffer, severity threshold (DEBUG/INFO/WARN/ERROR/PANIC), in-order reader.
+- `input.c` / `input.h` (v0.8.0): 256-event ring queue, kind-tagged events (KEY_DOWN/KEY_UP/MOUSE_MOVE/MOUSE_DOWN/MOUSE_UP/MOUSE_WHEEL/TEXT), full-queue drop counter.
+- `shell.c` / `shell.h` (v0.8.0): tokenizer, static command table, output buffer, 16-line history, app_ctx pointer passthrough.
+- `atomics.h` (v0.9.0, header-only): `__atomic_*` SEQ_CST wrappers for load/store/fetch-add/sub/or/and/CAS/fence on u32/u64; volatile fallback for non-GCC/clang.
+- `heap.c` / `heap.h` (v0.9.0): first-fit `kmalloc`/`kfree`/`krealloc` with 16B alignment, split+coalesce, magic-guarded blocks (0xA11CA7ED alloc / 0xF12EED00 free), double-free + corruption counters, `integrity` walk.
+- `entropy.c` / `entropy.h` (v0.9.0): `amni_entropy_tsc` via rdtsc (x86) / cntvct_el0 (aarch64) / fallback counter; 64-round jitter accumulator; `feed_rng` packs jitter+tsc+now into 24B seed for the CSPRNG.
+- `smp.c` / `smp.h` (v0.9.0): up to 64 CPUs, APIC-ID-keyed registry, per-CPU `void*`, IPI send/broadcast (WAKE/RESCHED/HALT/FLUSH), BSP = first registered, dedup + offline rejection.
+- `block.c` / `block.h` (v0.9.0): up to 16 block devices with read/write/flush function pointers, 4KB default sector size, `amni_block_read` zeros buffer on failure (Sentinel rule), `readonly` flag.
+- `vfs.c` / `vfs.h` (v0.9.0): fs registration + mount table (16 mounts / 8 fs types), longest-prefix mountpoint resolution, 64 open-file slots, per-fs op dispatch (mount/open/read/write/close/stat).
+- `shader.c` / `shader.h` (v0.9.0): SHAKE-256 keyed module cache (64 slots), stage-aware dedup (COMPUTE/VERTEX/PIXEL), `dispatch(gx,gy,gz)` rejects zero dims, load/hit/miss/reject/dispatch counters.
+- `uart.c` / `uart.h` (v0.9.0, `src/drivers/`): 16550-style with 1024B TX ring + 256B RX ring, baud validator (110-115200 standard rates), 5-8 data bits / 1-2 stop / N-O-E parity, overrun counter.
+- `kthread.c` / `kthread.h` (v0.9.0): cooperative scheduler for 64 kthreads, priority IDLE/LOW/NORMAL/HIGH, sleep/wake with `now_ms` advance, round-robin within priority by runs, exit records last_result.
+- `pmm.c` / `pmm.h` (v0.10.0): bitmap-based physical page allocator (4 KB pages), `alloc` / `alloc_at` / `alloc_contig(n)` / `free`, region marking (USABLE / RESERVED / ACPI / NVS / MMIO), `largest_free_run`.
+- `acpi_tables.c` / `acpi_tables.h` (v0.10.0): RSDP (rev 1/2) validator, XSDT/RSDT walker, per-table checksum, MADT LAPIC + IOAPIC parser, FADT address capture. Coexists with the power-side `acpi.h`.
+- `rtc.c` / `rtc.h` (v0.10.0, `src/drivers/`): MC146818A CMOS reader via caller-provided `read(reg)` callback, UIP retry, BCD↔binary, 12h/24h + AM/PM, century register support, `to_epoch_ms` with Gregorian leap rule.
+- `smbios.c` / `smbios.h` (v0.10.0): `_SM_` + `_DMI_` entry-point validator, DMI table walker, type 0 (BIOS) / 1 (System) / 4 (CPU) / 17 (Memory) extraction, double-null string table termination.
+- `msix.c` / `msix.h` (v0.10.0): per-device vector pool, `alloc(dev_id, count)` contiguous block, per-vector mask + CPU-APIC-ID affinity, `deliver(vector)` routing with masked/spurious counters.
+- `notifier.c` / `notifier.h` (v0.10.0): named topic bus (32 topics, 16 subs each), priority-ordered fanout, `STOP` short-circuit, per-sub invocation + stop counters.
+- `fat32.c` / `fat32.h` (v0.10.0, `src/filesystem/`): BPB parser, FAT chain walker with cycle detection, 8.3 dir entry reader (LFN entries skipped), `read_file(first_cluster, size)` cluster-by-cluster, `lookup(dir, name)`. Read-only; plugs into `amni_block_dev_t`.
+- `tracepoint.c` / `tracepoint.h` (v0.10.0): 64 static tracepoints × 1024-event ring, category bitmask filter (KERN / IRQ / GPU / NET / VFS / SCHED / USER), TSC-timestamped 3-arg payloads, drop on full (never block).
+- `init.c` / `init.h` (v0.11.0): service manager — ONESHOT vs DAEMON, dependency graph (max 8 deps), respawn rate-limit (5 in 60s window → FAILED), states INACTIVE / STARTING / RUNNING / STOPPING / FAILED / FINISHED, `handle_exit` triggers auto-restart on DAEMON with available quota.
+- `account.c` / `account.h` (v0.11.0): users (64) + groups (32) + sessions (16); Keccak-based KDF (16B salt, 32B hash, 4096 rounds); capabilities LOGIN/NETWORK/INSTALL/ADMIN/DEBUG; constant-time hash compare; `login(name, pw)` → session id; failed-login counter per user + globally.
+- `wm.c` / `wm.h` (v0.11.0): window manager — 64 windows, shared `amni_rect_t`, hit-test returns (wid, part ∈ {NONE, CLIENT, TITLE, CLOSE, RESIZE_BR}), 24px title bar / 20px close / 12px BR grip, z-order by `next_z`, screen-bound clamping in move/resize, drag/resize state machine, focus-on-click, `top_visible` for focus recovery on destroy.
+- `font.c` / `font.h` (v0.11.0): 16 fonts × 256-slot LRU glyph cache, `render` callback-on-miss (keeps font rasterizer pluggable), 4096-byte glyph bitmap capacity, hit/miss/eviction/render-fail counters, `text_extent` sums advances + maxes height.
+- `widget.c` / `widget.h` (v0.11.0): 256 widgets attached to parent `wid`, kinds LABEL/BUTTON/TEXTFIELD/CHECKBOX/MENU, flags VISIBLE/ENABLED/FOCUSABLE/HOVER/PRESSED/CHECKED, focus chain via `focus_next`, mouse-down-then-up = click, textfield keyboard input with ASCII + backspace.
+- `clipboard.c` / `clipboard.h` (v0.11.0): primary + selection channels (X11-style), 64KB entry capacity, kinds TEXT/IMAGE/FILE/URI_LIST/CUSTOM, monotonic generation counter on every set/clear, owner pid+sid tracking, set/get/clear/reject statistics.
+- `dhcp.c` / `dhcp.h` (v0.11.0): RFC 2131 client FSM — INIT → SELECTING (DISCOVER) → REQUESTING (OFFER→REQUEST) → BOUND → RENEWING (T1 = 1/2 lease) → REBINDING (T2 = 7/8 lease), xid validation, retry cap (4), NAK returns to INIT, ACK captures yiaddr/subnet/router/DNS/lease.
+- `locale.c` / `locale.h` (v0.11.0): locale registry (16 slots) with 6 defaults (en_US / en_GB / fr_FR / de_DE / ja_JP / zh_CN), per-locale decimal + thousand separators, date order YMD/DMY/MDY, 12h vs 24h time, currency + language + region codes, integer/decimal/date/time formatters.
+- `theme.c` / `theme.h` (v0.12.0): ARGB `amni_color_t` via `AMNI_RGBA`/`AMNI_RGB` macros, 10 token slots (BG/FG/ACCENT/SURFACE/BORDER/MUTED/ERROR/WARN/OK/LINK), 16-theme registry, 3 defaults (Light/Dark/Amni), `amni_theme_set_active(name)` + switch counter; renamed package struct to `amni_theme_pkg_t` to avoid desktop.h collision.
+- `settings.c` / `settings.h` (v0.12.0): 256-entry typed key-value store, types BOOL/INT/UINT/STR/COLOR, type tag enforced on every get (`type_mismatches` counter), 32 prefix-matched watchers, monotonic `generation_seq` per set, `notify_calls` tracked.
+- `crash.c` / `crash.h` (v0.12.0): 64-record ring, 7 signal classes (NONE/SEGV/ILL/FPE/BUS/ABRT/TRAP/PANIC), per-record pid+proc_name+fault_addr+pc+sp+reason+stack[16]+timestamp, `amni_crash_recent_for_pid` newest-first scan, `amni_crash_ack` removes record, segv_count / panic_count / ack_count counters.
+- `terminal.c` / `terminal.h` (v0.12.0): 80×25 cell grid + 200-line scrollback ring, cell = codepoint+fg+bg+attr, VT100/xterm CSI state machine GROUND → ESC → CSI with bounded params (8 params × 4 digits, 32-byte escape buffer per Sentinel hardening), cursor move A/B/C/D/H/f, erase J/K, SGR 30–37/40–47/90–97/100–107 + bold/underline/blink/reverse, save/restore s/u, cursor visibility `?25h/l`, RIS reset (ESC c).
+- `notification.c` / `notification.h` (v0.12.0): 64-slot priority queue (LOW/NORMAL/HIGH/CRITICAL), per-source rate limit (10/sec), per-source drop counter, TTL expiry on `amni_notif_advance`, priority-aware drop-oldest-lowest eviction, `amni_notif_next_pending` returns highest priority, dropped_empty/dropped_overflow/dropped_rate stats.
+- `power_profile.c` / `power_profile.h` (v0.12.0): 3 hardcoded profiles (battery / balanced / performance) each with cpu_max_mhz / gpu_max_mhz / screen_brightness / idle_dim_ms / idle_sleep_ms / turbo_enabled / fan_target_rpm, auto-switch rule (AC → performance, battery pct ≤ 20% → battery, else balanced), renamed ctx/functions to `amni_power_profile_*` to avoid collision with legacy `power.h` ACPI manager.
+- `timezone.c` / `timezone.h` (v0.12.0): 8 IANA zones (UTC, America/{New_York,Chicago,Denver,Los_Angeles}, Europe/{London,Berlin}, Asia/Tokyo), nth-weekday DST transition rules, Zeller's congruence for day-of-week, `amni_tz_is_dst` / `amni_tz_offset_min` / `amni_tz_convert`, leap-year helper; uses `amni_tz_datetime_t` to avoid collision with clock.h `amni_datetime_t`.
+- `ipv6.c` / `ipv6.h` (v0.12.0): RFC 4291 address parser rejecting double `::` (Sentinel hardening), longest-zero-run canonical formatter (RFC 5952), unspecified/loopback/link-local/multicast classifiers, RFC 8200 40-byte header build/parse, neighbor cache (32 entries) with INCOMPLETE/REACHABLE/STALE/PROBE aging on `amni_ipv6_tick` (30s reachable→stale, 60s stale→probe), LRU eviction by `last_seen_ms`.
+- `wifi.c` / `wifi.h` (v0.13.0): 802.11 scan+associate facade — 16 scan slots, 4 saved networks, WPA2-PSK only (no WEP/WPA1 per Sentinel), BSSID multicast-bit rejection, stale-probe rejection when `probe_ms < last_scan_ms`, states IDLE/SCANNING/ASSOCIATING/ASSOCIATED/FAILED, explicit `amni_wifi_auth_failed` counter with 5-fails-in-60s per-SSID backoff window (`backoff_blocks` counter), bounded SSID ≤ 32 bytes.
+- `bluetooth.c` / `bluetooth.h` (v0.13.0): BLE stack — 16 discovered devices, 8 paired bonds, 32 GATT attribute handles, dual pairing methods (just-works + passkey xor'd into SplitMix key stream), 16-byte pairing keys generated via SplitMix64 PRNG, property-gated GATT read/write (`gatt_rejects` counter on unknown handle or missing READ/WRITE property), scan LRU eviction protects paired devices.
+- `usb_hotplug.c` / `usb_hotplug.h` (v0.13.0): 64-event hotplug ring, 16 class-filtered handlers (dev_class=0xFF catches all), 8-slot vendor whitelist, 4/sec enumeration rate limit (`dropped_rate` counter), vendor-class (0xFF) rejection unless vid/pid whitelisted (`rejected_vendor_class` counter), ARRIVED/LEFT/ERROR event kinds, per-handler delivery counter; namespaced `amni_usb_hotplug_*` to avoid collision with existing `usb_driver.h`.
+- `display_mgr.c` / `display_mgr.h` (v0.13.0): multi-monitor arrangement — up to 4 displays, layouts STANDALONE/LEFT_OF/RIGHT_OF/ABOVE/BELOW/MIRROR with x/y auto-computed from anchor display, EDID 8-byte header validation (`00 FF FF FF FF FF FF 00`), dimension sanity 0<w,h≤16384 and 20≤refresh_hz≤480 (`rejected_edid` counter), auto-primary on first attach, primary handoff on detach, `primary_changes` / `layout_changes` telemetry.
+- `https_client.c` / `https_client.h` (v0.13.0): HTTPS facade over TLS+HTTP — GET+POST only, mandatory cert-chain verification (no VERIFY_NONE flag per Sentinel), CN validation with wildcard support (`*.domain`), `not_before_ms` / `not_after_ms` expiry check against clock, 32 concurrent connections, 256KB response body cap, 16-slot certificate pinning with 32-byte SHA-256 fingerprint match (`rejected_pin` counter), per-failure-mode telemetry (`rejected_cert` / `rejected_pin` / `rejected_body`).
+- `swap.c` / `swap.h` (v0.14.0): 64-slot 4KB-page swap store with pinnable-pages flag (Sentinel: kernel-locked pages never page out, `rejected_pinned` counter), slot-data zeroed on free to prevent cross-process leak, pressure levels LOW/MED/HIGH at 0/50/85 % fill thresholds, swap_outs / swap_ins / rejected_full telemetry, bookkeeping-only (matches scaffolding style — no real disk I/O this pass).
+- `oom.c` / `oom.h` (v0.14.0): score-based OOM killer — 256 tracked procs, score = `rss_kb + nice*128 + oom_score_adj*1024`, kernel threads + PID 1 + `AMNI_OOM_ADJ_NEVER` (-1001) always protected (Sentinel), `protects` / `kills` / `no_victim` counters; `amni_oom_kill_worst` untracks the victim and returns its pid (actual process termination left to caller).
+- `service.c` / `service.h` (v0.14.0): systemd-style service supervisor — 32 slots, restart policies NEVER/ON_FAILURE/ALWAYS, exponential backoff 500ms → 60s cap (Sentinel), burst limit 10 failures in 60s → FAILED_HARD state (no more restart attempts), dependency graph (10 deps per service, must be RUNNING before start), states STOPPED/STARTING/RUNNING/BACKOFF/FAILED_HARD, `total_restarts` / `hard_failures` telemetry.
+- `suspend.c` / `suspend.h` (v0.14.0): ACPI-style sleep state machine S0/S1/S3/S4, 8 wake sources with per-source mask (default = POWER_BUTTON + LID), 16-slot quiesce callback registry run before S3/S4 entry (Sentinel: quiesce DMA before transition to prevent RAM corruption), `rejected_bad_state` / `rejected_masked_wake` counters, per-state `enter_count[]` and per-source `wake_count[]` telemetry, `total_suspended_ms` accumulator.
+- `parttab.c` / `parttab.h` (v0.14.0): UEFI spec §5 GPT parser + legacy MBR parser — `EFI PART` header signature, 0x55AA MBR signature, 128-byte GPT entries (up to 32 accepted per Pathfinder cap), partition-entry overlap detection (any overlap rejects the entire table per Sentinel), per-entry out-of-bounds check against disk LBA count (`rejected_oob`), MBR type 0xEE (protective) detection enables hybrid classification, schemes NONE/MBR/GPT/HYBRID.
+- `ntp.c` / `ntp.h` (v0.14.0): RFC 5905 SNTPv4 — 48-byte packet build (mode=3 client) + parse (mode=4 server), offset = ((T2-T1)+(T3-T4))/2 algebra, NTP 1900 epoch ↔ Unix epoch conversion with `AMNI_NTP_UNIX_EPOCH_DELTA` (2208988800), Sentinel clamps: reject stratum 0 or >15, reject leap=3 (unsynchronized), reject offset magnitude >1000s, 4-server pool, per-server last_offset/last_stratum tracking.
+- `firewall.c` / `firewall.h` (v0.14.0): netfilter-style 5-tuple packet filter — 64 rules, exact-or-wildcard match (0 = any) on src_ip/dst_ip/src_port/dst_port/proto plus direction, default-deny policy (Sentinel), priority-ordered first-match-wins, verdicts ACCEPT/DROP/REJECT, per-rule hit counter + global packets_seen/accepted/dropped/rejected telemetry, stateless this pass (no conntrack).
+- `x509.c` / `x509.h` (v0.15.0): RFC 5280 / ITU-T X.690 DER-encoded certificate parser — iterative `read_len` (bounded 4-byte length cap, Sentinel), walks outer SEQUENCE → TBS SEQUENCE → optional `[0]` version → INTEGER serial (up to 32 bytes) → sig-alg → issuer Name (CN OID 2.5.4.3 extracted) → validity (UTCTime/GeneralizedTime notBefore + notAfter → Unix ms) → subject Name, `amni_x509_cert_t` populated with subject_cn/issuer_cn/serial/not_before_ms/not_after_ms/version/valid, rejected_size / rejected_tag / rejected_length / rejected_time counters.
+- `syslog.c` / `syslog.h` (v0.15.0): RFC 5424-style ring buffer — 256-entry × 256-byte-message ring, 8 severities (EMERG..DEBUG) × 7 facilities (KERN/USER/MAIL/DAEMON/AUTH/NET/APP), `amni_syslog_set_min_severity` filter (dropped_filtered counter), `amni_syslog_search(facility_filter,max_severity)` returns matching indices (facility_filter=0xFFFFFFFF = all), dropped_overflow on ring wrap, per-entry `timestamp_ms` from `now_ms`.
+- `inotify.c` / `inotify.h` (v0.15.0): Linux-inotify-style file-watch API — 64 watches × 128-event ring, event mask CREATE/MODIFY/DELETE/RENAME/ATTRIB, `path_match` uses prefix+slash-boundary (Sentinel: "/etc" matches "/etc/foo" but not "/etcetera"), per-watch match counter, total_events / dropped_events / rejected_path telemetry.
+- `screenshot.c` / `screenshot.h` (v0.15.0): framebuffer capture to PPM P6 or raw RGBA — region clamp (Sentinel: rx+rw>fb_w or ry+rh>fb_h → rejected_region), fb dimensions capped 16384×16384 (rejected_dims), PPM header `P6\n<w> <h>\n255\n` + RGB stream (no alpha), captures / bytes_written telemetry.
+- `camera.c` / `camera.h` (v0.15.0): USB Video Class-style registry — 4 devices × 8-frame queue, per-device `formats_supported` bitmask (MJPEG=bit0 / YUYV=bit1), `amni_camera_push_frame` validates format against bitmask (rejected_format) and frame len against 4 MB cap (rejected_size), streaming toggle via start/stop, dropped_frames counter when ring overruns.
+- `a2dp.c` / `a2dp.h` (v0.15.0): Bluetooth A2DP 1.3.2 streaming — 4 streams × SBC codec, `amni_a2dp_open` requires `amni_bt_is_paired` (Sentinel: rejected_unpaired counter blocks pairing-bypass attacks), states IDLE/CONFIGURED/STREAMING, volume clamped 0-100 (rejected_volume), rejected_state on out-of-order transitions, frames_sent / bytes_sent telemetry per stream.
+- `icmpv6.c` / `icmpv6.h` (v0.15.0): RFC 4443 + RFC 4861 Neighbor Discovery — NS/NA/RS packet builders (24/24/8 bytes), RA parser with prefix-information option (type 3, len 4 → extract prefix + valid_sec + preferred_sec into 4-slot SLAAC prefix table), `amni_icmpv6_parse_ra` enforces hop_limit=255 per RFC 4861 §6.1.2 (Sentinel: rejected_hop_limit counter blocks off-link RA spoofing), `amni_icmpv6_build_ns` rejects multicast target (rejected_multicast_target), echo-request → echo-reply with recomputed checksum.
+- `ssh.c` / `ssh.h` (v0.16.0): RFC 4253 transport + RFC 4252 auth — 16 sessions, state machine KEX → AUTH → OPEN → CLOSED, host key types RSA/ED25519/ECDSA, `amni_ssh_auth_pubkey` caps 3 attempts per session (Sentinel: rejected_key_type blocks unknown algorithms, auth_failures bumps on zero-key attempts), per-session bytes_in/bytes_out, host_key_type frozen at init.
+- `mdns.c` / `mdns.h` (v0.16.0): RFC 6762 + 6763 — 32-record table, types A/AAAA/PTR/SRV/TXT, `ends_local` guard rejects queries + publishes for names not ending `.local` (Sentinel: rejected_not_local blocks recursion-amplifier abuse), TTL floor 1s (rejected_ttl), `amni_mdns_advance(delta_ms)` expires records at second granularity.
+- `dhcpv6.c` / `dhcpv6.h` (v0.16.0): RFC 8415 4-lease pool — DUID-based identity (0 < len ≤ 32, Sentinel: rejected_duid), transaction ID matched on `amni_dhcpv6_confirm` (rejected_xid), lifetime capped at 604800s / 1 week (rejected_lifetime), lease decay via `amni_dhcpv6_advance` 1s ticks, release path clears slot.
+- `wireguard.c` / `wireguard.h` (v0.16.0): Noise_IKpsk2 peer state machine — 8 peers × 32-byte Curve25519 pubkey, 32-byte optional PSK, 4 allowed-IP prefixes per peer (`prefix_match` masks by CIDR), `amni_wg_handshake` rejects counter ≤ last_counter per peer (Sentinel: rejected_replay), unknown pubkey → rejected_unknown_peer, rx/tx enforce allowed_ip both directions (rejected_allowed_ip counter catches misrouted traffic), rx_bytes/tx_bytes accumulate per peer.
+- `printing.c` / `printing.h` (v0.16.0): IPP 2.1-style spooler — 16-job queue, states PENDING → PROCESSING → COMPLETED/CANCELLED/ABORTED, per-job 16 MB byte cap (rejected_size), first-256-bytes sniff rejects device-control characters 0x00-0x08 / 0x0E-0x1F (Sentinel: rejected_control_chars blocks ANSI-escape / PJL injection on banner pages).
+- `avrcp.c` / `avrcp.h` (v0.16.0): Bluetooth AVRCP 1.6.2 controller — 4 controllers, requires `amni_bt_is_paired` (Sentinel: rejected_unpaired mirrors A2DP policy), passthrough opcodes PLAY/PAUSE/STOP/NEXT/PREV/VOL_UP/VOL_DOWN (rejected_unknown_op for anything else), volume auto-adjusts on VOL_UP/VOL_DOWN within 0-100 clamp, direct `amni_avrcp_set_volume` rejects >100 (rejected_volume).
+- `updater.c` / `updater.h` (v0.16.0): A/B slot OS updater — 2 slots (active + staged), state machine IDLE → VERIFIED → APPLIED → ROLLBACK, `amni_updater_verify` demands 64-byte non-zero signature (rejected_signature), non-zero 32-byte hash (rejected_hash), and strictly-increasing version (rejected_version — Sentinel blocks downgrade attacks), `apply` swaps active↔staged slots and bumps current_version, `rollback` restores previous slot until next boot.
+- `cron.c` / `cron.h` (v0.17.0): POSIX cron scheduler — 64 jobs, field-match evaluator for minute/hour/dom/month/dow with `AMNI_CRON_WILDCARD` (0xFF) for "any", `amni_cron_set_time` + `amni_cron_tick` evaluates all jobs and returns fire count, per-job `last_run_ms` + `run_count`, Sentinel rejects fields beyond bounds (0-59 / 0-23 / 1-31 / 1-12 / 0-6) via rejected_field counter.
+- `lvm.c` / `lvm.h` (v0.17.0): LVM2-style logical volume manager — 8 PVs × 4 VGs × 16 LVs, 4 MiB physical extent size, `amni_lvm_pv_create` rejects PV smaller than one PE (rejected_size), `amni_lvm_vg_extend` attaches PV to VG (PV's vg_id flips non-zero), `amni_lvm_lv_create` carves extents from VG free pool (rejected_nospace when short), `amni_lvm_vg_remove` blocked while VG contains any LV (rejected_active_lv — Sentinel prevents data loss).
+- `raid.c` / `raid.h` (v0.17.0): mdadm-style software RAID — 4 arrays × 8 devices, levels 0/1/5 (rejected_bad_level), `amni_raid_add_device` enforces ±5% size parity with first device (rejected_size_mismatch), `amni_raid_assemble` demands ≥2 devices for RAID0/1 and ≥3 for RAID5 (rejected_too_few), total_bytes = N·D (stripe), D (mirror), or (N-1)·D (parity); `amni_raid_fail_device` transitions HEALTHY→DEGRADED→FAILED, `amni_raid_rebuild` promotes replacement into a degraded slot.
+- `snapshot.c` / `snapshot.h` (v0.17.0): timeshift-style CoW filesystem snapshots — 16 slots, per-snapshot `parent_id` forms a linear chain (each take roots from current `active_id`), `amni_snapshot_chain_depth` walks the chain with AMNI_SNAPSHOT_MAX·2 safety bound, `amni_snapshot_protect(id,1)` flags a snap non-deletable IF it would be the last protected with no unprotected siblings (Sentinel: rejected_protected), delete reparents children to grandparent.
+- `keyring.c` / `keyring.h` (v0.17.0): freedesktop.org Secret Service-style — 4 collections × 32 items, collection unlock gate (Sentinel: store/lookup while locked → rejected_locked), `amni_keyring_store` rejects zero-length (rejected_empty), oversized >256B (rejected_oversize), and duplicate label within collection (rejected_duplicate), secrets held verbatim (encryption wrapping is caller responsibility this pass).
+- `quota.c` / `quota.h` (v0.17.0): per-user disk quota — 64 users, soft/hard/grace fields, `amni_quota_configure` rejects hard≤soft and grace>7 days (rejected_bad_limits — Sentinel: without hard>soft the soft limit is meaningless), `amni_quota_charge` permits over-soft usage until `grace_sec` elapsed since first over-soft (over_soft_since_ms), then rejects; over-hard is always rejected (rejected_hard counter).
+- `automount.c` / `automount.h` (v0.17.0): /etc/fstab + udev hotplug — 8 entries, fstype whitelist `ext4 / vfat / exfat / ntfs / iso9660` (rejected_bad_fstype — Sentinel: blocks obscure or legacy drivers), mountpoint-duplicate detection at `amni_automount_add` (rejected_already_mounted), mount/unmount idempotency (double-mount + removing-while-mounted both blocked), options bitmask RO / NOEXEC / NOSUID.
+- `namespaces.c` / `namespaces.h` (v0.18.0): PID/MNT/NET/UTS/IPC/USER namespaces — 8 ns × 6 types, `amni_ns_unshare` always allocates a new id (rejected_bad_type / rejected_full counters), `amni_ns_join`/`leave` for member-pid bookkeeping, `amni_ns_can_kill` enforces the Sentinel rule that PID-ns siblings cannot kill the namespace's `init_pid` (only init or processes outside the ns may).
+- `cgroups.c` / `cgroups.h` (v0.18.0): cgroups v2 unified hierarchy — 16 cgroups, `amni_cg_set_mem` enforces strict ordering `mem_max ≥ mem_high ≥ mem_low ≥ mem_min` (rejected_bad_mem_order), `amni_cg_set_cpu_weight`/`io_weight` clamp to `[1, 10000]` per spec (rejected_bad_cpu_weight), `amni_cg_attach`/`detach` for pids, `amni_cg_charge` blocks allocations exceeding `mem_max` (rejected_oom — Sentinel: cgroup memory limit must be hard).
+- `seccomp.c` / `seccomp.h` (v0.18.0): seccomp-bpf filter mode — 8 filters × 64 rules, ALLOW/DENY/KILL actions, `amni_seccomp_lock` activates no-new-privs semantics: post-lock, a rule may only narrow (DENY ≥ existing rule, action ≥ default_action) — relaxing a previously-denied syscall is rejected (rejected_relax — Sentinel: filters can only tighten once locked).
+- `capabilities.c` / `capabilities.h` (v0.18.0): POSIX bounding/effective sets — 64 pids × 13 caps (CHOWN, DAC_OVERRIDE, FOWNER, KILL, NET_BIND, NET_ADMIN, SYS_ADMIN, SYS_BOOT, SYS_TIME, MAC_ADMIN, AUDIT_WRITE, SETUID, SETGID), `amni_cap_drop_bounding` is permanent (effective auto-clamps), `amni_cap_set_effective` rejects bits outside bounding (rejected_regrant — Sentinel: no re-grant), `amni_cap_exec_file` only restores caps within current bounding.
+- `container.c` / `container.h` (v0.18.0): OCI-style composition over ns + cgroup + seccomp + caps + rootfs — 8 containers, NEW → RUNNING → STOPPED state machine, `amni_container_start` rejects no-rootfs (rejected_no_rootfs) AND the escape pattern of `share_pid_ns_with_init=1 && cap_bounding & CAP_SYS_ADMIN` (rejected_escape_pattern — Sentinel: shared PID ns + SYS_ADMIN is a known container-escape recipe), all setters refuse mutation outside NEW state.
+- `overlayfs.c` / `overlayfs.h` (v0.18.0): lowerdir/upperdir/whiteout — 4 mounts × 8 layers × 32 files, `amni_ovl_mount` requires ≥1 lower layer (rejected_no_layers), `amni_ovl_seed_lower` populates immutable lowers, `amni_ovl_write` always copies-up to upper layer (lowers never mutated), `amni_ovl_whiteout` masks lower entries from `amni_ovl_lookup`, lookup walks layers high-to-low and respects whiteouts.
+- `mac.c` / `mac.h` (v0.18.0): AppArmor/SELinux-style hybrid — 16 profiles × 32 path-prefix rules, ops bitmask READ/WRITE/EXEC/CONNECT/BIND, PERMISSIVE mode allows-all (audit only), ENFORCING mode is deny-by-default (Sentinel: ruleless ENFORCING profile denies everything), `amni_mac_check` matches longest-prefix and requires the rule's `allow_ops` to cover the requested op exactly.
+- `login_mgr.c` / `login_mgr.h` (v0.19.0): gdm/lightdm/sddm-style display manager — 16 user slots, GREETER → AUTH_OK → LOCKED state machine, `amni_login_authenticate` increments `bad_count` on failure and forces LOCKED at `AMNI_LOGIN_MAX_BAD=5` (Sentinel: brute-force lockout), `amni_login_unlock_admin` clears the lockout, counters: logins_ok / logins_bad / lockouts / rejected_locked / rejected_dup_name.
+- `user_session.c` / `user_session.h` (v0.19.0): per-uid session lifecycle — 4 sessions max, `amni_usess_open` populates `XDG_RUNTIME_DIR=/run/user/<uid>` and D-Bus session-bus addr, refuses a second active session for the same uid (rejected_dup_uid — Sentinel: one active session per uid), 16-entry env map (`amni_usess_setenv`/`getenv`), `amni_usess_close` zeroes runtime dir/dbus/env (no XDG_RUNTIME_DIR leak).
+- `screen_lock.c` / `screen_lock.h` (v0.19.0): logind/loginctl-style locker — `amni_scrlock_lock`/`unlock` records `locker_uid`, unlock requires same uid (rejected_wrong_uid — Sentinel: another user cannot steal the session), `amni_scrlock_tick` auto-locks after `idle_threshold_ms` of no `amni_scrlock_activity`, post-`AMNI_SCRLOCK_MAX_BAD=5` failed unlocks arms a 30s `backoff_until_ms` window during which all attempts are rejected (rejected_backoff).
+- `systray.c` / `systray.h` (v0.19.0): freedesktop StatusNotifierItem-style — 8 items max, dedupe by (app, app_id) (rejected_dup), PASSIVE/ACTIVE/ATTENTION status, tooltip mutable post-add, `amni_systray_remove` frees the slot for re-use, counters: adds / removes / rejected_full / rejected_dup.
+- `battery.c` / `battery.h` (v0.19.0): ACPI battery surface — percent ∈ [0,100] (rejected_bad_percent), DISCHARGING/CHARGING/FULL state, `low_threshold` and `critical_threshold` events fire **once each** per discharge cycle (Sentinel: no event spam — `low_fired` / `critical_fired` latches), CHARGING or FULL state clears both latches and suppresses re-fires until next discharge.
+- `audio_session.c` / `audio_session.h` (v0.19.0): PulseAudio/PipeWire-style — 4 sinks + 8 streams, first sink auto-becomes default, `amni_ausess_set_default_sink` rejects unknown sink ids (rejected_bad_sink — Sentinel: only one valid default), per-stream volume ∈ [0,100] (rejected_bad_volume) with mute as a separate flag (preserves volume on unmute), `amni_ausess_open_stream` falls back to default sink when sink_id=0.
+- `ime.c` / `ime.h` (v0.19.0): IBus/Fcitx-style input method — 64-char composition buffer, 16-candidate × 32-char list, `amni_ime_input` pushes chars (rejected_overflow), `amni_ime_select` rejects out-of-range index (rejected_bad_index), `amni_ime_commit` writes either selected candidate or raw composition to commit buffer and clears state, `amni_ime_cancel` discards composition without commit (Sentinel: commit/cancel both reset state).
+- `file_manager.c` / `file_manager.h` (v0.20.0): Nautilus/Nemo-style — 64 entries × 96-char paths, `amni_fm_create` rejects duplicate path (rejected_dup_path), `amni_fm_rename`/`copy`/`move` refuse same-source-and-dest (rejected_same_path — Sentinel) and refuse if dest already exists, `amni_fm_delete` deducts size from `total_bytes` floor-clamped at 0 (Sentinel: total_bytes always non-negative).
+- `trash.c` / `trash.h` (v0.20.0): freedesktop.org Trash spec — 32 entries, `amni_trash_send` records original path + delete time and computes synthetic `~/.local/share/Trash/files/<id>` path, refuses sending an already-trashed original path (rejected_collision), `amni_trash_restore` requires `parent_exists=1` (rejected_orphan — Sentinel: cannot restore into a deleted parent), `amni_trash_purge` and `amni_trash_empty` zero entries and decrement `bytes_held`.
+- `desktop_search.c` / `desktop_search.h` (v0.20.0): recoll/mlocate-style — 256-entry path index, `amni_dsearch_index` rejects duplicate paths (rejected_dup), `amni_dsearch_query` matches case-insensitive substring against path, results clamped to `AMNI_DSEARCH_RESULTS_MAX=32` (Sentinel: bounded result set), `amni_dsearch_remove_path` zeroes the slot.
+- `timers.c` / `timers.h` (v0.20.0): systemd timer-style — 32 timers, two kinds: INTERVAL (fires when `now ≥ next_fire_ms`, then re-arms) and CALENDAR (matches minute/hour/dow with `AMNI_TIMERS_WILDCARD=0xFF`); `amni_timers_set_enabled` gates `amni_timers_tick` so disabled timers never fire (rejected_disabled — Sentinel). Type renamed to `amni_stimer_t` to avoid collision with existing `amni_timer_t` in `clock.h`.
+- `modloader.c` / `modloader.h` (v0.20.0): insmod/rmmod/lsmod — 32 modules, `amni_mod_load` rejects duplicate name (rejected_dup), `amni_mod_unload` blocked while `ref_count>0` (rejected_in_use — Sentinel: no unload while held) and while `locked=1` (rejected_locked); `amni_mod_ref`/`unref` are the kernel-side reference counting hooks.
+- `notifications_history.c` / `notifications_history.h` (v0.20.0): GNOME Shell calendar pane-style — 64-entry ring buffer, oldest evicted on overflow (`evicted` counter), severity ∈ [0, 4] (rejected_bad_severity — Sentinel), `amni_nhist_filter_by_app` walks ring in chronological order, `amni_nhist_clear` empties the lot.
+- `calendar.c` / `calendar.h` (v0.20.0): iCalendar RFC 5545 subset — 64 events, RRULE NONE/DAILY/WEEKLY/MONTHLY (months approximated as 30d steps for recurrence), `amni_cal_add` rejects `end_ms < start_ms` (rejected_bad_range — Sentinel) and unknown rrule values (rejected_bad_rrule), `amni_cal_occurs_at` walks the recurrence step to the nearest occurrence, `amni_cal_query_range` iterates the [from, to] window day-by-day for recurring events.
+- `mime_db.c` / `mime_db.h` (v0.21.0): shared-mime-info subset — 64 MIME types, `amni_mime_register` dedupes by name, `amni_mime_add_ext` stores exts lowercased and `amni_mime_lookup_by_ext` normalizes the query (case-insensitive per spec), `amni_mime_set_default_app` binds a default app_id per mime (Desktop Entry MimeType linkage).
+- `application_launcher.c` / `application_launcher.h` (v0.21.0): freedesktop Desktop Entry launcher — 32 apps with name/exec/terminal/hidden flags, `amni_applauncher_launch` refuses Hidden=true entries (rejected_hidden — Sentinel: hidden desktop entries must not appear in launcher UI), unknown id → rejected_unknown, `launches` counter tracks successful invocations.
+- `autostart.c` / `autostart.h` (v0.21.0): XDG Autostart spec — 16 entries with `delay_ms` and `run_once`, `amni_autostart_session_start` snapshots `session_start_ms` and clears per-entry `did_run`, `amni_autostart_tick` fires entries whose elapsed session time ≥ `delay_ms` and honors run_once by setting `did_run` latch; `set_enabled=0` makes tick a no-op.
+- `recent_files.c` / `recent_files.h` (v0.21.0): freedesktop Recently Used — 32-entry LRU list, `amni_recent_push` moves an existing path to the head (bumps counter, no dup, dedup by exact path match) or inserts new at head evicting the tail (evictions counter) when full; `accessed_ms` stamped from `now_ms`.
+- `bookmarks.c` / `bookmarks.h` (v0.21.0): GTK bookmarks file — 32 labelled path entries, `amni_bm_add` rejects duplicate path (rejected_dup_path — Sentinel: one bookmark per path) and duplicate label (rejected_dup_label), `amni_bm_rename` refuses to collide with any other entry's label; `find`/`find_path`/`find_label` lookup helpers for the sidebar.
+- `thumbnailer.c` / `thumbnailer.h` (v0.21.0): freedesktop Thumbnail Managing spec — 64-entry cache keyed on (path, size), `amni_thumb_get_or_make` hits existing entries (hits counter) bumping `last_used_ms`, otherwise inserts into a free slot or evicts the LRU entry (evictions counter) when full; `generates` counts cache misses turned cache inserts.
+- `icon_theme.c` / `icon_theme.h` (v0.21.0): freedesktop Icon Theme spec — 8 themes × 64 icons with size-specific paths, `amni_icon_theme_register` marks at most one theme `is_fallback` (Hicolor role), `amni_icon_lookup` searches the active theme first (hits_active) then falls back to the fallback theme (hits_fallback — Sentinel: Hicolor is the last resort); misses return null and bump `misses`.
+- `package_repo.c` / `package_repo.h` (v0.22.0): apt-style package index — 64 entries × (name, version, desc, size_kb), `amni_pkgrepo_add` rejects duplicate (name, version) pair (rejected_dup — Sentinel), `amni_pkgrepo_find_latest` uses dotted-number version comparison, `amni_pkgrepo_search` is case-insensitive substring across name and desc. Types use `amni_pkgrepo_*` prefix to avoid collision with pre-existing `package.h`'s `amni_pkg_entry_t`.
+- `software_center.c` / `software_center.h` (v0.22.0): PackageKit-style installed set — 32 entries, `amni_swc_install` rejects if already installed (rejected_already_installed — Sentinel), `amni_swc_remove` rejects if not installed (rejected_not_installed), `amni_swc_upgrade` rejects when candidate ≤ current via dotted-number version comparison (rejected_no_newer).
+- `color_mgmt.c` / `color_mgmt.h` (v0.22.0): ICC v4 profile registration — 16 profiles × 8 displays, gamma stored as milli-centi-degree scaled int (gamma_mcd ∈ [100, 5000] = 0.1×–5.0× — rejected_gamma_range Sentinel), `amni_cm_set_profile` refuses unknown profile or display id (rejected_unknown).
+- `geolocation.c` / `geolocation.h` (v0.22.0): GeoClue2-style location service — single fix state, `amni_geo_update` rejects lat ∉ [-90°, 90°] × 1000 (rejected_bad_lat — Sentinel), lon ∉ [-180°, 180°] × 1000 (rejected_bad_lon), accuracy_m > 100 km (rejected_bad_accuracy); `amni_geo_is_daytime` uses lon/15° offset hours for redshift/nightlight integration.
+- `accessibility.c` / `accessibility.h` (v0.22.0): AT-SPI / GNOME a11y toggle set — 8 feature bits (screen_reader, magnifier, high_contrast, large_text, sticky_keys, slow_keys, bounce_keys, visual_bell), `amni_a11y_toggle` rejects feature id ≥ 8 (rejected_unknown), `amni_a11y_set_zoom` clamps to [100%, 800%] (rejected_zoom_range — Sentinel).
+- `mta.c` / `mta.h` (v0.22.0): postfix-style mail queue — 32 messages (from, to, subject), `amni_mta_enqueue` rejects empty from or to (rejected_empty — Sentinel), `amni_mta_send_next` increments `attempts` on failure; after `AMNI_MTA_RETRY_MAX=3` failures the message transitions to `AMNI_MTA_DEAD` (dead_letters counter).
+- `mtp.c` / `mtp.h` (v0.22.0): libmtp-style mobile device bridge — 4 devices × 16 transfers, `amni_mtp_attach` rejects duplicate device_id (rejected_dup — Sentinel), `amni_mtp_transfer` refuses detached devices (rejected_no_device), `amni_mtp_cancel` marks an ACTIVE transfer CANCELLED.
+- `syslog_ring.c` / `syslog_ring.h` (v0.23.0): RFC 5424 severity ring buffer distinct from pre-existing `syslog.h` — 128-entry ring, severity ∈ [0, 7] (rejected_bad_severity — Sentinel), oldest evicted on overflow (evictions counter), `amni_slogring_filter_by_severity` walks ring keeping entries ≤ max_severity. Symbols use `amni_slogring_*` prefix to avoid `syslog.h` collision.
+- `hosts_file.c` / `hosts_file.h` (v0.23.0): /etc/hosts manager — 32 entries (hostname, ipv4), `amni_hosts_add` rejects duplicate hostname (rejected_dup — Sentinel), `amni_hosts_resolve` returns 0u on miss (miss/hit counters tracked separately).
+- `proxy_cfg.c` / `proxy_cfg.h` (v0.23.0): HTTP/SOCKS5 proxy config — single config state, `amni_proxy_set` rejects port=0 (rejected_bad_port) and missing host for non-NONE kinds (rejected_no_host — Sentinel), `amni_proxy_enable` refuses to enable without host+kind, bypass list capped at 8 entries with dedup (rejected_dup_bypass).
+- `xkb_layout.c` / `xkb_layout.h` (v0.23.0): libxkbcommon layout model — 8 layouts × (code, variant), `amni_xkb_add` rejects (code, variant) duplicates (rejected_dup), first-added becomes active, `amni_xkb_switch` refuses unknown id (rejected_unknown — Sentinel), `amni_xkb_cycle` advances to next in_use layout.
+- `vpn.c` / `vpn.h` (v0.23.0): WireGuard-style tunnel state — 4 tunnels with DOWN/CONNECTING/UP state, `amni_vpn_connect` refuses already-up (rejected_already_up — Sentinel), `amni_vpn_disconnect` refuses already-down, `amni_vpn_traffic` only counts on UP tunnels.
+- `polkit_authz.c` / `polkit_authz.h` (v0.23.0): PolicyKit authorization — 16 actions × 3 per-session rules (active/inactive/any), `amni_polkit_check` returns ALLOW/DENY/CHALLENGE_SELF/CHALLENGE_ADMIN. Root uid always ALLOW (Sentinel: uid 0 short-circuits). Unknown action → DENY + rejected_unknown.
+- `xdg_portal.c` / `xdg_portal.h` (v0.23.0): freedesktop XDG Portal — 8 portal kinds (file_chooser, screenshot, camera, location, print, clipboard, notification, open_uri) × 16 permissions keyed on (kind, app). `amni_portal_revoke` refuses already-revoked (rejected_unknown). Bad kind rejected (rejected_kind — Sentinel: unknown portal kind never granted).
+- `env_vars.c` / `env_vars.h` (v0.24.0 "Mount"): POSIX environ / glibc setenv/unsetenv clone — 32 env vars × 64-char name × 128-char value with `exported` flag. `amni_env_set` updates existing entry in place or inserts new; rejects empty name (rejected_empty_name — Sentinel) and full table (rejected_full). `amni_env_unset` refuses unknown (rejected_unknown). Exported-count tracked separately for environ export filter.
+- `fstab.c` / `fstab.h` (v0.24.0): Linux /etc/fstab model — 8 entries (device, mount_point, fs_type, options) with per-entry `mounted` state. `amni_fstab_add` refuses duplicate mount_point (rejected_dup — Sentinel), `amni_fstab_mount` refuses already-mounted (rejected_already_mounted), `amni_fstab_unmount` refuses not-mounted (rejected_not_mounted).
+- `kbd_shortcuts.c` / `kbd_shortcuts.h` (v0.24.0): Global keyboard shortcut dispatch — 32 binds keyed on (mods, key) where mods is bitmask of SHIFT/CTRL/ALT/SUPER. `amni_kbdsc_bind` refuses duplicate (mod, key) combo (rejected_dup — Sentinel), `amni_kbdsc_dispatch` returns 0 on no match (misses counter).
+- `wm_rules.c` / `wm_rules.h` (v0.24.0): Sawfish/Devilspie-style window placement rules — 16 rules with (class_pattern, title_pattern, placement, workspace), empty-string pattern acts as wildcard. `amni_wmr_add` refuses empty class pattern (rejected_empty_class — Sentinel), `amni_wmr_match` returns first-hit by insertion sequence via `seq` field.
+- `vt_tty.c` / `vt_tty.h` (v0.24.0): Linux virtual terminals via VT_ACTIVATE ioctl — 6 VTs (tty1..tty6 per Linux convention), tty1 auto-opened on init as current. `amni_vt_switch` refuses unknown id (rejected_unknown — Sentinel) and unopened VTs (rejected_not_open). `amni_vt_close` refuses closing the current VT to avoid losing focus.
+- `touch_gestures.c` / `touch_gestures.h` (v0.24.0): libinput gesture recognition — enum NONE/TAP/SWIPE_{L,R,U,D}/PINCH_{IN,OUT}/ROTATE_{CW,CCW}. Single-contact classified by delta magnitudes (|dx|+|dy| < 8 → TAP, else dominant axis → swipe). Two-contact uses distance-delta vs cross-product magnitude (pinch vs rotate). Contact count ∈ [1, 10] enforced (rejected_bad_count — Sentinel).
+- `dbus_bus.c` / `dbus_bus.h` (v0.24.0): freedesktop D-Bus session bus router — 16 registered objects × 32 message slots, unique-names generated deterministically (`:1.N`). `amni_dbus_register` refuses duplicate well-known name (rejected_dup_wellknown), `amni_dbus_call` refuses unknown destination (rejected_unknown_dest — Sentinel), `amni_dbus_reply` rejects reply_serial that does not match any pending call (rejected_bad_reply).
+- `plymouth.c` / `plymouth.h` (v0.25.0 "Fringe"): Boot splash singleton — state {OFF, BOOTING, SHUTDOWN, DONE}. `amni_plymouth_start` refuses invalid state (rejected_bad_state — Sentinel). `amni_plymouth_set_progress` clamps [0, 100] (rejected_progress_oob), auto-transitions to DONE at 100. `amni_plymouth_set_message` refuses empty message (rejected_empty_message).
+- `luks.c` / `luks.h` (v0.25.0): LUKS2-style encrypted volumes — 4 vols × (device, name, FNV-1a passphrase hash). `amni_luks_add` rejects duplicate device (rejected_dup_device) and duplicate name (rejected_dup_name). `amni_luks_unlock` rejects wrong passphrase (rejected_bad_pass — Sentinel) and already-unlocked (rejected_already_unlocked). `amni_luks_lock` rejects already-locked (rejected_already_locked).
+- `sane_scan.c` / `sane_scan.h` (v0.25.0): SANE scanner backend — 2 devices × state {IDLE, SCANNING}, dpi range [75, 1200]. `amni_sane_begin` refuses busy device (rejected_busy — Sentinel) and bad dpi (rejected_bad_dpi). `amni_sane_commit` / `amni_sane_abort` refuse not-scanning (rejected_not_scanning). Pages counter increments on commit.
+- `smb_share.c` / `smb_share.h` (v0.25.0): SMB/CIFS NAS mounts — 8 entries (server, share, mount_point, user). `amni_smb_add` rejects duplicate mount_point (rejected_dup_mount — Sentinel) and duplicate server+share tuple (rejected_dup_share). mount/unmount state respects already-mounted (rejected_already_mounted) and not-mounted (rejected_not_mounted). Credentials never logged.
+- `nfs_share.c` / `nfs_share.h` (v0.25.0): NFSv3/NFSv4 mounts — 8 entries (server, export_path, mount_point, version). `amni_nfs_add` rejects version ∉ {3, 4} (rejected_bad_version — Sentinel), empty export_path (rejected_empty_export), and duplicate mount_point (rejected_dup_mount).
+- `rtkit_sched.c` / `rtkit_sched.h` (v0.25.0): RealtimeKit priority broker — 16 grants (tid, priority, nice) with priority ceiling default 20. `amni_rtkit_grant` refuses above ceiling (rejected_above_ceiling — Sentinel), tid 0 (rejected_bad_tid), and duplicate tid (rejected_dup_tid). `amni_rtkit_revoke` refuses unknown (rejected_unknown).
+- `gvfs_mount.c` / `gvfs_mount.h` (v0.25.0): GNOME Virtual File System — 8 mounts × enumerated schemes {smb, ftp, sftp, dav, trash, recent}. `amni_gvfs_add` refuses duplicate uri (rejected_dup_uri) and unknown scheme (rejected_bad_scheme — Sentinel). mount/unmount state transitions mirror smb_share/nfs_share.
+- `hostnamed.c` / `hostnamed.h` (v0.26.0 "Daemon"): systemd-hostnamed clone — singleton state (hostname, pretty, icon, chassis). Chassis enum ∈ {unknown, desktop, laptop, server, tablet, handset, vm} (rejected_bad_chassis — Sentinel). Empty hostname refused (rejected_empty_hostname). Default hostname "localhost".
+- `timesyncd.c` / `timesyncd.h` (v0.26.0): systemd-timesyncd clone (distinct from `ntp.h` protocol layer) — 4 fallback servers, poll_interval ∈ [16, 2048]s (rejected_bad_poll — Sentinel), sync refuses without any server (rejected_no_server), offset_ns tracked on successful sync, active_idx points at first-up server.
+- `resolved.c` / `resolved.h` (v0.26.0): systemd-resolved stub resolver (distinct from `dns.h` protocol) — 16-entry cache keyed on name with TTL countdown. `amni_resolved_tick(secs)` decrements all TTLs, expires entries at 0 (`expiries` counter). Overflow evicts oldest-age entry (LRU-by-insertion-age). `amni_resolved_query` returns 0 on miss/expired (hit/miss counters).
+- `networkd.c` / `networkd.h` (v0.26.0): systemd-networkd clone (distinct from `network_driver.h` driver model) — 8 per-interface configs × mode {DHCP, STATIC} with ipv4/netmask/gateway. `amni_networkd_up` refuses already-up (rejected_already_up), `amni_networkd_down` refuses not-up (rejected_not_up — Sentinel), configure rejects bad mode (rejected_bad_mode) and duplicate interface (rejected_dup).
+- `machined.c` / `machined.h` (v0.26.0): systemd-machined running-machine registry (distinct from `container.h` lifecycle) — 4 machines × class {host, container, vm} × leader_pid + service owner. `amni_machined_register` refuses duplicate name (rejected_dup) and bad class (rejected_bad_class — Sentinel). `amni_machined_count_by_class` scans for per-class census.
+- `journald.c` / `journald.h` (v0.26.0): systemd-journald binary journal (distinct from `syslog.h` POSIX + `syslog_ring.h` severity ring) — 128-entry ring with monotonic `cursor` field per entry starting at 1. `amni_journald_next(cursor)` returns minimum-cursor entry strictly after `cursor`, or null at tail. Severity > 7 rejected (rejected_bad_severity — Sentinel). Overflow evicts oldest head.
+- `logrotate.c` / `logrotate.h` (v0.26.0): logrotate(8) policy engine — 8 rules × (path, max_keep, min_size, current_generations). `amni_logrotate_rotate` refuses size < min_size (rejected_below_min — Sentinel). generations caps at max_keep; further rotations increment `drops` but still succeed (matches rotate-with-overwrite semantics). max_keep=0 rejected at add time (rejected_bad_max_keep).
+- `flatpak.c` / `flatpak.h` (v0.27.0 "Armor"): flatpak app-bundle runtime — 8 apps × (app_id, runtime, permissions bitmask). `amni_flatpak_install` refuses duplicate (rejected_dup) or empty runtime (rejected_no_runtime — Sentinel). Permissions {NETWORK, CAMERA, AUDIO, HOME, BLUETOOTH, LOCATION} toggled via grant/revoke. `amni_flatpak_has(ctx, app_id, perm)` queries single-bit presence.
+- `snap_pkg.c` / `snap_pkg.h` (v0.27.0): snapcraft package layer — 8 pkgs × (name, version, confinement {strict, classic, devmode}, channel {stable, candidate, beta, edge}, revision). `amni_snap_install` rejects bad confinement (rejected_bad_confinement — Sentinel) and bad channel (rejected_bad_channel). `amni_snap_refresh` bumps revision only on known pkg (rejected_unknown).
+- `appimage.c` / `appimage.h` (v0.27.0): AppImage Type 2 registry — 8 images × (path, name, size_bytes, integrity_ok, exec_count). Integrity gate at `exec` not `register`: a failed-integrity image can be registered but refuses to run (rejected_integrity — Sentinel). Duplicate path rejected (rejected_dup). Path and name must be non-empty.
+- `fwupd.c` / `fwupd.h` (v0.27.0): fwupd/LVFS firmware updater — 8 devices × GUID (40-char) × (vendor, current, pending_ver, sig_hash). `amni_fwupd_stage` refuses unsigned (sig_hash==0 → rejected_unsigned — Sentinel). `amni_fwupd_apply` refuses no-pending (rejected_no_pending) and sig_hash mismatch (rejected_bad_sig). Successful apply clears pending and copies pending_ver → current.
+- `dkms.c` / `dkms.h` (v0.27.0): DKMS dynamic kernel module source — 8 records × (module, version, kernel) with state {ADDED, BUILT, INSTALLED}. `amni_dkms_build` refuses when record's kernel ≠ ctx->active_kernel (rejected_inactive_kernel — Sentinel). `amni_dkms_install` refuses non-BUILT (rejected_not_built). Duplicate (module, version) rejected at register (rejected_dup).
+- `usbguard.c` / `usbguard.h` (v0.27.0): USBGuard device policy — 16 devices × (name, vid, pid) with per-device `override_policy` beating context `default_policy`. `amni_usbguard_apply(vid, pid)` returns 1=allow / 0=block / -1=unknown; increments allows/blocks/rejected_unknown. `amni_usbguard_override` rejects policy ∉ {BLOCK, ALLOW} (rejected_bad_policy — Sentinel). Empty name rejected.
+- `smartd.c` / `smartd.h` (v0.27.0): SMART attribute monitor — 8 drives × (dev, reallocated_sectors, temp_c, last_health). Health enum {HEALTHY, WARNING, FAILING} derived by thresholds: realloc ≥ 8 or temp ≥ 55C → WARNING; realloc ≥ 32 or temp ≥ 70C → FAILING (Scholar-calibrated ATA spec). `amni_smartd_check` increments warnings/failings and updates last_health. Unknown dev → FAILING + rejected_unknown.
+- `pipewire_pulse.c` / `pipewire_pulse.h` (v0.28.0 "Surface"): pipewire-pulse PulseAudio compat bridge (distinct from `audio_driver.h`) — 8 sinks + 8 sources × (name, format {S16, S24, S32, F32}, rate_hz, channels). First add becomes default (has_default_sink / has_default_source). `amni_pwpulse_set_default_sink` retargets. Bad format rejected (rejected_bad_format — Sentinel). Duplicate name rejected.
+- `bluez_obex.c` / `bluez_obex.h` (v0.28.0): BlueZ OBEX Object Push transfer (distinct from `bluetooth.h` stack) — 8 transfers × (addr, path, bytes_total, bytes_sent, state ∈ {IDLE, SENDING, DONE, FAILED}). Empty path rejected (rejected_empty_path — Sentinel). `amni_obex_progress` caps sent at total. complete/fail both leave xfer in slot for history; active_count scans only SENDING.
+- `xrandr.c` / `xrandr.h` (v0.28.0): X RandR display layout — 4 outputs × 8 modes per output × (width, height, refresh_hz) + rotation {NORMAL, LEFT, INVERTED, RIGHT} + (x, y) position. `amni_xrandr_set_mode` refuses mode not in that output's registered list (rejected_bad_mode — Sentinel). Bad rotation value rejected (rejected_bad_rotation). Duplicate output and duplicate mode both rejected.
+- `wayland_seat.c` / `wayland_seat.h` (v0.28.0): wayland seat focus (distinct from `wayland.h` protocol) — 16-client bind table, seat capabilities bitmask {POINTER, KEYBOARD, TOUCH}. `amni_wlseat_set_keyboard_focus` refuses if seat lacks KEYBOARD capability (rejected_no_cap — Sentinel) or client not bound (rejected_unknown). Unbinding a focused client auto-clears its focus. Client id 0 rejected at bind.
+- `at_queue.c` / `at_queue.h` (v0.28.0): at(1) one-shot job queue — 16 jobs × (job_id, run_at epoch, cmd, fired flag). `amni_at_enqueue` rejects run_at < ctx->now_secs (rejected_in_past — Sentinel). `amni_at_tick(now)` scans and fires all due non-fired jobs, returning count. Monotonic next_id starts at 1. Cancel removes from slot; pending_count skips fired.
+- `anacron.c` / `anacron.h` (v0.28.0): anacron catch-up scheduler (distinct from `cron.h` / `timers.h`) — 8 jobs × (name, period_days, last_run_day, has_run, cmd). `amni_anacron_run(now_day)` fires each job where !has_run or now_day ≥ last_run+period. First call after register always fires (catch-up semantics). period_days==0 rejected at register (rejected_zero_period — Sentinel).
+- `gsettings.c` / `gsettings.h` (v0.28.0): GSettings/dconf key-value store — 32 entries × (key path, type ∈ {BOOL, INT, STRING}, int64 or string value). Key path must begin with '/' (rejected_bad_path — Sentinel). set_X refuses existing key with mismatched type (rejected_type_mismatch). get_X enforces type match. reset clears slot; slot can then be re-allocated with a new type.
+- `accountsservice.c` / `accountsservice.h` (v0.29.0 "Identity"): org.freedesktop.Accounts daemon (distinct from `account.h` record layer) — 16 users × (uid, username, language, icon, session_count). Empty username (rejected_empty_name — Sentinel), language length < 2 or ≥ cap (rejected_bad_lang), duplicate uid (rejected_dup_uid) all refused. open/close_session tracks live session count with floor at 0.
+- `upower.c` / `upower.h` (v0.29.0): org.freedesktop.UPower daemon (distinct from `battery.h` / `power.h` / `power_profile.h`) — 8 devices × type ∈ {AC, BATTERY, UPS, MOUSE, KEYBOARD, PHONE} × state ∈ {UNKNOWN, CHARGING, DISCHARGING, EMPTY, FULL} × percentage 0..100. set_state refuses bad state (Sentinel) or pct > 100. `amni_up_on_battery` returns 1 only when no AC device is both in_use and is_present.
+- `modem_manager.c` / `modem_manager.h` (v0.29.0): ModemManager1 daemon — 4 modems × (device_id, imei, technology {2G/3G/4G/5G}, sim_locked, signal_dbm, operator). `amni_mm_set_signal` and `amni_mm_register_operator` refuse while sim_locked (rejected_sim_locked — Sentinel). `amni_mm_unlock` enforces 4-digit PIN (rejected_bad_pin). Bad tech enum rejected at register.
+- `iwd.c` / `iwd.h` (v0.29.0): iNet wireless daemon station (distinct from `wifi.h` 802.11 protocol) — 8 scanned APs × security {OPEN, PSK, EAP} × signal_dbm × known flag. `amni_iwd_connect` refuses pre-scan (rejected_not_scanned — Sentinel), unknown ssid (rejected_unknown), and PSK that's empty or length < 8 or ≥ cap (rejected_bad_psk). Open-security connects accept null psk.
+- `networkmanager.c` / `networkmanager.h` (v0.29.0): NetworkManager connection registry — 16 connections × (uuid, name, type {ETHERNET, WIFI, VPN, BRIDGE}, autoconnect, active). `amni_nm_activate` refuses already-active (rejected_already_active — Sentinel); `amni_nm_deactivate` refuses not-active (rejected_not_active). Bad type / duplicate uuid both rejected at add.
+- `bolt.c` / `bolt.h` (v0.29.0): boltd Thunderbolt authorization — 8 devices × (uuid, vendor, policy {AUTO, MANUAL, NONE}, enrolled, authorized). Enrolling with AUTO auto-authorizes. `amni_bolt_authorize` refuses non-enrolled (rejected_not_enrolled — Sentinel). Bad policy enum rejected at enroll.
+- `colord.c` / `colord.h` (v0.29.0): colord color-management daemon — 8 devices × kind {DISPLAY, PRINTER, SCANNER, WEBCAM} × 8 profiles each × colorspace {RGB, CMYK, GRAY, XYZ}. First bound profile becomes default; `amni_colord_set_default` refuses unknown profile_id (rejected_unknown_profile — Sentinel). Bad kind / bad colorspace / unknown device all typed.
+- `avahi.c` / `avahi.h` (v0.30.0 "Reach"): avahi mDNS/DNS-SD publisher (distinct from `mdns.h` responder) — 16 services × (name, type, port, txt record). `amni_avahi_publish` refuses port==0 (rejected_bad_port — Sentinel), empty name (rejected_empty_name), txt overflow (rejected_txt_too_long), and duplicate name+type tuple (rejected_dup). Withdraw removes and decrements active_count.
+- `cupsd.c` / `cupsd.h` (v0.30.0): CUPS print scheduler (distinct from `printing.h`) — 4 queues × 8 jobs each × state {PENDING, PROCESSING, COMPLETED, ABORTED}. `amni_cupsd_print` refuses disabled queue (rejected_disabled — Sentinel), unknown queue (rejected_unknown_queue), and queue-full (rejected_queue_full). complete/abort are terminal; pending_count scans live queues only.
+- `rygel.c` / `rygel.h` (v0.30.0): Rygel DLNA/UPnP media server (distinct from `upnp.h` device layer) — 16 media × kind {AUDIO, VIDEO, IMAGE} × (path, title, bytes). Empty path rejected (rejected_empty_path — Sentinel), bad kind rejected, duplicate path rejected. `amni_rygel_count_kind` scans per-kind for UI filter chips.
+- `dropbear.c` / `dropbear.h` (v0.30.0): Dropbear SSH daemon (distinct from `ssh.h` protocol layer) — 8 sessions × auth {PASSWORD, PUBKEY} × (client_addr, user, authed flag). `amni_dropbear_exec` refuses pre-auth session (rejected_not_authed — Sentinel), unknown session id (rejected_unknown). Session close frees slot; active_count scans authed only.
+- `thermald.c` / `thermald.h` (v0.30.0): Intel thermald thermal-zone governor (distinct from `thermal.h` sensor layer) — 8 zones × (name, trip_passive < trip_active < trip_shutdown, current_c, cooling_level 0..3). Register refuses non-monotonic trips (rejected_bad_trips — Sentinel). `amni_thermald_update` returns new cooling level; ≥ shutdown trip sets shutdown_count.
+- `sms.c` / `sms.h` (v0.30.0): SMS outbox (distinct from `modem.h` AT layer) — 16 messages × state {PENDING, SENT, FAILED} × (to [E.164], body). `amni_sms_enqueue` refuses addr not starting with '+' (rejected_bad_addr — Sentinel), empty body (rejected_empty_body), body ≥ cap (rejected_body_too_long), and queue-full (rejected_full). Monotonic next_id from 1; mark_sent/mark_failed by id.
+- `ppd.c` / `ppd.h` (v0.30.0): power-profiles-daemon singleton (distinct from `power_profile.h` policy layer) — profile ∈ {POWER_SAVER, BALANCED, PERFORMANCE} + visits[3] histogram + on_ac_default / on_battery_default. `amni_ppd_switch` with same profile increments noop_switches (not switches). apply_ac/apply_battery call switch with stored default. Bad profile enum typed (rejected_bad_profile — Sentinel).
+- `pam.c` / `pam.h` (v0.31.0 "Guard"): Pluggable Authentication Modules session stack — 16 sessions × (service, user, last_result, auth_ok). `amni_pam_auth` refuses result > ERROR (rejected_bad_result — Sentinel). Empty service rejected (rejected_unknown_service). Stack full typed (rejected_stack_full). Result counters split SUCCESS/DENY/ERROR.
+- `sudo.c` / `sudo.h` (v0.31.0): sudo privilege policy table — 16 rules × (user, cmd, nopasswd). `amni_sudo_check` refuses !nopasswd && !authed (rejected_not_authed — Sentinel). Empty cmd at add (rejected_empty_cmd), duplicate (user, cmd) pair (rejected_dup_rule), and full table (rejected_full) all typed. Unmatched rule → denies counter.
+- `logind.c` / `logind.h` (v0.31.0): systemd-logind session/seat manager — 8 sessions × (user, seat, state ∈ {ACTIVE, INACTIVE, CLOSING}, locked). Duplicate (user, seat) rejected (rejected_dup — Sentinel); bad state enum rejected (rejected_bad_state); lock/unlock/close by id track counters. Close frees slot; active scans in_use only.
+- `kerneloops.c` / `kerneloops.h` (v0.31.0): kernel-oops collector (distinct from `syslog_ring.h` general log) — 16 records × (ts, subsys, msg, severity). Empty msg rejected (rejected_empty_msg — Sentinel), ring full rejected (rejected_full). `amni_koops_clear` zeroes all in_use flags and bumps clears counter.
+- `ufw.c` / `ufw.h` (v0.31.0): uncomplicated firewall rule table — 16 rules × direction {IN, OUT} × action {ALLOW, DENY} × port × proto {TCP, UDP}. All four enums range-checked at add (rejected_bad_{direction, action, port, proto} — Sentinel). When disabled, check always passes (default_allows); when enabled, first matching rule decides, else default allow.
+- `timedatectl.c` / `timedatectl.h` (v0.31.0): systemd time/date daemon (distinct from `ntp.h` protocol) — singleton × (tz, local_rtc, ntp_enabled, set_time). `amni_tdc_set_time` refuses while ntp_enabled (rejected_ntp_busy — Sentinel). Empty or too-long tz rejected (rejected_bad_tz). Each toggle has its own counter.
+- `chrony.c` / `chrony.h` (v0.31.0): chrony NTP source selector (distinct from `ntp.h` client, and from timedatectl singleton) — 8 sources × (addr, stratum, offset_ns, reachable, selected). `amni_chrony_update` refuses stratum > 16 (rejected_bad_stratum — Sentinel); duplicate addr at add (rejected_dup_source). `select_best` picks lowest-stratum reachable source; single source gets `selected=1` flag and its offset becomes `last_offset_ns`.
+- `gnome_keyring.c` / `gnome_keyring.h` (v0.32.0 "Trust"): gnome-keyring secret store (distinct from `keyring.h` raw API) — 16 items × type {PASSWORD, NOTE, KEY} × (label, secret) + session locked flag. store/fetch/delete all refuse while locked (rejected_locked — Sentinel). Duplicate label / bad type / unknown id / full all typed. `amni_gk_lock` / `_unlock` track counters.
+- `pulseaudio_server.c` / `pulseaudio_server.h` (v0.32.0): pulseaudio server (distinct from `pipewire_pulse.h` compat bridge) — 4 sinks × format {S16, S24, S32, F32} + 8 streams × (sink_idx, client, bytes_written). Bad format rejected (rejected_bad_format — Sentinel). Open rejects unknown sink (rejected_no_sink) and full stream table (rejected_full). Monotonic stream id from 1.
+- `apparmor.c` / `apparmor.h` (v0.32.0): AppArmor MAC profile table (distinct from `sandbox.h` seccomp) — 16 profiles × (name, path_prefix, mode ∈ {ENFORCE, COMPLAIN, DISABLED}). ENFORCE denies paths outside prefix; COMPLAIN always allows (logged); DISABLED always allows. Bad mode / dup profile / no-match rejections typed (Sentinel).
+- `fail2ban.c` / `fail2ban.h` (v0.32.0): fail2ban jail + ban ring (distinct from `ufw.h` rule table) — 8 jails × (name, max_retries, bantime_s) with per-jail 16-slot fail counter table + 16-slot global ban table. Report-fail crosses max_retries → ban until now + bantime. `amni_f2b_tick` expires bans past until_ts; `amni_f2b_is_banned` is O(16).
+- `tracker.c` / `tracker.h` (v0.32.0): filesystem content indexer — 32 entries × (path, ext, size_bytes, mtime). Empty path / dup path / full table typed (Sentinel). `amni_tr_count_ext` scans per-extension for UI filter chips; remove frees slot, unknown path rejected.
+- `udisks2.c` / `udisks2.h` (v0.32.0): udisks2 block device manager (distinct from `automount.h` unit generator) — 8 devices × (dev, fs, mount_point, size_bytes, present flag, mounted flag). attach refuses dup; mount refuses !present / already_mounted; unmount refuses !mounted; detach auto-unmounts if still mounted. All four transitions typed (Sentinel).
+- `xorg.c` / `xorg.h` (v0.32.0): X11 server core (distinct from `wayland_seat.h` / `xrandr.h`) — 4 screens × (w, h, depth) + 16 clients × (screen_idx, name, window_count). Open/close_window update per-client counter; disconnect frees slot; screen/client table overflow typed (rejected_screen_full / rejected_client_full — Sentinel).
+- `gdm.c` / `gdm.h` (v0.33.0 "Greet"): GNOME display manager (distinct from `logind.h` session / `xorg.h` server) — 4 sessions × state {GREETER, AUTH, ACTIVE, CLOSED} + greeter_up flag + auto_login bypass. `amni_gdm_begin_login` refuses when !greeter_up and !auto_login (rejected_no_greeter — Sentinel). Bad state enum typed.
+- `nscd.c` / `nscd.h` (v0.33.0): nsswitch caching daemon (distinct from `resolved.h` DNS) — 32 entries × db {PASSWD, GROUP, HOSTS, SERVICES} × (key, value, ttl_until). `get` evicts past-TTL entries (expired counter). `invalidate(db)` wipes whole db. Bad db / empty key typed.
+- `polkitd.c` / `polkitd.h` (v0.33.0): polkit daemon policy ledger (distinct from `polkit_authz.h` raw authz) — 16 rules × (user, action, result ∈ {NO, AUTH, AUTH_ADMIN, YES}). `check` enforces: YES allows, NO denies, AUTH needs authed, AUTH_ADMIN needs authed && is_admin. Not-authed path typed (rejected_not_authed).
+- `geoclue.c` / `geoclue.h` (v0.33.0): geoclue location daemon (distinct from `geolocation.h` coordinate record) — 8 clients × (desktop, accuracy ∈ {COUNTRY, CITY, STREET, EXACT}, active_provider ∈ {NETWORK, GPS, WIFI, IP}, lat_e7, lon_e7, has_fix). Bad accuracy / bad provider / unknown client all typed.
+- `usbredir.c` / `usbredir.h` (v0.33.0): USB-over-network redirector (distinct from `usb_driver.h`) — 8 channels × (host, port, vid, pid, connected flag, bytes_tx, bytes_rx). Duplicate port rejected; tx/rx while !connected typed (rejected_not_connected — Sentinel).
+- `fprintd.c` / `fprintd.h` (v0.33.0): fingerprint enrollment daemon — 16 enrolls × (user, finger ∈ {LEFT_THUMB, LEFT_INDEX, RIGHT_THUMB, RIGHT_INDEX}, template_id). `verify` matches (user, finger, template_id); wrong template → failures counter; no enroll for that (user, finger) → rejected_not_enrolled.
+- `piper.c` / `piper.h` (v0.33.0): HID programmable shortcut binder — 16 binds × (device, button, action string). Button must be < 32; empty action rejected; dup (device, button) rejected; `fire` increments per-bind fires counter and global fires_total.
+- `smbd.c` / `smbd.h` (v0.34.0): SMB/CIFS daemon — 16 sessions × (user, share, authed, bytes_tx/rx). Connect returns session id; dup (user, share) rejected; empty share rejected; read/write gated by `authed` flag set via `amni_smbd_auth(id)`.
+- `nfsd.c` / `nfsd.h` (v0.34.0): NFS daemon — 8 exports × (path, read_only) + 8 mounts × (export_idx, host). Dup export path rejected; mount returns mount_id (1-based); write on RO export → rejected_readonly_write; unknown mount_id inside range → rejected_unknown_mount.
+- `vsftpd.c` / `vsftpd.h` (v0.34.0): Very-secure FTP daemon — 8 sessions × (user, anonymous, authed, mode {PASSIVE, ACTIVE}). `anon_allowed` is a ctx-level policy set at init; anon connect refused when disallowed; upload/download gated by `authed`; set_mode validates against AMNI_VSFTPD_MODE_ACTIVE.
+- `sshd_server.c` / `sshd_server.h` (v0.34.0): SSH daemon (distinct from dropbear) — 4 listeners × (port, active_connections) + 4 hostkeys × type {RSA, ED25519, ECDSA}. Listen refuses when no hostkey registered (rejected_no_hostkey); dup port rejected; bad keytype rejected on hostkey add.
+- `tftpd.c` / `tftpd.h` (v0.34.0): Trivial FTP daemon — 8 sessions × mode {NETASCII, OCTET} × is_write. Open returns session id; empty file / bad mode typed-rejected; block() accumulates bytes; close releases slot.
+- `nbd_server.c` / `nbd_server.h` (v0.34.0): Network Block Device daemon — 8 exports × (name, size_bytes, read_only, connected, bytes_read/written). Dup name rejected; write on RO export → rejected_readonly_write; connect/disconnect flips `connected` flag.
+- `rsync_daemon.c` / `rsync_daemon.h` (v0.34.0): rsync daemon — 8 modules × (name, path, auth_users, read_only). Dup module name rejected; push on RO module → rejected_readonly_write; pulls/pushes counted per-module and ctx-wide.
+- `postfix.c` / `postfix.h` (v0.35.0): SMTP MTA daemon (distinct from `mta.h` record level) — 16-msg queue × (from, to, size, delivered) + 8 allowed-relay domains. Empty addr / relay-denied / dup-relay / unknown / full typed; `amni_postfix_domain` parses `@`.
+- `dovecot.c` / `dovecot.h` (v0.35.0): IMAP/POP3 retrieval daemon — 8 sessions × (user, proto ∈ {IMAP, POP3}, authed, fetches). Fetch gated by `authed`; bad proto / empty user / unknown typed.
+- `bind9.c` / `bind9.h` (v0.35.0): authoritative DNS server (distinct from `dns.h` resolver) — 8 zones + 32 records × type ∈ {A, AAAA, MX, TXT}. Record add needs existing zone; query matches (name, type); miss → rejected_nxdomain; dup zone rejected.
+- `squid.c` / `squid.h` (v0.35.0): HTTP forward/reverse proxy — 8 ACLs × (host, allow flag) + 16-entry LRU-ish cache. Unknown hosts default allow; matched-and-denied → rejected_acl_denied; cache hits increment per-entry and ctx counters.
+- `nginx.c` / `nginx.h` (v0.35.0): L7 HTTP reverse-proxy — 8 backends × (host, port, up, req_count) + 16 routes × (path, backend_idx). Request routes path → backend; if backend down → rejected_backend_down; missing path → rejected_no_route.
+- `redis.c` / `redis.h` (v0.35.0): in-memory key-value store — 32 entries × (key, val, expired flag). Overwrite unexpires; `expire` flips flag without freeing slot; get on missing/expired → rejected_missing; `size` counts live non-expired entries.
+- `postgres.c` / `postgres.h` (v0.35.0): relational database daemon — 8 connections × 8 transactions. `begin` refuses when conn already has active txn (rejected_txn_active); commit/rollback clears conn's txn_id slot; per-conn query counter + ctx-wide queries_total.
+- `mariadb.c` / `mariadb.h` (v0.36.0): MySQL-dialect RDBMS daemon — 4 dbs × 16 tables × 8 connections. Conn is pinned to its db at connect; `exec` only accepts tables in that conn's db; dup-db/dup-table/no-db typed.
+- `mongodb.c` / `mongodb.h` (v0.36.0): document store daemon — 4 collections × 32 docs. Insert returns doc_id; collection tracks live doc count; find/delete scoped by (collection, doc_id).
+- `elasticsearch.c` / `elasticsearch.h` (v0.36.0): full-text search daemon — 4 indexes × 32 docs × term. `search` returns hit count as return value; empty term / missing index typed.
+- `rabbitmq.c` / `rabbitmq.h` (v0.36.0): AMQP broker daemon — 8 named queues × 32-msg pool. Publish returns msg_id; consume pops oldest matching; ack releases slot; empty-queue consume typed.
+- `kafka.c` / `kafka.h` (v0.36.0): log-based broker daemon — 4 topics × up to 4 partitions each × high_watermark. Produce returns 1-based offset; fetch rejects offset ≥ watermark (rejected_offset_past).
+- `zookeeper.c` / `zookeeper.h` (v0.36.0): hierarchical coordinator — 32 znodes × (path, ephemeral, session_id, version). Session close culls ephemeral nodes owned by that session and returns cull count.
+- `etcd.c` / `etcd.h` (v0.36.0): distributed KV coordinator — 32 keys × (val, mod_revision). Monotonic ctx revision; `cas` compares expected_rev against mod_revision; mismatch → rejected_cas_mismatch.
+- `docker.c` / `docker.h` (v0.37.0): container daemon — 8 images × 16 containers × (id, img_idx, name, running). `pull` dedupes images; `run` returns container id (dup_name and no_img typed); `stop` gated by running flag; `rm` releases slot.
+- `containerd.c` / `containerd.h` (v0.37.0): OCI runtime daemon — 16 tasks × phase {CREATED, RUNNING, STOPPED}. `create` returns id + dedupes names; `start` rejects already_running; `kill` rejects not_running; `delete` releases slot.
+- `kubelet.c` / `kubelet.h` (v0.37.0): k8s node agent — 16 pods × phase {PENDING, RUNNING, SUCCEEDED, FAILED} × ready × restarts. Operations identified by name; `transition` validates phase range (rejected_bad_phase).
+- `prometheus.c` / `prometheus.h` (v0.37.0): metrics scraper — 8 targets × 32 series × (metric, value, samples). `scrape` blocked if target down (rejected_target_down); updates existing series by (target, metric) or inserts new. `query` writes to double* out.
+- `grafana.c` / `grafana.h` (v0.37.0): dashboard daemon — 4 data sources + 8 dashboards + 32 panels. `panel(dash, ds, title)` cross-references both; `render(dash)` returns rendered-panel count for that dashboard.
+- `jaeger.c` / `jaeger.h` (v0.37.0): distributed trace collector — 8 traces × 32 spans × (parent_span_id, duration_us, op). `start_trace(service)` → trace_id; `start_span(trace_id, parent, op)` → span_id; `end_span` records duration; rejected_no_trace / rejected_unknown_span typed.
+- `vault.c` / `vault.h` (v0.37.0): secrets daemon — 16 secrets × 16 leases × sealed state machine. Init sets `sealed=1`; write/read/lease all gated by seal (rejected_sealed); `lease` returns lease_id; `revoke` releases by id. Secret `version` bumps on update.
+- `jvm.c` / `jvm.h` (v0.38.0): Java runtime daemon — 16 classes × 16 objects. `load_class` dedupes by name; `instantiate(class_name)` → obj_id; `invoke` bumps obj + ctx counters; `unload` frees slot.
+- `python_rt.c` / `python_rt.h` (v0.38.0): Python runtime daemon — 16 imported modules + 16 interpreters. `import` dedupes; `start` → interp_id; `exec` gated by running flag; `stop` flips running → 0 and frees slot.
+- `nodejs_rt.c` / `nodejs_rt.h` (v0.38.0): Node.js runtime daemon — 16 required modules + 16 workers. `require` dedupes; `spawn` → worker_id; `task` gated by running; `terminate` frees.
+- `ruby_rt.c` / `ruby_rt.h` (v0.38.0): Ruby runtime daemon — 16 gems + 16 fibers. `load_gem` dedupes; `spawn` → fiber_id; `resume` gated by alive flag; `terminate` flips alive→0.
+- `php_fpm.c` / `php_fpm.h` (v0.38.0): PHP-FPM daemon — 8 pools + 16 workers. `pool_open`, `spawn(pool)` rejected_pool_closed if pool closed; `request` bumps worker + ctx; `pool_close` flips open→0.
+- `dotnet_rt.c` / `dotnet_rt.h` (v0.38.0): .NET runtime daemon — 16 assemblies + 16 app domains. `load_asm` dedupes; `create_domain(asm)` → domain_id (rejected_no_asm typed); `invoke`; `unload_domain`.
+- `go_rt.c` / `go_rt.h` (v0.38.0): Go runtime daemon — 16 packages + 32 goroutines. `register_pkg`, `spawn(pkg)` → goroutine_id; `done` flips running→0 (rejected_done if already); `gc` sweeps done-flagged slots, returns freed count.
+- `cmake.c` / `cmake.h` (v0.39.0): CMake build daemon — 16 projects × 32 targets × (configured, generated) flags. Configure → generate → add_target → build. Targets can only be added after generate (rejected_not_generated).
+- `ninja.c` / `ninja.h` (v0.39.0): Ninja build engine — 32 targets × optional single dep. `add_target(name, dep)` rejects unknown dep; `build` rejects if dep unbuilt (rejected_dep_unbuilt); `clean` returns built-count freed.
+- `gcc_tc.c` / `gcc_tc.h` (v0.39.0): GCC toolchain daemon — 16 TUs × 16 objects × 8 exes. `add_tu`, `compile(tu)` → obj_id, `link(exe, obj_ids[])` validates all obj_ids exist before linking (rejected_no_obj).
+- `llvm_tc.c` / `llvm_tc.h` (v0.39.0): LLVM toolchain daemon — 16 TUs × 16 IR × 16 objects. `emit_ir(tu)` → ir_id; `optimize(ir_id)` sets flag; `codegen(ir_id)` gated by optimized flag (rejected_not_optimized).
+- `autotools.c` / `autotools.h` (v0.39.0): autotools build daemon — 8 packages × phase {INIT→CONFIGURED→MADE→INSTALLED}. Strict phase gate: each phase op rejects unless in the preceding phase (rejected_bad_phase).
+- `meson.c` / `meson.h` (v0.39.0): Meson build daemon — 16 projects × 32 targets × (compiled, installed) flags. setup → add_target (rejected_not_setup) → compile → install (rejected_not_compiled).
+- `bazel.c` / `bazel.h` (v0.39.0): Bazel build daemon — 8 workspaces × 32 rules × 16 artifacts. `add_ws`, `add_rule(ws, label)`, `build` → artifact_id, `test`, `clean` sweeps all artifacts.
+- `jenkins.c` / `jenkins.h` (v0.40.0): Jenkins CI daemon — 16 jobs × 32 builds × status machine {QUEUED→RUNNING→SUCCESS|FAILED}. `trigger(job)` → build_id; `start` gated by QUEUED; `complete(build, ok)` gated by RUNNING (rejected_bad_status).
+- `gitlab_ci.c` / `gitlab_ci.h` (v0.40.0): GitLab CI daemon — 16 pipelines × 32 jobs × status {PENDING→RUNNING→PASSED|FAILED}. Pipeline by ref; jobs scoped by pipe_id; run/finish with status gate.
+- `buildbot.c` / `buildbot.h` (v0.40.0): Buildbot master daemon — 16 builders × 16 workers × 32 builds. `worker_join` adds to free pool; `dispatch(builder)` picks an idle worker (rejected_no_worker); `complete` frees worker; `rejected_already_done` prevents double-complete.
+- `drone.c` / `drone.h` (v0.40.0): Drone CI daemon — 16 pipelines × 32 sequenced steps. `add_step` auto-assigns monotonic seq per pipeline; `run_step(seq)` requires seq-1 done (rejected_out_of_order).
+- `tekton.c` / `tekton.h` (v0.40.0): Tekton daemon — 16 PipelineRuns × 32 TaskRuns × status {CREATED→RUNNING→SUCCEEDED|FAILED}. TaskRuns owned by PipelineRun; start/finish phase-gated.
+- `argo.c` / `argo.h` (v0.40.0): Argo Workflow daemon — 16 workflows × 32 DAG nodes × parent_id link. `complete(node)` rejects if parent unfinished (rejected_parent_unfinished); `rejected_already_done` prevents re-completion.
+- `circle_ci.c` / `circle_ci.h` (v0.40.0): CircleCI daemon — 16 workflows × 32 jobs × status {QUEUED→RUNNING→DONE} + ok flag. Workflow fan-out of jobs; start/finish status-gated.
+- `airflow.c` / `airflow.h` (v0.41.0): Airflow scheduler daemon — 16 DAGs × 32 tasks. Each task carries a parent index (-1 = root); `run_task` rejects with `rejected_dep_unmet` unless parent is done. DAG fan-in dependency gate.
+- `spark.c` / `spark.h` (v0.41.0): Spark application daemon — 16 apps × 32 tasks × status {SUBMITTED→RUNNING→FINISHED}. Task execution gated by RUNNING status (rejected_not_running).
+- `flink.c` / `flink.h` (v0.41.0): Flink job daemon — 16 jobs × 32 checkpoints × status {CREATED→RUNNING↔SUSPENDED→FINISHED}. Checkpoints only accepted in RUNNING (rejected_not_running); suspend/resume transitions.
+- `hadoop.c` / `hadoop.h` (v0.41.0): HDFS namenode/datanode daemon — 16 files × 32 blocks × replication_factor across 8 datanodes. `add_block(fix, repl)` rejects with `rejected_repl_exceeded` when repl > datanode count.
+- `hive.c` / `hive.h` (v0.41.0): Hive metastore daemon — 8 dbs × 32 tables × 32 partitions. Table requires db; partition requires table (rejected_scope_missing for either missing scope).
+- `presto.c` / `presto.h` (v0.41.0): Presto/Trino SQL engine daemon — 16 queries × status {SUBMITTED→EXECUTING→DONE}. `fetch` results gated by DONE (rejected_not_done).
+- `nifi.c` / `nifi.h` (v0.41.0): NiFi dataflow daemon — 16 processors + 32 flowfile queue. Enqueue requires processor.running == 1 (rejected_processor_stopped); `dequeue` drains FIFO.
+- `mlflow.c` / `mlflow.h` (v0.42.0): MLflow tracking daemon — 16 experiments × 32 runs × status {ACTIVE→FINISHED|FAILED}. `log_metric` gated by ACTIVE (rejected_not_active).
+- `kubeflow.c` / `kubeflow.h` (v0.42.0): Kubeflow Pipelines daemon — 16 pipelines × 32 components with parent-index DAG. `run_comp` rejects with `rejected_parent_unfinished` until parent done.
+- `ray.c` / `ray.h` (v0.42.0): Ray actor daemon — 16 actors × 32 tasks × state {DEAD↔ALIVE}. `submit_task` rejects with `rejected_dead_actor` when actor is DEAD.
+- `dvc.c` / `dvc.h` (v0.42.0): DVC stage tracker — 16 stages × 16 deps × 16 outs + 128-slot tracked-hash set. `run(stage)` fails if any dep hash is untracked (rejected_dep_missing); successful runs track all outs.
+- `wandb.c` / `wandb.h` (v0.42.0): Weights & Biases daemon — 16 projects × 32 runs × status {RUNNING→FINISHED}. `log` gated by RUNNING (rejected_not_running).
+- `jupyter.c` / `jupyter.h` (v0.42.0): Jupyter kernel gateway — 16 notebooks × 32 cells × kernel state {IDLE↔BUSY}. `execute` requires IDLE kernel (rejected_kernel_busy); `idle()` returns kernel to ready.
+- `tensorboard.c` / `tensorboard.h` (v0.42.0): TensorBoard logdir daemon — 16 logdirs × 32 events (tag/step/value). `write_event` rejects with `rejected_no_logdir` when logdir index invalid.
+- `mosquitto.c` / `mosquitto.h` (v0.43.0): Mosquitto MQTT broker — 16 topics × 8 subs × publish fanout. `subscribe` rejects when sub list full (rejected_topic_full); `publish` records fanout = n_subs.
+- `hivemq.c` / `hivemq.h` (v0.43.0): HiveMQ session daemon — 16 client sessions × keep-alive countdown. `tick` decrements all counters; expired sessions reject publish (rejected_session_expired); `ping` resets counter.
+- `coap.c` / `coap.h` (v0.43.0): CoAP endpoint daemon — 16 endpoints × 32 messages × confirmable flag. `fetch(mid)` rejects with `rejected_not_confirmed` for CON messages that have not received ACK; NON messages pass through.
+- `lorawan.c` / `lorawan.h` (v0.43.0): LoRaWAN network-server daemon — 16 devices × airtime budget (ms). `transmit(dev, airtime_ms)` debits budget; `rejected_duty_exceeded` when budget < airtime_ms; `replenish` adds ms back.
+- `zigbee.c` / `zigbee.h` (v0.43.0): Zigbee coordinator — 16 endpoints × 32 bind entries × cluster commands. `send_cluster(src, dst, cluster)` requires matching bind tuple (rejected_not_bound).
+- `modbus.c` / `modbus.h` (v0.43.0): Modbus server — 16 units × 256 coils × 256 holding registers. Register operations scope-checked by unit_id + address (rejected_bad_scope). Read sentinels: coil 2u, holding 0xFFFFFFFFu.
+- `opcua.c` / `opcua.h` (v0.43.0): OPC-UA server — 16 sessions × 32 subscriptions × 32 monitored items. `create_sub`, `add_item`, `publish` all require session.active == 1 (rejected_no_session). `close` flips session inactive.
+- `tor.c` / `tor.h` (v0.44.0): Tor onion-router daemon — 16 circuits × 3 hops × 32-relay registry. `extend(cix, rid)` requires rid registered (rejected_relay_unknown); `built` flag latches when n_relays == HOPS.
+- `i2p.c` / `i2p.h` (v0.44.0): I2P tunnel-pair manager — 16 pairs × {in_hs, out_hs} handshake flags. `send` requires both handshakes complete (rejected_not_ready).
+- `freenet.c` / `freenet.h` (v0.44.0): Freenet CHK store — 256-slot key→valid index. `insert/fetch(key, htl)` reject on htl==0 (rejected_htl_zero); slot index is `key % 256`.
+- `wireguard_hub.c` / `wireguard_hub.h` (v0.44.0): WireGuard hub-router — 16 peers × 16 prefix+mask pairs. `forward(src_ip, dst_ip)` matches `(src_ip & mask) == (prefix & mask)` against any peer (rejected_not_allowed).
+- `matrix.c` / `matrix.h` (v0.44.0): Matrix room-server — 16 rooms × 32 members × 32 events. `send_event(room, user, type)` walks member list (rejected_not_member).
+- `mls.c` / `mls.h` (v0.44.0): MLS group-protocol — 16 groups × monotonic epoch × 32 msgs. `commit` bumps epoch; `send(gix, sender, msg_epoch)` requires `msg_epoch == group.epoch` (rejected_stale_epoch).
+- `age_crypto.c` / `age_crypto.h` (v0.44.0): age multi-recipient envelope — 16 ciphertexts × 8 recipients. `decrypt(ctix, identity)` walks recipient list, returns payload on hit / 0 on miss (rejected_no_recipient).
+- `bitcoin.c` / `bitcoin.h` (v0.45.0): Bitcoin UTXO daemon — 256 UTXOs × spent flag. `spend(txid, vout)` flips spent (rejected_double_spend on second attempt).
+- `ethereum.c` / `ethereum.h` (v0.45.0): Ethereum account-state — 64 accts × balance/nonce. `send_tx(from, to, value, gas)` requires gas >= 21000 (rejected_out_of_gas) and balance >= value.
+- `solana.c` / `solana.h` (v0.45.0): Solana slot-leader rotation — 32 slots × 16 leader registry. `produce(slot, producer)` requires producer == slot.leader (rejected_not_leader).
+- `cosmos.c` / `cosmos.h` (v0.45.0): Cosmos IBC channel — 16 channels × 32 packets. `send_packet(ix)` requires open channel (rejected_no_channel).
+- `polkadot.c` / `polkadot.h` (v0.45.0): Polkadot parachain slots — 16 slots × 32 paras × lease_end. `produce_block(pid)` requires leased slot (rejected_no_slot).
+- `monero.c` / `monero.h` (v0.45.0): Monero ring-sig key-image set — 256 key images × 16 txs. `submit(tx_id, key_image)` rejects on key-image reuse (rejected_key_image_seen).
+- `ipfs_cluster.c` / `ipfs_cluster.h` (v0.45.0): IPFS-cluster pin replication — 64 pins × min replicas=3. `pin(cid, replicas)` rejects when replicas < 3 (rejected_underreplicated); `health_check()` counts pins meeting threshold.
+- `vllm.c` / `vllm.h` (v0.46.0): vLLM paged-attention engine — 64 KV blocks × 16 in-flight reqs. `admit(rid, blocks)` rejects when blocks_used+blocks > MAX (rejected_kv_full); `release(rid)` returns blocks to pool.
+- `ollama.c` / `ollama.h` (v0.46.0): Ollama model registry — 16 models × loaded flag. `generate(ix)` requires `models[ix].loaded == 1` (rejected_model_not_loaded).
+- `llama_cpp.c` / `llama_cpp.h` (v0.46.0): llama.cpp context engine — n_ctx token budget (capped 2048). `eval(n_tokens)` rejects when tokens_used + n_tokens > n_ctx (rejected_ctx_overflow); `reset` zeroes the budget.
+- `triton_serve.c` / `triton_serve.h` (v0.46.0): Triton Inference Server — 16 models × 8 backends. `register_model(name, bid)` and `infer(mix)` both require backend present (rejected_no_backend).
+- `tgi.c` / `tgi.h` (v0.46.0): HuggingFace TGI request queue — 32-deep ring buffer. `enqueue(rid)` rejects when depth == MAX (rejected_queue_full); `serve` advances head.
+- `comfyui.c` / `comfyui.h` (v0.46.0): ComfyUI workflow DAG — 32 nodes × 32 edges × resolved flag. `execute(id)` walks edges; rejects when any dep unresolved (rejected_node_unresolved).
+- `sglang.c` / `sglang.h` (v0.46.0): SGLang radix-tree prefix cache — 64 hash entries × per-prefix hit counters. `lookup(hash)` increments hits on match; rejects on miss (rejected_no_prefix); `insert` is idempotent.
+- `qdrant.c` / `qdrant.h` (v0.47.0): Qdrant vector DB — 8 collections × 32 points × dim=8. `insert(cix, id, vec, dim)` rejects when `dim != collection.embed_dim` (rejected_dim_mismatch).
+- `milvus.c` / `milvus.h` (v0.47.0): Milvus collection store — 8 collections × 32 vectors. `insert(cix)` rejects when collection missing or dropped (rejected_no_collection); `drop_collection` clears name.
+- `weaviate.c` / `weaviate.h` (v0.47.0): Weaviate class registry — 8 classes × 32 objects. `add_object(class_name)` walks class registry by name (rejected_class_unknown).
+- `chroma.c` / `chroma.h` (v0.47.0): Chroma per-collection id-set — 8 collections × 32 unique ids. `add(cix, id)` walks ids for dedup (rejected_dup_id).
+- `pgvector.c` / `pgvector.h` (v0.47.0): pgvector table store — 8 tables × 32 rows. `insert(tix)` requires existing table (rejected_table_missing).
+- `faiss_index.c` / `faiss_index.h` (v0.47.0): FAISS IVF index — 64 vectors × centroid × trained flag. `add`/`search` both require `trained == 1` (rejected_index_untrained); `search` returns hit count.
+- `lancedb.c` / `lancedb.h` (v0.47.0): LanceDB columnar table — 8 tables × 32 rows × n_cols schema. `insert(tix, n_cols)` rejects when n_cols mismatches table schema (rejected_schema_mismatch).
+- `sentence_transformers.c` / `sentence_transformers.h` (v0.48.0): sentence-transformers model registry — 8 models × 32-entry encode cache. `encode(mix, text_hash)` requires registered model (rejected_model_unknown).
+- `openai_embed.c` / `openai_embed.h` (v0.48.0): OpenAI embeddings rate budget — token budget=100. `embed()` debits one (rejected_rate_limit when 0); `replenish` adds back capped at MAX.
+- `cohere_embed.c` / `cohere_embed.h` (v0.48.0): Cohere embed token cap — max=512 tokens/req. `embed(n_tokens)` rejects when n_tokens > MAX (rejected_truncate).
+- `sbert_pool.c` / `sbert_pool.h` (v0.48.0): SBERT pooling-strategy enum — 3 strategies (mean/cls/max). `pool(strategy)` rejects out-of-range (rejected_invalid_strategy); per-strategy counters.
+- `bge_rerank.c` / `bge_rerank.h` (v0.48.0): BGE reranker score floor — 32 pairs × threshold. `score(doc_id, score)` rejects below threshold (rejected_below_threshold).
+- `tiktoken.c` / `tiktoken.h` (v0.48.0): tiktoken byte-level vocab — 256-vocab × 32 tokens. `encode/decode(tok_id)` reject id >= VOCAB (rejected_unknown_token).
+- `sentencepiece.c` / `sentencepiece.h` (v0.48.0): SentencePiece piece-id store — 256-vocab × 32 pieces. `encode_piece` and `id_to_piece` reject out-of-vocab (rejected_oov).
+- `langchain.c` / `langchain.h` (v0.49.0): LangChain chain executor — 16 chains × max-depth=8. `step(cix)` rejects when chain depth exceeds budget (rejected_chain_too_deep); `finalize` flips finished.
+- `llamaindex.c` / `llamaindex.h` (v0.49.0): LlamaIndex query engine — 8 indexes × 32 docs. `query(iix)` rejects when index missing or empty (rejected_no_index).
+- `autogen.c` / `autogen.h` (v0.49.0): AutoGen multi-agent router — 8 agents × inbox counter. `send(from, to)` requires both agents registered (rejected_unknown_recipient).
+- `crewai.c` / `crewai.h` (v0.49.0): CrewAI role-task assignment — 8 crews × 16 roles × 16 tasks. `execute(cix, role)` requires assigned_task != 0 (rejected_role_unassigned).
+- `dspy.c` / `dspy.h` (v0.49.0): DSPy program signatures — 8 programs × n_inputs arity. `call(pix, n_inputs)` rejects when arity mismatch (rejected_signature_mismatch).
+- `haystack.c` / `haystack.h` (v0.49.0): Haystack pipeline — 16 components × 16 edges. `connect/run` validate endpoints exist (rejected_component_missing).
+- `langgraph.c` / `langgraph.h` (v0.49.0): LangGraph DAG cycle detector — 16 nodes × 16 edges. `add_edge(from, to)` rejects if target reaches source (rejected_cycle).
+- `otel_collector.c` / `otel_collector.h` (v0.50.0): OpenTelemetry Collector — 32-span batch buffer. `record(span_id)` rejects when n_spans>=BATCH (rejected_batch_full); `flush()` drains + exports.
+- `jaeger_query.c` / `jaeger_query.h` (v0.50.0): Jaeger Query service — 32 traces keyed by trace_id. `lookup(trace_id)` returns n_spans on hit, else rejected_trace_not_found.
+- `tempo.c` / `tempo.h` (v0.50.0): Grafana Tempo retention — 32 traces × time-window. `fetch(trace_id)` rejects when `now - timestamp > window` (rejected_outside_window).
+- `loki.c` / `loki.h` (v0.50.0): Loki log streams — 16 labels × 32 entries. `push(label)` requires registered label (rejected_label_unknown).
+- `mimir.c` / `mimir.h` (v0.50.0): Grafana Mimir TSDB — 64 series × cardinality_cap. `write(metric_id, labelset_hash)` dedups then rejects at cap (rejected_cardinality_exceeded).
+- `fluentbit.c` / `fluentbit.h` (v0.50.0): Fluent Bit parser router — 8 parsers × 32 events. `parse(tag, parser_id)` rejects on tag-miss or id mismatch (rejected_parser_mismatch).
+- `zipkin.c` / `zipkin.h` (v0.50.0): Zipkin trace sampler — sample_rate × 32 spans. `record(span_id)` uses `(span_id%100)>=rate` gate (rejected_sampled_out).
+- `kafka_streams.c` / `kafka_streams.h` (v0.51.0): Kafka Streams topology DAG — 16 nodes × 32 edges. `add_edge(from, to)` rejects if target reaches source (rejected_topology_cycle).
+- `flink_jobmgr.c` / `flink_jobmgr.h` (v0.51.0): Flink JobManager slot allocator — 16 slots × cap. `assign(job, task)` rejects at cap (rejected_slot_exhausted); `release(task)` frees.
+- `materialize.c` / `materialize.h` (v0.51.0): Materialize view freshness — 16 views × time-window. `query(view)` rejects when `now - last_refresh > window` (rejected_stale_view).
+- `debezium.c` / `debezium.h` (v0.51.0): Debezium CDC offset monotonicity — 8 slots × last_offset. `commit(slot, offset)` rejects on `offset <= last_offset` (rejected_offset_regress).
+- `redpanda.c` / `redpanda.h` (v0.51.0): Redpanda partition leadership — 16 partitions × has_leader flag. `produce(pid)` rejects when leader absent (rejected_leader_absent).
+- `pulsar.c` / `pulsar.h` (v0.51.0): Pulsar tenant quotas — 8 tenants × bytes-quota. `publish(tenant, bytes)` rejects when `used + bytes > quota` (rejected_quota_exceeded).
+- `nats_jetstream.c` / `nats_jetstream.h` (v0.51.0): NATS JetStream durable-ack — 32 msgs × acked flag. `deliver(seq)` rejects unacked messages (rejected_ack_missing).
+- `rabbitmq_exchange.c` / `rabbitmq_exchange.h` (v0.52.0): RabbitMQ exchange binding table — 16 (exchange, routing_key)→queue bindings. `route(ex, rk)` rejects when no binding matches (rejected_binding_unresolved).
+- `grpc_gw.c` / `grpc_gw.h` (v0.52.0): gRPC gateway method dispatch — 16 (service, method) pairs. `call(s, m)` rejects when not registered (rejected_method_unknown).
+- `thrift.c` / `thrift.h` (v0.52.0): Thrift schema versioning — 8 schemas × version. `call(schema_id, version)` rejects on mismatch or unknown schema (rejected_schema_version).
+- `nsq.c` / `nsq.h` (v0.52.0): NSQ ephemeral channels — 16 channels × open flag. `deliver(cid)` rejects when channel closed (rejected_channel_closed).
+- `zeromq.c` / `zeromq.h` (v0.52.0): ZeroMQ socket pattern pairs — 16 sockets × REQ/REP/PUB/SUB/PUSH/PULL. `send(a,b)` rejects when patterns aren't peers (rejected_pattern_mismatch).
+- `activemq.c` / `activemq.h` (v0.52.0): ActiveMQ JMS selectors — 16 subscriptions × selector. `send(sub, tag)` rejects when selector ≠ tag (rejected_selector_mismatch).
+- `beanstalkd.c` / `beanstalkd.h` (v0.52.0): Beanstalkd job state machine — 32 jobs × READY/RESERVED/BURIED. `reserve(jid)` rejects already-reserved (rejected_job_reserved).
+- `airflow_scheduler.c` / `airflow_scheduler.h` (v0.53.0): Airflow schedule window — 16 DAGs × [start,end]. `trigger(did)` rejects when now outside window (rejected_outside_schedule).
+- `argo_workflows.c` / `argo_workflows.h` (v0.53.0): Argo template registry — 16 templates × body_hash. `resolve(tid)` rejects unknown templates (rejected_template_unresolved).
+- `temporal.c` / `temporal.h` (v0.53.0): Temporal event history — 32 events × strictly monotonic seq. `append(seq, type)` rejects when seq ≤ last_seq (rejected_event_out_of_order).
+- `cadence.c` / `cadence.h` (v0.53.0): Cadence decision deadlines — 16 decisions × deadline. `complete(did)` rejects when now > deadline (rejected_decision_timeout).
+- `prefect.c` / `prefect.h` (v0.53.0): Prefect flow-run state machine — 16 runs × PENDING→RUNNING→COMPLETED/FAILED. `transition(rid, to)` enforces legal edges (rejected_invalid_transition).
+- `dagster.c` / `dagster.h` (v0.53.0): Dagster asset lineage — 16 assets × 32 deps. `materialize(aid)` rejects when any upstream not yet materialized (rejected_missing_upstream).
+- `nomad.c` / `nomad.h` (v0.53.0): Nomad job constraints — 16 nodes × capability bitmask. `alloc(node, required)` rejects on `(caps & required) != required` (rejected_constraint_unmet).
+- `redis_ttl.c` / `redis_ttl.h` (v0.54.0): Redis TTL expiry — 32 keys × expire_at. `get(key)` rejects when `now > expire_at` (rejected_ttl_expired).
+- `memcached.c` / `memcached.h` (v0.54.0): Memcached slab class fit — 8 slab classes × max_size. `store(class, size)` rejects when size > class_max (rejected_slab_oversize).
+- `keydb.c` / `keydb.h` (v0.54.0): KeyDB keyspace notification — 16 pattern→listener bindings. `notify(pattern)` rejects when no listener matches (rejected_listener_missing).
+- `dragonfly.c` / `dragonfly.h` (v0.54.0): Dragonfly thread affinity — 16 shards × owner_thread. `access(key, thread)` rejects from non-owner thread (rejected_wrong_thread).
+- `aerospike.c` / `aerospike.h` (v0.54.0): Aerospike namespace ACL — 8 namespaces × allowed_users bitmask. `op(ns, user_bit)` rejects when `(allowed & bit) == 0` (rejected_ns_forbidden).
+- `hazelcast.c` / `hazelcast.h` (v0.54.0): Hazelcast near-cache coherence — 32 entries × (server_version, near_version). `near_get(key)` rejects when versions diverge (rejected_stale_near_cache).
+- `ignite.c` / `ignite.h` (v0.54.0): Apache Ignite affinity partitioning — 16 partitions × owner_node. `access(part, from)` rejects when `from != owner` (rejected_affinity_miss).
+- `postgres_xid.c` / `postgres_xid.h` (v0.55.0): Postgres XID wraparound — monotonic 32-bit counter. `issue()` rejects at `next_xid == 0xFFFFFFFF` (rejected_xid_wraparound).
+- `mysql.c` / `mysql.h` (v0.55.0): MySQL storage-engine binding — 16 tables × InnoDB/MyISAM. `query(table, engine)` rejects when engine ≠ registered (rejected_engine_mismatch).
+- `sqlite.c` / `sqlite.h` (v0.55.0): SQLite WAL frame ordering — 32 frames × last_frame guard. `wal_append(frame, page)` rejects when `frame ≤ last_frame` (rejected_wal_out_of_order).
+- `cockroach.c` / `cockroach.h` (v0.55.0): CockroachDB raft leader — 16 ranges × has_leader flag. `write(rid)` rejects when leader absent (rejected_leader_absent).
+- `yb.c` / `yb.h` (v0.55.0): YugabyteDB tablet shard routing — 16 tablets × shard_key. `route(tablet, key)` rejects on shard_key mismatch (rejected_shard_mismatch).
+- `scylla.c` / `scylla.h` (v0.55.0): ScyllaDB vnode token ranges — 16 vnodes × [start, end) half-open. `route(token)` rejects when token outside all ranges (rejected_out_of_range).
+- `clickhouse.c` / `clickhouse.h` (v0.55.0): ClickHouse merge-tree part bounds — 16 parts × [min_key, max_key]. `insert(part, key)` rejects when key outside bounds (rejected_part_bound_violation).
+- `elasticsearch_mapping.c` / `elasticsearch_mapping.h` (v0.56.0): Elasticsearch field-mapping — 16 fields × type_tag. `index(field, type)` rejects type mismatches (rejected_type_mismatch).
+- `opensearch.c` / `opensearch.h` (v0.56.0): OpenSearch version compat — [min_version, max_version] window. `query(client_v)` rejects outside range (rejected_version_incompat).
+- `solr.c` / `solr.h` (v0.56.0): Solr schema field types — 16 fields × STRING/INT/FLOAT. `index(field, value_type)` enforces declared type (rejected_field_type).
+- `meilisearch.c` / `meilisearch.h` (v0.56.0): Meilisearch typo budget — per-query typo_count ≤ budget. `query(typo_count)` rejects over-budget (rejected_typo_budget_exceeded).
+- `typesense.c` / `typesense.h` (v0.56.0): Typesense facet cardinality — 8 facets × per-facet cap. `facet(fid)` rejects when values_seen ≥ cap (rejected_facet_overflow).
+- `tantivy.c` / `tantivy.h` (v0.56.0): Tantivy segment merge ordering — 16 segments × last_seg_id guard. `commit_segment(sid)` enforces strict monotonic (rejected_segment_out_of_order).
+- `sonic.c` / `sonic.h` (v0.56.0): Sonic fixed ring buffer — cap entries (head/tail pointers). `push(v)` rejects on wrap-to-head (rejected_ring_overflow).
+- `minio.c` / `minio.h` (v0.57.0): MinIO bucket policy enforcement — 16 buckets × policy_mask. `check(bid, required)` rejects when policy lacks required bits (rejected_policy_deny).
+- `s3_gw.c` / `s3_gw.h` (v0.57.0): S3 gateway presigned URL TTL — 32 signatures × expire_at. `verify(uid, now)` rejects when now > expire_at (rejected_presign_expired).
+- `rados.c` / `rados.h` (v0.57.0): RADOS placement group mapping — 16 objects × pg_id. `locate(oid, expected)` rejects on pg mismatch (rejected_pg_mismatch).
+- `garage.c` / `garage.h` (v0.57.0): Garage zone replication factor — 16 zones × rf. `replicate(zid, actual)` rejects when actual < rf (rejected_rf_unmet).
+- `seaweedfs.c` / `seaweedfs.h` (v0.57.0): SeaweedFS erasure volume — 16 vols × (shards_total, shards_avail). `read(vid, min)` rejects when shards_avail < min (rejected_erasure_lost).
+- `juicefs.c` / `juicefs.h` (v0.57.0): JuiceFS inode fsck — 32 inodes × (link_count, fsck_ok). `check(inode)` rejects when fsck_ok=0 or link_count=0 (rejected_fsck_fail).
+- `gcs_gw.c` / `gcs_gw.h` (v0.57.0): GCS gateway IAM scope — 16 principals × scope_mask. `authz(p, required)` rejects when scope insufficient (rejected_scope_insufficient).
+- `influxdb.c` / `influxdb.h` (v0.58.0): InfluxDB retention window — 16 buckets × retention. `write(bid, now, ts)` rejects when now-ts > retention (rejected_retention_expired).
+- `timescale.c` / `timescale.h` (v0.58.0): TimescaleDB chunk range — 16 chunks × [t_start, t_end]. `lookup(cid, ts)` rejects when ts outside chunk bounds (rejected_chunk_out_of_range).
+- `prometheus_tsdb.c` / `prometheus_tsdb.h` (v0.58.0): Prometheus scrape cadence — 16 targets × interval & last_scrape. `scrape(tid, now)` rejects when now-last < interval (rejected_scrape_early).
+- `victoria_metrics.c` / `victoria_metrics.h` (v0.58.0): VictoriaMetrics compression ratio — 16 series × (raw, compressed). `commit` rejects when ratio_x10 < min_ratio_x10 (rejected_poor_compression).
+- `questdb.c` / `questdb.h` (v0.58.0): QuestDB partition bounds — 16 partitions × [t_min, t_max]. `insert(pid, ts)` rejects when ts outside partition bounds (rejected_partition_bound).
+- `kdb.c` / `kdb.h` (v0.58.0): kdb+ timestamp monotonic — 32 tables × last_ts & rows. `append(tid, ts)` rejects when ts ≤ last_ts and rows ≠ 0 (rejected_ts_nonmonotonic).
+- `m3.c` / `m3.h` (v0.58.0): M3DB shard rollup resolution — 16 shards × rollup_resolution. `rollup(sid, res)` rejects when res ≠ configured resolution (rejected_resolution_mismatch).
+- `neo4j.c` / `neo4j.h` (v0.59.0): Neo4j Cypher label whitelist — 16 labels. `match(label)` rejects unknown labels (rejected_label_unknown).
+- `dgraph.c` / `dgraph.h` (v0.59.0): Dgraph predicate schema — 16 predicates × type_tag. `assert(pid, type)` rejects type mismatch (rejected_predicate_type).
+- `janusgraph.c` / `janusgraph.h` (v0.59.0): JanusGraph Gremlin step cap — step_limit ≤ 32. `traverse(steps)` rejects over cap (rejected_step_limit_exceeded).
+- `arangodb.c` / `arangodb.h` (v0.59.0): ArangoDB multi-model collection type — 16 collections × DOC/EDGE kind. `write(cid, kind)` rejects kind mismatch (rejected_kind_mismatch).
+- `tigergraph.c` / `tigergraph.h` (v0.59.0): TigerGraph accumulator cardinality — 16 accumulators × cap. `accumulate(aid)` rejects when size ≥ cap (rejected_cardinality_cap).
+- `nebula.c` / `nebula.h` (v0.59.0): Nebula partition replica quorum — 16 parts × (replicas_alive, quorum). `commit(pid)` rejects when replicas_alive < quorum (rejected_quorum_lost).
+- `terminusdb.c` / `terminusdb.h` (v0.59.0): TerminusDB WOQL commit monotonic — last_commit guard. `commit(seq)` rejects seq ≤ last_commit (rejected_commit_out_of_order).
+- `pinecone.c` / `pinecone.h` (v0.60.0): Pinecone namespace quota — 16 namespaces × quota. `upsert(ns)` rejects when used ≥ quota (rejected_quota_exhausted).
+- `vespa.c` / `vespa.h` (v0.60.0): Vespa tensor rank match — 16 fields × rank. `feed(fid, rank)` rejects when rank differs (rejected_rank_mismatch).
+- `marqo.c` / `marqo.h` (v0.60.0): Marqo model hash pin — 16 indices × model_hash. `search(id, qhash)` rejects hash mismatch (rejected_model_hash).
+- `vearch.c` / `vearch.h` (v0.60.0): Vearch partition bucket count — 16 spaces × max_partitions. `alloc(sid)` rejects when partitions ≥ max (rejected_partitions_exceeded).
+- `nmslib.c` / `nmslib.h` (v0.60.0): NMSlib HNSW walk depth cap — 16 indices × max_depth. `search(id, depth)` rejects depth > max (rejected_depth_exceeded).
+- `annoy.c` / `annoy.h` (v0.60.0): Annoy random-projection forest tree cap — 16 forests × tree_cap. `add_tree(fid)` rejects when trees ≥ cap (rejected_tree_cap).
+- `scann.c` / `scann.h` (v0.60.0): ScaNN product quantization codebook bound — 16 indices × codebook_size. `quantize(id, req)` rejects req > size (rejected_codebook_size).
+- `triton.c` / `triton.h` (v0.61.0): Triton per-model VRAM budget — 16 models × (vram_budget, vram_used). `load(id, need)` rejects when used+need > budget (rejected_vram_budget).
+- `bentoml.c` / `bentoml.h` (v0.61.0): BentoML API version window — 16 svcs × [min_api, max_api]. `invoke(id, ca)` rejects outside window (rejected_api_incompat).
+- `kserve.c` / `kserve.h` (v0.61.0): KServe revision monotonic rollout — 16 svcs × live_rev. `promote(id, new)` rejects when new ≤ live (rejected_rev_regress).
+- `seldon.c` / `seldon.h` (v0.61.0): Seldon A/B traffic split sum — 16 deps × (split_a, split_b). `configure` rejects when split_a+split_b ≠ 100 (rejected_split_not_100).
+- `tfserving.c` / `tfserving.h` (v0.61.0): TFServing signature hash guard — 16 models × signature_hash. `predict(id, sig)` rejects sig mismatch (rejected_signature_mismatch).
+- `torchserve.c` / `torchserve.h` (v0.61.0): TorchServe worker pool health — 16 workers × healthy bitmask. `dispatch` rejects when alive < min_alive (rejected_pool_unhealthy).
+- `ray_serve.c` / `ray_serve.h` (v0.61.0): Ray Serve actor replica target — 16 deps × (target_replicas, live_replicas). `route(id)` rejects when live < target (rejected_replica_shortfall).
+- `mage.c` / `mage.h` (v0.62.0): Mage block DAG upstream gate — 32 blocks × executed flag. `run(bid, upstream)` rejects when upstream not executed (rejected_upstream_pending).
+- `airbyte.c` / `airbyte.h` (v0.62.0): Airbyte connector token expiry — 16 conns × token_exp. `sync(cid, now)` rejects when now > token_exp (rejected_token_expired).
+- `meltano.c` / `meltano.h` (v0.62.0): Meltano tap→target manifest hash — 16 pipes × manifest_hash. `extract(tap, target, obs)` rejects drift (rejected_manifest_drift).
+- `fivetran.c` / `fivetran.h` (v0.62.0): Fivetran incremental cursor advance — 16 conns × cursor. `advance(cid, new)` rejects when new ≤ cursor (rejected_cursor_regress).
+- `stitch.c` / `stitch.h` (v0.62.0): Stitch rowcount drift guard — 16 streams × max_delta. `replicate(sid, src, tgt)` rejects |src-tgt| > max_delta (rejected_rowcount_drift).
+- `hightouch.c` / `hightouch.h` (v0.62.0): Hightouch reverse-ETL destination schema — 16 dests × schema_hash. `activate(did, obs)` rejects hash drift (rejected_dest_schema_drift).
+- `singer.c` / `singer.h` (v0.62.0): Singer spec record/state alternation — last_kind guard. `emit(kind)` rejects STATE without prior RECORD and unknown kinds (rejected_kind_out_of_order).
+- `feast.c` / `feast.h` (v0.63.0): Feast online/offline store consistency — 16 feats × (online_ver, offline_ver). `serve(fid)` rejects when online≠offline (rejected_store_divergence).
+- `hopsworks.c` / `hopsworks.h` (v0.63.0): Hopsworks training/serving skew — 16 feats × (train_hash, serve_hash). `predict(fid, shash)` rejects hash mismatch (rejected_train_serve_skew).
+- `tecton.c` / `tecton.h` (v0.63.0): Tecton point-in-time correctness — 16 feats × event_ts. `read(fid, query_ts)` rejects when event_ts > query_ts (rejected_point_in_time).
+- `featureform.c` / `featureform.h` (v0.63.0): FeatureForm lineage DAG depth cap — 16 nodes × depth. `register(fid, parent)` rejects depth > max or missing parent (rejected_lineage_depth).
+- `rasgo.c` / `rasgo.h` (v0.63.0): Rasgo transform purity — 16 xforms × code_hash. `apply(xid, obs)` rejects hash drift (rejected_xform_drift).
+- `continual.c` / `continual.h` (v0.63.0): Continual model drift threshold — 16 models × drift_threshold. `score(mid, obs)` rejects when obs > threshold (rejected_drift_exceeded).
+- `bytewax.c` / `bytewax.h` (v0.63.0): Bytewax stateful operator checkpoint — 16 ops × last_ckpt monotonic. `checkpoint(oid, ckpt)` rejects regress (rejected_checkpoint_regress).
+- `lightllm.c` / `lightllm.h` (v0.64.0): LightLLM batch admission — batch_cap ring with inflight counter. `admit()` rejects when full (rejected_batch_full); `complete()` frees a slot.
+- `tensorrt_llm.c` / `tensorrt_llm.h` (v0.64.0): TensorRT-LLM engine hash pinning — 16 engines × build_hash. `run(eid, binary_hash)` rejects hash drift (rejected_engine_hash).
+- `lmdeploy.c` / `lmdeploy.h` (v0.64.0): LMDeploy continuous batch slot table — 16-slot busy bitmap. `acquire()` returns slot_idx+1 or 0 (rejected_no_slot); `release(slot_idx)` clears busy.
+- `exllama.c` / `exllama.h` (v0.64.0): ExLlama quant/kernel dtype match — 16 models × quant_dtype. `infer(mid, kernel_dtype)` rejects dtype mismatch (rejected_quant_dtype).
+- `deepspeed.c` / `deepspeed.h` (v0.64.0): DeepSpeed ZeRO stage monotonic gate — 16 jobs × zero_stage ≤3. `transition(jid, new_stage)` rejects regress or out-of-range (rejected_stage_regress).
+- `ctranslate2.c` / `ctranslate2.h` (v0.64.0): CTranslate2 device binding — 16 models × device (CPU=1/CUDA=2). `translate(mid, request_device)` rejects device mismatch (rejected_device_unavailable).
+- `nvidia_nim.c` / `nvidia_nim.h` (v0.64.0): NVIDIA NIM model allowlist — 16 models × allowlisted flag. `serve(mid)` rejects non-allowlisted or unknown models (rejected_not_allowlisted).
+- `guidance.c` / `guidance.h` (v0.65.0): Guidance grammar pinning — 16 grammars × grammar_hash. `generate(gid, observed_hash)` rejects hash drift (rejected_grammar_hash).
+- `instructor.c` / `instructor.h` (v0.65.0): Instructor schema-validated output — 16 schemas × schema_hash. `validate(sid, observed_hash)` rejects mismatch (rejected_schema_mismatch).
+- `letta.c` / `letta.h` (v0.65.0): Letta (MemGPT) memory block TTL — 16 blocks × last_touch_ts + ttl. `recall(bid, now_ts)` rejects expired or unknown (rejected_ttl_expired); refreshes touch on hit.
+- `semantic_kernel.c` / `semantic_kernel.h` (v0.65.0): Semantic Kernel plugin allowlist — single 32-bit bitmap. `invoke(plugin_bit)` rejects non-allowlisted bits (rejected_not_allowlisted).
+- `griptape.c` / `griptape.h` (v0.65.0): Griptape tool signature pinning — 16 tools × signature_hash. `invoke(tid, observed_sig)` rejects signature drift (rejected_signature_mismatch).
+- `promptflow.c` / `promptflow.h` (v0.65.0): PromptFlow DAG upstream gate — 32 nodes × parent_id + executed. `run(nid)` rejects if parent not yet executed (rejected_parent_pending).
+- `marvin.c` / `marvin.h` (v0.65.0): Marvin type-coerced return — 16 tasks × expected_type. `coerce(tid, observed_type)` rejects type mismatch (rejected_type_mismatch).
+- `ragas.c` / `ragas.h` (v0.66.0): Ragas metric threshold — 16 metrics × max_score. `score(mid, observed)` rejects when observed > max (rejected_score_exceeded).
+- `trulens.c` / `trulens.h` (v0.66.0): TruLens feedback binding — 16 (feedback_id, record_id) pairs. `eval(fid, rid)` rejects unbound lookups (rejected_feedback_unbound).
+- `deepeval.c` / `deepeval.h` (v0.66.0): DeepEval integer-ratio gate — 16 suites × min_ratio_pct. `run(sid, pass, total)` enforces `pass*100 ≥ total*min_ratio_pct` (rejected_ratio_below).
+- `promptfoo.c` / `promptfoo.h` (v0.66.0): PromptFoo matrix row completion — 32 rows × completed flag. `report(rid)` rejects if row not yet completed (rejected_row_pending).
+- `langsmith_eval.c` / `langsmith_eval.h` (v0.66.0): LangSmith run_id strict monotonic. `record(rid)` rejects non-increasing run_id (rejected_run_id_regress).
+- `giskard.c` / `giskard.h` (v0.66.0): Giskard vulnerability-class allowlist bitmap. `scan(class_bit)` rejects non-allowed classes (rejected_class_denied).
+- `inspect_ai.c` / `inspect_ai.h` (v0.66.0): Inspect AI sample-id uniqueness — 32 sample ids, O(n) dup scan. `add(sid)` rejects duplicates (rejected_sample_id_dup).
+- `nemo_guardrails.c` / `nemo_guardrails.h` (v0.67.0): NeMo Guardrails rail allowlist bitmap. `check(rail_bit)` rejects rails outside the allowed set (rejected_rail_denied).
+- `guardrails_ai.c` / `guardrails_ai.h` (v0.67.0): Guardrails AI validator hash pin — 16 validators × validator_hash. `validate(vid, observed_hash)` rejects drift (rejected_validator_hash).
+- `llamaguard_gw.c` / `llamaguard_gw.h` (v0.67.0): LlamaGuard classifier verdict ceiling. `classify(observed)` rejects when verdict > max (rejected_verdict_exceeded).
+- `presidio.c` / `presidio.h` (v0.67.0): Presidio PII sensitive-class bitmap (deny). `scan(class_bit)` rejects detected classes in the sensitive set (rejected_sensitive_entity).
+- `lmguard.c` / `lmguard.h` (v0.67.0): LLM Guard scanner chain — monotonic cursor over n_scanners. `step(idx)` rejects non-sequential advances (rejected_chain_out_of_order); `complete()` confirms full chain.
+- `rebuff.c` / `rebuff.h` (v0.67.0): Rebuff canary-token verification. `check(observed_canary)` rejects mismatched tokens (rejected_canary_mismatch).
+- `promptinject_gw.c` / `promptinject_gw.h` (v0.67.0): PromptInject signature deny-list bitmap. `check(signature_bit)` rejects signatures present in deny set (rejected_injection_signature).
+- `langfuse.c` / `langfuse.h` (v0.68.0): Langfuse trace tree — 32 spans × parent_id, root when parent=0. `record(sid, pid)` rejects if non-root parent not present (rejected_parent_unknown).
+- `helicone.c` / `helicone.h` (v0.68.0): Helicone proxy request_id strict monotonic. `proxy(rid)` rejects non-increasing request ids (rejected_request_id_regress).
+- `phoenix.c` / `phoenix.h` (v0.68.0): Arize Phoenix span kind enum (INTERNAL/SERVER/CLIENT/PRODUCER/CONSUMER). `record(kind)` rejects outside 1..5 (rejected_span_kind_invalid).
+- `lunary.c` / `lunary.h` (v0.68.0): Lunary per-session event seq — 16 sessions × last_seq monotonic. `log(sid, seq)` rejects regress or unknown session (rejected_event_seq_regress).
+- `literal_ai.c` / `literal_ai.h` (v0.68.0): Literal AI thread timestamp window `thread_ts ≤ now_ts`. `attach(thread_ts, now_ts)` rejects future-dated threads (rejected_thread_ts_future).
+- `openllmetry.c` / `openllmetry.h` (v0.68.0): OpenLLMetry span status (UNSET/OK/ERROR). `export(status)` accepts OK only; rejects UNSET+ERROR (rejected_status_invalid). Distinct from `otel_collector`'s amni_otel_ batch exporter.
+- `datadog_llm.c` / `datadog_llm.h` (v0.68.0): Datadog LLM metric tag cardinality cap — up to 32 unique tag hashes, dedup on match. `emit(tag_hash)` rejects new tags when cap reached (rejected_cardinality_cap).
+- `unstructured.c` / `unstructured.h` (v0.69.0): Unstructured.io element-kind enum (TITLE/NARRATIVE/LIST/TABLE/IMAGE = 1..5). `ingest(kind)` rejects outside range (rejected_element_kind_invalid).
+- `llmwhisperer.c` / `llmwhisperer.h` (v0.69.0): LLMWhisperer OCR confidence floor. `ocr(observed)` rejects when observed < min_confidence (rejected_low_confidence).
+- `marker.c` / `marker.h` (v0.69.0): Marker markdown conversion hash pin — 16 docs × expected_hash. `convert(did, observed_hash)` rejects drift (rejected_doc_hash).
+- `layoutparser.c` / `layoutparser.h` (v0.69.0): LayoutParser bbox bounds check `x+w≤page_w && y+h≤page_h`. `add(x,y,w,h)` rejects out-of-bounds boxes (rejected_bbox_out_of_bounds).
+- `colbert_retrieval.c` / `colbert_retrieval.h` (v0.69.0): ColBERT top-k cap. `query(k)` rejects k=0 or k>max_topk (rejected_topk_exceeded).
+- `splade_index.c` / `splade_index.h` (v0.69.0): SPLADE sparse vector NNZ cap. `index(observed_nnz)` rejects when observed_nnz > nnz_cap (rejected_nnz_exceeded).
+- `pyserini.c` / `pyserini.h` (v0.69.0): Pyserini BM25 query token cap. `query(token_count)` rejects empty or over-max queries (rejected_token_count_exceeded).
+- `voyage_embed.c` / `voyage_embed.h` (v0.70.0): Voyage AI fixed-dim gate. `embed(observed_dim)` rejects dim mismatch (rejected_dim_mismatch).
+- `nomic_embed.c` / `nomic_embed.h` (v0.70.0): Nomic batch-size cap. `embed(batch_size)` rejects zero or over-cap batches (rejected_batch_cap).
+- `jina_embed.c` / `jina_embed.h` (v0.70.0): Jina v3 token cap. `embed(token_count)` rejects empty or over-max (rejected_token_cap).
+- `mistral_embed.c` / `mistral_embed.h` (v0.70.0): Mistral modality enum (TEXT=1/CODE=2). `embed(observed_modality)` rejects mismatch (rejected_modality_mismatch).
+- `bge_embed.c` / `bge_embed.h` (v0.70.0): BGE L2-normalized gate, integer fixed-point `norm_sq×1e6 ∈ [1e6-5k, 1e6+5k]`. `embed(norm_sq_x1e6)` rejects unnormalized vectors (rejected_not_normalized). Distinct from bge_rerank (amni_bge_) → this uses amni_bgee_.
+- `e5_embed.c` / `e5_embed.h` (v0.70.0): E5 role enum (QUERY=1/PASSAGE=2/INSTRUCTION=3). `embed(role)` rejects outside 1..3 (rejected_role_invalid).
+- `gte_embed.c` / `gte_embed.h` (v0.70.0): GTE multi-stage count cap. `embed(stage_count)` rejects zero or over-max (rejected_stage_overflow).
+- `cohere_rerank.c` / `cohere_rerank.h` (v0.71.0): Cohere rerank pinned model version. `rerank(observed_version)` requires equality with allowed_version (rejected_model_version).
+- `voyage_rerank.c` / `voyage_rerank.h` (v0.71.0): Voyage rerank doc count cap. `rerank(doc_count)` rejects zero or over-cap (rejected_doc_cap).
+- `jina_rerank.c` / `jina_rerank.h` (v0.71.0): Jina rerank min-score gate (×1e6 fixed-point). `score(observed_x1e6)` rejects below min (rejected_score_below).
+- `mxbai_rerank.c` / `mxbai_rerank.h` (v0.71.0): MixedBread rerank query length cap. `rerank(query_len)` rejects zero or over-max (rejected_query_length).
+- `rank_bm25_gw.c` / `rank_bm25_gw.h` (v0.71.0): rank_bm25 k1 range gate (k1×100 ≤ 300 ⇒ k1 ∈ [0, 3.0]). `score(k1_x100)` rejects out-of-range (rejected_k1_out_of_range).
+- `ms_marco_rerank.c` / `ms_marco_rerank.h` (v0.71.0): MS-MARCO cross-encoder pair-batch cap. `rerank(pair_batch)` rejects zero or over-cap (rejected_pair_batch_cap).
+- `flashrank.c` / `flashrank.h` (v0.71.0): FlashRank ms-budget gate. `serve(elapsed_ms)` rejects when elapsed exceeds budget (rejected_budget_exceeded).
+- `pypdf_gw.c` / `pypdf_gw.h` (v0.72.0): pypdf page count cap. `load(page_count)` rejects zero or over-cap (rejected_page_cap).
+- `pdfminer_gw.c` / `pdfminer_gw.h` (v0.72.0): pdfminer text length cap. `parse(text_len)` rejects over-cap (rejected_text_length).
+- `docx_gw.c` / `docx_gw.h` (v0.72.0): docx zip entry count cap. `open(zip_entries)` rejects zero or over-cap (rejected_zip_entries).
+- `epub_gw.c` / `epub_gw.h` (v0.72.0): epub chapter count cap. `load(chapter_count)` rejects zero or over-cap (rejected_chapter_cap).
+- `csv_gw.c` / `csv_gw.h` (v0.72.0): csv column count cap. `parse(column_count)` rejects zero or over-cap (rejected_column_cap).
+- `html_gw.c` / `html_gw.h` (v0.72.0): html tag depth cap. `parse(tag_depth)` rejects over-cap (rejected_tag_depth).
+- `rtf_gw.c` / `rtf_gw.h` (v0.72.0): rtf control-word length cap (≤32). `parse(ctrl_word_len)` rejects zero or over-max (rejected_ctrl_word_length).
+- `faiss_gw.c` / `faiss_gw.h` (v0.73.0): FAISS ntotal cap. `add(observed_ntotal)` rejects when index size exceeds cap (rejected_ntotal_cap).
+- `hnswlib_gw.c` / `hnswlib_gw.h` (v0.73.0): HNSW M-parameter range gate (M ∈ [4, 64]). `build(m)` rejects out-of-range (rejected_m_out_of_range).
+- `annoy_gw.c` / `annoy_gw.h` (v0.73.0): Annoy tree count cap. `build(tree_count)` rejects zero or over-cap (rejected_tree_cap).
+- `scann_gw.c` / `scann_gw.h` (v0.73.0): ScaNN leaves-to-search cap. `search(leaves)` rejects zero or over-cap (rejected_leaves_cap).
+- `milvus_gw.c` / `milvus_gw.h` (v0.73.0): Milvus collection count cap. `open(observed_collections)` rejects when collections exceed cap (rejected_collection_cap).
+- `qdrant_gw.c` / `qdrant_gw.h` (v0.73.0): Qdrant shard count cap. `alloc(shard_count)` rejects zero or over-cap (rejected_shard_cap).
+- `weaviate_gw.c` / `weaviate_gw.h` (v0.73.0): Weaviate class count cap. `define(class_count)` rejects zero or over-cap (rejected_class_cap).
+- `neo4j_gw.c` / `neo4j_gw.h` (v0.74.0): Neo4j Bolt protocol version pin. `connect(observed_bolt_version)` rejects on mismatch (rejected_protocol_version).
+- `arangodb_gw.c` / `arangodb_gw.h` (v0.74.0): ArangoDB AQL query depth cap. `query(depth)` rejects zero or over-cap (rejected_query_depth).
+- `dgraph_gw.c` / `dgraph_gw.h` (v0.74.0): Dgraph predicate count cap. `predicate(observed_predicates)` rejects over-cap (rejected_predicate_cap).
+- `janusgraph_gw.c` / `janusgraph_gw.h` (v0.74.0): JanusGraph edge insert cap. `edge(edge_count)` rejects zero or over-cap (rejected_edge_cap).
+- `tigergraph_gw.c` / `tigergraph_gw.h` (v0.74.0): TigerGraph vertex-type cap. `define(vtype_count)` rejects zero or over-cap (rejected_vertex_type_cap).
+- `nebulagraph_gw.c` / `nebulagraph_gw.h` (v0.74.0): NebulaGraph space cap. `space(space_count)` rejects zero or over-cap (rejected_space_cap).
+- `orientdb_gw.c` / `orientdb_gw.h` (v0.74.0): OrientDB cluster cap. `cluster(cluster_count)` rejects zero or over-cap (rejected_cluster_cap).
+- `airflow_gw.c` / `airflow_gw.h` (v0.75.0): Airflow DAG depth cap. `schedule(dag_depth)` rejects zero or over-cap (rejected_dag_depth).
+- `prefect_gw.c` / `prefect_gw.h` (v0.75.0): Prefect concurrent flow cap. `run(observed_flows)` rejects when flows exceed cap (rejected_flow_cap).
+- `dagster_gw.c` / `dagster_gw.h` (v0.75.0): Dagster asset materialization cap. `materialize(asset_count)` rejects zero or over-cap (rejected_asset_cap).
+- `luigi_gw.c` / `luigi_gw.h` (v0.75.0): Luigi task tree depth cap. `run(task_depth)` rejects zero or over-cap (rejected_task_depth).
+- `kedro_gw.c` / `kedro_gw.h` (v0.75.0): Kedro pipeline node cap. `node(node_count)` rejects zero or over-cap (rejected_node_cap).
+- `mage_gw.c` / `mage_gw.h` (v0.75.0): Mage block execution cap. `block(block_count)` rejects zero or over-cap (rejected_block_cap).
+- `flyte_gw.c` / `flyte_gw.h` (v0.75.0): Flyte workflow version pin. `launch(observed_workflow_version)` rejects on mismatch (rejected_workflow_version).
+- `kafka_streams_gw.c` / `kafka_streams_gw.h` (v0.76.0): Kafka Streams topic count cap. `produce(topic_count)` rejects zero or over-cap (rejected_topic_cap).
+- `flink_gw.c` / `flink_gw.h` (v0.76.0): Flink job parallelism cap. `deploy(parallelism)` rejects zero or over-cap (rejected_parallelism_cap).
+- `spark_streaming_gw.c` / `spark_streaming_gw.h` (v0.76.0): Spark Streaming batch interval range gate (interval_ms ∈ [100, 60000]). `configure(interval_ms)` rejects out-of-range (rejected_interval_out_of_range).
+- `pulsar_gw.c` / `pulsar_gw.h` (v0.76.0): Pulsar subscription count cap. `subscribe(observed_subs)` rejects when subs exceed cap (rejected_subscription_cap).
+- `nats_jetstream_gw.c` / `nats_jetstream_gw.h` (v0.76.0): NATS JetStream stream count cap. `stream(stream_count)` rejects zero or over-cap (rejected_stream_cap).
+- `redpanda_gw.c` / `redpanda_gw.h` (v0.76.0): Redpanda partition count cap. `partition(partition_count)` rejects zero or over-cap (rejected_partition_cap).
+- `pravega_gw.c` / `pravega_gw.h` (v0.76.0): Pravega scope count cap. `scope(scope_count)` rejects zero or over-cap (rejected_scope_cap).
+- `s3_sdk_gw.c` / `s3_sdk_gw.h` (v0.77.0): AWS S3 SDK bucket cap. `create(bucket_count)` rejects zero or over-cap (rejected_bucket_cap).
+- `gcs_sdk_gw.c` / `gcs_sdk_gw.h` (v0.77.0): GCS SDK object count cap. `upload(observed_objects)` rejects when objects exceed cap (rejected_object_cap).
+- `azure_blob_gw.c` / `azure_blob_gw.h` (v0.77.0): Azure Blob container cap. `container(container_count)` rejects zero or over-cap (rejected_container_cap).
+- `minio_sdk_gw.c` / `minio_sdk_gw.h` (v0.77.0): MinIO SDK region pin. `connect(observed_region_id)` rejects on mismatch (rejected_region_mismatch).
+- `ceph_gw.c` / `ceph_gw.h` (v0.77.0): Ceph pool count cap. `pool(pool_count)` rejects zero or over-cap (rejected_pool_cap).
+- `backblaze_b2_gw.c` / `backblaze_b2_gw.h` (v0.77.0): Backblaze B2 file count cap. `upload(file_count)` rejects zero or over-cap (rejected_file_cap).
+- `wasabi_gw.c` / `wasabi_gw.h` (v0.77.0): Wasabi storage tier enum (HOT=1/COLD=2/ARCHIVE=3). `store(tier)` rejects outside 1..3 (rejected_tier_invalid).
+- `docker_gw.c` / `docker_gw.h` (v0.78.0): Docker image pull cap. `pull(image_count)` rejects zero or over-cap (rejected_image_cap).
+- `podman_gw.c` / `podman_gw.h` (v0.78.0): Podman pod cap. `run(pod_count)` rejects zero or over-cap (rejected_pod_cap).
+- `containerd_gw.c` / `containerd_gw.h` (v0.78.0): containerd namespace cap. `namespace(namespace_count)` rejects zero or over-cap (rejected_namespace_cap).
+- `crio_gw.c` / `crio_gw.h` (v0.78.0): CRI-O sandbox cap. `sandbox(sandbox_count)` rejects zero or over-cap (rejected_sandbox_cap).
+- `runc_gw.c` / `runc_gw.h` (v0.78.0): runc cgroup version pin (V1=1, V2=2). `spawn(observed_cgroup_version)` rejects on mismatch (rejected_cgroup_version).
+- `kata_gw.c` / `kata_gw.h` (v0.78.0): Kata Containers VM cap. `boot(vm_count)` rejects zero or over-cap (rejected_vm_cap).
+- `gvisor_gw.c` / `gvisor_gw.h` (v0.78.0): gVisor syscall allow-bitmap. `syscall(syscall_bit)` rejects when bit not in allow_bitmap or zero (rejected_syscall_blocked).
+- `istio_gw.c` / `istio_gw.h` (v0.79.0): Istio VirtualService cap. `route(vs_count)` rejects when zero or above vs_cap (rejected_vs_cap).
+- `linkerd_gw.c` / `linkerd_gw.h` (v0.79.0): Linkerd inject-mode bitmap allowlist. `inject(mode_bit)` rejects when zero or bit not in allow_bitmap (rejected_inject_mode).
+- `consul_gw.c` / `consul_gw.h` (v0.79.0): Consul TTL window. `register(age_ms)` rejects when age above ttl_window_ms (rejected_ttl_expired).
+- `envoy_gw.c` / `envoy_gw.h` (v0.79.0): Envoy cluster cap. `cluster(cluster_count)` rejects when zero or above cluster_cap (rejected_cluster_cap_evg).
+- `kuma_gw.c` / `kuma_gw.h` (v0.79.0): Kuma zone-federation cap. `zone(zone_count)` rejects when zero or above zone_cap (rejected_zone_cap).
+- `traefik_mesh_gw.c` / `traefik_mesh_gw.h` (v0.79.0): Traefik middleware-depth cap. `route(middleware_depth)` rejects when zero or above depth_cap (rejected_middleware_depth).
+- `cilium_mesh_gw.c` / `cilium_mesh_gw.h` (v0.79.0): Cilium identity cap. `identity(identity_count)` rejects when zero or above identity_cap (rejected_identity_cap).
+- `kong_gw.c` / `kong_gw.h` (v0.80.0): Kong plugin chain depth cap. `chain(plugin_depth)` rejects when zero or above depth_cap (rejected_plugin_depth).
+- `tyk_gw.c` / `tyk_gw.h` (v0.80.0): Tyk API definition cap. `load(api_def_count)` rejects when zero or above api_def_cap (rejected_api_def_cap).
+- `apigee_gw.c` / `apigee_gw.h` (v0.80.0): Apigee per-window quota gate. `call(window_calls)` rejects when zero or above quota_per_window (rejected_quota_exceeded).
+- `krakend_gw.c` / `krakend_gw.h` (v0.80.0): KrakenD backend fan-out cap. `fanout(backend_count)` rejects when zero or above fanout_cap (rejected_backend_fanout).
+- `gloo_gw.c` / `gloo_gw.h` (v0.80.0): Gloo upstream cap. `bind(upstream_count)` rejects when zero or above upstream_cap (rejected_upstream_cap).
+- `ambassador_gw.c` / `ambassador_gw.h` (v0.80.0): Ambassador mapping cap. `map(mapping_count)` rejects when zero or above mapping_cap (rejected_mapping_cap).
+- `zuul_gw.c` / `zuul_gw.h` (v0.80.0): Zuul filter chain depth cap. `filter(filter_depth)` rejects when zero or above depth_cap (rejected_filter_depth).
+- `argo_cd.c` / `argo_cd.h` (v0.81.0): ArgoCD app sync wave cap. `sync(wave_idx)` rejects when zero or above wave_cap (rejected_sync_wave).
+- `flux_cd.c` / `flux_cd.h` (v0.81.0): FluxCD kustomization depth cap. `reconcile(kustomize_depth)` rejects when zero or above depth_cap (rejected_kustomize_depth).
+- `spinnaker.c` / `spinnaker.h` (v0.81.0): Spinnaker pipeline stage cap. `stage(stage_count)` rejects when zero or above stage_cap (rejected_stage_cap).
+- `harness.c` / `harness.h` (v0.81.0): Harness deployment step cap. `step(step_count)` rejects when zero or above step_cap (rejected_step_cap).
+- `octopus.c` / `octopus.h` (v0.81.0): Octopus Deploy release channel cap. `release(channel_count)` rejects when zero or above channel_cap (rejected_channel_cap).
+- `codefresh.c` / `codefresh.h` (v0.81.0): Codefresh step concurrency cap. `step(concurrent_steps)` rejects when zero or above concurrency_cap (rejected_concurrency_cap).
+- `jenkins_x.c` / `jenkins_x.h` (v0.81.0): Jenkins X promotion environment cap. `promote(env_count)` rejects when zero or above env_cap (rejected_promo_env_cap).
+- `jsonnet_gw.c` / `jsonnet_gw.h` (v0.82.0): Jsonnet import-chain depth cap. `import(import_depth)` rejects when zero or above depth_cap (rejected_import_depth).
+- `kpt_gw.c` / `kpt_gw.h` (v0.82.0): kpt function pipeline length cap. `run(pipeline_len)` rejects when zero or above pipeline_cap (rejected_pipeline_len).
+- `kustomize_gw.c` / `kustomize_gw.h` (v0.82.0): Kustomize overlay depth cap. `build(overlay_depth)` rejects when zero or above depth_cap (rejected_overlay_depth).
+- `helmfile_gw.c` / `helmfile_gw.h` (v0.82.0): Helmfile release count cap. `apply(release_count)` rejects when zero or above release_cap (rejected_release_cap).
+- `tanka_gw.c` / `tanka_gw.h` (v0.82.0): Tanka environment cap. `export(env_count)` rejects when zero or above env_cap (rejected_env_cap).
+- `cdk8s_gw.c` / `cdk8s_gw.h` (v0.82.0): cdk8s construct tree depth cap. `synth(tree_depth)` rejects when zero or above depth_cap (rejected_tree_depth).
+- `pulumi_gw.c` / `pulumi_gw.h` (v0.82.0): Pulumi resource graph node cap. `node(node_count)` rejects when zero or above node_cap (rejected_node_cap).
+- `vault_gw.c` / `vault_gw.h` (v0.83.0): Vault TTL-window lease check. `lease(age_ms)` rejects when above ttl_window_ms (rejected_lease_expired).
+- `sops_gw.c` / `sops_gw.h` (v0.83.0): SOPS KMS keyring cap. `encrypt(key_count)` rejects when zero or above keyring_cap (rejected_keyring_cap).
+- `sealed_secrets.c` / `sealed_secrets.h` (v0.83.0): SealedSecrets namespace cap. `seal(ns_count)` rejects when zero or above ns_cap (rejected_ns_cap).
+- `external_secrets.c` / `external_secrets.h` (v0.83.0): External Secrets refresh interval ms range. `refresh(interval_ms)` rejects when below min_ms or above max_ms (rejected_refresh_interval).
+- `doppler_gw.c` / `doppler_gw.h` (v0.83.0): Doppler config name length cap. `fetch(name_len)` rejects when zero or above name_len_cap (rejected_name_len).
+- `akeyless_gw.c` / `akeyless_gw.h` (v0.83.0): Akeyless role binding cap. `bind(role_count)` rejects when zero or above role_cap (rejected_role_cap).
+- `conjur_gw.c` / `conjur_gw.h` (v0.83.0): Conjur policy depth cap. `load(policy_depth)` rejects when zero or above depth_cap (rejected_policy_depth).
+- `opa_gw.c` / `opa_gw.h` (v0.84.0): OPA rego module count cap. `load(module_count)` rejects when zero or above module_cap (rejected_module_cap).
+- `kyverno_gw.c` / `kyverno_gw.h` (v0.84.0): Kyverno policy rule count cap. `enforce(rule_count)` rejects when zero or above rule_cap (rejected_rule_cap).
+- `gatekeeper_gw.c` / `gatekeeper_gw.h` (v0.84.0): Gatekeeper constraint template cap. `bind(template_count)` rejects when zero or above template_cap (rejected_template_cap).
+- `falco_gw.c` / `falco_gw.h` (v0.84.0): Falco event severity bitmap allowlist. `event(severity_bit)` rejects when zero or bit not in allow_bitmap (rejected_severity_blocked).
+- `kubescape_gw.c` / `kubescape_gw.h` (v0.84.0): Kubescape control framework cap. `scan(framework_count)` rejects when zero or above framework_cap (rejected_framework_cap).
+- `polaris_gw.c` / `polaris_gw.h` (v0.84.0): Polaris check category cap. `check(category_count)` rejects when zero or above category_cap (rejected_category_cap).
+- `sentinel_gw.c` / `sentinel_gw.h` (v0.84.0): HashiCorp Sentinel policy import depth cap. `eval(import_depth)` rejects when zero or above depth_cap (rejected_import_depth).
+- `jaeger_gw.c` / `jaeger_gw.h` (v0.85.0): Jaeger span batch size cap. `flush(batch_size)` rejects when zero or above batch_cap (rejected_batch_cap).
+- `zipkin_gw.c` / `zipkin_gw.h` (v0.85.0): Zipkin trace ID hex length pin. `emit(traceid_len)` rejects when not equal to traceid_len_pin (rejected_traceid_len).
+- `tempo_gw.c` / `tempo_gw.h` (v0.85.0): Tempo block retention day cap. `retain(retention_days)` rejects when zero or above retention_days_cap (rejected_retention_days).
+- `otel_collector_gw.c` / `otel_collector_gw.h` (v0.85.0): OTel Collector receiver pipeline cap. `mount(pipeline_count)` rejects when zero or above pipeline_cap (rejected_pipeline_cap).
+- `signoz_gw.c` / `signoz_gw.h` (v0.85.0): SigNoz query window seconds range. `query(window_s)` rejects when below min_s or above max_s (rejected_query_window).
+- `lightstep_gw.c` / `lightstep_gw.h` (v0.85.0): Lightstep satellite cap. `connect(satellite_count)` rejects when zero or above satellite_cap (rejected_satellite_cap).
+- `honeycomb_gw.c` / `honeycomb_gw.h` (v0.85.0): Honeycomb event payload byte cap. `send(payload_bytes)` rejects when zero or above payload_byte_cap (rejected_payload_bytes).
+- `prometheus_gw.c` / `prometheus_gw.h` (v0.86.0): Prometheus scrape interval ms range. `scrape(interval_ms)` rejects when below min_ms or above max_ms (rejected_scrape_interval).
+- `victoriametrics_gw.c` / `victoriametrics_gw.h` (v0.86.0): VictoriaMetrics tsdb shard cap. `shard(shard_count)` rejects when zero or above shard_cap (rejected_shard_cap).
+- `thanos_gw.c` / `thanos_gw.h` (v0.86.0): Thanos query store gateway cap. `bind(store_gw_count)` rejects when zero or above store_gw_cap (rejected_store_gw_cap).
+- `mimir_gw.c` / `mimir_gw.h` (v0.86.0): Mimir tenant cap. `admit(tenant_count)` rejects when zero or above tenant_cap (rejected_tenant_cap).
+- `influxdb_gw.c` / `influxdb_gw.h` (v0.86.0): InfluxDB bucket cap. `bucket(bucket_count)` rejects when zero or above bucket_cap (rejected_bucket_cap).
+- `m3db_gw.c` / `m3db_gw.h` (v0.86.0): M3DB namespace cap. `ns(ns_count)` rejects when zero or above namespace_cap (rejected_namespace_cap).
+- `datadog_gw.c` / `datadog_gw.h` (v0.86.0): Datadog agent flush interval ms range. `flush(interval_ms)` rejects when below min_ms or above max_ms (rejected_flush_interval).
+- `loki_gw.c` / `loki_gw.h` (v0.87.0): Loki label cardinality cap Sentinel. `index(label_cardinality)` rejects when zero or over cardinality_cap (rejected_label_cardinality).
+- `fluentd_gw.c` / `fluentd_gw.h` (v0.87.0): Fluentd plugin chain depth cap Sentinel. `chain(plugin_count)` rejects when zero or over chain_cap (rejected_plugin_chain).
+- `fluentbit_gw.c` / `fluentbit_gw.h` (v0.87.0): Fluent Bit match rule length cap Sentinel. `match(match_len)` rejects when zero or over match_len_cap (rejected_match_len).
+- `vector_log_gw.c` / `vector_log_gw.h` (v0.87.0): Vector transform DAG depth cap Sentinel. `transform(dag_depth)` rejects when zero or over depth_cap (rejected_dag_depth).
+- `logstash_gw.c` / `logstash_gw.h` (v0.87.0): Logstash pipeline worker cap Sentinel. `spawn(worker_count)` rejects when zero or over worker_cap (rejected_worker_cap).
+- `splunk_gw.c` / `splunk_gw.h` (v0.87.0): Splunk HEC batch byte cap Sentinel. `hec(batch_bytes)` rejects when zero or over hec_byte_cap (rejected_hec_bytes).
+- `graylog_gw.c` / `graylog_gw.h` (v0.87.0): Graylog stream rule cap Sentinel. `route(rule_count)` rejects when zero or over rule_cap (rejected_stream_rule).
+- `slack_gw.c` / `slack_gw.h` (v0.88.0): Slack webhook rate cap Sentinel. `post(msgs_per_sec)` rejects when zero or over rate_cap (rejected_rate_cap).
+- `pagerduty_gw.c` / `pagerduty_gw.h` (v0.88.0): PagerDuty events-v2 severity bitmap allowlist. `trigger(severity)` rejects when zero or outside severity_mask (rejected_severity_mask).
+- `opsgenie_gw.c` / `opsgenie_gw.h` (v0.88.0): Opsgenie alert team fan-out cap. `alert(team_count)` rejects when zero or over team_cap (rejected_team_cap).
+- `victorops_gw.c` / `victorops_gw.h` (v0.88.0): VictorOps routing-key length pin Sentinel. `route(key_len)` rejects when key_len != expected_key_len (rejected_routing_key_len).
+- `msteams_gw.c` / `msteams_gw.h` (v0.88.0): MS Teams adaptive card depth cap. `card(depth)` rejects when zero or over depth_cap (rejected_card_depth).
+- `discord_gw.c` / `discord_gw.h` (v0.88.0): Discord embed count cap Sentinel. `embed(embed_count)` rejects when zero or over embed_cap (rejected_embed_count).
+- `mattermost_gw.c` / `mattermost_gw.h` (v0.88.0): Mattermost channel post byte cap. `post(post_bytes)` rejects when zero or over post_byte_cap (rejected_post_bytes).
+- `rundeck_gw.c` / `rundeck_gw.h` (v0.89.0): Rundeck job concurrency cap Sentinel. `run(concurrent_jobs)` rejects when zero or over job_cap (rejected_job_concurrency).
+- `stackstorm_gw.c` / `stackstorm_gw.h` (v0.89.0): StackStorm rule chain depth cap. `chain(rule_depth)` rejects when zero or over chain_cap (rejected_rule_chain).
+- `n8n_gw.c` / `n8n_gw.h` (v0.89.0): n8n workflow node count cap Sentinel. `workflow(node_count)` rejects when zero or over node_cap (rejected_node_count).
+- `zapier_gw.c` / `zapier_gw.h` (v0.89.0): Zapier zap step count cap. `zap(step_count)` rejects when zero or over step_cap (rejected_zap_steps).
+- `make_gw.c` / `make_gw.h` (v0.89.0): Make scenario module count cap. `scenario(module_count)` rejects when zero or over module_cap (rejected_module_count).
+- `pipedream_gw.c` / `pipedream_gw.h` (v0.89.0): Pipedream source byte budget. `deploy(src_bytes)` rejects when zero or over src_byte_cap (rejected_source_bytes).
+- `integromat_gw.c` / `integromat_gw.h` (v0.89.0): Integromat operation count cap. `ops(op_count)` rejects when zero or over op_cap (rejected_operation_count).
+- `jira_gw.c` / `jira_gw.h` (v0.90.0): Jira issue comment count cap Sentinel. `issue(comment_count)` rejects when zero or over comment_cap (rejected_comment_count).
+- `servicenow_gw.c` / `servicenow_gw.h` (v0.90.0): ServiceNow incident priority bitmap allowlist. `incident(priority)` rejects when zero or outside priority_mask (rejected_priority_mask).
+- `zendesk_gw.c` / `zendesk_gw.h` (v0.90.0): Zendesk macro trigger cap Sentinel. `macro(macro_count)` rejects when zero or over macro_cap (rejected_macro_count).
+- `freshdesk_gw.c` / `freshdesk_gw.h` (v0.90.0): Freshdesk agent fan-out cap. `assign(agent_count)` rejects when zero or over agent_cap (rejected_agent_cap).
+- `linear_gw.c` / `linear_gw.h` (v0.90.0): Linear cycle duration days range Sentinel. `cycle(days)` rejects outside [min_days, max_days] (rejected_cycle_duration).
+- `github_issues_gw.c` / `github_issues_gw.h` (v0.90.0): GitHub Issues label count cap. `tag(label_count)` rejects when zero or over label_cap (rejected_label_count).
+- `gitlab_issues_gw.c` / `gitlab_issues_gw.h` (v0.90.0): GitLab Issues epic nesting depth cap. `nest(depth)` rejects when zero or over depth_cap (rejected_epic_depth).
+- `okta_gw.c` / `okta_gw.h` (v0.91.0): Okta MFA factor count cap Sentinel. `enroll(factor_count)` rejects when zero or over factor_cap (rejected_factor_count).
+- `auth0_gw.c` / `auth0_gw.h` (v0.91.0): Auth0 rule chain depth cap. `chain(rule_depth)` rejects when zero or over chain_cap (rejected_rule_chain).
+- `keycloak_gw.c` / `keycloak_gw.h` (v0.91.0): Keycloak realm mount cap Sentinel. `realm(realm_count)` rejects when zero or over realm_cap (rejected_realm_cap).
+- `azuread_gw.c` / `azuread_gw.h` (v0.91.0): Azure AD group membership fan-out cap. `join(group_count)` rejects when zero or over group_cap (rejected_group_membership).
+- `onelogin_gw.c` / `onelogin_gw.h` (v0.91.0): OneLogin app catalog cap Sentinel. `app(app_count)` rejects when zero or over app_cap (rejected_app_catalog).
+- `ping_identity_gw.c` / `ping_identity_gw.h` (v0.91.0): Ping Identity session TTL range Sentinel. `session(ttl)` rejects outside [min_ttl, max_ttl] (rejected_session_ttl).
+- `jumpcloud_gw.c` / `jumpcloud_gw.h` (v0.91.0): JumpCloud policy binding cap. `bind(binding_count)` rejects when zero or over binding_cap (rejected_policy_binding).
+- `stripe_gw.c` / `stripe_gw.h` (v0.92.0): Stripe charge amount cents range Sentinel. `charge(amount_cents)` rejects outside [min_cents, max_cents] (rejected_charge_amount).
+- `paddle_gw.c` / `paddle_gw.h` (v0.92.0): Paddle subscription tier bitmap allowlist. `subscribe(tier)` rejects when zero or outside tier_mask (rejected_tier_mask).
+- `chargebee_gw.c` / `chargebee_gw.h` (v0.92.0): Chargebee plan-change monthly frequency cap. `switch(changes_per_month)` rejects when zero or over freq_cap (rejected_plan_change_freq).
+- `recurly_gw.c` / `recurly_gw.h` (v0.92.0): Recurly dunning retry attempt cap. `dun(retry_count)` rejects when zero or over retry_cap (rejected_dunning_retries).
+- `braintree_gw.c` / `braintree_gw.h` (v0.92.0): Braintree vault token length pin Sentinel. `vault(token_len)` rejects when token_len != expected_token_len (rejected_vault_token_len).
+- `adyen_gw.c` / `adyen_gw.h` (v0.92.0): Adyen risk score range Sentinel. `score(risk)` rejects outside [min_risk, max_risk] (rejected_risk_score).
+- `square_gw.c` / `square_gw.h` (v0.92.0): Square invoice line count cap. `lines(line_count)` rejects when zero or over line_cap (rejected_line_count).
+- `mixpanel_gw.c` / `mixpanel_gw.h` (v0.93.0): Mixpanel event property count cap. `track(prop_count)` rejects when zero or over prop_cap (rejected_property_count).
+- `amplitude_gw.c` / `amplitude_gw.h` (v0.93.0): Amplitude cohort size cap Sentinel. `cohort(cohort_size)` rejects when zero or over cohort_cap (rejected_cohort_size).
+- `segment_gw.c` / `segment_gw.h` (v0.93.0): Segment destination fan-out cap. `fanout(dest_count)` rejects when zero or over dest_cap (rejected_destination_count).
+- `heap_gw.c` / `heap_gw.h` (v0.93.0): Heap autocapture selector depth cap. `capture(selector_depth)` rejects when zero or over depth_cap (rejected_selector_depth).
+- `ga4_gw.c` / `ga4_gw.h` (v0.93.0): Google Analytics 4 custom dimension count cap. `dims(dim_count)` rejects when zero or over dim_cap (rejected_dimension_count).
+- `posthog_gw.c` / `posthog_gw.h` (v0.93.0): PostHog feature-flag rollout percent range Sentinel. `rollout(pct)` rejects outside [min_pct, max_pct] (rejected_rollout_pct).
+- `pendo_gw.c` / `pendo_gw.h` (v0.93.0): Pendo guide step count cap. `guide(step_count)` rejects when zero or over step_cap (rejected_step_count).
+- `cloudflare_gw.c` / `cloudflare_gw.h` (v0.94.0): Cloudflare Worker CPU-ms range. `worker(cpu_ms)` rejects outside [min_cpu_ms,max_cpu_ms] (rejected_cpu_ms).
+- `fastly_gw.c` / `fastly_gw.h` (v0.94.0): Fastly VCL include depth cap. `vcl(depth)` rejects when zero or over depth_cap (rejected_vcl_depth).
+- `akamai_gw.c` / `akamai_gw.h` (v0.94.0): Akamai edge rule count cap. `edge(rule_count)` rejects when zero or over rule_cap (rejected_edge_rules).
+- `bunny_gw.c` / `bunny_gw.h` (v0.94.0): Bunny.net purge URL count cap. `purge(url_count)` rejects when zero or over purge_cap (rejected_purge_count).
+- `cloudfront_gw.c` / `cloudfront_gw.h` (v0.94.0): CloudFront invalidation path count cap. `invalidate(path_count)` rejects when zero or over path_cap (rejected_invalidation_count).
+- `stackpath_gw.c` / `stackpath_gw.h` (v0.94.0): StackPath POP fan-out cap. `pop(pop_count)` rejects when zero or over pop_cap (rejected_pop_count).
+- `keycdn_gw.c` / `keycdn_gw.h` (v0.94.0): KeyCDN zone alias length pin. `zone(alias_len)` rejects when not equal to expected_alias_len (rejected_alias_len).
+- `launchdarkly_gw.c` / `launchdarkly_gw.h` (v0.95.0): LaunchDarkly variation count cap. `variation(var_count)` rejects when zero or over var_cap (rejected_variation_count).
+- `split_gw.c` / `split_gw.h` (v0.95.0): Split treatment bitmap allowlist. `treatment(mask)` rejects when zero or has bits outside allowed_mask (rejected_treatment_mask).
+- `unleash_gw.c` / `unleash_gw.h` (v0.95.0): Unleash strategy chain depth cap. `strategy(depth)` rejects when zero or over depth_cap (rejected_strategy_depth).
+- `flagsmith_gw.c` / `flagsmith_gw.h` (v0.95.0): Flagsmith trait segment count range. `trait(seg_count)` rejects outside [min_segments,max_segments] (rejected_trait_segments).
+- `growthbook_gw.c` / `growthbook_gw.h` (v0.95.0): GrowthBook experiment variant length pin. `experiment(variant_len)` rejects when not equal to expected_variant_len (rejected_variant_len).
+- `configcat_gw.c` / `configcat_gw.h` (v0.95.0): ConfigCat targeting rule count cap. `target(rule_count)` rejects when zero or over rule_cap (rejected_targeting_rules).
+- `statsig_gw.c` / `statsig_gw.h` (v0.95.0): Statsig gate evaluation depth cap. `gate(eval_depth)` rejects when zero or over depth_cap (rejected_eval_depth).
+- `optimizely_gw.c` / `optimizely_gw.h` (v0.96.0): Optimizely variation count cap. `variation(var_count)` rejects when zero or over var_cap (rejected_variation_count).
+- `vwo_gw.c` / `vwo_gw.h` (v0.96.0): VWO goal conversion bitmap allowlist. `goal(mask)` rejects when zero or has bits outside allowed_mask (rejected_goal_mask).
+- `abtasty_gw.c` / `abtasty_gw.h` (v0.96.0): AB Tasty audience size range. `audience(size)` rejects outside [min_size,max_size] (rejected_audience_size).
+- `kameleoon_gw.c` / `kameleoon_gw.h` (v0.96.0): Kameleoon personalization rule depth cap. `personalize(depth)` rejects when zero or over depth_cap (rejected_personalize_depth).
+- `convert_gw.c` / `convert_gw.h` (v0.96.0): Convert experience tier cap. `experience(tier)` rejects when zero or over tier_cap (rejected_experience_tier).
+- `sitespect_gw.c` / `sitespect_gw.h` (v0.96.0): SiteSpect factor combination length pin. `factor(combo_len)` rejects when not equal to expected_combo_len (rejected_combo_len).
+- `dynamic_yield_gw.c` / `dynamic_yield_gw.h` (v0.96.0): Dynamic Yield recommendation strategy fan-out cap. `recommend(strat_count)` rejects when zero or over strat_cap (rejected_strategy_count).
+- `rudderstack_gw.c` / `rudderstack_gw.h` (v0.97.0): RudderStack destination fan-out cap. `ship(dest_count)` rejects when zero or over dest_cap (rejected_destination_count).
+- `snowplow_gw.c` / `snowplow_gw.h` (v0.97.0): Snowplow event schema validation pass count range. `emit(passed)` rejects outside [min_passed,max_passed] (rejected_schema_validation).
+- `mparticle_gw.c` / `mparticle_gw.h` (v0.97.0): mParticle identity precedence range. `identify(precedence)` rejects outside [min_precedence,max_precedence] (rejected_identity_precedence).
+- `treasure_data_gw.c` / `treasure_data_gw.h` (v0.97.0): Treasure Data segment query depth cap. `segment(depth)` rejects when zero or over depth_cap (rejected_segment_depth).
+- `tealium_gw.c` / `tealium_gw.h` (v0.97.0): Tealium tag bitmap allowlist. `tag(mask)` rejects when zero or has bits outside allowed_mask (rejected_tag_mask).
+- `blueshift_gw.c` / `blueshift_gw.h` (v0.97.0): Blueshift campaign tier length pin. `campaign(tier_len)` rejects when not equal to expected_tier_len (rejected_campaign_tier).
+- `hightouch_gw.c` / `hightouch_gw.h` (v0.97.0): Hightouch sync row count cap. `sync(row_count)` rejects when zero or over row_cap (rejected_sync_rows).
+- `marketo_gw.c` / `marketo_gw.h` (v0.98.0): Marketo lead score range. `score(value)` rejects outside [min_score,max_score] (rejected_lead_score).
+- `hubspot_gw.c` / `hubspot_gw.h` (v0.98.0): HubSpot workflow step depth cap. `workflow(depth)` rejects when zero or over depth_cap (rejected_workflow_depth).
+- `pardot_gw.c` / `pardot_gw.h` (v0.98.0): Pardot nurture step count cap. `nurture(step_count)` rejects when zero or over step_cap (rejected_nurture_steps).
+- `eloqua_gw.c` / `eloqua_gw.h` (v0.98.0): Eloqua contact field count cap. `contact(field_count)` rejects when zero or over field_cap (rejected_field_count).
+- `activecampaign_gw.c` / `activecampaign_gw.h` (v0.98.0): ActiveCampaign automation trigger bitmap allowlist. `automation(mask)` rejects when zero or has bits outside allowed_mask (rejected_trigger_mask).
+- `klaviyo_gw.c` / `klaviyo_gw.h` (v0.98.0): Klaviyo flow message length pin. `flow(msg_len)` rejects when not equal to expected_msg_len (rejected_message_len).
+- `iterable_gw.c` / `iterable_gw.h` (v0.98.0): Iterable journey node fan-out cap. `journey(node_count)` rejects when zero or over node_cap (rejected_node_count).
+- `sendgrid_gw.c` / `sendgrid_gw.h` (v0.99.0): SendGrid API quota cap. `send(req_count)` rejects when zero or over quota_cap (rejected_quota_exceed).
+- `mailgun_gw.c` / `mailgun_gw.h` (v0.99.0): Mailgun batch recipient count cap. `batch(recipient_count)` rejects when zero or over batch_cap (rejected_batch_size).
+- `postmark_gw.c` / `postmark_gw.h` (v0.99.0): Postmark template token bitmap allowlist. `template(mask)` rejects when zero or has bits outside allowed_mask (rejected_token_mask).
+- `mailchimp_gw.c` / `mailchimp_gw.h` (v0.99.0): Mailchimp list subscriber range. `list(sub_count)` rejects outside [min_subs,max_subs] (rejected_subscriber_count).
+- `sparkpost_gw.c` / `sparkpost_gw.h` (v0.99.0): SparkPost substitution depth cap. `substitute(depth)` rejects when zero or over depth_cap (rejected_substitution_depth).
+- `amazon_ses_gw.c` / `amazon_ses_gw.h` (v0.99.0): Amazon SES verified domain length pin. `ses(domain_len)` rejects when not equal to expected_domain_len (rejected_domain_len).
+- `sendinblue_gw.c` / `sendinblue_gw.h` (v0.99.0): Sendinblue SMS sender id length pin. `sms(sender_len)` rejects when not equal to expected_sender_len (rejected_sender_len).
+- `twilio_gw.c` / `twilio_gw.h` (v1.0.0): Twilio SMS segment count cap. `sms(seg_count)` rejects when zero or over seg_cap (rejected_segment_count).
+- `vonage_gw.c` / `vonage_gw.h` (v1.0.0): Vonage voice TwiML verb depth cap. `voice(verb_depth)` rejects when zero or over depth_cap (rejected_verb_depth).
+- `plivo_gw.c` / `plivo_gw.h` (v1.0.0): Plivo MMS media count cap. `mms(media_count)` rejects when zero or over media_cap (rejected_media_count).
+- `telnyx_gw.c` / `telnyx_gw.h` (v1.0.0): Telnyx number portability range. `port(number_count)` rejects outside [min_count,max_count] (rejected_port_count).
+- `bandwidth_gw.c` / `bandwidth_gw.h` (v1.0.0): Bandwidth A2P 10DLC campaign tier bitmap allowlist. `a2p(mask)` rejects when zero or has bits outside allowed_mask (rejected_campaign_mask).
+- `messagebird_gw.c` / `messagebird_gw.h` (v1.0.0): MessageBird conversation channel id length pin. `conversation(channel_len)` rejects when not equal to expected_channel_len (rejected_channel_len).
+- `signalwire_gw.c` / `signalwire_gw.h` (v1.0.0): SignalWire WebRTC ICE candidate count cap. `webrtc(ice_count)` rejects when zero or over ice_cap (rejected_ice_count).
+- `planetscale_gw.c` / `planetscale_gw.h` (v1.0.1): PlanetScale branch deploy request range. `branch(req_count)` rejects when outside [min_req, max_req] (rejected_branch_count).
+- `neon_gw.c` / `neon_gw.h` (v1.0.1): Neon autosuspend ms cap. `autosuspend(ms)` rejects when zero or over ms_cap (rejected_autosuspend_ms). Prefix pivot nng→nong (nng owned by n8n_gw).
+- `supabase_gw.c` / `supabase_gw.h` (v1.0.1): Supabase RLS policy depth cap. `policy(depth)` rejects when zero or over depth_cap (rejected_policy_depth).
+- `firebase_gw.c` / `firebase_gw.h` (v1.0.1): Firebase realtime listener fan-out cap. `listener(count)` rejects when zero or over listener_cap (rejected_listener_count). Prefix pivot fbg→fbsg (fbg owned by fluentbit_gw).
+- `fauna_gw.c` / `fauna_gw.h` (v1.0.1): Fauna FQL query depth cap. `query(depth)` rejects when zero or over depth_cap (rejected_query_depth).
+- `dynamodb_gw.c` / `dynamodb_gw.h` (v1.0.1): DynamoDB WCU consumed range. `write(wcu)` rejects when outside [min_wcu, max_wcu] (rejected_wcu).
+- `cosmosdb_gw.c` / `cosmosdb_gw.h` (v1.0.1): CosmosDB RU consumed length pin. `request(ru)` rejects when ru != expected_ru (rejected_ru).
+- `mlflow_gw.c` / `mlflow_gw.h` (v1.0.2): MLflow run count cap. `run(run_count)` rejects when zero or over run_cap (rejected_run_count). Base pivot mlflow→mlflow_gw (mlflow.h reserved).
+- `wandb_gw.c` / `wandb_gw.h` (v1.0.2): W&B sweep artifact size range. `sweep(size)` rejects when outside [min_size, max_size] (rejected_sweep_size). Base pivot wandb→wandb_gw (wandb.h reserved); prefix pivot wbg→wdbg (wbg owned by wasabi_gw).
+- `neptune_gw.c` / `neptune_gw.h` (v1.0.2): Neptune.ai metric key length pin. `metric(key_len)` rejects when key_len != expected_len (rejected_metric_key).
+- `comet_gw.c` / `comet_gw.h` (v1.0.2): Comet.ml asset MIME allowlist bitmap. `asset(mime)` rejects when zero or outside mime_mask (rejected_asset_mime).
+- `clearml_gw.c` / `clearml_gw.h` (v1.0.2): ClearML task tree depth cap. `task(depth)` rejects when zero or over depth_cap (rejected_task_depth).
+- `dvc_gw.c` / `dvc_gw.h` (v1.0.2): DVC pipeline stage count range. `pipeline(stage_count)` rejects when outside [min_stages, max_stages] (rejected_stage_count). Base pivot dvc→dvc_gw (dvc.h reserved).
+- `sacred_gw.c` / `sacred_gw.h` (v1.0.2): Sacred config hash length pin. `config(hash_len)` rejects when hash_len != expected_len (rejected_hash_len).
+- `optuna_gw.c` / `optuna_gw.h` (v1.0.3): Optuna trial count cap. `trial(trial_count)` rejects when zero or over trial_cap (rejected_trial_count). Prefix pivot optg→opng (optg owned by optimizely_gw).
+- `hyperopt_gw.c` / `hyperopt_gw.h` (v1.0.3): Hyperopt search space dim range. `space(dim)` rejects when outside [min_dim, max_dim] (rejected_space_dim).
+- `ray_tune_gw.c` / `ray_tune_gw.h` (v1.0.3): Ray Tune parallel worker cap. `worker(worker_count)` rejects when zero or over worker_cap (rejected_worker_count).
+- `nni_gw.c` / `nni_gw.h` (v1.0.3): NNI experiment budget range. `experiment(budget)` rejects when outside [min_budget, max_budget] (rejected_budget).
+- `sigopt_gw.c` / `sigopt_gw.h` (v1.0.3): SigOpt observation length pin. `observation(obs_len)` rejects when obs_len != expected_len (rejected_observation_len).
+- `katib_gw.c` / `katib_gw.h` (v1.0.3): Katib Kubernetes trial pod cap. `trial(pod_count)` rejects when zero or over pod_cap (rejected_trial_pods). Prefix pivot ktg→ktbg (ktg owned by kata_gw).
+- `skopt_gw.c` / `skopt_gw.h` (v1.0.3): scikit-optimize acquisition-function allowlist bitmap. `acquire(fn)` rejects when zero or outside acq_mask (rejected_acq_fn).
+- `torchserve_gw.c` / `torchserve_gw.h` (v1.0.4): TorchServe handler worker cap. `handler(worker_count)` rejects when zero or over worker_cap (rejected_worker_cap). Base pivot torchserve→torchserve_gw.
+- `tfserving_gw.c` / `tfserving_gw.h` (v1.0.4): TF Serving model version range. `model(version)` rejects when outside [min_version, max_version] (rejected_version). Base pivot tfserving→tfserving_gw.
+- `tritonserver_gw.c` / `tritonserver_gw.h` (v1.0.4): Triton Inference Server batch size range. `infer(batch)` rejects when outside [min_batch, max_batch] (rejected_batch_size). Base distinct from triton.h/triton_serve.h.
+- `bentoml_gw.c` / `bentoml_gw.h` (v1.0.4): BentoML bento tag length pin. `tag(tag_len)` rejects when tag_len != expected_len (rejected_tag_len). Base pivot bentoml→bentoml_gw.
+- `seldon_gw.c` / `seldon_gw.h` (v1.0.4): Seldon Core inference graph depth cap. `graph(depth)` rejects when zero or over depth_cap (rejected_graph_depth). Base pivot seldon→seldon_gw.
+- `kserve_gw.c` / `kserve_gw.h` (v1.0.4): KServe inference protocol allowlist bitmap (v1/v2/OpenInference). `inference(protocol)` rejects when zero or outside protocol_mask (rejected_protocol). Base pivot kserve→kserve_gw.
+- `mosec_gw.c` / `mosec_gw.h` (v1.0.4): MoSec pipeline stage length pin. `pipeline(stage_len)` rejects when stage_len != expected_len (rejected_stage_len).
+- `onnxruntime_gw.c` / `onnxruntime_gw.h` (v1.0.5): ONNX Runtime execution provider allowlist bitmap (CPU/CUDA/DML/ROCm). `session(provider)` rejects when zero or outside provider_mask (rejected_provider).
+- `tensorrt_gw.c` / `tensorrt_gw.h` (v1.0.5): TensorRT workspace memory range. `workspace(bytes)` rejects when outside [min_bytes, max_bytes] (rejected_workspace).
+- `openvino_gw.c` / `openvino_gw.h` (v1.0.5): OpenVINO device allowlist bitmap (CPU/GPU/VPU). `device(device)` rejects when zero or outside device_mask (rejected_device).
+- `coreml_gw.c` / `coreml_gw.h` (v1.0.5): CoreML compute unit enum cap. `compute(unit)` rejects when zero or over unit_cap (rejected_compute_unit).
+- `tflite_gw.c` / `tflite_gw.h` (v1.0.5): TFLite delegate count cap. `delegate(count)` rejects when zero or over delegate_cap (rejected_delegate_count).
+- `mnn_gw.c` / `mnn_gw.h` (v1.0.5): Alibaba MNN forward-type length pin. `forward(type_len)` rejects when type_len != expected_len (rejected_forward_len).
+- `ncnn_gw.c` / `ncnn_gw.h` (v1.0.5): Tencent NCNN layer count range. `layers(layer_count)` rejects when outside [min_layers, max_layers] (rejected_layer_count).
+- `cuda_gw.c` / `cuda_gw.h` (v1.0.6): CUDA streaming multiprocessor count cap. `kernel(sm_count)` rejects when zero or over sm_cap (rejected_sm_count).
+- `rocm_gw.c` / `rocm_gw.h` (v1.0.6): ROCm wavefront size length pin (CDNA=64/RDNA=32). `wavefront(size)` rejects when size != expected_size (rejected_wavefront).
+- `metal_gw.c` / `metal_gw.h` (v1.0.6): Apple Metal threadgroup memory range. `threadgroup(bytes)` rejects when outside [min_bytes, max_bytes] (rejected_threadgroup_mem).
+- `vulkan_gw.c` / `vulkan_gw.h` (v1.0.6): Vulkan queue family allowlist bitmap. `queue(family)` rejects when zero or outside family_mask (rejected_queue_family).
+- `opencl_gw.c` / `opencl_gw.h` (v1.0.6): OpenCL work-group size cap. `enqueue(wg_size)` rejects when zero or over wg_cap (rejected_workgroup_size).
+- `sycl_gw.c` / `sycl_gw.h` (v1.0.6): SYCL device selector allowlist bitmap. `select(selector)` rejects when zero or outside selector_mask (rejected_selector).
+- `openacc_gw.c` / `openacc_gw.h` (v1.0.6): OpenACC parallel loop depth cap. `loop(depth)` rejects when zero or over depth_cap (rejected_loop_depth).
+- `deepspeed_gw.c` / `deepspeed_gw.h` (v1.0.7): DeepSpeed ZeRO stage cap. `zero(stage)` rejects when over stage_cap (rejected_zero_stage).
+- `megatron_gw.c` / `megatron_gw.h` (v1.0.7): Megatron tensor-parallel degree range gate. `tensor(degree)` rejects outside [min_tp,max_tp] (rejected_tp_degree).
+- `fsdp_gw.c` / `fsdp_gw.h` (v1.0.7): FSDP shard count cap. `shard(shard_count)` rejects when zero or over shard_cap (rejected_shard_count).
+- `colossalai_gw.c` / `colossalai_gw.h` (v1.0.7): ColossalAI pipeline stage allowlist bitmap. `pipeline(stage)` rejects when zero or outside stage_mask (rejected_pipeline_stage).
+- `alpa_gw.c` / `alpa_gw.h` (v1.0.7): Alpa device-mesh shape length pin. `mesh(shape_len)` rejects when not equal to expected_len (rejected_mesh_len).
+- `horovod_gw.c` / `horovod_gw.h` (v1.0.7): Horovod allreduce bucket-byte range gate. `allreduce(bytes)` rejects outside [min_bytes,max_bytes] (rejected_bucket_size).
+- `bagua_gw.c` / `bagua_gw.h` (v1.0.7): Bagua optimizer algorithm allowlist bitmap. `algo(algo)` rejects when zero or outside algo_mask (rejected_algo).
+- `peft_gw.c` / `peft_gw.h` (v1.0.8): PEFT adapter method allowlist bitmap. `attach(method)` rejects when zero or outside method_mask (rejected_adapter_method).
+- `lora_gw.c` / `lora_gw.h` (v1.0.8): LoRA rank cap. `rank(rank)` rejects when zero or over rank_cap (rejected_lora_rank).
+- `qlora_gw.c` / `qlora_gw.h` (v1.0.8): QLoRA quantization bit-width allowlist bitmap. `quant(bits)` rejects when zero or outside bits_mask (rejected_quant_bits).
+- `axolotl_gw.c` / `axolotl_gw.h` (v1.0.8): Axolotl config preset length pin. `preset(preset_len)` rejects when not equal to expected_len (rejected_preset_len).
+- `trl_gw.c` / `trl_gw.h` (v1.0.8): TRL RLHF algorithm allowlist bitmap. `rlhf(algo)` rejects when zero or outside algo_mask (rejected_rlhf_algo).
+- `unsloth_gw.c` / `unsloth_gw.h` (v1.0.8): Unsloth context length range. `ctx(ctx)` rejects outside [min_ctx,max_ctx] (rejected_ctx_len).
+- `llama_factory_gw.c` / `llama_factory_gw.h` (v1.0.8): LLaMA-Factory training stage allowlist bitmap. `stage(stage)` rejects when zero or outside stage_mask (rejected_train_stage).
+- `bitsandbytes_gw.c` / `bitsandbytes_gw.h` (v1.0.9): BitsAndBytes quant-mode allowlist bitmap. `quant(mode)` rejects when zero or outside mode_mask (rejected_quant_mode).
+- `gptq_gw.c` / `gptq_gw.h` (v1.0.9): GPTQ group-size cap. `group(group_size)` rejects when zero or over group_cap (rejected_group_size).
+- `awq_gw.c` / `awq_gw.h` (v1.0.9): AWQ bit-width allowlist bitmap. `bits(bits)` rejects when zero or outside bits_mask (rejected_bit_width).
+- `exllama_gw.c` / `exllama_gw.h` (v1.0.9): ExLlama batch size range gate. `batch(batch)` rejects outside [min_batch,max_batch] (rejected_batch_size).
+- `llama_cpp_quant_gw.c` / `llama_cpp_quant_gw.h` (v1.0.9): llama.cpp quant-type allowlist bitmap. `type(type)` rejects when zero or outside type_mask (rejected_quant_type).
+- `ggml_gw.c` / `ggml_gw.h` (v1.0.9): GGML tensor dimension cap. `tensor(dim)` rejects when zero or over dim_cap (rejected_tensor_dim).
+- `optimum_quant_gw.c` / `optimum_quant_gw.h` (v1.0.9): Optimum quant backend allowlist bitmap. `backend(backend)` rejects when zero or outside backend_mask (rejected_quant_backend).
+- `diffusers_gw.c` / `diffusers_gw.h` (v1.0.10): Diffusers scheduler allowlist bitmap. `schedule(scheduler)` rejects when zero or outside scheduler_mask (rejected_scheduler).
+- `stable_diffusion_gw.c` / `stable_diffusion_gw.h` (v1.0.10): Stable Diffusion inference-step cap. `infer(steps)` rejects when zero or over steps_cap (rejected_steps).
+- `comfyui_gw.c` / `comfyui_gw.h` (v1.0.10): ComfyUI node-graph depth cap. `graph(depth)` rejects when zero or over depth_cap (rejected_graph_depth).
+- `invokeai_gw.c` / `invokeai_gw.h` (v1.0.10): InvokeAI image dimension range gate. `image(dim)` rejects outside [min_dim,max_dim] (rejected_image_dim).
+- `automatic1111_gw.c` / `automatic1111_gw.h` (v1.0.10): A1111 extension allowlist bitmap. `ext(ext)` rejects when zero or outside ext_mask (rejected_extension).
+- `flux_gw.c` / `flux_gw.h` (v1.0.10): Flux guidance-scale range gate. `guidance(scale)` rejects outside [min_guidance,max_guidance] (rejected_guidance).
+- `sdxl_gw.c` / `sdxl_gw.h` (v1.0.10): SDXL refiner-stage allowlist bitmap. `refine(stage)` rejects when zero or outside stage_mask (rejected_refiner_stage).
+- `pillow_gw.c` / `pillow_gw.h` (v1.0.11): Pillow format allowlist bitmap. `open(format)` rejects when zero or outside format_mask (rejected_format).
+- `opencv_gw.c` / `opencv_gw.h` (v1.0.11): OpenCV channel count cap. `channels(chans)` rejects when zero or over chan_cap (rejected_channels).
+- `scikit_image_gw.c` / `scikit_image_gw.h` (v1.0.11): scikit-image filter kernel size cap. `filter(size)` rejects when zero or over kernel_cap (rejected_kernel_size).
+- `imageio_gw.c` / `imageio_gw.h` (v1.0.11): imageio codec allowlist bitmap. `codec(codec)` rejects when zero or outside codec_mask (rejected_codec).
+- `wand_gw.c` / `wand_gw.h` (v1.0.11): Wand magick op allowlist bitmap. `op(op)` rejects when zero or outside op_mask (rejected_operation).
+- `pyvips_gw.c` / `pyvips_gw.h` (v1.0.11): pyvips tile size range gate. `tile(tile)` rejects outside [min_tile,max_tile] (rejected_tile_size).
+- `mahotas_gw.c` / `mahotas_gw.h` (v1.0.11): mahotas feature descriptor allowlist bitmap. `descriptor(desc)` rejects when zero or outside desc_mask (rejected_descriptor).
+- `librosa_gw.c` / `librosa_gw.h` (v1.0.12): librosa sample-rate allowlist bitmap. `load(sr)` rejects when zero or outside sr_mask (rejected_sample_rate).
+- `soundfile_gw.c` / `soundfile_gw.h` (v1.0.12): soundfile subtype allowlist bitmap. `subtype(subtype)` rejects when zero or outside subtype_mask (rejected_subtype).
+- `pydub_gw.c` / `pydub_gw.h` (v1.0.12): pydub segment length cap (ms). `segment(len)` rejects when zero or over len_cap (rejected_segment_len).
+- `torchaudio_gw.c` / `torchaudio_gw.h` (v1.0.12): torchaudio STFT n_fft pin. `stft(nfft)` rejects when not equal to expected_nfft (rejected_nfft).
+- `essentia_gw.c` / `essentia_gw.h` (v1.0.12): Essentia feature extractor allowlist bitmap. `extract(ext)` rejects when zero or outside ext_mask (rejected_extractor).
+- `madmom_gw.c` / `madmom_gw.h` (v1.0.12): madmom frame size range gate. `frame(frame)` rejects outside [min_frame,max_frame] (rejected_frame_size).
+- `pyaudio_gw.c` / `pyaudio_gw.h` (v1.0.12): PyAudio channel count cap. `open(chans)` rejects when zero or over chan_cap (rejected_channel_count).
+- `whisper_gw.c` / `whisper_gw.h` (v1.0.13): Whisper model size allowlist bitmap. `model(size)` rejects when zero or outside size_mask (rejected_model_size).
+- `coqui_tts_gw.c` / `coqui_tts_gw.h` (v1.0.13): Coqui TTS voice allowlist bitmap. `voice(voice)` rejects when zero or outside voice_mask (rejected_voice_id).
+- `piper_tts_gw.c` / `piper_tts_gw.h` (v1.0.13): Piper TTS phoneme length cap. `phoneme(len)` rejects when zero or over phoneme_cap (rejected_phoneme_len).
+- `bark_gw.c` / `bark_gw.h` (v1.0.13): Bark preset allowlist bitmap. `preset(preset)` rejects when zero or outside preset_mask (rejected_preset).
+- `elevenlabs_gw.c` / `elevenlabs_gw.h` (v1.0.13): ElevenLabs stability range gate. `stability(stab)` rejects outside [min_stab,max_stab] (rejected_stability).
+- `speechbrain_gw.c` / `speechbrain_gw.h` (v1.0.13): SpeechBrain task allowlist bitmap. `task(task)` rejects when zero or outside task_mask (rejected_task).
+- `vosk_gw.c` / `vosk_gw.h` (v1.0.13): Vosk grammar length pin. `grammar(len)` rejects when not equal to expected_len (rejected_grammar_len).
+- `ffmpeg_gw.c` / `ffmpeg_gw.h` (v1.0.14): FFmpeg encoder allowlist bitmap. `encode(enc)` rejects when zero or outside enc_mask (rejected_encoder).
+- `opencv_video_gw.c` / `opencv_video_gw.h` (v1.0.14): OpenCV video fps range gate. `fps(fps)` rejects outside [min_fps,max_fps] (rejected_fps).
+- `moviepy_gw.c` / `moviepy_gw.h` (v1.0.14): MoviePy duration cap (s). `clip(dur)` rejects when zero or over dur_cap (rejected_duration).
+- `decord_gw.c` / `decord_gw.h` (v1.0.14): Decord frame index cap. `frame(idx)` rejects when idx>=idx_cap (rejected_frame_index).
+- `av_gw.c` / `av_gw.h` (v1.0.14): AV container format allowlist bitmap. `container(container)` rejects when zero or outside container_mask (rejected_container).
+- `vidgear_gw.c` / `vidgear_gw.h` (v1.0.14): VidGear stream source allowlist bitmap. `stream(src)` rejects when zero or outside src_mask (rejected_stream_source).
+- `pyav_gw.c` / `pyav_gw.h` (v1.0.14): PyAV codec context allowlist bitmap. `codec(ctx)` rejects when zero or outside ctx_mask (rejected_codec_ctx).
+- `pydantic_gw.c` / `pydantic_gw.h` (v1.0.15): pydantic model class allowlist bitmap. `validate(model)` rejects when zero or outside model_mask (rejected_model).
+- `marshmallow_gw.c` / `marshmallow_gw.h` (v1.0.15): marshmallow schema field allowlist bitmap. `load(field)` rejects when zero or outside field_mask (rejected_field).
+- `cerberus_gw.c` / `cerberus_gw.h` (v1.0.15): Cerberus rule set length pin. `verify(rules_len)` rejects when not equal to rules_pin (rejected_ruleset_len).
+- `voluptuous_gw.c` / `voluptuous_gw.h` (v1.0.15): Voluptuous required-keys subset gate. `check(keys)` rejects when required_mask not fully covered (rejected_required_keys).
+- `schema_gw.c` / `schema_gw.h` (v1.0.15): schema type-code range gate. `match(type_code)` rejects outside [type_min,type_max] (rejected_type_code).
+- `jsonschema_gw.c` / `jsonschema_gw.h` (v1.0.15): jsonschema draft cap. `validate(draft)` rejects when zero or above draft_cap (rejected_draft).
+- `attrs_gw.c` / `attrs_gw.h` (v1.0.15): attrs attribute count cap. `build(attr_count)` rejects when zero or above attr_cap (rejected_attr_count).
+- `hydra_gw.c` / `hydra_gw.h` (v1.0.16): Hydra config group allowlist bitmap. `compose(group)` rejects when zero or outside group_mask (rejected_group).
+- `omegaconf_gw.c` / `omegaconf_gw.h` (v1.0.16): OmegaConf merge depth cap. `merge(depth)` rejects when zero or above depth_cap (rejected_depth).
+- `dynaconf_gw.c` / `dynaconf_gw.h` (v1.0.16): Dynaconf environment allowlist bitmap. `load(env)` rejects when zero or outside env_mask (rejected_env).
+- `configparser_gw.c` / `configparser_gw.h` (v1.0.16): configparser section count cap. `parse(section_count)` rejects when zero or above section_cap (rejected_section_count).
+- `toml_gw.c` / `toml_gw.h` (v1.0.16): TOML spec version range. `parse(spec)` rejects outside [spec_min,spec_max] (rejected_spec).
+- `yaml_gw.c` / `yaml_gw.h` (v1.0.16): YAML document count pin. `load(doc_count)` rejects when not equal to doc_pin (rejected_doc_count).
+- `dotenv_gw.c` / `dotenv_gw.h` (v1.0.16): dotenv variable allowlist bitmap. `inject(var)` rejects when zero or outside var_mask (rejected_var).
+- `click_gw.c` / `click_gw.h` (v1.0.17): Click command allowlist bitmap. `dispatch(cmd)` rejects when zero or outside cmd_mask (rejected_command).
+- `typer_gw.c` / `typer_gw.h` (v1.0.17): Typer type allowlist bitmap. `bind(type)` rejects when zero or outside type_mask (rejected_type).
+- `argparse_gw.c` / `argparse_gw.h` (v1.0.17): argparse argument count cap. `parse(arg_count)` rejects when zero or above arg_cap (rejected_arg_count).
+- `fire_gw.c` / `fire_gw.h` (v1.0.17): Fire method allowlist bitmap. `expose(method)` rejects when zero or outside method_mask (rejected_method).
+- `docopt_gw.c` / `docopt_gw.h` (v1.0.17): docopt usage length range. `accept(usage_len)` rejects outside [usage_min,usage_max] (rejected_usage_len).
+- `plac_gw.c` / `plac_gw.h` (v1.0.17): plac positional count pin. `call(pos_count)` rejects when not equal to pos_pin (rejected_positional_count).
+- `cement_gw.c` / `cement_gw.h` (v1.0.17): Cement plugin allowlist bitmap. `load(plugin)` rejects when zero or outside plugin_mask (rejected_plugin).
+- `requests_gw.c` / `requests_gw.h` (v1.0.18): requests HTTP method allowlist bitmap. `send(method)` rejects when zero or outside method_mask (rejected_method).
+- `httpx_gw.c` / `httpx_gw.h` (v1.0.18): httpx timeout cap. `request(timeout)` rejects when zero or above timeout_cap (rejected_timeout).
+- `aiohttp_gw.c` / `aiohttp_gw.h` (v1.0.18): aiohttp connection pool size range. `open(conn)` rejects outside [conn_min,conn_max] (rejected_conn_pool).
+- `urllib3_gw.c` / `urllib3_gw.h` (v1.0.18): urllib3 retry cap. `handle(retries)` rejects when above retry_cap (rejected_retries).
+- `treq_gw.c` / `treq_gw.h` (v1.0.18): treq scheme allowlist bitmap. `defer(scheme)` rejects when zero or outside scheme_mask (rejected_scheme).
+- `niquests_gw.c` / `niquests_gw.h` (v1.0.18): niquests HTTP version pin. `route(http_version)` rejects when not equal to http_pin (rejected_http_version).
+- `grequests_gw.c` / `grequests_gw.h` (v1.0.18): grequests batch size cap. `map(batch_size)` rejects when zero or above batch_cap (rejected_batch_size).
+- `fastapi_gw.c` / `fastapi_gw.h` (v1.0.19): FastAPI route allowlist bitmap. `serve(route)` rejects when zero or outside route_mask (rejected_route).
+- `flask_gw.c` / `flask_gw.h` (v1.0.19): Flask blueprint count cap. `register(bp_count)` rejects when zero or above bp_cap (rejected_blueprint_count).
+- `django_gw.c` / `django_gw.h` (v1.0.19): Django installed-apps allowlist bitmap. `install(app)` rejects when zero or outside app_mask (rejected_app).
+- `starlette_gw.c` / `starlette_gw.h` (v1.0.19): Starlette middleware chain length range. `chain(mw_count)` rejects outside [mw_min,mw_max] (rejected_middleware_count).
+- `sanic_gw.c` / `sanic_gw.h` (v1.0.19): Sanic worker fork count pin. `spawn(worker_count)` rejects when not equal to worker_pin (rejected_worker_count).
+- `tornado_gw.c` / `tornado_gw.h` (v1.0.19): Tornado handler allowlist bitmap. `route(handler)` rejects when zero or outside handler_mask (rejected_handler).
+- `pyramid_gw.c` / `pyramid_gw.h` (v1.0.19): Pyramid view configuration count cap. `configure(view_count)` rejects when zero or above view_cap (rejected_view_count).
+- `uvicorn_gw.c` / `uvicorn_gw.h` (v1.0.20): Uvicorn event loop allowlist bitmap. `bind(loop)` rejects when zero or outside loop_mask (rejected_loop).
+- `gunicorn_gw.c` / `gunicorn_gw.h` (v1.0.20): Gunicorn worker fork count range. `fork(workers)` rejects outside [worker_min,worker_max] (rejected_worker_count).
+- `hypercorn_gw.c` / `hypercorn_gw.h` (v1.0.20): Hypercorn protocol allowlist bitmap. `accept(protocol)` rejects when zero or outside protocol_mask (rejected_protocol).
+- `daphne_gw.c` / `daphne_gw.h` (v1.0.20): Daphne channel layer pin. `serve(channel)` rejects when not equal to channel_pin (rejected_channel_layer).
+- `waitress_gw.c` / `waitress_gw.h` (v1.0.20): Waitress thread count cap. `handle(threads)` rejects when zero or above thread_cap (rejected_thread_count).
+- `bjoern_gw.c` / `bjoern_gw.h` (v1.0.20): bjoern accept backlog cap. `accept(backlog)` rejects when zero or above backlog_cap (rejected_backlog).
+- `meinheld_gw.c` / `meinheld_gw.h` (v1.0.20): meinheld greenlet allowlist bitmap. `schedule(greenlet)` rejects when zero or outside greenlet_mask (rejected_greenlet).
+- `graphene_gw.c` / `graphene_gw.h` (v1.0.21): graphene type allowlist bitmap. `resolve(type)` rejects when zero or outside type_mask (rejected_type).
+- `strawberry_gw.c` / `strawberry_gw.h` (v1.0.21): strawberry query depth cap. `execute(depth)` rejects when zero or above depth_cap (rejected_query_depth).
+- `ariadne_gw.c` / `ariadne_gw.h` (v1.0.21): ariadne schema version pin. `bind(schema_version)` rejects when not equal to schema_pin (rejected_schema_version).
+- `tartiflette_gw.c` / `tartiflette_gw.h` (v1.0.21): tartiflette directive allowlist bitmap. `apply(directive)` rejects when zero or outside directive_mask (rejected_directive).
+- `hasura_gw.c` / `hasura_gw.h` (v1.0.21): hasura role allowlist bitmap. `authorize(role)` rejects when zero or outside role_mask (rejected_role).
+- `apollo_gw.c` / `apollo_gw.h` (v1.0.21): apollo federation batch size range. `federate(batch)` rejects when outside [batch_min,batch_max] (rejected_batch_size).
+- `mercurius_gw.c` / `mercurius_gw.h` (v1.0.21): mercurius subscription count cap. `subscribe(sub_count)` rejects when zero or above sub_cap (rejected_subscription_count).
+- `websockets_gw.c` / `websockets_gw.h` (v1.0.22): websockets frame size cap. `send(frame_size)` rejects when zero or above frame_cap (rejected_frame_size).
+- `autobahn_gw.c` / `autobahn_gw.h` (v1.0.22): autobahn WAMP protocol allowlist bitmap. `negotiate(protocol)` rejects when zero or outside protocol_mask (rejected_protocol).
+- `socketio_gw.c` / `socketio_gw.h` (v1.0.22): socketio namespace allowlist bitmap. `emit(ns)` rejects when zero or outside namespace_mask (rejected_namespace).
+- `channels_gw.c` / `channels_gw.h` (v1.0.22): channels group count cap. `join(group_count)` rejects when zero or above group_cap (rejected_group_count).
+- `swampyer_gw.c` / `swampyer_gw.h` (v1.0.22): swampyer WAMP realm pin. `join(realm)` rejects when not equal to realm_pin (rejected_realm).
+- `wsproto_gw.c` / `wsproto_gw.h` (v1.0.22): wsproto frame opcode allowlist bitmap. `frame(opcode)` rejects when zero or outside opcode_mask (rejected_opcode).
+- `simple_websocket_gw.c` / `simple_websocket_gw.h` (v1.0.22): simple_websocket message length range. `deliver(msg_len)` rejects when outside [msg_min,msg_max] (rejected_message_length).
+- `paho_mqtt_gw.c` / `paho_mqtt_gw.h` (v1.0.23): paho_mqtt QoS allowlist bitmap. `publish(qos)` rejects when zero or outside qos_mask (rejected_qos).
+- `mosquitto_gw.c` / `mosquitto_gw.h` (v1.0.23): mosquitto topic depth cap. `route(topic_depth)` rejects when zero or above topic_cap (rejected_topic_depth).
+- `hivemq_gw.c` / `hivemq_gw.h` (v1.0.23): hivemq concurrent client cap. `accept(client_count)` rejects when zero or above client_cap (rejected_client_count).
+- `vernemq_gw.c` / `vernemq_gw.h` (v1.0.23): vernemq session version pin. `restore(session_version)` rejects when not equal to session_pin (rejected_session_version).
+- `emqx_gw.c` / `emqx_gw.h` (v1.0.23): emqx rule engine allowlist bitmap. `trigger(rule)` rejects when zero or outside rule_mask (rejected_rule).
+- `nanomq_gw.c` / `nanomq_gw.h` (v1.0.23): nanomq payload size range. `deliver(payload_size)` rejects when outside [payload_min,payload_max] (rejected_payload_size).
+- `rabbitmq_mqtt_gw.c` / `rabbitmq_mqtt_gw.h` (v1.0.23): rabbitmq_mqtt exchange allowlist bitmap. `route(exchange)` rejects when zero or outside exchange_mask (rejected_exchange).
+- `grpcpp_gw.c` / `grpcpp_gw.h` (v1.0.24): gRPC C++ deadline cap. `call(deadline_ms)` rejects when zero or above deadline_cap (rejected_deadline).
+- `grpcio_gw.c` / `grpcio_gw.h` (v1.0.24): grpcio concurrent stream cap. `open(stream_count)` rejects when zero or above stream_cap (rejected_stream_count).
+- `grpc_web_gw.c` / `grpc_web_gw.h` (v1.0.24): grpc-web CORS origin allowlist bitmap. `accept(origin)` rejects when zero or outside cors_mask (rejected_origin).
+- `twirp_gw.c` / `twirp_gw.h` (v1.0.24): twirp service allowlist bitmap. `dispatch(service)` rejects when zero or outside service_mask (rejected_service).
+- `thrift_gw.c` / `thrift_gw.h` (v1.0.24): thrift protocol version pin. `negotiate(protocol_version)` rejects when not equal to proto_pin (rejected_protocol_version).
+- `capnproto_gw.c` / `capnproto_gw.h` (v1.0.24): capnproto segment size range. `pack(segment_size)` rejects when outside [seg_min,seg_max] (rejected_segment_size).
+- `jsonrpc_gw.c` / `jsonrpc_gw.h` (v1.0.24): jsonrpc method allowlist bitmap. `invoke(method)` rejects when zero or outside method_mask (rejected_method).
+- `protobuf_gw.c` / `protobuf_gw.h` (v1.0.25): protobuf field tag allowlist bitmap. `encode(field)` rejects when zero or outside field_mask (rejected_field).
+- `flatbuffers_gw.c` / `flatbuffers_gw.h` (v1.0.25): flatbuffers buffer offset cap. `write(offset)` rejects when zero or above offset_cap (rejected_offset).
+- `msgpack_gw.c` / `msgpack_gw.h` (v1.0.25): msgpack type code allowlist bitmap. `pack(type)` rejects when zero or outside type_mask (rejected_msgpack_type).
+- `cbor_gw.c` / `cbor_gw.h` (v1.0.25): CBOR tag pin. `tag(tag)` rejects when not equal to tag_pin (rejected_tag).
+- `avro_gw.c` / `avro_gw.h` (v1.0.25): avro schema id range. `bind(schema_id)` rejects when outside [schema_min,schema_max] (rejected_schema_id).
+- `bson_gw.c` / `bson_gw.h` (v1.0.25): BSON document depth cap. `nest(document_depth)` rejects when zero or above doc_cap (rejected_document_depth).
+- `ion_gw.c` / `ion_gw.h` (v1.0.25): Amazon Ion annotation allowlist bitmap. `annotate(annotation)` rejects when zero or outside annotation_mask (rejected_annotation).
+- `zstd_gw.c` / `zstd_gw.h` (v1.0.26): zstd compression level range. `compress(level)` rejects when outside [level_min,level_max] (rejected_level).
+- `lz4_gw.c` / `lz4_gw.h` (v1.0.26): lz4 block size cap. `pack(block_size)` rejects when zero or above block_cap (rejected_block_size).
+- `snappy_gw.c` / `snappy_gw.h` (v1.0.26): snappy framing magic pin. `frame(magic)` rejects when not equal to framed_pin (rejected_framing).
+- `brotli_gw.c` / `brotli_gw.h` (v1.0.26): brotli quality level cap. `compress(quality)` rejects when zero or above quality_cap (rejected_quality).
+- `zlib_gw.c` / `zlib_gw.h` (v1.0.26): zlib window bits allowlist bitmap. `deflate(window_bits)` rejects when zero or outside window_mask (rejected_window_bits).
+- `bzip2_gw.c` / `bzip2_gw.h` (v1.0.26): bzip2 work factor cap. `compress(work_factor)` rejects when zero or above workfactor_cap (rejected_work_factor).
+- `xz_gw.c` / `xz_gw.h` (v1.0.26): xz preset allowlist bitmap. `encode(preset)` rejects when zero or outside preset_mask (rejected_preset).
+- `openssl_gw.c` / `openssl_gw.h` (v1.0.27): openssl cipher suite allowlist bitmap. `select(cipher)` rejects when zero or outside cipher_mask (rejected_cipher).
+- `libsodium_gw.c` / `libsodium_gw.h` (v1.0.27): libsodium nonce length cap. `seal(nonce_length)` rejects when zero or above nonce_cap (rejected_nonce_length).
+- `mbedtls_gw.c` / `mbedtls_gw.h` (v1.0.27): mbedtls ECC curve allowlist bitmap. `select(curve)` rejects when zero or outside curve_mask (rejected_curve).
+- `wolfssl_gw.c` / `wolfssl_gw.h` (v1.0.27): wolfssl cipher suite pin. `negotiate(cipher_suite)` rejects when not equal to suite_pin (rejected_cipher_suite).
+- `bearssl_gw.c` / `bearssl_gw.h` (v1.0.27): bearssl hash output length range. `hash(hash_length)` rejects when outside [hash_min,hash_max] (rejected_hash_length).
+- `nacl_gw.c` / `nacl_gw.h` (v1.0.27): nacl key length cap. `key(key_length)` rejects when zero or above key_cap (rejected_key_length).
+- `tink_gw.c` / `tink_gw.h` (v1.0.27): tink keyset id allowlist bitmap. `load(keyset)` rejects when zero or outside keyset_mask (rejected_keyset).
+- `blake3_gw.c` / `blake3_gw.h` (v1.0.28): blake3 fanout cap. `hash(fanout)` rejects when zero or above fan_cap (rejected_fanout).
+- `xxhash_gw.c` / `xxhash_gw.h` (v1.0.28): xxhash seed allowlist bitmap. `seed(seed)` rejects when zero or outside seed_mask (rejected_seed).
+- `cityhash_gw.c` / `cityhash_gw.h` (v1.0.28): cityhash bucket size range. `hash(bucket_size)` rejects when outside [bucket_min,bucket_max] (rejected_bucket_size).
+- `murmurhash_gw.c` / `murmurhash_gw.h` (v1.0.28): murmurhash variant pin. `select(variant)` rejects when not equal to variant_pin (rejected_variant).
+- `siphash_gw.c` / `siphash_gw.h` (v1.0.28): siphash key length cap. `key(key_length)` rejects when zero or above key_cap (rejected_key_length).
+- `highwayhash_gw.c` / `highwayhash_gw.h` (v1.0.28): highwayhash lane allowlist bitmap. `vectorize(lane)` rejects when zero or outside lane_mask (rejected_lane).
+- `t1ha_gw.c` / `t1ha_gw.h` (v1.0.28): t1ha bits allowlist bitmap. `emit(bits)` rejects when zero or outside bits_mask (rejected_bits).
+- `pcre_gw.c` / `pcre_gw.h` (v1.0.29): pcre syntax version pin. `select(version)` rejects when not equal to syntax_version_pin (rejected_syntax).
+- `re2_gw.c` / `re2_gw.h` (v1.0.29): re2 automaton state cap. `build(states)` rejects when zero or above max_states_cap (rejected_states).
+- `hyperscan_gw.c` / `hyperscan_gw.h` (v1.0.29): hyperscan pattern id allowlist bitmap. `compile(pattern)` rejects when zero or outside pattern_mask (rejected_pattern).
+- `oniguruma_gw.c` / `oniguruma_gw.h` (v1.0.29): oniguruma encoding allowlist bitmap. `match(encoding)` rejects when zero or outside encoding_mask (rejected_encoding).
+- `tre_gw.c` / `tre_gw.h` (v1.0.29): tre approximate-match fuzz cap (prefix trxg, treg taken by treq_gw). `approx(fuzz)` rejects when zero or above fuzz_cap (rejected_fuzz).
+- `sregex_gw.c` / `sregex_gw.h` (v1.0.29): sregex backtrack depth range. `run(backtrack)` rejects when outside [backtrack_min,backtrack_max] (rejected_backtrack).
+- `rure_gw.c` / `rure_gw.h` (v1.0.29): rure flag allowlist bitmap. `flag(flag)` rejects when zero or outside flag_mask (rejected_flag).
+- `yacc_gw.c` / `yacc_gw.h` (v1.0.30): yacc grammar version pin. `select(version)` rejects when not equal to grammar_version_pin (rejected_grammar).
+- `bison_gw.c` / `bison_gw.h` (v1.0.30): bison parse-table size cap. `generate(table_size)` rejects when zero or above table_size_cap (rejected_table).
+- `antlr_gw.c` / `antlr_gw.h` (v1.0.30): antlr target language allowlist bitmap. `emit(target)` rejects when zero or outside target_mask (rejected_target).
+- `lark_gw.c` / `lark_gw.h` (v1.0.30): lark algorithm pin (LALR vs Earley). `parse(algorithm)` rejects when not equal to algorithm_pin (rejected_algorithm).
+- `tree_sitter_gw.c` / `tree_sitter_gw.h` (v1.0.30): tree-sitter registered language allowlist bitmap. `load(language)` rejects when zero or outside language_mask (rejected_language).
+- `pest_gw.c` / `pest_gw.h` (v1.0.30): pest rule-count cap. `compile(rules)` rejects when zero or above rule_count_cap (rejected_rules).
+- `peg_gw.c` / `peg_gw.h` (v1.0.30): peg recursion depth range. `recurse(depth)` rejects when outside [depth_min,depth_max] (rejected_depth).
+- `gnumake_gw.c` / `gnumake_gw.h` (v1.0.31): GNU Make target count cap (base pivot from make_gw owned by v0.89.0 Make.com). `build(targets)` rejects when zero or above target_count_cap (rejected_targets).
+- `cmake_gw.c` / `cmake_gw.h` (v1.0.31): cmake generator pin. `configure(generator)` rejects when not equal to generator_pin (rejected_generator).
+- `meson_gw.c` / `meson_gw.h` (v1.0.31): meson backend allowlist bitmap. `setup(backend)` rejects when zero or outside backend_mask (rejected_backend).
+- `bazel_gw.c` / `bazel_gw.h` (v1.0.31): bazel toolchain allowlist bitmap. `register(toolchain)` rejects when zero or outside toolchain_mask (rejected_toolchain).
+- `buck_gw.c` / `buck_gw.h` (v1.0.31): buck rule count cap. `query(rules)` rejects when zero or above rule_count_cap (rejected_rules).
+- `ninja_gw.c` / `ninja_gw.h` (v1.0.31): ninja job concurrency cap. `dispatch(jobs)` rejects when zero or above job_concurrency_cap (rejected_jobs).
+- `scons_gw.c` / `scons_gw.h` (v1.0.31): scons env var count cap. `environment(env_vars)` rejects when zero or above env_var_count_cap (rejected_env_vars).
+- `npm_gw.c` / `npm_gw.h` (v1.0.32): npm registry pin. `resolve(registry)` rejects when not equal to registry_pin (rejected_registry).
+- `pip_gw.c` / `pip_gw.h` (v1.0.32): pip index URL allowlist bitmap. `install(index_url)` rejects when zero or outside index_url_mask (rejected_index).
+- `cargo_gw.c` / `cargo_gw.h` (v1.0.32): cargo features cap. `build(features)` rejects when zero or above features_cap (rejected_features).
+- `maven_gw.c` / `maven_gw.h` (v1.0.32): maven scope allowlist bitmap. `dependency(scope)` rejects when zero or outside scope_mask (rejected_scope).
+- `gradle_gw.c` / `gradle_gw.h` (v1.0.32): gradle task count cap. `run(tasks)` rejects when zero or above task_count_cap (rejected_tasks).
+- `composer_gw.c` / `composer_gw.h` (v1.0.32): composer stability pin. `require(stability)` rejects when not equal to stability_pin (rejected_stability).
+- `gem_gw.c` / `gem_gw.h` (v1.0.32): gem source allowlist bitmap. `install(source)` rejects when zero or outside source_mask (rejected_source).
+- `apt_gw.c` / `apt_gw.h` (v1.0.33): apt repository allowlist bitmap. `update(repository)` rejects when zero or outside repository_mask (rejected_repository).
+- `yum_gw.c` / `yum_gw.h` (v1.0.33): yum transaction size cap. `install(transaction_size)` rejects when zero or above transaction_size_cap (rejected_transaction).
+- `dnf_gw.c` / `dnf_gw.h` (v1.0.33): dnf module stream pin. `enable(stream)` rejects when not equal to module_stream_pin (rejected_stream).
+- `pacman_gw.c` / `pacman_gw.h` (v1.0.33): pacman sync level cap. `sync(level)` rejects when zero or above sync_level_cap (rejected_sync).
+- `apk_gw.c` / `apk_gw.h` (v1.0.33): apk virtual allowlist bitmap. `add(virtual)` rejects when zero or outside virtual_mask (rejected_virtual).
+- `portage_gw.c` / `portage_gw.h` (v1.0.33): portage USE flags cap. `emerge(use_flags)` rejects when zero or above use_flags_cap (rejected_useflags).
+- `zypper_gw.c` / `zypper_gw.h` (v1.0.33): zypper solver mode pin. `solve(mode)` rejects when not equal to solver_mode_pin (rejected_solver).
+- `cpython_gw.c` / `cpython_gw.h` (v1.0.34): cpython GIL mode pin. `exec(mode)` rejects when not equal to gil_mode_pin (rejected_gil).
+- `pypy_gw.c` / `pypy_gw.h` (v1.0.34): pypy JIT threshold cap. `jit(threshold)` rejects when zero or above jit_threshold_cap (rejected_jit).
+- `node_runtime_gw.c` / `node_runtime_gw.h` (v1.0.34): node worker pool cap. `spawn(workers)` rejects when zero or above worker_pool_cap (rejected_workers).
+- `deno_gw.c` / `deno_gw.h` (v1.0.34): deno permission allowlist bitmap. `grant(permission)` rejects when zero or outside permission_mask (rejected_permission).
+- `bun_gw.c` / `bun_gw.h` (v1.0.34): bun heap size cap. `alloc(heap)` rejects when zero or above heap_size_cap (rejected_heap).
+- `jvm_gw.c` / `jvm_gw.h` (v1.0.34): jvm classpath count cap. `load(classpath)` rejects when zero or above classpath_count_cap (rejected_classpath).
+- `dotnet_runtime_gw.c` / `dotnet_runtime_gw.h` (v1.0.34): .NET runtime version pin. `host(version)` rejects when not equal to runtime_version_pin (rejected_version).
+- `wasmtime_gw.c` / `wasmtime_gw.h` (v1.0.35): wasmtime instance count cap. `instantiate(instances)` rejects when zero or above instance_count_cap (rejected_instances).
+- `wasmer_gw.c` / `wasmer_gw.h` (v1.0.35): wasmer engine pin. `compile(engine)` rejects when not equal to engine_pin (rejected_engine).
+- `wasm3_gw.c` / `wasm3_gw.h` (v1.0.35): wasm3 stack size cap. `alloc(stack)` rejects when zero or above stack_size_cap (rejected_stack).
+- `wavm_gw.c` / `wavm_gw.h` (v1.0.35): WAVM JIT tier pin. `jit(tier)` rejects when not equal to jit_tier_pin (rejected_tier).
+- `wabt_gw.c` / `wabt_gw.h` (v1.0.35): WABT tool allowlist bitmap. `invoke(tool)` rejects when zero or outside tool_mask (rejected_tool).
+- `wamr_gw.c` / `wamr_gw.h` (v1.0.35): WAMR mode allowlist bitmap. `exec(mode)` rejects when zero or outside mode_mask (rejected_mode).
+- `lucet_gw.c` / `lucet_gw.h` (v1.0.35): lucet module count cap. `load(modules)` rejects when zero or above module_count_cap (rejected_modules).
+- `kubernetes_gw.c` / `kubernetes_gw.h` (v1.0.36): kubernetes pod count cap. `schedule(pods)` rejects when zero or above pod_count_cap (rejected_pods).
+- `nomad_gw.c` / `nomad_gw.h` (v1.0.36): nomad job priority pin. `dispatch(priority)` rejects when not equal to job_priority_pin (rejected_priority).
+- `swarm_gw.c` / `swarm_gw.h` (v1.0.36): swarm replica count cap. `scale(replicas)` rejects when zero or above replica_count_cap (rejected_replicas).
+- `mesos_gw.c` / `mesos_gw.h` (v1.0.36): mesos framework allowlist bitmap. `register(framework)` rejects when zero or outside framework_mask (rejected_framework).
+- `openshift_gw.c` / `openshift_gw.h` (v1.0.36): openshift build strategy pin. `build(strategy)` rejects when not equal to build_strategy_pin (rejected_strategy).
+- `rancher_gw.c` / `rancher_gw.h` (v1.0.36): rancher cluster count cap. `provision(clusters)` rejects when zero or above cluster_count_cap (rejected_clusters).
+- `eks_gw.c` / `eks_gw.h` (v1.0.36): EKS nodegroup allowlist bitmap. `attach(nodegroup)` rejects when zero or outside nodegroup_mask (rejected_nodegroup).
+- `github_actions_gw.c` / `github_actions_gw.h` (v1.0.37): github actions runner count cap. `spawn(runners)` rejects when zero or above runner_count_cap (rejected_runners).
+- `gitlab_ci_gw.c` / `gitlab_ci_gw.h` (v1.0.37): gitlab CI pipeline stage pin. `advance(stage)` rejects when not equal to pipeline_stage_pin (rejected_stage).
+- `jenkins_gw.c` / `jenkins_gw.h` (v1.0.37): jenkins plugin allowlist bitmap. `load(plugin)` rejects when zero or outside plugin_mask (rejected_plugin).
+- `circleci_gw.c` / `circleci_gw.h` (v1.0.37): circleci orb count cap. `import(orbs)` rejects when zero or above orb_count_cap (rejected_orbs).
+- `travis_gw.c` / `travis_gw.h` (v1.0.37): travis language pin. `build(language)` rejects when not equal to language_pin (rejected_language).
+- `drone_gw.c` / `drone_gw.h` (v1.0.37): drone step count cap. `exec(steps)` rejects when zero or above step_count_cap (rejected_steps).
+- `buildkite_gw.c` / `buildkite_gw.h` (v1.0.37): buildkite agent allowlist bitmap. `enroll(agent)` rejects when zero or outside agent_mask (rejected_agent).
+- `eslint_gw.c` / `eslint_gw.h` (v1.0.38): eslint rule severity pin. `enforce(severity)` rejects when not equal to rule_severity_pin (rejected_severity).
+- `pylint_gw.c` / `pylint_gw.h` (v1.0.38): pylint convention score cap. `score(score)` rejects when zero or above convention_score_cap (rejected_score).
+- `flake8_gw.c` / `flake8_gw.h` (v1.0.38): flake8 line length cap. `check(length)` rejects when zero or above line_length_cap (rejected_length).
+- `rubocop_gw.c` / `rubocop_gw.h` (v1.0.38): rubocop cop allowlist bitmap. `engage(cop)` rejects when zero or outside cop_mask (rejected_cop).
+- `golangci_lint_gw.c` / `golangci_lint_gw.h` (v1.0.38): golangci-lint sub-linter allowlist bitmap. `enable(linter)` rejects when zero or outside linter_mask (rejected_linter).
+- `clippy_gw.c` / `clippy_gw.h` (v1.0.38): clippy warning level pin. `flag(level)` rejects when not equal to warning_level_pin (rejected_level).
+- `shellcheck_gw.c` / `shellcheck_gw.h` (v1.0.38): shellcheck exclude count cap. `exclude(excludes)` rejects when zero or above exclude_count_cap (rejected_excludes).
+- `prettier_gw.c` / `prettier_gw.h` (v1.0.39): prettier print width cap. `format(width)` rejects when zero or above print_width_cap (rejected_width).
+- `black_gw.c` / `black_gw.h` (v1.0.39): black line length cap. `format(length)` rejects when zero or above line_length_cap (rejected_length).
+- `autopep8_gw.c` / `autopep8_gw.h` (v1.0.39): autopep8 aggressive level pin. `format(level)` rejects when not equal to aggressive_level_pin (rejected_aggressive).
+- `gofmt_gw.c` / `gofmt_gw.h` (v1.0.39): gofmt tab width pin. `format(width)` rejects when not equal to tab_width_pin (rejected_tabs).
+- `rustfmt_gw.c` / `rustfmt_gw.h` (v1.0.39): rustfmt edition allowlist bitmap. `format(edition)` rejects when zero or outside edition_mask (rejected_edition).
+- `dprint_gw.c` / `dprint_gw.h` (v1.0.39): dprint plugin count cap. `load(plugins)` rejects when zero or above plugin_count_cap (rejected_plugins).
+- `stylua_gw.c` / `stylua_gw.h` (v1.0.39): stylua indent type allowlist bitmap. `format(indent)` rejects when zero or outside indent_type_mask (rejected_indent).
+- `semgrep_gw.c` / `semgrep_gw.h` (v1.0.40): semgrep pattern count cap. `scan(patterns)` rejects when zero or above pattern_count_cap (rejected_patterns).
+- `sonarqube_gw.c` / `sonarqube_gw.h` (v1.0.40): sonarqube quality gate pin. `analyze(gate)` rejects when not equal to quality_gate_pin (rejected_gate).
+- `codeql_gw.c` / `codeql_gw.h` (v1.0.40): codeql query pack allowlist bitmap. `query(pack)` rejects when zero or outside query_pack_mask (rejected_pack).
+- `infer_gw.c` / `infer_gw.h` (v1.0.40): infer checker allowlist bitmap. `infer(checker)` rejects when zero or outside checker_mask (rejected_checker).
+- `coverity_gw.c` / `coverity_gw.h` (v1.0.40): coverity defect severity pin. `flag(severity)` rejects when not equal to defect_severity_pin (rejected_severity).
+- `fortify_gw.c` / `fortify_gw.h` (v1.0.40): fortify rule count cap. `fortify(rules)` rejects when zero or above rule_count_cap (rejected_rules).
+- `snyk_code_gw.c` / `snyk_code_gw.h` (v1.0.40): snyk-code vulnerability priority cap. `scan(priority)` rejects when zero or above vulnerability_priority_cap (rejected_priority).
+- `gcov_gw.c` / `gcov_gw.h` (v1.0.41): gcov branch count cap. `cover(branches)` rejects when zero or above branch_count_cap (rejected_branches).
+- `lcov_gw.c` / `lcov_gw.h` (v1.0.41): lcov file count cap. `aggregate(files)` rejects when zero or above file_count_cap (rejected_files).
+- `jacoco_gw.c` / `jacoco_gw.h` (v1.0.41): jacoco coverage threshold pin. `enforce(threshold)` rejects when not equal to coverage_threshold_pin (rejected_threshold).
+- `istanbul_gw.c` / `istanbul_gw.h` (v1.0.41): istanbul reporter allowlist bitmap. `report(reporter)` rejects when zero or outside reporter_mask (rejected_reporter).
+- `coverage_py_gw.c` / `coverage_py_gw.h` (v1.0.41): coverage.py exclude pattern cap. `collect(excludes)` rejects when zero or above exclude_pattern_cap (rejected_excludes).
+- `kcov_gw.c` / `kcov_gw.h` (v1.0.41): kcov instrument allowlist bitmap. `instrument(instrument)` rejects when zero or outside instrument_mask (rejected_instrument).
+- `llvm_cov_gw.c` / `llvm_cov_gw.h` (v1.0.41): llvm-cov export format pin. `export(format)` rejects when not equal to format_pin (rejected_format).
+- `pytest_gw.c` / `pytest_gw.h` (v1.0.42): pytest fixture count cap. `collect(fixtures)` rejects when zero or above fixture_count_cap (rejected_fixtures).
+- `unittest_gw.c` / `unittest_gw.h` (v1.0.42): unittest assertion count cap. `assert(assertions)` rejects when zero or above assertion_count_cap (rejected_assertions).
+- `mocha_gw.c` / `mocha_gw.h` (v1.0.42): mocha reporter pin. `report(reporter)` rejects when not equal to reporter_pin (rejected_reporter).
+- `jest_gw.c` / `jest_gw.h` (v1.0.42): jest snapshot count cap. `snap(snapshots)` rejects when zero or above snapshot_count_cap (rejected_snapshots).
+- `junit_gw.c` / `junit_gw.h` (v1.0.42): junit category allowlist bitmap. `tag(category)` rejects when zero or outside category_mask (rejected_category).
+- `rspec_gw.c` / `rspec_gw.h` (v1.0.42): rspec matcher allowlist bitmap. `match(matcher)` rejects when zero or outside matcher_mask (rejected_matcher).
+- `gtest_gw.c` / `gtest_gw.h` (v1.0.42): gtest death test mode pin. `death(mode)` rejects when not equal to death_test_pin (rejected_death).
+- `mock_gw.c` / `mock_gw.h` (v1.0.43): mock spec count cap. `mock(specs)` rejects when zero or above spec_count_cap (rejected_specs).
+- `sinon_gw.c` / `sinon_gw.h` (v1.0.43): sinon stub count cap. `stub(stubs)` rejects when zero or above stub_count_cap (rejected_stubs).
+- `gomock_gw.c` / `gomock_gw.h` (v1.0.43): gomock controller pin. `control(controller)` rejects when not equal to controller_pin (rejected_controller).
+- `mockito_gw.c` / `mockito_gw.h` (v1.0.43): mockito verify mode allowlist bitmap. `verify(mode)` rejects when zero or outside verify_mode_mask (rejected_mode).
+- `jmock_gw.c` / `jmock_gw.h` (v1.0.43): jmock expectation count cap. `expect(expectations)` rejects when zero or above expectation_count_cap (rejected_expectations).
+- `easymock_gw.c` / `easymock_gw.h` (v1.0.43): easymock record mode pin. `record(mode)` rejects when not equal to record_mode_pin (rejected_record).
+- `nsubstitute_gw.c` / `nsubstitute_gw.h` (v1.0.43): nsubstitute received call allowlist bitmap. `receive(call)` rejects when zero or outside received_call_mask (rejected_calls).
+- `hypothesis_gw.c` / `hypothesis_gw.h` (v1.0.44): hypothesis example count cap. `generate(examples)` rejects when zero or above example_count_cap (rejected_examples).
+- `quickcheck_gw.c` / `quickcheck_gw.h` (v1.0.44): quickcheck shrink steps cap. `shrink(steps)` rejects when zero or above shrink_steps_cap (rejected_shrinks).
+- `fast_check_gw.c` / `fast_check_gw.h` (v1.0.44): fast-check arbitrary allowlist bitmap. `generate(arbitrary)` rejects when zero or outside arbitrary_mask (rejected_arbitrary).
+- `proptest_gw.c` / `proptest_gw.h` (v1.0.44): proptest strategy pin. `select(strategy)` rejects when not equal to strategy_pin (rejected_strategy).
+- `jqwik_gw.c` / `jqwik_gw.h` (v1.0.44): jqwik tries cap. `try(tries)` rejects when zero or above tries_cap (rejected_tries).
+- `scalacheck_gw.c` / `scalacheck_gw.h` (v1.0.44): scalacheck generator allowlist bitmap. `generate(generator)` rejects when zero or outside generator_mask (rejected_generator).
+- `fscheck_gw.c` / `fscheck_gw.h` (v1.0.44): fscheck property pin. `verify(property)` rejects when not equal to property_pin (rejected_property).
+- `afl_gw.c` / `afl_gw.h` (v1.0.45): afl corpus count cap. `fuzz(corpus)` rejects when zero or above corpus_count_cap (rejected_corpus).
+- `libfuzzer_gw.c` / `libfuzzer_gw.h` (v1.0.45): libfuzzer mutator allowlist bitmap. `fuzz(mutator)` rejects when zero or outside mutator_mask (rejected_mutator).
+- `honggfuzz_gw.c` / `honggfuzz_gw.h` (v1.0.45): honggfuzz iteration cap. `iterate(iteration)` rejects when zero or above iteration_cap (rejected_iterations).
+- `jazzer_gw.c` / `jazzer_gw.h` (v1.0.45): jazzer hook pin. `hook(hook)` rejects when not equal to hook_pin (rejected_hook).
+- `atheris_gw.c` / `atheris_gw.h` (v1.0.45): atheris coverage target cap. `target(target)` rejects when zero or above coverage_target_cap (rejected_target).
+- `syzkaller_gw.c` / `syzkaller_gw.h` (v1.0.45): syzkaller syscall allowlist bitmap. `invoke(syscall)` rejects when zero or outside syscall_mask (rejected_syscall).
+- `radamsa_gw.c` / `radamsa_gw.h` (v1.0.45): radamsa mutation pin. `produce(mutation)` rejects when not equal to mutation_pin (rejected_mutation).
+- `pytest_benchmark_gw.c` / `pytest_benchmark_gw.h` (v1.0.46): pytest_benchmark iteration count cap. `benchmark(iteration)` rejects when zero or above iteration_count_cap (rejected_iterations).
+- `asv_gw.c` / `asv_gw.h` (v1.0.46): asv commit pin. `track(commit)` rejects when not equal to commit_pin (rejected_commit).
+- `jmh_gw.c` / `jmh_gw.h` (v1.0.46): jmh warmup count cap. `measure(warmup)` rejects when zero or above warmup_count_cap (rejected_warmup).
+- `criterion_gw.c` / `criterion_gw.h` (v1.0.46): criterion sample size cap. `sample(sample)` rejects when zero or above sample_size_cap (rejected_sample).
+- `hyperfine_gw.c` / `hyperfine_gw.h` (v1.0.46): hyperfine run count cap. `run(runs)` rejects when zero or above run_count_cap (rejected_runs).
+- `sysbench_gw.c` / `sysbench_gw.h` (v1.0.46): sysbench thread allowlist bitmap. `load(thread)` rejects when zero or outside thread_mask (rejected_thread).
+- `wrk_gw.c` / `wrk_gw.h` (v1.0.46): wrk connection pin. `hammer(connection)` rejects when not equal to connection_pin (rejected_connection).
+- `locust_gw.c` / `locust_gw.h` (v1.0.47): locust user count cap. `swarm(users)` rejects when zero or above user_count_cap (rejected_users).
+- `k6_gw.c` / `k6_gw.h` (v1.0.47): k6 vus count cap. `script(vus)` rejects when zero or above vus_count_cap (rejected_vus).
+- `gatling_gw.c` / `gatling_gw.h` (v1.0.47): gatling scenario pin. `fire(scenario)` rejects when not equal to scenario_pin (rejected_scenario).
+- `jmeter_gw.c` / `jmeter_gw.h` (v1.0.47): jmeter thread group allowlist bitmap. `test(group)` rejects when zero or outside thread_group_mask (rejected_group).
+- `artillery_gw.c` / `artillery_gw.h` (v1.0.47): artillery arrival rate cap. `launch(arrivals)` rejects when zero or above arrival_rate_cap (rejected_arrivals).
+- `vegeta_gw.c` / `vegeta_gw.h` (v1.0.47): vegeta request rate cap. `attack(rate)` rejects when zero or above request_rate_cap (rejected_rate).
+- `tsung_gw.c` / `tsung_gw.h` (v1.0.47): tsung load phase pin. `ramp(phase)` rejects when not equal to load_phase_pin (rejected_phase).
+- `chaos_monkey_gw.c` / `chaos_monkey_gw.h` (v1.0.48): chaos_monkey termination rate cap. `terminate(terminations)` rejects when zero or above termination_rate_cap (rejected_terminations).
+- `gremlin_gw.c` / `gremlin_gw.h` (v1.0.48): gremlin attack type allowlist bitmap. `attack(attack)` rejects when zero or outside attack_type_mask (rejected_attack).
+- `litmus_gw.c` / `litmus_gw.h` (v1.0.48): litmus experiment pin. `run(experiment)` rejects when not equal to experiment_pin (rejected_experiment).
+- `chaos_mesh_gw.c` / `chaos_mesh_gw.h` (v1.0.48): chaos_mesh fault count cap. `inject(faults)` rejects when zero or above fault_count_cap (rejected_faults).
+- `pumba_gw.c` / `pumba_gw.h` (v1.0.48): pumba container count cap. `disrupt(containers)` rejects when zero or above container_count_cap (rejected_containers).
+- `toxiproxy_gw.c` / `toxiproxy_gw.h` (v1.0.48): toxiproxy toxic allowlist bitmap. `proxy(toxic)` rejects when zero or outside toxic_mask (rejected_toxic).
+- `powerfulseal_gw.c` / `powerfulseal_gw.h` (v1.0.48): powerfulseal pod kill pin. `kill(pod)` rejects when not equal to pod_kill_pin (rejected_kill).
+- `eureka_gw.c` / `eureka_gw.h` (v1.0.49): eureka instance count cap. `register(instances)` rejects when zero or above instance_count_cap (rejected_instances).
+- `consul_sd_gw.c` / `consul_sd_gw.h` (v1.0.49): consul_sd service allowlist bitmap. `discover(service)` rejects when zero or outside service_mask (rejected_service).
+- `zookeeper_sd_gw.c` / `zookeeper_sd_gw.h` (v1.0.49): zookeeper_sd znode pin. `watch(znode)` rejects when not equal to znode_pin (rejected_znode).
+- `etcd_sd_gw.c` / `etcd_sd_gw.h` (v1.0.49): etcd_sd lease count cap. `lease(leases)` rejects when zero or above lease_count_cap (rejected_lease).
+- `nacos_gw.c` / `nacos_gw.h` (v1.0.49): nacos namespace allowlist bitmap. `resolve(ns)` rejects when zero or outside namespace_mask (rejected_namespace).
+- `dnssd_gw.c` / `dnssd_gw.h` (v1.0.49): dnssd record type cap. `announce(record)` rejects when zero or above record_type_cap (rejected_record).
+- `serf_gw.c` / `serf_gw.h` (v1.0.49): serf member pin. `gossip(member)` rejects when not equal to member_pin (rejected_member).
+- `raft_gw.c` / `raft_gw.h` (v1.0.50): raft term count cap. `elect(term)` rejects when zero or above term_count_cap (rejected_term).
+- `paxos_gw.c` / `paxos_gw.h` (v1.0.50): paxos ballot pin. `accept(ballot)` rejects when not equal to ballot_pin (rejected_ballot).
+- `pbft_gw.c` / `pbft_gw.h` (v1.0.50): pbft replica allowlist bitmap. `commit(replica)` rejects when zero or outside replica_mask (rejected_replica).
+- `hotstuff_gw.c` / `hotstuff_gw.h` (v1.0.50): hotstuff view count cap. `vote(view)` rejects when zero or above view_count_cap (rejected_view).
+- `tendermint_gw.c` / `tendermint_gw.h` (v1.0.50): tendermint validator allowlist bitmap. `finalize(validator)` rejects when zero or outside validator_mask (rejected_validator).
+- `honey_badger_gw.c` / `honey_badger_gw.h` (v1.0.50): honey_badger proposal count cap. `batch(proposals)` rejects when zero or above proposal_count_cap (rejected_proposal).
+- `dotted_version_gw.c` / `dotted_version_gw.h` (v1.0.50): dotted_version dot pin. `stamp(dot)` rejects when not equal to dot_pin (rejected_dot).
+- `automerge_gw.c` / `automerge_gw.h` (v1.0.51): automerge op count cap. `merge(ops)` rejects when zero or above op_count_cap (rejected_op).
+- `yjs_gw.c` / `yjs_gw.h` (v1.0.51): yjs doc pin. `sync(doc)` rejects when not equal to doc_pin (rejected_doc).
+- `riak_crdt_gw.c` / `riak_crdt_gw.h` (v1.0.51): riak_crdt bucket allowlist bitmap. `converge(bucket)` rejects when zero or outside bucket_mask (rejected_bucket).
+- `akka_crdt_gw.c` / `akka_crdt_gw.h` (v1.0.51): akka_crdt delta count cap. `replicate(delta)` rejects when zero or above delta_count_cap (rejected_delta).
+- `rocksdb_crdt_gw.c` / `rocksdb_crdt_gw.h` (v1.0.51): rocksdb_crdt merge count cap. `compact(merges)` rejects when zero or above merge_count_cap (rejected_merge).
+- `antidote_gw.c` / `antidote_gw.h` (v1.0.51): antidote txn allowlist bitmap. `commit(txn)` rejects when zero or outside txn_mask (rejected_txn).
+- `lseq_gw.c` / `lseq_gw.h` (v1.0.51): lseq position pin. `insert(position)` rejects when not equal to position_pin (rejected_position).
+- `timescaledb_gw.c` / `timescaledb_gw.h` (v1.0.52): timescaledb hypertable pin. `chunk(hypertable)` rejects when not equal to hypertable_pin (rejected_hypertable).
+- `questdb_gw.c` / `questdb_gw.h` (v1.0.52): questdb partition allowlist bitmap. `ingest(partition)` rejects when zero or outside partition_mask (rejected_partition).
+- `kdb_gw.c` / `kdb_gw.h` (v1.0.52): kdb column pin. `query(column)` rejects when not equal to column_pin (rejected_column).
+- `tdengine_gw.c` / `tdengine_gw.h` (v1.0.52): tdengine stable allowlist bitmap. `subscribe(stable)` rejects when zero or outside stable_mask (rejected_stable).
+- `druid_gw.c` / `druid_gw.h` (v1.0.52): druid segment count cap. `aggregate(segments)` rejects when zero or above segment_count_cap (rejected_segment).
+- `opentsdb_gw.c` / `opentsdb_gw.h` (v1.0.52): opentsdb metric count cap. `write(metrics)` rejects when zero or above metric_count_cap (rejected_metric).
+- `siridb_gw.c` / `siridb_gw.h` (v1.0.52): siridb series count cap. `insert(series)` rejects when zero or above series_count_cap (rejected_series).
+- `elasticsearch_gw.c` / `elasticsearch_gw.h` (v1.0.53): elasticsearch shard count cap. `index(shards)` rejects when zero or above shard_count_cap (rejected_shard).
+- `solr_gw.c` / `solr_gw.h` (v1.0.53): solr core pin. `update(core)` rejects when not equal to core_pin (rejected_core).
+- `opensearch_gw.c` / `opensearch_gw.h` (v1.0.53): opensearch index allowlist bitmap. `search(index)` rejects when zero or outside index_mask (rejected_index).
+- `meilisearch_gw.c` / `meilisearch_gw.h` (v1.0.53): meilisearch document count cap. `add(documents)` rejects when zero or above document_count_cap (rejected_document).
+- `typesense_gw.c` / `typesense_gw.h` (v1.0.53): typesense collection allowlist bitmap. `index(collection)` rejects when zero or outside collection_mask (rejected_collection).
+- `zinc_gw.c` / `zinc_gw.h` (v1.0.53): zinc field pin. `match(field)` rejects when not equal to field_pin (rejected_field).
+- `vespa_gw.c` / `vespa_gw.h` (v1.0.53): vespa tenant count cap. `deploy(tenants)` rejects when zero or above tenant_count_cap (rejected_tenant).
+- `tantivy_gw.c` / `tantivy_gw.h` (v1.0.54): tantivy segment count cap. `commit(segments)` rejects when zero or above segment_count_cap (rejected_segment).
+- `lucene_gw.c` / `lucene_gw.h` (v1.0.54): lucene term pin. `query(term)` rejects when not equal to term_pin (rejected_term).
+- `bleve_gw.c` / `bleve_gw.h` (v1.0.54): bleve field allowlist bitmap. `index(field)` rejects when zero or outside field_mask (rejected_field).
+- `whoosh_gw.c` / `whoosh_gw.h` (v1.0.54): whoosh writer count cap. `flush(writers)` rejects when zero or above writer_count_cap (rejected_writer).
+- `xapian_gw.c` / `xapian_gw.h` (v1.0.54): xapian database pin. `open(database)` rejects when not equal to database_pin (rejected_database).
+- `sphinx_gw.c` / `sphinx_gw.h` (v1.0.54): sphinx index allowlist bitmap. `search(index)` rejects when zero or outside index_mask (rejected_index).
+- `manticore_gw.c` / `manticore_gw.h` (v1.0.54): manticore replica count cap. `distribute(replicas)` rejects when zero or above replica_count_cap (rejected_replica).
+- `pytorch_gw.c` / `pytorch_gw.h` (v1.0.55): pytorch tensor count cap. `forward(tensors)` rejects when zero or above tensor_count_cap (rejected_tensor).
+- `tensorflow_gw.c` / `tensorflow_gw.h` (v1.0.55): tensorflow graph pin. `run(graph)` rejects when not equal to graph_pin (rejected_graph).
+- `jax_gw.c` / `jax_gw.h` (v1.0.55): jax device allowlist bitmap. `jit(device)` rejects when zero or outside device_mask (rejected_device).
+- `mxnet_gw.c` / `mxnet_gw.h` (v1.0.55): mxnet context count cap. `bind(contexts)` rejects when zero or above context_count_cap (rejected_context).
+- `chainer_gw.c` / `chainer_gw.h` (v1.0.55): chainer link pin. `chain(link)` rejects when not equal to link_pin (rejected_link).
+- `flax_gw.c` / `flax_gw.h` (v1.0.55): flax op allowlist bitmap. `apply(op)` rejects when zero or outside op_mask (rejected_op).
+- `mindspore_gw.c` / `mindspore_gw.h` (v1.0.55): mindspore parameter count cap. `train(parameters)` rejects when zero or above parameter_count_cap (rejected_parameter).
+- `dgl_gw.c` / `dgl_gw.h` (v1.0.56): dgl edge count cap. `message(edges)` rejects when zero or above edge_count_cap (rejected_edge).
+- `pyg_gw.c` / `pyg_gw.h` (v1.0.56): pyg node pin. `propagate(node)` rejects when not equal to node_pin (rejected_node).
+- `spektral_gw.c` / `spektral_gw.h` (v1.0.56): spektral layer allowlist bitmap. `convolve(layer)` rejects when zero or outside layer_mask (rejected_layer).
+- `graph_nets_gw.c` / `graph_nets_gw.h` (v1.0.56): graph_nets block count cap. `step(blocks)` rejects when zero or above block_count_cap (rejected_block).
+- `stellargraph_gw.c` / `stellargraph_gw.h` (v1.0.56): stellargraph metapath pin. `walk(metapath)` rejects when not equal to metapath_pin (rejected_metapath).
+- `jraph_gw.c` / `jraph_gw.h` (v1.0.56): jraph aggregator allowlist bitmap. `pool(aggregator)` rejects when zero or outside aggregator_mask (rejected_aggregator).
+- `karateclub_gw.c` / `karateclub_gw.h` (v1.0.56): karateclub community count cap. `detect(communities)` rejects when zero or above community_count_cap (rejected_community).
+- `stable_baselines_gw.c` / `stable_baselines_gw.h` (v1.0.57): stable_baselines episode count cap. `rollout(episodes)` rejects when zero or above episode_count_cap (rejected_episode).
+- `ray_rllib_gw.c` / `ray_rllib_gw.h` (v1.0.57): ray_rllib worker allowlist bitmap. `train(worker)` rejects when zero or outside worker_mask (rejected_worker).
+- `tianshou_gw.c` / `tianshou_gw.h` (v1.0.57): tianshou policy pin. `update(policy)` rejects when not equal to policy_pin (rejected_policy).
+- `cleanrl_gw.c` / `cleanrl_gw.h` (v1.0.57): cleanrl step count cap. `step(steps)` rejects when zero or above step_count_cap (rejected_step).
+- `acme_gw.c` / `acme_gw.h` (v1.0.57): acme actor allowlist bitmap. `dispatch(actor)` rejects when zero or outside actor_mask (rejected_actor).
+- `dopamine_gw.c` / `dopamine_gw.h` (v1.0.57): dopamine replay count cap. `buffer(replays)` rejects when zero or above replay_count_cap (rejected_replay).
+- `coach_gw.c` / `coach_gw.h` (v1.0.57): coach preset pin. `load(preset)` rejects when not equal to preset_pin (rejected_preset).
+- `autosklearn_gw.c` / `autosklearn_gw.h` (v1.0.58): auto-sklearn estimator count cap. `fit(count)` rejects when zero or above estimator_count_cap (rejected_estimator).
+- `autogluon_gw.c` / `autogluon_gw.h` (v1.0.58): autogluon predictor pin. `load(predictor)` rejects when not equal to predictor_pin (rejected_predictor).
+- `h2o_automl_gw.c` / `h2o_automl_gw.h` (v1.0.58): H2O AutoML leaderboard count cap. `score(count)` rejects when zero or above leaderboard_count_cap (rejected_leaderboard).
+- `tpot_gw.c` / `tpot_gw.h` (v1.0.58): TPOT pipeline mask. `evolve(pipeline)` rejects when zero or outside pipeline_mask (rejected_pipeline).
+- `autokeras_gw.c` / `autokeras_gw.h` (v1.0.58): autokeras trial count cap. `search(count)` rejects when zero or above trial_count_cap (rejected_trial).
+- `flaml_gw.c` / `flaml_gw.h` (v1.0.58): FLAML searcher mask. `tune(searcher)` rejects when zero or outside searcher_mask (rejected_searcher).
+- `ludwig_gw.c` / `ludwig_gw.h` (v1.0.58): ludwig encoder pin. `load(encoder)` rejects when not equal to encoder_pin (rejected_encoder).
+- `nasnet_gw.c` / `nasnet_gw.h` (v1.0.59): NASNet cell count cap. `build(count)` rejects when zero or above cell_count_cap (rejected_cell).
+- `enas_gw.c` / `enas_gw.h` (v1.0.59): ENAS controller pin. `load(controller)` rejects when not equal to controller_pin (rejected_controller).
+- `darts_gw.c` / `darts_gw.h` (v1.0.59): DARTS operation mask. `select(operation)` rejects when zero or outside operation_mask (rejected_operation).
+- `proxyless_gw.c` / `proxyless_gw.h` (v1.0.59): proxyless block count cap. `sample(count)` rejects when zero or above block_count_cap (rejected_block).
+- `fbnet_gw.c` / `fbnet_gw.h` (v1.0.59): FBNet latency pin. `load(latency)` rejects when not equal to latency_pin (rejected_latency).
+- `mnasnet_gw.c` / `mnasnet_gw.h` (v1.0.59): MnasNet factor mask. `scale(factor)` rejects when zero or outside factor_mask (rejected_factor).
+- `ofa_gw.c` / `ofa_gw.h` (v1.0.59): once-for-all subnet count cap. `extract(count)` rejects when zero or above subnet_count_cap (rejected_subnet).
+- `ax_gw.c` / `ax_gw.h` (v1.0.60): Ax trial count cap. `run(count)` rejects when zero or above trial_count_cap (rejected_trial).
+- `smac_gw.c` / `smac_gw.h` (v1.0.60): SMAC incumbent pin. `load(incumbent)` rejects when not equal to incumbent_pin (rejected_incumbent).
+- `gpyopt_gw.c` / `gpyopt_gw.h` (v1.0.60): GPyOpt kernel mask. `fit(kernel)` rejects when zero or outside kernel_mask (rejected_kernel).
+- `kerastuner_gw.c` / `kerastuner_gw.h` (v1.0.60): Keras Tuner count cap. `search(count)` rejects when zero or above tuner_count_cap (rejected_tuner).
+- `polyaxon_gw.c` / `polyaxon_gw.h` (v1.0.60): Polyaxon operation mask. `schedule(operation)` rejects when zero or outside operation_mask (rejected_operation).
+- `talos_gw.c` / `talos_gw.h` (v1.0.60): Talos hyperparameter pin. `load(hyperparameter)` rejects when not equal to hyperparameter_pin (rejected_hyperparameter).
+- `bohb_gw.c` / `bohb_gw.h` (v1.0.60): BOHB budget count cap. `allocate(count)` rejects when zero or above budget_count_cap (rejected_budget).
+- `apex_gw.c` / `apex_gw.h` (v1.0.61): NVIDIA Apex mixed precision pin. `load(precision)` rejects when not equal to mixed_precision_pin (rejected_precision).
+- `fairscale_gw.c` / `fairscale_gw.h` (v1.0.61): FairScale shard count cap. `allocate(count)` rejects when zero or above shard_count_cap (rejected_shard).
+- `gpipe_gw.c` / `gpipe_gw.h` (v1.0.61): GPipe partition mask. `pipeline(partition)` rejects when zero or outside partition_mask (rejected_partition).
+- `mesh_tensorflow_gw.c` / `mesh_tensorflow_gw.h` (v1.0.61): Mesh TensorFlow device count cap. `map(count)` rejects when zero or above device_count_cap (rejected_device).
+- `elastic_gw.c` / `elastic_gw.h` (v1.0.61): Torch Elastic worker pin. `load(worker)` rejects when not equal to worker_pin (rejected_worker).
+- `accelerate_gw.c` / `accelerate_gw.h` (v1.0.61): HuggingFace Accelerate replica mask. `replicate(replica)` rejects when zero or outside replica_mask (rejected_replica).
+- `lightning_gw.c` / `lightning_gw.h` (v1.0.61): PyTorch Lightning trainer count cap. `fit(count)` rejects when zero or above trainer_count_cap (rejected_trainer).
+- `smoothquant_gw.c` / `smoothquant_gw.h` (v1.0.62): SmoothQuant scale count cap. `smooth(count)` rejects when zero or above scale_count_cap (rejected_scale).
+- `llm_int8_gw.c` / `llm_int8_gw.h` (v1.0.62): LLM.int8() outlier pin. `load(outlier)` rejects when not equal to outlier_pin (rejected_outlier).
+- `gguf_gw.c` / `gguf_gw.h` (v1.0.62): GGUF tensor mask. `load(tensor)` rejects when zero or outside tensor_mask (rejected_tensor).
+- `hqq_gw.c` / `hqq_gw.h` (v1.0.62): HQQ block count cap. `quantize(count)` rejects when zero or above block_count_cap (rejected_block).
+- `quanto_gw.c` / `quanto_gw.h` (v1.0.62): Quanto bit width pin. `load(bit_width)` rejects when not equal to bit_width_pin (rejected_bit_width).
+- `aqlm_gw.c` / `aqlm_gw.h` (v1.0.62): AQLM codebook mask. `encode(codebook)` rejects when zero or outside codebook_mask (rejected_codebook).
+- `spqr_gw.c` / `spqr_gw.h` (v1.0.62): SpQR outlier count cap. `reconstruct(count)` rejects when zero or above outlier_count_cap (rejected_outlier).
+- `torch_pruning_gw.c` / `torch_pruning_gw.h` (v1.0.63): torch_pruning module count cap. `prune(count)` rejects when zero or above module_count_cap (rejected_module).
+- `sparseml_gw.c` / `sparseml_gw.h` (v1.0.63): SparseML recipe pin. `load(recipe)` rejects when not equal to recipe_pin (rejected_recipe).
+- `lottery_ticket_gw.c` / `lottery_ticket_gw.h` (v1.0.63): lottery ticket mask count cap. `find(count)` rejects when zero or above mask_count_cap (rejected_mask).
+- `magnitude_pruning_gw.c` / `magnitude_pruning_gw.h` (v1.0.63): magnitude pruning threshold pin. `load(threshold)` rejects when not equal to threshold_pin (rejected_threshold).
+- `structured_pruning_gw.c` / `structured_pruning_gw.h` (v1.0.63): structured pruning channel mask. `prune(channel)` rejects when zero or outside channel_mask (rejected_channel).
+- `lookahead_pruning_gw.c` / `lookahead_pruning_gw.h` (v1.0.63): lookahead pruning count cap. `scan(count)` rejects when zero or above lookahead_count_cap (rejected_lookahead).
+- `snip_gw.c` / `snip_gw.h` (v1.0.63): SNIP saliency mask. `select(saliency)` rejects when zero or outside saliency_mask (rejected_saliency).
+- `distillation_gw.c` / `distillation_gw.h` (v1.0.64): distillation teacher count cap. `distill(count)` rejects when zero or above teacher_count_cap (rejected_teacher).
+- `fitnets_gw.c` / `fitnets_gw.h` (v1.0.64): FitNets hint layer pin. `load(hint_layer)` rejects when not equal to hint_layer_pin (rejected_hint_layer).
+- `deepkd_gw.c` / `deepkd_gw.h` (v1.0.64): DeepKD feature mask. `transfer(feature)` rejects when zero or outside feature_mask (rejected_feature).
+- `hinton_kd_gw.c` / `hinton_kd_gw.h` (v1.0.64): Hinton KD temperature count cap. `soften(count)` rejects when zero or above temperature_count_cap (rejected_temperature).
+- `attention_transfer_gw.c` / `attention_transfer_gw.h` (v1.0.64): attention transfer map pin. `load(map)` rejects when not equal to map_pin (rejected_map).
+- `similarity_kd_gw.c` / `similarity_kd_gw.h` (v1.0.64): similarity KD pair mask. `match(pair)` rejects when zero or outside pair_mask (rejected_pair).
+- `contrastive_kd_gw.c` / `contrastive_kd_gw.h` (v1.0.64): contrastive KD negative count cap. `sample(count)` rejects when zero or above negative_count_cap (rejected_negative).
+- `flower_gw.c` / `flower_gw.h` (v1.0.65): Flower federated client count cap. `connect(count)` rejects when zero or above client_count_cap (rejected_client).
+- `fedml_gw.c` / `fedml_gw.h` (v1.0.65): FedML aggregator equality pin. `load(aggregator)` rejects unless equal to aggregator_pin (rejected_aggregator).
+- `pysyft_gw.c` / `pysyft_gw.h` (v1.0.65): PySyft worker bitmap allowlist. `spawn(worker)` rejects bits outside worker_mask (rejected_worker).
+- `openfl_gw.c` / `openfl_gw.h` (v1.0.65): OpenFL collaborator count cap. `enroll(count)` rejects when zero or above collaborator_count_cap (rejected_collaborator).
+- `fate_gw.c` / `fate_gw.h` (v1.0.65): FATE party equality pin. `load(party)` rejects unless equal to party_pin (rejected_party).
+- `tensorflow_federated_gw.c` / `tensorflow_federated_gw.h` (v1.0.65): TFF client bitmap allowlist. `select(client)` rejects bits outside client_mask (rejected_client).
+- `ibmfl_gw.c` / `ibmfl_gw.h` (v1.0.65): IBM FL round count cap. `run(count)` rejects when zero or above round_count_cap (rejected_round).
+- `opacus_gw.c` / `opacus_gw.h` (v1.0.66): Opacus DP sample size cap. `step(size)` rejects when zero or above sample_size_cap (rejected_sample_size).
+- `pyfhel_gw.c` / `pyfhel_gw.h` (v1.0.66): Pyfhel HE scheme equality pin. `setup(scheme)` rejects unless equal to scheme_pin (rejected_scheme).
+- `tenseal_gw.c` / `tenseal_gw.h` (v1.0.66): TenSEAL context bitmap allowlist. `bind(context)` rejects bits outside context_mask (rejected_context).
+- `crypten_gw.c` / `crypten_gw.h` (v1.0.66): CrypTen MPC party count cap. `join(count)` rejects when zero or above party_count_cap (rejected_party_count).
+- `microsoft_seal_gw.c` / `microsoft_seal_gw.h` (v1.0.66): Microsoft SEAL security level pin. `configure(level)` rejects unless equal to security_level_pin (rejected_security_level).
+- `palisade_gw.c` / `palisade_gw.h` (v1.0.66): PALISADE scheme bitmap allowlist. `enable(scheme)` rejects bits outside scheme_mask (rejected_scheme).
+- `helib_gw.c` / `helib_gw.h` (v1.0.66): HElib ciphertext count cap. `alloc(count)` rejects when zero or above ctxt_count_cap (rejected_ctxt_count).
+- `sgx_gw.c` / `sgx_gw.h` (v1.0.67): Intel SGX enclave count cap. `create(count)` rejects when zero or above enclave_count_cap (rejected_enclave_count).
+- `sev_gw.c` / `sev_gw.h` (v1.0.67): AMD SEV VM ID equality pin. `launch(vm_id)` rejects unless equal to vm_id_pin (rejected_vm_id).
+- `tdx_gw.c` / `tdx_gw.h` (v1.0.67): Intel TDX trust domain bitmap allowlist. `attest(td)` rejects bits outside td_mask (rejected_td).
+- `occlum_gw.c` / `occlum_gw.h` (v1.0.67): Occlum LibOS lib count cap. `load(count)` rejects when zero or above lib_count_cap (rejected_lib_count).
+- `gramine_gw.c` / `gramine_gw.h` (v1.0.67): Gramine manifest equality pin. `verify(manifest)` rejects unless equal to manifest_pin (rejected_manifest).
+- `scone_gw.c` / `scone_gw.h` (v1.0.67): SCONE scope bitmap allowlist. `grant(scope)` rejects bits outside scope_mask (rejected_scope).
+- `asylo_gw.c` / `asylo_gw.h` (v1.0.67): Asylo enclave size cap. `alloc(size)` rejects when zero or above enclave_size_cap (rejected_enclave_size).
+- `ledger_gw.c` / `ledger_gw.h` (v1.0.68): Ledger app count cap. `install(count)` rejects when zero or above app_count_cap (rejected_app_count).
+- `trezor_gw.c` / `trezor_gw.h` (v1.0.68): Trezor model equality pin. `pair(model)` rejects unless equal to model_pin (rejected_model).
+- `yubikey_gw.c` / `yubikey_gw.h` (v1.0.68): YubiKey slot bitmap allowlist. `program(slot)` rejects bits outside slot_mask (rejected_slot).
+- `secp256k1_gw.c` / `secp256k1_gw.h` (v1.0.68): secp256k1 ECDSA signature count cap. `sign(count)` rejects when zero or above sig_count_cap (rejected_sig_count).
+- `hsm_gw.c` / `hsm_gw.h` (v1.0.68): PKCS#11 HSM partition equality pin. `open(partition)` rejects unless equal to partition_pin (rejected_partition).
+- `tpm_gw.c` / `tpm_gw.h` (v1.0.68): TPM PCR bitmap allowlist. `extend(pcr)` rejects bits outside pcr_mask (rejected_pcr).
+- `se05x_gw.c` / `se05x_gw.h` (v1.0.68): NXP SE05x secure-element key count cap. `provision(count)` rejects when zero or above key_count_cap (rejected_key_count).
+- `geth_gw.c` / `geth_gw.h` (v1.0.69): go-ethereum peer count cap. `connect(count)` rejects when zero or above peer_count_cap (rejected_peer_count).
+- `parity_gw.c` / `parity_gw.h` (v1.0.69): Parity (OpenEthereum) chain ID equality pin. `sync(chain_id)` rejects unless equal to chain_id_pin (rejected_chain_id).
+- `hyperledger_gw.c` / `hyperledger_gw.h` (v1.0.69): Hyperledger Fabric channel bitmap allowlist. `join(channel)` rejects bits outside channel_mask (rejected_channel).
+- `corda_gw.c` / `corda_gw.h` (v1.0.69): R3 Corda node count cap. `enroll(count)` rejects when zero or above node_count_cap (rejected_node_count).
+- `solana_gw.c` / `solana_gw.h` (v1.0.69): Solana cluster equality pin. `connect(cluster)` rejects unless equal to cluster_pin (rejected_cluster).
+- `polkadot_gw.c` / `polkadot_gw.h` (v1.0.69): Polkadot parachain bitmap allowlist. `register(parachain)` rejects bits outside parachain_mask (rejected_parachain).
+- `cosmos_gw.c` / `cosmos_gw.h` (v1.0.69): Cosmos IBC channel count cap. `open(count)` rejects when zero or above ibc_chan_count_cap (rejected_ibc_chan_count).
+- `solidity_gw.c` / `solidity_gw.h` (v1.0.70): Solidity contract count cap. `deploy(count)` rejects when zero or above contract_count_cap (rejected_contract_count).
+- `vyper_gw.c` / `vyper_gw.h` (v1.0.70): Vyper compiler version equality pin. `compile(version)` rejects unless equal to version_pin (rejected_version).
+- `rust_anchor_gw.c` / `rust_anchor_gw.h` (v1.0.70): Anchor (Solana Rust SC) instruction bitmap allowlist. `dispatch(instruction)` rejects bits outside instruction_mask (rejected_instruction).
+- `move_gw.c` / `move_gw.h` (v1.0.70): Move language module count cap. `publish(count)` rejects when zero or above module_count_cap (rejected_module_count).
+- `cairo_gw.c` / `cairo_gw.h` (v1.0.70): StarkNet Cairo prover equality pin. `prove(prover)` rejects unless equal to prover_pin (rejected_prover).
+- `ink_gw.c` / `ink_gw.h` (v1.0.70): Substrate Ink! trait bitmap allowlist. `impl(trait)` rejects bits outside trait_mask (rejected_trait).
+- `scilla_gw.c` / `scilla_gw.h` (v1.0.70): Zilliqa Scilla transition count cap. `fire(count)` rejects when zero or above transition_count_cap (rejected_transition_count).
+- `uniswap_gw.c` / `uniswap_gw.h` (v1.0.71): Uniswap pool count cap. `create(count)` rejects when zero or above pool_count_cap (rejected_pool_count).
+- `sushiswap_gw.c` / `sushiswap_gw.h` (v1.0.71): SushiSwap MasterChef equality pin. `stake(chef)` rejects unless equal to chef_pin (rejected_chef).
+- `curve_gw.c` / `curve_gw.h` (v1.0.71): Curve gauge bitmap allowlist. `vote(gauge)` rejects bits outside gauge_mask (rejected_gauge).
+- `balancer_gw.c` / `balancer_gw.h` (v1.0.71): Balancer weighted-pool weight slot count cap. `balance(count)` rejects when zero or above weight_count_cap (rejected_weight_count).
+- `pancakeswap_gw.c` / `pancakeswap_gw.h` (v1.0.71): PancakeSwap syrup pool equality pin. `farm(syrup)` rejects unless equal to syrup_pin (rejected_syrup).
+- `raydium_gw.c` / `raydium_gw.h` (v1.0.71): Raydium AMM bitmap allowlist. `route(amm)` rejects bits outside amm_mask (rejected_amm).
+- `aave_gw.c` / `aave_gw.h` (v1.0.71): Aave lending reserve count cap. `supply(count)` rejects when zero or above reserve_count_cap (rejected_reserve_count).
+- `erc20_gw.c` / `erc20_gw.h` (v1.0.72): ERC-20 holder count cap. `mint(count)` rejects when zero or above holder_count_cap (rejected_holder_count).
+- `erc721_gw.c` / `erc721_gw.h` (v1.0.72): ERC-721 token id equality pin. `transfer(token_id)` rejects unless equal to token_id_pin (rejected_token_id).
+- `erc1155_gw.c` / `erc1155_gw.h` (v1.0.72): ERC-1155 token type bitmap allowlist. `batch(token_type)` rejects bits outside token_type_mask (rejected_token_type).
+- `spl_token_gw.c` / `spl_token_gw.h` (v1.0.72): Solana SPL-Token mint count cap. `mint(count)` rejects when zero or above mint_count_cap (rejected_mint_count).
+- `metaplex_gw.c` / `metaplex_gw.h` (v1.0.72): Metaplex candy-machine equality pin. `mint(candy_machine)` rejects unless equal to candy_machine_pin (rejected_candy_machine).
+- `opensea_gw.c` / `opensea_gw.h` (v1.0.72): OpenSea collection bitmap allowlist. `list(collection)` rejects bits outside collection_mask (rejected_collection).
+- `blur_gw.c` / `blur_gw.h` (v1.0.72): Blur bid count cap. `bid(count)` rejects when zero or above bid_count_cap (rejected_bid_count).
+- `wormhole_gw.c` / `wormhole_gw.h` (v1.0.73): Wormhole guardian count cap. `attest(count)` rejects when zero or above guardian_count_cap (rejected_guardian_count).
+- `layerzero_gw.c` / `layerzero_gw.h` (v1.0.73): LayerZero endpoint equality pin. `send(endpoint)` rejects unless equal to endpoint_pin (rejected_endpoint).
+- `axelar_gw.c` / `axelar_gw.h` (v1.0.73): Axelar gateway bitmap allowlist. `route(gateway)` rejects bits outside gateway_mask (rejected_gateway).
+- `hop_gw.c` / `hop_gw.h` (v1.0.73): Hop Protocol bonder count cap. `bond(count)` rejects when zero or above bonder_count_cap (rejected_bonder_count).
+- `synapse_gw.c` / `synapse_gw.h` (v1.0.73): Synapse validator equality pin. `validate(validator)` rejects unless equal to validator_pin (rejected_validator).
+- `multichain_gw.c` / `multichain_gw.h` (v1.0.73): Multichain node bitmap allowlist. `swap(node)` rejects bits outside node_mask (rejected_node).
+- `stargate_gw.c` / `stargate_gw.h` (v1.0.73): Stargate pool count cap. `ferry(count)` rejects when zero or above pool_count_cap (rejected_pool_count).
+- `chainlink_gw.c` / `chainlink_gw.h` (v1.0.74): Chainlink feed count cap. `fetch(count)` rejects when zero or above feed_count_cap (rejected_feed_count).
+- `band_gw.c` / `band_gw.h` (v1.0.74): Band Protocol equality pin. `query(protocol)` rejects unless equal to protocol_pin (rejected_protocol).
+- `pyth_gw.c` / `pyth_gw.h` (v1.0.74): Pyth price-feed bitmap allowlist. `pull(price_feed)` rejects bits outside price_feed_mask (rejected_price_feed).
+- `api3_gw.c` / `api3_gw.h` (v1.0.74): API3 dAPI count cap. `serve(count)` rejects when zero or above dapi_count_cap (rejected_dapi_count).
+- `tellor_gw.c` / `tellor_gw.h` (v1.0.74): Tellor reporter equality pin. `report(reporter)` rejects unless equal to reporter_pin (rejected_reporter).
+- `umbrella_gw.c` / `umbrella_gw.h` (v1.0.74): Umbrella layer bitmap allowlist. `broadcast(layer)` rejects bits outside layer_mask (rejected_layer).
+- `dia_gw.c` / `dia_gw.h` (v1.0.74): DIA pool count cap. `aggregate(count)` rejects when zero or above pool_count_cap (rejected_pool_count).
+- `usdc_gw.c` / `usdc_gw.h` (v1.0.75): USDC minter count cap. `mint(count)` rejects when zero or above minter_count_cap (rejected_minter_count).
+- `usdt_gw.c` / `usdt_gw.h` (v1.0.75): USDT treasury equality pin. `issue(treasury)` rejects unless equal to treasury_pin (rejected_treasury).
+- `dai_gw.c` / `dai_gw.h` (v1.0.75): DAI vault-type bitmap allowlist. `open(vault_type)` rejects bits outside vault_type_mask (rejected_vault_type).
+- `frax_gw.c` / `frax_gw.h` (v1.0.75): FRAX algorithmic bucket count cap. `stabilize(count)` rejects when zero or above algo_count_cap (rejected_algo_count).
+- `liquity_gw.c` / `liquity_gw.h` (v1.0.75): Liquity trove equality pin. `open(trove)` rejects unless equal to trove_pin (rejected_trove).
+- `maker_gw.c` / `maker_gw.h` (v1.0.75): MakerDAO collateral-type bitmap allowlist. `lock(collateral_type)` rejects bits outside collateral_type_mask (rejected_collateral_type).
+- `reserve_gw.c` / `reserve_gw.h` (v1.0.75): Reserve Protocol basket count cap. `redeem(count)` rejects when zero or above basket_count_cap (rejected_basket_count).
+- `compound_gw.c` / `compound_gw.h` (v1.0.76): Compound cToken count cap. `supply(count)` rejects when zero or above ctoken_count_cap (rejected_ctoken_count).
+- `venus_gw.c` / `venus_gw.h` (v1.0.76): Venus comptroller equality pin. `borrow(comptroller)` rejects unless equal to comptroller_pin (rejected_comptroller).
+- `benqi_gw.c` / `benqi_gw.h` (v1.0.76): BENQI market bitmap allowlist. `enter(market)` rejects bits outside market_mask (rejected_market).
+- `radiant_gw.c` / `radiant_gw.h` (v1.0.76): Radiant reward count cap. `claim(count)` rejects when zero or above reward_count_cap (rejected_reward_count).
+- `morpho_gw.c` / `morpho_gw.h` (v1.0.76): Morpho matcher equality pin. `match(matcher)` rejects unless equal to matcher_pin (rejected_matcher).
+- `spark_gw.c` / `spark_gw.h` (v1.0.76): Spark Protocol module bitmap allowlist. `engage(module)` rejects bits outside module_mask (rejected_module).
+- `euler_gw.c` / `euler_gw.h` (v1.0.76): Euler tier count cap. `deposit(count)` rejects when zero or above tier_count_cap (rejected_tier_count).
+- `yearn_gw.c` / `yearn_gw.h` (v1.0.77): Yearn vault count cap. `deposit(count)` rejects when zero or above vault_count_cap (rejected_vault_count).
+- `harvest_gw.c` / `harvest_gw.h` (v1.0.77): Harvest Finance strategy equality pin. `harvest(strategy)` rejects unless equal to strategy_pin (rejected_strategy).
+- `beefy_gw.c` / `beefy_gw.h` (v1.0.77): Beefy pool bitmap allowlist. `autocompound(pool)` rejects bits outside pool_mask (rejected_pool).
+- `convex_gw.c` / `convex_gw.h` (v1.0.77): Convex gauge count cap. `boost(count)` rejects when zero or above gauge_count_cap (rejected_gauge_count).
+- `idle_gw.c` / `idle_gw.h` (v1.0.77): Idle Finance tranche equality pin. `allocate(tranche)` rejects unless equal to tranche_pin (rejected_tranche).
+- `autofarm_gw.c` / `autofarm_gw.h` (v1.0.77): Autofarm pool bitmap allowlist. `farm(pool)` rejects bits outside pool_mask (rejected_pool).
+- `pickle_gw.c` / `pickle_gw.h` (v1.0.77): Pickle Finance jar count cap. `brine(count)` rejects when zero or above jar_count_cap (rejected_jar_count).
+- `dydx_gw.c` / `dydx_gw.h` (v1.0.78): dYdX market count cap. `open(count)` rejects when zero or above market_count_cap (rejected_market_count).
+- `gmx_gw.c` / `gmx_gw.h` (v1.0.78): GMX vault equality pin. `lever(vault)` rejects unless equal to vault_pin (rejected_vault).
+- `perpetual_gw.c` / `perpetual_gw.h` (v1.0.78): Perpetual Protocol feed bitmap allowlist. `fund(feed)` rejects bits outside feed_mask (rejected_feed).
+- `gains_network_gw.c` / `gains_network_gw.h` (v1.0.78): Gains Network trader count cap. `trade(count)` rejects when zero or above trader_count_cap (rejected_trader_count).
+- `synthetix_gw.c` / `synthetix_gw.h` (v1.0.78): Synthetix synth equality pin. `mint(synth)` rejects unless equal to synth_pin (rejected_synth).
+- `drift_gw.c` / `drift_gw.h` (v1.0.78): Drift Protocol perp bitmap allowlist. `open(perp)` rejects bits outside perp_mask (rejected_perp).
+- `mango_gw.c` / `mango_gw.h` (v1.0.78): Mango Markets spot count cap. `swap(count)` rejects when zero or above spot_count_cap (rejected_spot_count).
+- `flashbots_gw.c` / `flashbots_gw.h` (v1.0.79): Flashbots bundle count cap. `submit(count)` rejects when zero or above bundle_count_cap (rejected_bundle_count).
+- `mev_boost_gw.c` / `mev_boost_gw.h` (v1.0.79): MEV-Boost relay equality pin. `boost(relay)` rejects unless equal to relay_pin (rejected_relay).
+- `cowswap_gw.c` / `cowswap_gw.h` (v1.0.79): CoW Protocol settlement bitmap allowlist. `batch(settlement)` rejects bits outside settlement_mask (rejected_settlement).
+- `searcher_gw.c` / `searcher_gw.h` (v1.0.79): MEV searcher opportunity count cap. `pursue(count)` rejects when zero or above opp_count_cap (rejected_opp_count).
+- `builder_gw.c` / `builder_gw.h` (v1.0.79): Block builder slot equality pin. `build(slot)` rejects unless equal to slot_pin (rejected_slot).
+- `relay_gw.c` / `relay_gw.h` (v1.0.79): MEV relay builder bitmap allowlist. `relay(builder)` rejects bits outside builder_mask (rejected_builder).
+- `bundle_gw.c` / `bundle_gw.h` (v1.0.79): MEV bundle transaction count cap. `pack(count)` rejects when zero or above tx_count_cap (rejected_tx_count).
+- `metamask_gw.c` / `metamask_gw.h` (v1.0.80): MetaMask wallet account count cap. `connect(count)` rejects when zero or above account_count_cap (rejected_account_count).
+- `walletconnect_gw.c` / `walletconnect_gw.h` (v1.0.80): WalletConnect session equality pin. `pair(session)` rejects when zero or != session_pin (rejected_session).
+- `safe_gw.c` / `safe_gw.h` (v1.0.80): Safe (Gnosis) module bitmap. `exec(mask)` rejects when zero or sets bits outside module_mask (rejected_module).
+- `argent_gw.c` / `argent_gw.h` (v1.0.80): Argent guardian count cap. `approve(count)` rejects when zero or above guardian_count_cap (rejected_guardian_count).
+- `biconomy_gw.c` / `biconomy_gw.h` (v1.0.80): Biconomy paymaster equality pin. `sponsor(paymaster)` rejects when zero or != paymaster_pin (rejected_paymaster).
+- `erc4337_gw.c` / `erc4337_gw.h` (v1.0.80): ERC-4337 UserOp type bitmap. `handle(op_type)` rejects when zero or sets bits outside op_type_mask (rejected_op_type).
+- `rabby_gw.c` / `rabby_gw.h` (v1.0.80): Rabby wallet connection count cap. `connect(count)` rejects when zero or above connection_count_cap (rejected_connection_count).
+- `optimism_gw.c` / `optimism_gw.h` (v1.0.81): Optimism sequencer count cap. `sequence(count)` rejects when zero or above sequencer_count_cap (rejected_sequencer_count).
+- `arbitrum_gw.c` / `arbitrum_gw.h` (v1.0.81): Arbitrum chain-id equality pin. `relay(chain_id)` rejects when zero or != chain_id_pin (rejected_chain_id).
+- `zksync_gw.c` / `zksync_gw.h` (v1.0.81): zkSync proof-type bitmap. `prove(proof_type)` rejects when zero or sets bits outside proof_type_mask (rejected_proof_type).
+- `starknet_gw.c` / `starknet_gw.h` (v1.0.81): StarkNet contract count cap. `deploy(count)` rejects when zero or above contract_count_cap (rejected_contract_count).
+- `linea_gw.c` / `linea_gw.h` (v1.0.81): Linea chain-id equality pin. `bridge(chain_id)` rejects when zero or != chain_id_pin (rejected_chain_id).
+- `scroll_gw.c` / `scroll_gw.h` (v1.0.81): Scroll circuit bitmap. `prove(circuit)` rejects when zero or sets bits outside circuit_mask (rejected_circuit).
+- `base_gw.c` / `base_gw.h` (v1.0.81): Base batch count cap. `batch(count)` rejects when zero or above batch_count_cap (rejected_batch_count).
+- `conduit_gw.c` / `conduit_gw.h` (v1.0.82): Conduit RaaS rollup count cap. `spawn(count)` rejects when zero or above rollup_count_cap (rejected_rollup_count).
+- `caldera_gw.c` / `caldera_gw.h` (v1.0.82): Caldera RaaS chain-id equality pin. `configure(chain_id)` rejects when zero or != chain_id_pin (rejected_chain_id).
+- `gelato_rollup_gw.c` / `gelato_rollup_gw.h` (v1.0.82): Gelato Rollup stack bitmap. `deploy(stack)` rejects when zero or sets bits outside stack_mask (rejected_stack).
+- `stackr_gw.c` / `stackr_gw.h` (v1.0.82): Stackr micro-rollup count cap. `mint(count)` rejects when zero or above micro_rollup_cap (rejected_micro_rollup_count).
+- `espresso_gw.c` / `espresso_gw.h` (v1.0.82): Espresso shared-sequencer equality pin. `order(sequencer)` rejects when zero or != sequencer_pin (rejected_sequencer).
+- `celestia_gw.c` / `celestia_gw.h` (v1.0.82): Celestia DA namespace bitmap. `publish(ns)` rejects when zero or sets bits outside namespace_mask (rejected_namespace).
+- `eigenda_gw.c` / `eigenda_gw.h` (v1.0.82): EigenDA blob count cap. `post(count)` rejects when zero or above blob_count_cap (rejected_blob_count).
+- `ipfs_gw.c` / `ipfs_gw.h` (v1.0.83): IPFS pin count cap. `pin(count)` rejects when zero or above pin_count_cap (rejected_pin_count).
+- `arweave_gw.c` / `arweave_gw.h` (v1.0.83): Arweave tx-id equality pin. `anchor(tx_id)` rejects when zero or != tx_id_pin (rejected_tx_id).
+- `filecoin_gw.c` / `filecoin_gw.h` (v1.0.83): Filecoin deal-state bitmap. `seal(state)` rejects when zero or sets bits outside deal_state_mask (rejected_deal_state).
+- `sia_gw.c` / `sia_gw.h` (v1.0.83): Sia host count cap. `store(count)` rejects when zero or above host_count_cap (rejected_host_count).
+- `storj_gw.c` / `storj_gw.h` (v1.0.83): Storj satellite equality pin. `upload(satellite)` rejects when zero or != satellite_pin (rejected_satellite).
+- `ethswarm_gw.c` / `ethswarm_gw.h` (v1.0.83): Ethereum Swarm postage-stamp bitmap. `upload(stamp)` rejects when zero or sets bits outside postage_stamp_mask (rejected_postage_stamp).
+- `crust_gw.c` / `crust_gw.h` (v1.0.83): Crust replica count cap. `replicate(count)` rejects when zero or above replica_count_cap (rejected_replica_count).
+- `ens_gw.c` / `ens_gw.h` (v1.0.84): ENS name count cap. `register(count)` rejects when zero or above name_count_cap (rejected_name_count).
+- `unstoppable_gw.c` / `unstoppable_gw.h` (v1.0.84): Unstoppable Domains chain-id equality pin. `resolve(chain_id)` rejects when zero or != chain_id_pin (rejected_chain_id).
+- `lens_gw.c` / `lens_gw.h` (v1.0.84): Lens profile bitmap. `follow(profile)` rejects when zero or sets bits outside profile_mask (rejected_profile).
+- `ceramic_gw.c` / `ceramic_gw.h` (v1.0.84): Ceramic stream count cap. `open(count)` rejects when zero or above stream_count_cap (rejected_stream_count).
+- `spruce_gw.c` / `spruce_gw.h` (v1.0.84): Spruce ID credential equality pin. `issue(credential_id)` rejects when zero or != credential_id_pin (rejected_credential_id).
+- `veramo_gw.c` / `veramo_gw.h` (v1.0.84): Veramo DID resolver bitmap. `resolve(resolver)` rejects when zero or sets bits outside resolver_mask (rejected_resolver).
+- `polygonid_gw.c` / `polygonid_gw.h` (v1.0.84): Polygon ID claim count cap. `issue(count)` rejects when zero or above claim_count_cap (rejected_claim_count).
+- `farcaster_gw.c` / `farcaster_gw.h` (v1.0.85): Farcaster cast count cap. `cast(count)` rejects when zero or above cast_count_cap (rejected_cast_count).
+- `bluesky_gw.c` / `bluesky_gw.h` (v1.0.85): Bluesky PDS equality pin. `post(pds)` rejects when zero or != pds_pin (rejected_pds).
+- `nostr_gw.c` / `nostr_gw.h` (v1.0.85): Nostr event-kind bitmap. `publish(kind)` rejects when zero or sets bits outside kind_mask (rejected_kind).
+- `mastodon_gw.c` / `mastodon_gw.h` (v1.0.85): Mastodon toot count cap. `toot(count)` rejects when zero or above toot_count_cap (rejected_toot_count).
+- `activitypub_gw.c` / `activitypub_gw.h` (v1.0.85): ActivityPub actor equality pin. `deliver(actor)` rejects when zero or != actor_pin (rejected_actor).
+- `deso_gw.c` / `deso_gw.h` (v1.0.85): DeSo post-type bitmap. `post(post_type)` rejects when zero or sets bits outside post_type_mask (rejected_post_type).
+- `steemit_gw.c` / `steemit_gw.h` (v1.0.85): Steemit post count cap. `post(count)` rejects when zero or above post_count_cap (rejected_post_count).
+- `akash_gw.c` / `akash_gw.h` (v1.0.86): Akash deployment count cap. `deploy(count)` rejects when zero or above deployment_count_cap (rejected_deployment_count).
+- `golem_gw.c` / `golem_gw.h` (v1.0.86): Golem requestor equality pin. `offer(requestor)` rejects when zero or != requestor_pin (rejected_requestor).
+- `ankr_gw.c` / `ankr_gw.h` (v1.0.86): Ankr endpoint bitmap. `route(endpoint)` rejects when zero or sets bits outside endpoint_mask (rejected_endpoint).
+- `threefold_gw.c` / `threefold_gw.h` (v1.0.86): ThreeFold node count cap. `farm(count)` rejects when zero or above node_count_cap (rejected_node_count).
+- `iexec_gw.c` / `iexec_gw.h` (v1.0.86): iExec worker-pool equality pin. `schedule(worker_pool)` rejects when zero or != worker_pool_pin (rejected_worker_pool).
+- `fluxnet_gw.c` / `fluxnet_gw.h` (v1.0.86): Flux Network tier bitmap. `allocate(tier)` rejects when zero or sets bits outside tier_mask (rejected_tier).
+- `livepeer_gw.c` / `livepeer_gw.h` (v1.0.86): Livepeer orchestrator count cap. `transcode(count)` rejects when zero or above orchestrator_count_cap (rejected_orchestrator_count).
+- `bittensor_gw.c` / `bittensor_gw.h` (v1.0.87): Bittensor subnet count cap. `join(count)` rejects when zero or above subnet_count_cap (rejected_subnet_count).
+- `gensyn_gw.c` / `gensyn_gw.h` (v1.0.87): Gensyn node-id equality pin. `verify(node_id)` rejects when zero or != node_id_pin (rejected_node_id).
+- `oceanprotocol_gw.c` / `oceanprotocol_gw.h` (v1.0.87): Ocean Protocol datatoken bitmap. `trade(datatoken)` rejects when zero or sets bits outside datatoken_mask (rejected_datatoken).
+- `fetchai_gw.c` / `fetchai_gw.h` (v1.0.87): Fetch.ai agent count cap. `spawn(count)` rejects when zero or above agent_count_cap (rejected_agent_count).
+- `singularitynet_gw.c` / `singularitynet_gw.h` (v1.0.87): SingularityNET service equality pin. `invoke(service)` rejects when zero or != service_pin (rejected_service).
+- `cortex_gw.c` / `cortex_gw.h` (v1.0.87): Cortex model-type bitmap. `infer(model_type)` rejects when zero or sets bits outside model_type_mask (rejected_model_type).
+- `render_gw.c` / `render_gw.h` (v1.0.87): Render Network frame count cap. `render(count)` rejects when zero or above frame_count_cap (rejected_frame_count).
+- `tor_gw.c` / `tor_gw.h` (v1.0.88): Tor circuit count cap. `build(count)` rejects when zero or above circuit_count_cap (rejected_circuit_count).
+- `i2p_gw.c` / `i2p_gw.h` (v1.0.88): I2P tunnel ID equality pin. `route(tunnel_id)` rejects when zero or != tunnel_id_pin (rejected_tunnel_id).
+- `nym_gw.c` / `nym_gw.h` (v1.0.88): Nym mixnet tier bitmap. `mix(tier)` rejects when zero or sets bits outside mixnet_tier_mask (rejected_mixnet_tier).
+- `hopr_gw.c` / `hopr_gw.h` (v1.0.88): HOPR hop count cap. `relay(count)` rejects when zero or above hop_count_cap (rejected_hop_count).
+- `mysterium_gw.c` / `mysterium_gw.h` (v1.0.88): Mysterium provider equality pin. `connect(provider)` rejects when zero or != provider_pin (rejected_provider).
+- `orchid_gw.c` / `orchid_gw.h` (v1.0.88): Orchid bandwidth-type bitmap. `lease(bandwidth_type)` rejects when zero or sets bits outside bandwidth_type_mask (rejected_bandwidth_type).
+- `sentinelvpn_gw.c` / `sentinelvpn_gw.h` (v1.0.88): Sentinel dVPN node count cap. `tunnel(count)` rejects when zero or above vpn_node_cap (rejected_vpn_node_count).
+- `xmtp_gw.c` / `xmtp_gw.h` (v1.0.89): XMTP conversation count cap. `open(count)` rejects when zero or above conversation_count_cap (rejected_conversation_count).
+- `pushprotocol_gw.c` / `pushprotocol_gw.h` (v1.0.89): Push Protocol channel equality pin. `notify(channel)` rejects when zero or != channel_pin (rejected_channel).
+- `status_gw.c` / `status_gw.h` (v1.0.89): Status Network chat-mode bitmap. `chat(mode)` rejects when zero or sets bits outside chat_mode_mask (rejected_chat_mode).
+- `wakunetwork_gw.c` / `wakunetwork_gw.h` (v1.0.89): Waku Network topic count cap. `subscribe(count)` rejects when zero or above topic_count_cap (rejected_topic_count).
+- `dialect_gw.c` / `dialect_gw.h` (v1.0.89): Dialect thread ID equality pin. `message(thread_id)` rejects when zero or != thread_id_pin (rejected_thread_id).
+- `signalproto_gw.c` / `signalproto_gw.h` (v1.0.89): Signal Protocol session-type bitmap. `ratchet(type)` rejects when zero or sets bits outside session_type_mask (rejected_session_type).
+- `matrixprotocol_gw.c` / `matrixprotocol_gw.h` (v1.0.89): Matrix Protocol room count cap. `join(count)` rejects when zero or above room_count_cap (rejected_room_count).
+- `handshake_dns_gw.c` / `handshake_dns_gw.h` (v1.0.90): Handshake DNS root-zone count cap. `resolve(count)` rejects when zero or above root_zone_count_cap (rejected_root_zone_count).
+- `namecoin_gw.c` / `namecoin_gw.h` (v1.0.90): Namecoin namespace-ID equality pin. `register(namespace_id)` rejects when zero or != namespace_id_pin (rejected_namespace_id).
+- `emercoin_gw.c` / `emercoin_gw.h` (v1.0.90): Emercoin NVS slot bitmap. `slot(slot)` rejects when zero or sets bits outside nvs_slot_mask (rejected_nvs_slot).
+- `diode_gw.c` / `diode_gw.h` (v1.0.90): Diode P2P peer count cap. `route(count)` rejects when zero or above peer_count_cap (rejected_peer_count).
+- `openalias_gw.c` / `openalias_gw.h` (v1.0.90): OpenAlias TXT-record equality pin. `lookup(txt_record)` rejects when zero or != txt_record_pin (rejected_txt_record).
+- `dnslink_gw.c` / `dnslink_gw.h` (v1.0.90): DNSLink record-type bitmap. `link(type)` rejects when zero or sets bits outside record_type_mask (rejected_record_type).
+- `peername_gw.c` / `peername_gw.h` (v1.0.90): PeerName alias count cap. `alias(count)` rejects when zero or above alias_count_cap (rejected_alias_count).
+- `openbazaar_gw.c` / `openbazaar_gw.h` (v1.0.91): OpenBazaar listing count cap. `list(count)` rejects when zero or above listing_count_cap (rejected_listing_count).
+- `origamiprotocol_gw.c` / `origamiprotocol_gw.h` (v1.0.91): Origami Protocol market-ID equality pin. `open(market_id)` rejects when zero or != market_id_pin (rejected_market_id).
+- `particl_gw.c` / `particl_gw.h` (v1.0.91): Particl shield-type bitmap. `shield(type)` rejects when zero or sets bits outside shield_type_mask (rejected_shield_type).
+- `syscoin_marketplace_gw.c` / `syscoin_marketplace_gw.h` (v1.0.91): Syscoin Marketplace offer count cap. `offer(count)` rejects when zero or above offer_count_cap (rejected_offer_count).
+- `boson_gw.c` / `boson_gw.h` (v1.0.91): Boson Protocol voucher equality pin. `redeem(voucher)` rejects when zero or != voucher_pin (rejected_voucher).
+- `kleros_escrow_gw.c` / `kleros_escrow_gw.h` (v1.0.91): Kleros escrow dispute-type bitmap. `dispute(type)` rejects when zero or sets bits outside dispute_type_mask (rejected_dispute_type).
+- `rarible_marketplace_gw.c` / `rarible_marketplace_gw.h` (v1.0.91): Rarible Marketplace order count cap. `place(count)` rejects when zero or above order_count_cap (rejected_order_count).
+- `axie_gw.c` / `axie_gw.h` (v1.0.92): Axie Infinity breed count cap. `breed(count)` rejects when zero or above axie_count_cap (rejected_axie_count).
+- `decentraland_gw.c` / `decentraland_gw.h` (v1.0.92): Decentraland parcel-ID equality pin. `claim(parcel_id)` rejects when zero or != parcel_id_pin (rejected_parcel_id).
+- `thesandbox_gw.c` / `thesandbox_gw.h` (v1.0.92): The Sandbox asset-type bitmap. `mint(type)` rejects when zero or sets bits outside asset_type_mask (rejected_asset_type).
+- `gala_gw.c` / `gala_gw.h` (v1.0.92): Gala Games node count cap. `run(count)` rejects when zero or above node_count_cap (rejected_node_count).
+- `illuvium_gw.c` / `illuvium_gw.h` (v1.0.92): Illuvium region-ID equality pin. `enter(region_id)` rejects when zero or != region_id_pin (rejected_region_id).
+- `stepn_gw.c` / `stepn_gw.h` (v1.0.92): STEPN sneaker-type bitmap. `move(type)` rejects when zero or sets bits outside sneaker_type_mask (rejected_sneaker_type).
+- `enjin_gw.c` / `enjin_gw.h` (v1.0.92): Enjin mint count cap. `forge(count)` rejects when zero or above mint_count_cap (rejected_mint_count).
+- `aragon_gw.c` / `aragon_gw.h` (v1.0.93): Aragon DAO org count cap. `summon(count)` rejects when zero or above org_count_cap (rejected_org_count).
+- `snapshot_gw.c` / `snapshot_gw.h` (v1.0.93): Snapshot.org proposal-ID equality pin. `vote(proposal_id)` rejects when zero or != proposal_id_pin (rejected_proposal_id).
+- `tally_gw.c` / `tally_gw.h` (v1.0.93): Tally vote-type bitmap. `tally(type)` rejects when zero or sets bits outside vote_type_mask (rejected_vote_type).
+- `boardroom_gw.c` / `boardroom_gw.h` (v1.0.93): Boardroom member count cap. `seat(count)` rejects when zero or above member_count_cap (rejected_member_count).
+- `daohaus_gw.c` / `daohaus_gw.h` (v1.0.93): DAOhaus Moloch-ID equality pin. `rage(moloch_id)` rejects when zero or != moloch_id_pin (rejected_moloch_id).
+- `colony_gw.c` / `colony_gw.h` (v1.0.93): Colony.io role bitmap. `assign(role)` rejects when zero or sets bits outside role_mask (rejected_role).
+- `safeappsdk_gw.c` / `safeappsdk_gw.h` (v1.0.93): Safe App SDK launch count cap. `launch(count)` rejects when zero or above app_count_cap (rejected_app_count).
+- `polymarket_gw.c` / `polymarket_gw.h` (v1.0.94): Polymarket market count cap. `open(count)` rejects when zero or above market_count_cap (rejected_market_count).
+- `augur_gw.c` / `augur_gw.h` (v1.0.94): Augur universe-ID equality pin. `fork(universe_id)` rejects when zero or != universe_id_pin (rejected_universe_id).
+- `omen_gw.c` / `omen_gw.h` (v1.0.94): Omen outcome-type bitmap. `condition(type)` rejects when zero or sets bits outside outcome_type_mask (rejected_outcome_type).
+- `azuro_gw.c` / `azuro_gw.h` (v1.0.94): Azuro pool count cap. `stake(count)` rejects when zero or above pool_count_cap (rejected_pool_count).
+- `zeitgeist_gw.c` / `zeitgeist_gw.h` (v1.0.94): Zeitgeist asset-ID equality pin. `trade(asset_id)` rejects when zero or != asset_id_pin (rejected_asset_id).
+- `gnosis_futarchy_gw.c` / `gnosis_futarchy_gw.h` (v1.0.94): Gnosis Futarchy branch-type bitmap. `branch(type)` rejects when zero or sets bits outside branch_type_mask (rejected_branch_type).
+- `manifold_gw.c` / `manifold_gw.h` (v1.0.94): Manifold question count cap. `ask(count)` rejects when zero or above question_count_cap (rejected_question_count).
+- `oneinch_gw.c` / `oneinch_gw.h` (v1.0.95): 1inch swap count cap. `swap(count)` rejects when zero or above swap_count_cap (rejected_swap_count).
+- `paraswap_gw.c` / `paraswap_gw.h` (v1.0.95): ParaSwap router-ID equality pin. `route(router_id)` rejects when zero or != router_id_pin (rejected_router_id).
+- `matcha_gw.c` / `matcha_gw.h` (v1.0.95): Matcha source-type bitmap. `source(type)` rejects when zero or sets bits outside source_type_mask (rejected_source_type).
+- `kyberswap_gw.c` / `kyberswap_gw.h` (v1.0.95): KyberSwap pool count cap. `pool(count)` rejects when zero or above pool_count_cap (rejected_pool_count).
+- `odos_gw.c` / `odos_gw.h` (v1.0.95): Odos path-ID equality pin. `traverse(path_id)` rejects when zero or != path_id_pin (rejected_path_id).
+- `bebop_gw.c` / `bebop_gw.h` (v1.0.95): Bebop maker-type bitmap. `quote(type)` rejects when zero or sets bits outside maker_type_mask (rejected_maker_type).
+- `jupiter_gw.c` / `jupiter_gw.h` (v1.0.95): Jupiter (Solana) route count cap. `route(count)` rejects when zero or above route_count_cap (rejected_route_count).
+- `across_gw.c` / `across_gw.h` (v1.0.96): Across Protocol swap count cap. `swap(count)` rejects when zero or above swap_count_cap (rejected_swap_count).
+- `connext_gw.c` / `connext_gw.h` (v1.0.96): Connext domain-ID equality pin. `relay(domain_id)` rejects when zero or != domain_id_pin (rejected_domain_id).
+- `celer_gw.c` / `celer_gw.h` (v1.0.96): Celer cBridge chain-type bitmap. `bridge(type)` rejects when zero or sets bits outside chain_type_mask (rejected_chain_type).
+- `debridge_gw.c` / `debridge_gw.h` (v1.0.96): deBridge order count cap. `place(count)` rejects when zero or above order_count_cap (rejected_order_count).
+- `allbridge_gw.c` / `allbridge_gw.h` (v1.0.96): Allbridge token-ID equality pin. `bridge(token_id)` rejects when zero or != token_id_pin (rejected_token_id).
+- `lifi_gw.c` / `lifi_gw.h` (v1.0.96): LI.FI provider-type bitmap. `aggregate(type)` rejects when zero or sets bits outside provider_type_mask (rejected_provider_type).
+- `squidrouter_gw.c` / `squidrouter_gw.h` (v1.0.96): Squid Router route count cap. `route(count)` rejects when zero or above route_count_cap (rejected_route_count).
+- `badger_gw.c` / `badger_gw.h` (v1.0.97): Badger sett count cap. `sett(count)` rejects when zero or above sett_count_cap (rejected_sett_count).
+- `aura_gw.c` / `aura_gw.h` (v1.0.97): Aura Finance gauge-ID equality pin. `vote(gauge_id)` rejects when zero or != gauge_id_pin (rejected_gauge_id).
+- `stakedao_gw.c` / `stakedao_gw.h` (v1.0.97): StakeDAO strategy-type bitmap. `deploy(type)` rejects when zero or sets bits outside strategy_type_mask (rejected_strategy_type).
+- `reaperfarm_gw.c` / `reaperfarm_gw.h` (v1.0.97): Reaper Farm vault count cap. `reap(count)` rejects when zero or above vault_count_cap (rejected_vault_count).
+- `ribbon_gw.c` / `ribbon_gw.h` (v1.0.97): Ribbon Finance vault-ID equality pin. `write(vault_id)` rejects when zero or != vault_id_pin (rejected_vault_id).
+- `enzyme_gw.c` / `enzyme_gw.h` (v1.0.97): Enzyme Finance vault-type bitmap. `allocate(type)` rejects when zero or sets bits outside vault_type_mask (rejected_vault_type).
+- `tempus_gw.c` / `tempus_gw.h` (v1.0.97): Tempus Finance pool count cap. `fix(count)` rejects when zero or above pool_count_cap (rejected_pool_count).
+- `rocketpool_gw.c` / `rocketpool_gw.h` (v1.0.98): Rocket Pool minipool count cap. `launch(count)` rejects when zero or above minipool_count_cap (rejected_minipool_count).
+- `stakewise_gw.c` / `stakewise_gw.h` (v1.0.98): StakeWise vault-ID equality pin. `stake(vault_id)` rejects when zero or != vault_id_pin (rejected_vault_id).
+- `fraxether_gw.c` / `fraxether_gw.h` (v1.0.98): Frax Ether frxETH-type bitmap. `mint(type)` rejects when zero or sets bits outside frxeth_type_mask (rejected_frxeth_type).
+- `ankrstake_gw.c` / `ankrstake_gw.h` (v1.0.98): Ankr Staking validator count cap. `stake(count)` rejects when zero or above validator_count_cap (rejected_validator_count).
+- `maple_gw.c` / `maple_gw.h` (v1.0.98): Maple Finance pool-ID equality pin. `lend(pool_id)` rejects when zero or != pool_id_pin (rejected_pool_id).
+- `swellnetwork_gw.c` / `swellnetwork_gw.h` (v1.0.98): Swell Network swETH-type bitmap. `swell(type)` rejects when zero or sets bits outside sweth_type_mask (rejected_sweth_type).
+- `lido_gw.c` / `lido_gw.h` (v1.0.98): Lido node-operator count cap. `activate(count)` rejects when zero or above node_operator_count_cap (rejected_node_operator_count).
+- `kwenta_gw.c` / `kwenta_gw.h` (v1.0.99): Kwenta market count cap. `trade(count)` rejects when zero or above market_count_cap (rejected_market_count).
+- `level_gw.c` / `level_gw.h` (v1.0.99): Level Finance LVL-token equality pin. `issue(token)` rejects when zero or != lvl_token_pin (rejected_lvl_token).
+- `hyperliquid_gw.c` / `hyperliquid_gw.h` (v1.0.99): Hyperliquid order-type bitmap. `order(type)` rejects when zero or sets bits outside order_type_mask (rejected_order_type).
+- `vertex_gw.c` / `vertex_gw.h` (v1.0.99): Vertex Protocol subaccount count cap. `open(count)` rejects when zero or above subaccount_count_cap (rejected_subaccount_count).
+- `injective_gw.c` / `injective_gw.h` (v1.0.99): Injective market-ID equality pin. `match(market_id)` rejects when zero or != market_id_pin (rejected_market_id).
+- `vela_gw.c` / `vela_gw.h` (v1.0.99): Vela Exchange position-type bitmap. `lever(type)` rejects when zero or sets bits outside position_type_mask (rejected_position_type).
+- `ragetrade_gw.c` / `ragetrade_gw.h` (v1.0.99): Rage Trade vault count cap. `rage(count)` rejects when zero or above vault_count_cap (rejected_vault_count).
+- `x2y2_gw.c` / `x2y2_gw.h` (v1.1.0): X2Y2 listing count cap. `list(count)` rejects when zero or above listing_count_cap (rejected_listing_count).
+- `looksrare_gw.c` / `looksrare_gw.h` (v1.1.0): LooksRare royalty-receiver equality pin. `route(receiver)` rejects when zero or != royalty_receiver_pin (rejected_royalty_receiver).
+- `magiceden_gw.c` / `magiceden_gw.h` (v1.1.0): Magic Eden marketplace-type bitmap. `cast(type)` rejects when zero or sets bits outside marketplace_type_mask (rejected_marketplace_type).
+- `tensor_gw.c` / `tensor_gw.h` (v1.1.0): Tensor (Solana) collection-bid cap. `bid(count)` rejects when zero or above collection_bid_cap (rejected_collection_bid).
+- `element_gw.c` / `element_gw.h` (v1.1.0): Element Market order-ID equality pin. `fill(order_id)` rejects when zero or != order_id_pin (rejected_order_id).
+- `zora_gw.c` / `zora_gw.h` (v1.1.0): Zora mint-kind bitmap. `drop(kind)` rejects when zero or sets bits outside mint_kind_mask (rejected_mint_kind).
+- `sudoswap_gw.c` / `sudoswap_gw.h` (v1.1.0): SudoSwap AMM-pool count cap. `amm(count)` rejects when zero or above amm_pool_count_cap (rejected_amm_pool_count).
+- `nexusmutual_gw.c` / `nexusmutual_gw.h` (v1.1.1): Nexus Mutual cover-count cap. `cover(count)` rejects when zero or above cover_count_cap (rejected_cover_count).
+- `coverprotocol_gw.c` / `coverprotocol_gw.h` (v1.1.1): Cover Protocol claim-id equality pin. `claim(id)` rejects when zero or != claim_id_pin 0xC0DAu (rejected_claim_id).
+- `unslashed_gw.c` / `unslashed_gw.h` (v1.1.1): Unslashed risk-type bitmap allowlist. `insure(type)` rejects when zero or any bit outside risk_type_mask (rejected_risk_type).
+- `insurace_gw.c` / `insurace_gw.h` (v1.1.1): InsurAce pool-count cap. `subscribe(count)` rejects when zero or above pool_count_cap (rejected_pool_count).
+- `armor_gw.c` / `armor_gw.h` (v1.1.1): Armor shield-id equality pin. `shield(id)` rejects when zero or != shield_id_pin 0xA12Eu (rejected_shield_id).
+- `bridgemutual_gw.c` / `bridgemutual_gw.h` (v1.1.1): Bridge Mutual coverage-type bitmap allowlist. `guard(type)` rejects when zero or any bit outside coverage_type_mask (rejected_coverage_type).
+- `tidal_gw.c` / `tidal_gw.h` (v1.1.1): Tidal Finance market-count cap. `underwrite(count)` rejects when zero or above market_count_cap (rejected_market_count).
+- `immutablex_gw.c` / `immutablex_gw.h` (v1.1.2): ImmutableX mint-count cap. `mint(count)` rejects when zero or above mint_count_cap (rejected_mint_count).
+- `wax_gw.c` / `wax_gw.h` (v1.1.2): WAX asset-id equality pin. `trade(asset_id)` rejects when zero or != asset_id_pin 0x7A5Eu (rejected_asset_id).
+- `ronin_chain_gw.c` / `ronin_chain_gw.h` (v1.1.2): Ronin Chain chain-type bitmap allowlist. `bridge(type)` rejects when zero or any bit outside chain_type_mask (rejected_chain_type).
+- `treasuredao_gw.c` / `treasuredao_gw.h` (v1.1.2): TreasureDAO MAGIC-token count cap. `stake(count)` rejects when zero or above magic_count_cap (rejected_magic_count).
+- `myriapod_gw.c` / `myriapod_gw.h` (v1.1.2): Myria game-id equality pin. `play(game_id)` rejects when zero or != game_id_pin 0x7E5Au (rejected_game_id).
+- `darkforest_gw.c` / `darkforest_gw.h` (v1.1.2): Dark Forest planet-type bitmap allowlist. `explore(type)` rejects when zero or any bit outside planet_type_mask (rejected_planet_type).
+- `dfkingdom_gw.c` / `dfkingdom_gw.h` (v1.1.2): DeFi Kingdoms hero-count cap. `summon(count)` rejects when zero or above hero_count_cap (rejected_hero_count).
+- `foreverland_gw.c` / `foreverland_gw.h` (v1.1.3): 4everland pin-count cap. `pin(count)` rejects when zero or above pin_count_cap (rejected_pin_count).
+- `skynet_gw.c` / `skynet_gw.h` (v1.1.3): Skynet portal-id equality pin. `serve(portal_id)` rejects when zero or != portal_id_pin 0x5C4Eu (rejected_portal_id).
+- `lighthouse_gw.c` / `lighthouse_gw.h` (v1.1.3): Lighthouse plan-type bitmap allowlist. `store(type)` rejects when zero or any bit outside plan_type_mask (rejected_plan_type).
+- `shadowdrive_gw.c` / `shadowdrive_gw.h` (v1.1.3): Shadow Drive volume-count cap. `mount(count)` rejects when zero or above volume_count_cap (rejected_volume_count).
+- `holochain_gw.c` / `holochain_gw.h` (v1.1.3): Holochain agent-id equality pin. `commit(agent_id)` rejects when zero or != agent_id_pin 0xA9E7u (rejected_agent_id).
+- `textile_gw.c` / `textile_gw.h` (v1.1.3): Textile thread-type bitmap allowlist. `thread(type)` rejects when zero or any bit outside thread_type_mask (rejected_thread_type).
+- `w3storage_gw.c` / `w3storage_gw.h` (v1.1.3): Web3.Storage bucket-count cap. `upload(count)` rejects when zero or above bucket_count_cap (rejected_bucket_count).
+- `aethir_gw.c` / `aethir_gw.h` (v1.1.4): Aethir GPU-count cap. `allocate(count)` rejects when zero or above gpu_count_cap (rejected_gpu_count).
+- `ankrcompute_gw.c` / `ankrcompute_gw.h` (v1.1.4): Ankr Compute node-id equality pin. `dispatch(node_id)` rejects when zero or != node_id_pin 0xA9C0u (rejected_node_id).
+- `phala_gw.c` / `phala_gw.h` (v1.1.4): Phala worker-role bitmap allowlist. `enclave(role)` rejects when zero or any bit outside worker_role_mask (rejected_worker_role).
+- `nosana_gw.c` / `nosana_gw.h` (v1.1.4): Nosana job-count cap. `dispatch(count)` rejects when zero or above job_count_cap (rejected_job_count).
+- `cartesi_gw.c` / `cartesi_gw.h` (v1.1.4): Cartesi rollup-id equality pin. `rollup(rollup_id)` rejects when zero or != rollup_id_pin 0xC7E5u (rejected_rollup_id).
+- `theta_gw.c` / `theta_gw.h` (v1.1.4): Theta relay-type bitmap allowlist. `relay(type)` rejects when zero or any bit outside relay_type_mask (rejected_relay_type).
+- `shinkai_gw.c` / `shinkai_gw.h` (v1.1.4): Shinkai skill-count cap. `invoke(count)` rejects when zero or above skill_count_cap (rejected_skill_count).
+- `orbit_social_gw.c` / `orbit_social_gw.h` (v1.1.5): Orbit Social community-count cap. `join(count)` rejects when zero or above community_count_cap (rejected_community_count).
+- `mirror_gw.c` / `mirror_gw.h` (v1.1.5): Mirror essay-id equality pin. `publish(essay_id)` rejects when zero or != essay_id_pin 0x4E55u (rejected_essay_id).
+- `akasha_gw.c` / `akasha_gw.h` (v1.1.5): Akasha feed-type bitmap allowlist. `post(type)` rejects when zero or any bit outside feed_type_mask (rejected_feed_type).
+- `audius_gw.c` / `audius_gw.h` (v1.1.5): Audius track-count cap. `stream(count)` rejects when zero or above track_count_cap (rejected_track_count).
+- `misskey_gw.c` / `misskey_gw.h` (v1.1.5): Misskey instance-id equality pin. `federate(instance_id)` rejects when zero or != instance_id_pin 0x5E1Au (rejected_instance_id).
+- `torum_gw.c` / `torum_gw.h` (v1.1.5): Torum guild-type bitmap allowlist. `guild(type)` rejects when zero or any bit outside guild_type_mask (rejected_guild_type).
+- `yup_gw.c` / `yup_gw.h` (v1.1.5): Yup post-count cap. `upvote(count)` rejects when zero or above post_count_cap (rejected_post_count).
+- `civic_gw.c` / `civic_gw.h` (v1.1.6): Civic credential-count cap. `verify(count)` rejects when zero or above credential_count_cap (rejected_credential_count).
+- `worldcoin_gw.c` / `worldcoin_gw.h` (v1.1.6): Worldcoin orb-id equality pin. `register(orb_id)` rejects when zero or != orb_id_pin 0x04B5u (rejected_orb_id).
+- `brightid_gw.c` / `brightid_gw.h` (v1.1.6): BrightID context-type bitmap allowlist. `attest(type)` rejects when zero or any bit outside context_type_mask (rejected_context_type).
+- `humanode_gw.c` / `humanode_gw.h` (v1.1.6): Humanode biometric-count cap. `enroll(count)` rejects when zero or above biometric_count_cap (rejected_biometric_count).
+- `idena_gw.c` / `idena_gw.h` (v1.1.6): Idena flip-id equality pin. `solve(flip_id)` rejects when zero or != flip_id_pin 0xF11Au (rejected_flip_id).
+- `rarimo_gw.c` / `rarimo_gw.h` (v1.1.6): Rarimo proof-type bitmap allowlist. `route(type)` rejects when zero or any bit outside proof_type_mask (rejected_proof_type).
+- `galxe_gw.c` / `galxe_gw.h` (v1.1.6): Galxe campaign-count cap. `claim(count)` rejects when zero or above campaign_count_cap (rejected_campaign_count).
+- `handshake_gw.c` / `handshake_gw.h` (v1.1.7): Handshake name-count cap. `register(count)` rejects when zero or above name_count_cap (rejected_name_count).
+- `freename_gw.c` / `freename_gw.h` (v1.1.7): Freename TLD-id equality pin. `mint(tld_id)` rejects when zero or != tld_id_pin 0xFA7Eu (rejected_tld_id).
+- `bonfida_gw.c` / `bonfida_gw.h` (v1.1.7): Bonfida SNS-type bitmap allowlist. `resolve(type)` rejects when zero or any bit outside sns_type_mask (rejected_sns_type).
+- `spaceid_gw.c` / `spaceid_gw.h` (v1.1.7): SpaceID DID-count cap. `issue(count)` rejects when zero or above did_count_cap (rejected_did_count).
+- `tnsdomains_gw.c` / `tnsdomains_gw.h` (v1.1.7): TNSDomains HNS-id equality pin. `claim(hns_id)` rejects when zero or != hns_id_pin 0x7D05u (rejected_hns_id).
+- `stargaze_names_gw.c` / `stargaze_names_gw.h` (v1.1.7): Stargaze Names subdomain-type bitmap allowlist. `bind(type)` rejects when zero or any bit outside subdomain_type_mask (rejected_subdomain_type).
+- `dotbit_gw.c` / `dotbit_gw.h` (v1.1.7): DotBit bit-count cap. `bind(count)` rejects when zero or above bit_count_cap (rejected_bit_count).
+- `witnet_gw.c` / `witnet_gw.h` (v1.1.8): Witnet miner-count cap. `mine(count)` rejects when zero or above miner_count_cap (rejected_miner_count).
+- `pragma_gw.c` / `pragma_gw.h` (v1.1.8): Pragma pair-id equality pin. `pair(id)` rejects when zero or != pair_id_pin 0x9A17u (rejected_pair_id).
+- `redstone_gw.c` / `redstone_gw.h` (v1.1.8): RedStone data-type bitmap allowlist. `feed(type)` rejects when zero or any bit outside data_type_mask (rejected_data_type).
+- `truflation_gw.c` / `truflation_gw.h` (v1.1.8): Truflation index-count cap. `index(count)` rejects when zero or above index_count_cap (rejected_index_count).
+- `nest_oracle_gw.c` / `nest_oracle_gw.h` (v1.1.8): NEST Oracle defi-pair equality pin. `quote(pair)` rejects when zero or != defi_pair_pin 0x4E57u (rejected_defi_pair).
+- `chronicle_gw.c` / `chronicle_gw.h` (v1.1.8): Chronicle asset-type bitmap allowlist. `log(type)` rejects when zero or any bit outside asset_type_mask (rejected_asset_type).
+- `supraoracles_gw.c` / `supraoracles_gw.h` (v1.1.8): SupraOracles aggregation-count cap. `aggregate(count)` rejects when zero or above aggregation_count_cap (rejected_aggregation_count).
+- `hyperlane_gw.c` / `hyperlane_gw.h` (v1.1.9): Hyperlane relayer-count cap. `relay(count)` rejects when zero or above relayer_count_cap (rejected_relayer_count).
+- `chainflip_gw.c` / `chainflip_gw.h` (v1.1.9): Chainflip vault-id equality pin. `vault(id)` rejects when zero or != vault_id_pin 0xCF11u (rejected_vault_id).
+- `thorchain_gw.c` / `thorchain_gw.h` (v1.1.9): THORChain asset-type bitmap allowlist. `swap(type)` rejects when zero or any bit outside asset_type_mask (rejected_asset_type).
+- `mayan_gw.c` / `mayan_gw.h` (v1.1.9): Mayan swap-count cap. `swap(count)` rejects when zero or above swap_count_cap (rejected_swap_count).
+- `polymer_gw.c` / `polymer_gw.h` (v1.1.9): Polymer channel-id equality pin. `open(id)` rejects when zero or != channel_id_pin 0x9015u (rejected_channel_id).
+- `router_protocol_gw.c` / `router_protocol_gw.h` (v1.1.9): Router Protocol dest-chain bitmap allowlist. `route(chain)` rejects when zero or any bit outside dest_chain_mask (rejected_dest_chain).
+- `gravity_bridge_gw.c` / `gravity_bridge_gw.h` (v1.1.9): Gravity Bridge validator-count cap. `validate(count)` rejects when zero or above validator_count_cap (rejected_validator_count).
+- `cow_protocol_gw.c` / `cow_protocol_gw.h` (v1.2.0): CoW Protocol solver-count cap. `solve(count)` rejects when zero or above solver_count_cap (rejected_solver_count).
+- `uniswapx_gw.c` / `uniswapx_gw.h` (v1.2.0): UniswapX filler-id equality pin. `fill(id)` rejects when zero or != filler_id_pin 0x4F11u (rejected_filler_id).
+- `mev_share_gw.c` / `mev_share_gw.h` (v1.2.0): MEV-Share hint-type bitmap allowlist. `hint(type)` rejects when zero or any bit outside hint_type_mask (rejected_hint_type).
+- `suave_gw.c` / `suave_gw.h` (v1.2.0): SUAVE kettle-count cap. `kettle(count)` rejects when zero or above kettle_count_cap (rejected_kettle_count).
+- `mev_blocker_gw.c` / `mev_blocker_gw.h` (v1.2.0): MEV-Blocker block-id equality pin. `block(id)` rejects when zero or != block_id_pin 0xB10Cu (rejected_block_id).
+- `oneinch_fusion_gw.c` / `oneinch_fusion_gw.h` (v1.2.0): 1inch Fusion resolver-type bitmap allowlist. `resolve(type)` rejects when zero or any bit outside resolver_type_mask (rejected_resolver_type).
+- `jito_gw.c` / `jito_gw.h` (v1.2.0): Jito bundle-count cap. `bundle(count)` rejects when zero or above bundle_count_cap (rejected_bundle_count).
+- `eigenlayer_gw.c` / `eigenlayer_gw.h` (v1.2.1): EigenLayer operator-count cap. `operate(count)` rejects when zero or above operator_count_cap (rejected_operator_count).
+- `karak_gw.c` / `karak_gw.h` (v1.2.1): Karak DSS-id equality pin. `dss(id)` rejects when zero or != dss_id_pin 0xCAFEu (rejected_dss_id).
+- `symbiotic_gw.c` / `symbiotic_gw.h` (v1.2.1): Symbiotic vault-type bitmap allowlist. `vault(type)` rejects when zero or any bit outside vault_type_mask (rejected_vault_type).
+- `babylon_gw.c` / `babylon_gw.h` (v1.2.1): Babylon finality-provider cap. `finalize(count)` rejects when zero or above finality_provider_cap (rejected_finality_provider).
+- `etherfi_gw.c` / `etherfi_gw.h` (v1.2.1): ether.fi node-id equality pin. `node(id)` rejects when zero or != node_id_pin 0xE7F1u (rejected_node_id).
+- `renzo_gw.c` / `renzo_gw.h` (v1.2.1): Renzo LST-type bitmap allowlist. `aggregate(type)` rejects when zero or any bit outside lst_type_mask (rejected_lst_type).
+- `kelp_gw.c` / `kelp_gw.h` (v1.2.1): Kelp LRT-count cap. `mint(count)` rejects when zero or above lrt_count_cap (rejected_lrt_count).
+- `centrifuge_gw.c` / `centrifuge_gw.h` (v1.2.2): Centrifuge pool-count cap. `pool(count)` rejects when zero or above pool_count_cap (rejected_pool_count).
+- `goldfinch_gw.c` / `goldfinch_gw.h` (v1.2.2): Goldfinch tranche-id equality pin. `tranche(id)` rejects when zero or != tranche_id_pin 0x901Du (rejected_tranche_id).
+- `ondo_gw.c` / `ondo_gw.h` (v1.2.2): Ondo product-type bitmap allowlist. `produce(type)` rejects when zero or any bit outside product_type_mask (rejected_product_type).
+- `backed_gw.c` / `backed_gw.h` (v1.2.2): Backed token-count cap. `tokenize(count)` rejects when zero or above token_count_cap (rejected_token_count).
+- `realt_gw.c` / `realt_gw.h` (v1.2.2): RealT property-id equality pin. `register(id)` rejects when zero or != property_id_pin 0x4EA1u (rejected_property_id).
+- `tangible_gw.c` / `tangible_gw.h` (v1.2.2): Tangible asset-class bitmap allowlist. `class(cls)` rejects when zero or any bit outside asset_class_mask (rejected_asset_class).
+- `truefi_gw.c` / `truefi_gw.h` (v1.2.2): TrueFi portfolio-count cap. `allocate(count)` rejects when zero or above portfolio_count_cap (rejected_portfolio_count).
+- `risc_zero_gw.c` / `risc_zero_gw.h` (v1.2.3): Risc Zero segment-count cap. `segment(count)` rejects when zero or above segment_count_cap (rejected_segment_count).
+- `sp1_gw.c` / `sp1_gw.h` (v1.2.3): SP1 vk-id equality pin. `verify(id)` rejects when zero or != vk_id_pin 0x59C1u (rejected_vk_id).
+- `jolt_gw.c` / `jolt_gw.h` (v1.2.3): Jolt lookup-table bitmap allowlist. `lookup(table)` rejects when zero or any bit outside lookup_table_mask (rejected_lookup_table).
+- `nexus_gw.c` / `nexus_gw.h` (v1.2.3): Nexus prover-count cap. `prove(count)` rejects when zero or above prover_count_cap (rejected_prover_count).
+- `brevis_gw.c` / `brevis_gw.h` (v1.2.3): Brevis circuit-id equality pin. `circuit(id)` rejects when zero or != circuit_id_pin 0xB9E5u (rejected_circuit_id).
+- `axiom_gw.c` / `axiom_gw.h` (v1.2.3): Axiom query-type bitmap allowlist. `query(type)` rejects when zero or any bit outside query_type_mask (rejected_query_type).
+- `lagrange_gw.c` / `lagrange_gw.h` (v1.2.3): Lagrange committee-count cap. `commit(count)` rejects when zero or above committee_count_cap (rejected_committee_count).
+- `altlayer_gw.c` / `altlayer_gw.h` (v1.2.4): AltLayer rollup-count cap. `roll(count)` rejects when zero or above rollup_count_cap (rejected_rollup_count).
+- `arpa_gw.c` / `arpa_gw.h` (v1.2.4): ARPA threshold-id equality pin. `thresh(id)` rejects when zero or != threshold_id_pin 0xA8BAu (rejected_threshold_id).
+- `witness_chain_gw.c` / `witness_chain_gw.h` (v1.2.4): Witness Chain watcher-type bitmap allowlist. `watch(type)` rejects when zero or any bit outside watcher_type_mask (rejected_watcher_type).
+- `predicate_gw.c` / `predicate_gw.h` (v1.2.4): Predicate policy-count cap. `police(count)` rejects when zero or above policy_count_cap (rejected_policy_count).
+- `othentic_gw.c` / `othentic_gw.h` (v1.2.4): Othentic operator-id equality pin. `operate(id)` rejects when zero or != operator_id_pin 0x07E1u (rejected_operator_id).
+- `eoracle_gw.c` / `eoracle_gw.h` (v1.2.4): eOracle feed-type bitmap allowlist. `feed(type)` rejects when zero or any bit outside feed_type_mask (rejected_feed_type).
+- `mishti_gw.c` / `mishti_gw.h` (v1.2.4): Mishti secret-count cap. `secure(count)` rejects when zero or above secret_count_cap (rejected_secret_count).
+- `mantle_gw.c` / `mantle_gw.h` (v1.2.5): Mantle TVL cap. `lock(count)` rejects when zero or above tvl_count_cap (rejected_tvl).
+- `blast_gw.c` / `blast_gw.h` (v1.2.5): Blast yield-id EQ pin 0xB1A5u. `accrue(id)` rejects when zero or mismatched (rejected_yield).
+- `kroma_gw.c` / `kroma_gw.h` (v1.2.5): Kroma type bitmap allowlist. `batch(type)` rejects zero or bits outside type_mask (rejected_type).
+- `morph_gw.c` / `morph_gw.h` (v1.2.5): Morph sequencer cap. `sequence(count)` rejects when zero or above sequencer_count_cap (rejected_sequencer).
+- `fraxtal_gw.c` / `fraxtal_gw.h` (v1.2.5): Fraxtal frax-id EQ pin 0xFA11u. `stake(id)` rejects when zero or mismatched (rejected_frax).
+- `mode_network_gw.c` / `mode_network_gw.h` (v1.2.5): Mode Network mode bitmap allowlist. `switch(mode)` rejects zero or bits outside mode_mask (rejected_mode).
+- `lisk_gw.c` / `lisk_gw.h` (v1.2.5): Lisk node cap. `register(count)` rejects when zero or above node_count_cap (rejected_node).
+- `zerodev_gw.c` / `zerodev_gw.h` (v1.2.6): ZeroDev policy cap. `enforce(count)` rejects when zero or above policy_count_cap (rejected_policy).
+- `pimlico_gw.c` / `pimlico_gw.h` (v1.2.6): Pimlico bundler-id EQ pin 0xB13Du. `bundle(id)` rejects when zero or mismatched (rejected_bundler).
+- `stackup_gw.c` / `stackup_gw.h` (v1.2.6): Stackup paymaster bitmap allowlist. `sponsor(type)` rejects zero or bits outside paymaster_mask (rejected_paymaster).
+- `etherspot_gw.c` / `etherspot_gw.h` (v1.2.6): Etherspot userop cap. `execute(count)` rejects when zero or above userop_count_cap (rejected_userop).
+- `alchemy_aa_gw.c` / `alchemy_aa_gw.h` (v1.2.6): Alchemy AA account-id EQ pin 0xA1C3u. `provision(id)` rejects when zero or mismatched (rejected_account).
+- `banana_gw.c` / `banana_gw.h` (v1.2.6): Banana passkey bitmap allowlist. `attest(type)` rejects zero or bits outside passkey_mask (rejected_passkey).
+- `candide_gw.c` / `candide_gw.h` (v1.2.6): Candide module cap. `install(count)` rejects when zero or above module_count_cap (rejected_module).
+- `cometh_gw.c` / `cometh_gw.h` (v1.2.7): Cometh game cap. `mint(count)` rejects when zero or above game_count_cap (rejected_game).
+- `sodium_gw.c` / `sodium_gw.h` (v1.2.7): Sodium recovery-id EQ pin 0x50D1u. `recover(id)` rejects when zero or mismatched (rejected_recovery).
+- `silius_gw.c` / `silius_gw.h` (v1.2.7): Silius bundle bitmap allowlist. `aggregate(type)` rejects zero or bits outside bundle_mask (rejected_bundle).
+- `anoma_gw.c` / `anoma_gw.h` (v1.2.7): Anoma intent cap. `settle(count)` rejects when zero or above intent_count_cap (rejected_intent).
+- `essential_gw.c` / `essential_gw.h` (v1.2.7): Essential solver-id EQ pin 0xE55Eu. `solve(id)` rejects when zero or mismatched (rejected_solver).
+- `suavapp_gw.c` / `suavapp_gw.h` (v1.2.7): SUAVE-app kettle bitmap allowlist. `dispatch(type)` rejects zero or bits outside kettle_mask (rejected_kettle).
+- `khalani_gw.c` / `khalani_gw.h` (v1.2.7): Khalani chain cap. `route(count)` rejects when zero or above chain_count_cap (rejected_chain).
+- `privy_gw.c` / `privy_gw.h` (v1.2.8): Privy login cap. `auth(count)` rejects when zero or above login_count_cap (rejected_login).
+- `web3auth_gw.c` / `web3auth_gw.h` (v1.2.8): Web3Auth social-id EQ pin 0xFA30u. `link(id)` rejects when zero or mismatched (rejected_social).
+- `magic_gw.c` / `magic_gw.h` (v1.2.8): Magic provider bitmap allowlist. `issue(type)` rejects zero or bits outside provider_mask (rejected_provider).
+- `torus_gw.c` / `torus_gw.h` (v1.2.8): Torus threshold-share cap. `reconstruct(count)` rejects when zero or above share_count_cap (rejected_share).
+- `lit_protocol_gw.c` / `lit_protocol_gw.h` (v1.2.8): Lit Protocol action-id EQ pin 0xB17Cu. `execute(id)` rejects when zero or mismatched (rejected_action).
+- `turnkey_gw.c` / `turnkey_gw.h` (v1.2.8): Turnkey signer bitmap allowlist. `delegate(type)` rejects zero or bits outside signer_mask (rejected_signer).
+- `dfns_gw.c` / `dfns_gw.h` (v1.2.8): DFNS wallet cap. `custody(count)` rejects when zero or above wallet_count_cap (rejected_wallet).
+- `sismo_gw.c` / `sismo_gw.h` (v1.2.9): Sismo badge cap. `mint(count)` rejects when zero or above badge_count_cap (rejected_badge).
+- `clique_gw.c` / `clique_gw.h` (v1.2.9): Clique attestor-id EQ pin 0xCA11u. `attest(id)` rejects when zero or mismatched (rejected_attestor).
+- `holonym_gw.c` / `holonym_gw.h` (v1.2.9): Holonym credential bitmap allowlist. `prove(type)` rejects zero or bits outside credential_mask (rejected_credential).
+- `humanity_protocol_gw.c` / `humanity_protocol_gw.h` (v1.2.9): Humanity Protocol palm cap. `enroll(count)` rejects when zero or above palm_count_cap (rejected_palm).
+- `gitcoin_passport_gw.c` / `gitcoin_passport_gw.h` (v1.2.9): Gitcoin Passport stamp-id EQ pin 0xEA55u. `collect(id)` rejects when zero or mismatched (rejected_stamp).
+- `polygon_id_gw.c` / `polygon_id_gw.h` (v1.2.9): Polygon ID claim bitmap allowlist. `verify(type)` rejects zero or bits outside claim_mask (rejected_claim).
+- `proof_of_humanity_gw.c` / `proof_of_humanity_gw.h` (v1.2.9): Proof of Humanity registrant cap. `register(count)` rejects when zero or above registrant_count_cap (rejected_registrant).
+- `helium_gw.c` / `helium_gw.h` (v1.3.0): Helium hotspot cap. `beacon(count)` rejects when zero or above hotspot_count_cap (rejected_hotspot).
+- `hivemapper_gw.c` / `hivemapper_gw.h` (v1.3.0): Hivemapper dashcam-id EQ pin 0xBEEFu. `map(id)` rejects when zero or mismatched (rejected_dashcam).
+- `dimo_gw.c` / `dimo_gw.h` (v1.3.0): DIMO vehicle bitmap allowlist. `telemetry(type)` rejects zero or bits outside vehicle_mask (rejected_vehicle).
+- `nodle_gw.c` / `nodle_gw.h` (v1.3.0): Nodle bluetooth-scan cap. `scan(count)` rejects when zero or above bluetooth_count_cap (rejected_bluetooth).
+- `iotex_gw.c` / `iotex_gw.h` (v1.3.0): IoTeX device-id EQ pin 0x1071u. `bind(id)` rejects when zero or mismatched (rejected_device).
+- `weatherxm_gw.c` / `weatherxm_gw.h` (v1.3.0): WeatherXM station bitmap allowlist. `observe(type)` rejects zero or bits outside station_mask (rejected_station).
+- `roam_gw.c` / `roam_gw.h` (v1.3.0): Roam coverage-tile cap. `tile(count)` rejects when zero or above coverage_count_cap (rejected_coverage).
+- `io_net_gw.c` / `io_net_gw.h` (v1.3.1): IO.NET GPU cap. `allocate(count)` rejects when zero or above gpu_count_cap (rejected_gpu).
+- `ritual_gw.c` / `ritual_gw.h` (v1.3.1): Ritual model-id EQ pin 0xA1D1u. `infer(id)` rejects when zero or mismatched (rejected_model).
+- `prime_intellect_gw.c` / `prime_intellect_gw.h` (v1.3.1): Prime Intellect peer bitmap allowlist. `sync(type)` rejects zero or bits outside peer_mask (rejected_peer).
+- `clore_ai_gw.c` / `clore_ai_gw.h` (v1.3.1): Clore.ai rig cap. `rent(count)` rejects when zero or above rig_count_cap (rejected_rig).
+- `vast_ai_gw.c` / `vast_ai_gw.h` (v1.3.1): Vast.ai offer-id EQ pin 0xDEADu. `match(id)` rejects when zero or mismatched (rejected_offer).
+- `cudos_gw.c` / `cudos_gw.h` (v1.3.1): Cudos zone bitmap allowlist. `place(type)` rejects zero or bits outside zone_mask (rejected_zone).
+- `exabits_gw.c` / `exabits_gw.h` (v1.3.1): Exabits H100 cap. `cluster(count)` rejects when zero or above h100_count_cap (rejected_h100).
+- `shardeum_gw.c` / `shardeum_gw.h` (v1.3.2): Shardeum dynamic shard cap. `shard(count)` rejects when zero or above shard_count_cap (rejected_shard).
+- `zerochain_gw.c` / `zerochain_gw.h` (v1.3.2): =0CEA zk-rollup block pin. `seal(id)` rejects non-pin ids (rejected_block).
+- `irys_gw.c` / `irys_gw.h` (v1.3.2): Irys permanent-data datatype allowlist. `store(type)` rejects bits outside datatype_mask (rejected_datatype).
+- `greenfield_gw.c` / `greenfield_gw.h` (v1.3.2): BNB Greenfield bucket cap. `provision(count)` rejects when zero or above bucket_count_cap (rejected_bucket).
+- `bundlr_gw.c` / `bundlr_gw.h` (v1.3.2): =B7D1 Arweave bundle tx pin. `bundle(id)` rejects non-pin ids (rejected_tx).
+- `jackal_gw.c` / `jackal_gw.h` (v1.3.2): Jackal Cosmos storer allowlist. `pin(type)` rejects bits outside storer_mask (rejected_storer).
+- `tableland_gw.c` / `tableland_gw.h` (v1.3.2): Tableland web3-SQL table cap. `create(count)` rejects when zero or above table_count_cap (rejected_table).
+- `pollen_mobile_gw.c` / `pollen_mobile_gw.h` (v1.3.3): Pollen CBRS 5G cap. `provision(count)` rejects when zero or above cbrs_count_cap (rejected_cbrs).
+- `xnet_gw.c` / `xnet_gw.h` (v1.3.3): =7E71 XNET tower pin. `relay(id)` rejects non-pin ids (rejected_tower).
+- `geodnet_gw.c` / `geodnet_gw.h` (v1.3.3): GEODNET RTK allowlist. `fix(type)` rejects bits outside rtk_mask (rejected_rtk).
+- `dawn_mesh_gw.c` / `dawn_mesh_gw.h` (v1.3.3): DAWN wireless mesh cap. `join(count)` rejects when zero or above mesh_count_cap (rejected_mesh).
+- `wingbits_gw.c` / `wingbits_gw.h` (v1.3.3): =F107 Wingbits ADS-B aircraft pin. `track(id)` rejects non-pin ids (rejected_aircraft).
+- `natix_gw.c` / `natix_gw.h` (v1.3.3): Natix street-camera allowlist. `capture(type)` rejects bits outside camera_mask (rejected_camera).
+- `onocoy_gw.c` / `onocoy_gw.h` (v1.3.3): Onocoy GNSS reference-station cap. `register(count)` rejects when zero or above reference_count_cap (rejected_reference).
+- `saturn_gw.c` / `saturn_gw.h` (v1.3.4): Filecoin Saturn retrieval CDN cap. `serve(count)` rejects when zero or above content_count_cap (rejected_content).
+- `fleek_gw.c` / `fleek_gw.h` (v1.3.4): =F1EE Fleek edge-site pin. `deploy(id)` rejects non-pin ids (rejected_site).
+- `media_network_gw.c` / `media_network_gw.h` (v1.3.4): Media Network codec allowlist. `encode(codec)` rejects bits outside codec_mask (rejected_codec_mdnw).
+- `streamr_gw.c` / `streamr_gw.h` (v1.3.4): Streamr pub/sub cap. `publish(count)` rejects when zero or above stream_count_cap (rejected_stream_smr).
+- `tachyon_gw.c` / `tachyon_gw.h` (v1.3.4): =7AC7 Tachyon accelerator pin. `accelerate(id)` rejects non-pin ids (rejected_accel).
+- `cere_network_gw.c` / `cere_network_gw.h` (v1.3.4): Cere Network cluster allowlist. `join(type)` rejects bits outside cluster_mask (rejected_cluster_cerg).
+- `edgevana_gw.c` / `edgevana_gw.h` (v1.3.4): Edgevana edge-node cap. `rent(count)` rejects when zero or above edge_count_cap (rejected_edge_edvg).
+- `ora_gw.c` / `ora_gw.h` (v1.3.5): ORA onchain-AI oracle cap. `resolve(count)` rejects when zero or above oracle_count_cap (rejected_oracle).
+- `allora_network_gw.c` / `allora_network_gw.h` (v1.3.5): =A110 Allora topic pin. `infer(id)` rejects non-pin ids (rejected_topic).
+- `talus_gw.c` / `talus_gw.h` (v1.3.5): Talus agent-substrate allowlist. `spawn(type)` rejects bits outside agent_mask (rejected_agent_tlnw).
+- `openrouter_decentralized_gw.c` / `openrouter_decentralized_gw.h` (v1.3.5): Decentralized OpenRouter provider cap. `route(count)` rejects when zero or above provider_count_cap (rejected_provider_oprg).
+- `morpheus_ai_gw.c` / `morpheus_ai_gw.h` (v1.3.5): =B07D Morpheus chat-model pin. `chat(id)` rejects non-pin ids (rejected_chatmodel).
+- `giza_gw.c` / `giza_gw.h` (v1.3.5): Giza zkML proof-type allowlist. `prove(type)` rejects bits outside zkproof_mask (rejected_zkproof).
+- `akash_chat_gw.c` / `akash_chat_gw.h` (v1.3.5): Akash Chat agent cap. `spawn(count)` rejects when zero or above chatagent_count_cap (rejected_chatagent).
+- `virtuals_protocol_gw.c` / `virtuals_protocol_gw.h` (v1.3.6): Virtuals Protocol agent-token cap. `mint(count)` rejects when zero or above virtual_count_cap (rejected_virtual_vrtp).
+- `fetch_ai_gw.c` / `fetch_ai_gw.h` (v1.3.6): =FA1C Fetch.AI agentic pin. `dispatch(id)` rejects non-pin ids (rejected_agentic).
+- `wayfinder_gw.c` / `wayfinder_gw.h` (v1.3.6): Wayfinder agent-discovery allowlist. `discover(type)` rejects bits outside discover_mask (rejected_discover).
+- `olas_autonolas_gw.c` / `olas_autonolas_gw.h` (v1.3.6): Olas/Autonolas autonoma cap. `deploy(count)` rejects when zero or above autonoma_count_cap (rejected_autonoma).
+- `autogen_decentralized_gw.c` / `autogen_decentralized_gw.h` (v1.3.6): =A076 decentralized AutoGen workflow pin. `orchestrate(id)` rejects non-pin ids (rejected_workflow).
+- `creator_bid_gw.c` / `creator_bid_gw.h` (v1.3.6): Creator.Bid auction allowlist. `auction(type)` rejects bits outside bid_mask (rejected_bid).
+- `elizaos_gw.c` / `elizaos_gw.h` (v1.3.6): ElizaOS boot cap. `boot(count)` rejects when zero or above eliza_count_cap (rejected_eliza).
+- `chainlink_feeds_expanded_gw.c` / `chainlink_feeds_expanded_gw.h` (v1.3.7): Chainlink expanded-feeds cap. `publish(count)` rejects when zero or above expanded_feed_count_cap (rejected_expanded_feed).
+- `pyth_pull_gw.c` / `pyth_pull_gw.h` (v1.3.7): =BD7A Pyth pull-oracle pin. `satisfy(id)` rejects non-pin ids (rejected_pull).
+- `redstone_modular_gw.c` / `redstone_modular_gw.h` (v1.3.7): RedStone modular-oracle allowlist. `wire(type)` rejects bits outside module_mask (rejected_module_rstm).
+- `api3_dapi_gw.c` / `api3_dapi_gw.h` (v1.3.7): API3 dAPI subscription cap. `subscribe(count)` rejects when zero or above dapi_count_cap_ap3d (rejected_dapi_count_ap3d).
+- `tellor_optimistic_gw.c` / `tellor_optimistic_gw.h` (v1.3.7): =707E Tellor optimistic-arbitration pin. `arbitrate(id)` rejects non-pin ids (rejected_dispute).
+- `band_feeds_gw.c` / `band_feeds_gw.h` (v1.3.7): Band cross-chain feeds allowlist. `relay(type)` rejects bits outside feeds_mask (rejected_feeds).
+- `dia_xylox_gw.c` / `dia_xylox_gw.h` (v1.3.7): DIA xylox high-frequency feeds cap. `fetch(count)` rejects when zero or above xylox_count_cap (rejected_xylox).
+- `wormhole_ntt_gw.c` / `wormhole_ntt_gw.h` (v1.3.8): Wormhole Native Token Transfers cap. `transfer(count)` rejects when zero or above transfer_count_cap (rejected_transfer_wmnt).
+- `layerzero_v2_gw.c` / `layerzero_v2_gw.h` (v1.3.8): LayerZero v2 endpoint EQ pin 0x7E72u. `enqueue(packet)` rejects unless packet==pin (rejected_packet_lzv2).
+- `axelar_its_gw.c` / `axelar_its_gw.h` (v1.3.8): Axelar Interchain Token Service bitmap allowlist. `link(link)` rejects when zero or outside link_mask (rejected_linkmask_axit).
+- `hyperlane_v3_gw.c` / `hyperlane_v3_gw.h` (v1.3.8): Hyperlane v3 permissionless dispatch cap. `dispatch(count)` rejects when zero or above dispatch_count_cap (rejected_dispatch_hlv3).
+- `ccip_universal_gw.c` / `ccip_universal_gw.h` (v1.3.8): Chainlink CCIP universal messaging EQ pin 0xCC17u. `emit(message)` rejects unless message==pin (rejected_message_ccpu).
+- `celer_im_gw.c` / `celer_im_gw.h` (v1.3.8): Celer Inter-chain Messaging bitmap allowlist. `execute(execute)` rejects when zero or outside execute_mask (rejected_executemask_celm).
+- `connext_amarok_gw.c` / `connext_amarok_gw.h` (v1.3.8): Connext Amarok xcall routing cap. `route(count)` rejects when zero or above route_count_cap (rejected_route_cnam).
+- `socket_bungee_gw.c` / `socket_bungee_gw.h` (v1.3.9): Socket Bungee consumer bridging cap. `send(count)` rejects when zero or above bungee_count_cap (rejected_bungee_sbng).
+- `li_fi_gw.c` / `li_fi_gw.h` (v1.3.9): Li.Fi multi-bridge/DEX aggregator EQ pin 0x11F1u. `route(route)` rejects unless route==pin (rejected_route_lifg).
+- `rango_gw.c` / `rango_gw.h` (v1.3.9): Rango cross-chain meta-aggregator bitmap allowlist. `chain(chain)` rejects when zero or outside chain_mask (rejected_chainmask_rngg).
+- `debridge_dln_gw.c` / `debridge_dln_gw.h` (v1.3.9): deBridge Liquid Network order-flow cap. `place(count)` rejects when zero or above dln_order_count_cap (rejected_dlnorder_dbdl).
+- `squid_router_v2_gw.c` / `squid_router_v2_gw.h` (v1.3.9): Squid Router v2 Coral release EQ pin 0x59D2u. `order(coral_order)` rejects unless coral_order==pin (rejected_coralorder_sqv2).
+- `across_v3_gw.c` / `across_v3_gw.h` (v1.3.9): Across v3 intents-based relay bitmap allowlist. `relay(relay)` rejects when zero or outside relay_mask (rejected_relaymask_acv3).
+- `symbiosis_gw.c` / `symbiosis_gw.h` (v1.3.9): Symbiosis cross-chain AMM threshold-ECDSA swap cap. `swap(count)` rejects when zero or above symswap_count_cap (rejected_symswap_symb).
+- `anoma_mempool_gw.c` / `anoma_mempool_gw.h` (v1.4.0): Anoma shielded-intent mempool cap. `mempool(count)` rejects when zero or above mempool_intent_cap (rejected_mempool_anmp).
+- `suave_mevm_gw.c` / `suave_mevm_gw.h` (v1.4.0): Suave MEVM execution layer EQ pin 0x5E7Au. `block(block)` rejects unless block==pin (rejected_mevmblock_svmv).
+- `essential_dsl_gw.c` / `essential_dsl_gw.h` (v1.4.0): Essential constraint DSL bitmap allowlist. `check(constraint)` rejects when zero or outside dsl_mask (rejected_dslmask_edsl).
+- `khalani_mofn_gw.c` / `khalani_mofn_gw.h` (v1.4.0): Khalani Message-of-Field-Network routing cap. `mofn(count)` rejects when zero or above mofn_msg_cap (rejected_mofnmsg_khmf).
+- `uniswap_x_v2_gw.c` / `uniswap_x_v2_gw.h` (v1.4.0): Uniswap X v2 Dutch-auction filler EQ pin 0xAD02u. `fill(order)` rejects unless order==pin (rejected_ux2order_ux2g).
+- `cow_protocol_ethflow_gw.c` / `cow_protocol_ethflow_gw.h` (v1.4.0): CoW Protocol EthFlow one-click bitmap allowlist. `ethflow(flow)` rejects when zero or outside ethflow_mask (rejected_ethflowmask_cwef).
+- `oneinch_fusion_plus_gw.c` / `oneinch_fusion_plus_gw.h` (v1.4.0): 1inch Fusion+ cross-chain auction cap. `auction(count)` rejects when zero or above fusionplus_auction_cap (rejected_fusionplus_oifp).
+- `flashbots_relay_gw.c` / `flashbots_relay_gw.h` (v1.4.1): Flashbots MEV-Share relay cap. `relay(count)` rejects when zero or above fb_relay_cap (rejected_fbrelay_fbrg).
+- `mev_boost_relay_gw.c` / `mev_boost_relay_gw.h` (v1.4.1): MEV-Boost PBS relay EQ pin 0xB005u. `relay(relay)` rejects unless relay==pin (rejected_boostrelay_mbrg).
+- `titan_builder_gw.c` / `titan_builder_gw.h` (v1.4.1): Titan high-frequency builder bitmap allowlist. `build(block)` rejects when zero or outside titan_mask (rejected_titanmask_titb).
+- `rsync_builder_gw.c` / `rsync_builder_gw.h` (v1.4.1): rsync.build public builder cap. `build(count)` rejects when zero or above rsync_block_cap (rejected_rsyncblock_rsbg).
+- `beaverbuild_gw.c` / `beaverbuild_gw.h` (v1.4.1): Beaverbuild block-builder EQ pin 0xBE7Eu. `build(block)` rejects unless block==pin (rejected_beaverblock_bvbg).
+- `bob_builder_gw.c` / `bob_builder_gw.h` (v1.4.1): Builder-of-Block pool bitmap allowlist. `build(block)` rejects when zero or outside bob_mask (rejected_bobmask_bbbg).
+- `eden_rpc_gw.c` / `eden_rpc_gw.h` (v1.4.1): Eden Network priority RPC cap. `serve(count)` rejects when zero or above eden_req_cap (rejected_edenreq_edng).
+- `risc_zero_bonsai_gw.c` / `risc_zero_bonsai_gw.h` (v1.4.2): Risc Zero Bonsai hosted-proving cap. `prove(count)` rejects when zero or above bonsai_proof_cap (rejected_bonsai_rzbn).
+- `succinct_sp1_gw.c` / `succinct_sp1_gw.h` (v1.4.2): Succinct SP1 RISC-V zkVM EQ pin 0x5B11u. `prove(proof)` rejects unless proof==pin (rejected_sp1_scs1).
+- `snarkos_coprocessor_gw.c` / `snarkos_coprocessor_gw.h` (v1.4.2): SnarkOS Aleo co-processor bitmap allowlist. `exec(exec)` rejects when zero or outside snarkos_mask (rejected_snarkosmask_snco).
+- `lagrange_zk_gw.c` / `lagrange_zk_gw.h` (v1.4.2): Lagrange ZK big-data co-processor cap. `prove(count)` rejects when zero or above zk_proof_cap (rejected_zkproof_lgzk).
+- `axiom_zk_gw.c` / `axiom_zk_gw.h` (v1.4.2): Axiom historical-state ZK query EQ pin 0xA210u. `query(query)` rejects unless query==pin (rejected_zkquery_axzk).
+- `brevis_zk_gw.c` / `brevis_zk_gw.h` (v1.4.2): Brevis omnichain-computation ZK bitmap allowlist. `prove(proof)` rejects when zero or outside brzk_mask (rejected_brzkmask_brzk).
+- `herodotus_zk_gw.c` / `herodotus_zk_gw.h` (v1.4.2): Herodotus cross-chain storage-proof cap. `prove(count)` rejects when zero or above storage_proof_cap (rejected_storageproof_hrdt).
+- `polygon_id_v3_gw.c` / `polygon_id_v3_gw.h` (v1.4.3): Polygon ID v3 self-sovereign claim issuance cap. `issue(count)` rejects when zero or above claim_issue_cap (rejected_claim_piv3).
+- `worldcoin_orb_gw.c` / `worldcoin_orb_gw.h` (v1.4.3): Worldcoin Orb biometric enrolment EQ pin 0x0180u. `enrol(enrol)` rejects unless enrol==pin (rejected_orbenrol_wcog).
+- `semaphore_protocol_gw.c` / `semaphore_protocol_gw.h` (v1.4.3): Semaphore Protocol zk-group signaling bitmap allowlist. `join(group)` rejects when zero or outside sema_group_mask (rejected_semagroup_smpg).
+- `humanode_bio_gw.c` / `humanode_bio_gw.h` (v1.4.3): Humanode liveness-gated biometric enrolment cap. `enrol(count)` rejects when zero or above bio_enrol_cap (rejected_bioenrol_hmbi).
+- `sismo_connect_gw.c` / `sismo_connect_gw.h` (v1.4.3): Sismo Connect aggregated zk data-gem claim EQ pin 0x515Cu. `claim(claim)` rejects unless claim==pin (rejected_sismoclaim_smcn).
+- `disco_xyz_gw.c` / `disco_xyz_gw.h` (v1.4.3): Disco.xyz data-backpack verifiable credential bitmap allowlist. `issue(cred)` rejects when zero or outside disco_cred_mask (rejected_disccredmask_dxyz).
+- `gitcoin_stamp_gw.c` / `gitcoin_stamp_gw.h` (v1.4.3): Gitcoin Stamp individual Passport credential cap. `issue(count)` rejects when zero or above stamp_issue_cap (rejected_stampissue_gtsp).
+- `snapshot_x_gw.c` / `snapshot_x_gw.h` (v1.4.4): Snapshot X off-chain governance space cap. `create(count)` rejects when zero or above space_count_cap (rejected_space_count_snxg).
+- `tally_dao_gw.c` / `tally_dao_gw.h` (v1.4.4): Tally DAO governance EQ pin. `vote(dao_id)` rejects when zero or mismatched vs dao_id_pin 0x7A10u (rejected_dao_id_tldg).
+- `aragon_osx_gw.c` / `aragon_osx_gw.h` (v1.4.4): Aragon OSx DAO plugin bitmap. `install(plugin)` rejects when zero or outside plugin_mask (rejected_plugin_aosx).
+- `boardroom_api_gw.c` / `boardroom_api_gw.h` (v1.4.4): Boardroom governance API query cap. `serve(count)` rejects when zero or above query_count_cap (rejected_query_count_brag).
+- `safe_multisig_guard_gw.c` / `safe_multisig_guard_gw.h` (v1.4.4): Safe multisig guard EQ pin. `bind(guard_id)` rejects when zero or mismatched vs guard_id_pin 0x5A5Eu (rejected_guard_id_smsg).
+- `llama_xyz_dao_gw.c` / `llama_xyz_dao_gw.h` (v1.4.4): Llama.xyz DAO badge bitmap. `mint(badge)` rejects when zero or outside badge_mask (rejected_badge_lxdg).
+- `goldsky_subgraph_gw.c` / `goldsky_subgraph_gw.h` (v1.4.4): Goldsky subgraph indexing cap. `index(count)` rejects when zero or above subgraph_count_cap (rejected_subgraph_count_gdsk).
+- `chainlink_functions_gw.c` / `chainlink_functions_gw.h` (v1.4.5): Chainlink Functions serverless compute call cap. `call(count)` rejects when zero or above function_call_count_cap (rejected_function_call_clfn).
+- `pyth_entropy_gw.c` / `pyth_entropy_gw.h` (v1.4.5): Pyth Entropy EQ pin. `request(req_id)` rejects when zero or mismatched vs entropy_request_id_pin 0x9371u (rejected_entropy_id_pthe).
+- `redstone_classic_gw.c` / `redstone_classic_gw.h` (v1.4.5): RedStone Classic node bitmap. `feed(node)` rejects when zero or outside classic_node_mask (rejected_classic_node_rscl).
+- `api3_oev_gw.c` / `api3_oev_gw.h` (v1.4.5): API3 OEV auction cap. `bid(count)` rejects when zero or above oev_auction_count_cap (rejected_oev_auction_ap3o).
+- `supra_push_gw.c` / `supra_push_gw.h` (v1.4.5): SupraOracles push channel EQ pin. `push(channel_id)` rejects when zero or mismatched vs push_channel_id_pin 0x5A9Au (rejected_push_channel_supp).
+- `dia_oracle_x_gw.c` / `dia_oracle_x_gw.h` (v1.4.5): DIA Oracle X modular source bitmap. `fetch(source)` rejects when zero or outside oracle_x_mask (rejected_oracle_x_diox).
+- `umbrella_network_gw.c` / `umbrella_network_gw.h` (v1.4.5): Umbrella Network L2 broadcast cap. `broadcast(count)` rejects when zero or above network_count_cap (rejected_network_count_umbn).
+- `fireblocks_mpc_gw.c` / `fireblocks_mpc_gw.h` (v1.4.6): Fireblocks MPC-CMP workspace cap. `sign(count)` rejects when zero or above workspace_count_cap (rejected_workspace_count_fbmp).
+- `zengo_tss_gw.c` / `zengo_tss_gw.h` (v1.4.6): ZenGo TSS session EQ pin. `join(session_id)` rejects when zero or mismatched vs tss_session_id_pin 0x2E60u (rejected_tss_session_zntg).
+- `lit_protocol_pkp_gw.c` / `lit_protocol_pkp_gw.h` (v1.4.6): Lit Protocol PKP scope bitmap. `mint(scope)` rejects when zero or outside pkp_scope_mask (rejected_pkp_scope_lpkp).
+- `threshold_network_ecdsa_gw.c` / `threshold_network_ecdsa_gw.h` (v1.4.6): Threshold Network tECDSA signer cap. `sign(count)` rejects when zero or above ecdsa_signer_count_cap (rejected_ecdsa_signer_tnec).
+- `silence_labs_mpc_gw.c` / `silence_labs_mpc_gw.h` (v1.4.6): Silence Labs Silent Shard EQ pin. `run(session_id)` rejects when zero or mismatched vs silent_session_id_pin 0x5111u (rejected_silent_session_slmp).
+- `sodot_mpc_network_gw.c` / `sodot_mpc_network_gw.h` (v1.4.6): Sodot MPC node-role bitmap. `register(role)` rejects when zero or outside node_role_mask (rejected_node_role_sdmn).
+- `party_signer_v2_gw.c` / `party_signer_v2_gw.h` (v1.4.6): Party signer v2 aggregation cap. `aggregate(count)` rejects when zero or above party_count_cap (rejected_party_count_pv2g).
+- `railgun_shielded_gw.c` / `railgun_shielded_gw.h` (v1.4.7): Railgun shielded-balance transfer cap. `shield(count)` rejects when zero or above shield_count_cap (rejected_shield_count_rgsd).
+- `aztec_portal_gw.c` / `aztec_portal_gw.h` (v1.4.7): Aztec L1-L2 portal EQ pin. `ferry(portal_id)` rejects when zero or mismatched vs portal_id_pin 0xA27Cu (rejected_portal_id_azpt).
+- `penumbra_ics20_gw.c` / `penumbra_ics20_gw.h` (v1.4.7): Penumbra IBC ICS-20 channel bitmap. `route(channel)` rejects when zero or outside ics20_channel_mask (rejected_ics20_channel_pnic).
+- `namada_shielded_gw.c` / `namada_shielded_gw.h` (v1.4.7): Namada MASP note burn cap. `burn(count)` rejects when zero or above masp_note_count_cap (rejected_masp_note_nmsh).
+- `nocturne_stealth_gw.c` / `nocturne_stealth_gw.h` (v1.4.7): Nocturne stealth-session EQ pin. `obfuscate(session_id)` rejects when zero or mismatched vs stealth_session_id_pin 0xC70Fu (rejected_stealth_session_ncst).
+- `elusiv_warden_gw.c` / `elusiv_warden_gw.h` (v1.4.7): Elusiv warden role bitmap. `admit(role)` rejects when zero or outside warden_role_mask (rejected_warden_role_elwd).
+- `zkbob_ramp_gw.c` / `zkbob_ramp_gw.h` (v1.4.7): zkBob fiat ramp cap. `ramp(count)` rejects when zero or above ramp_count_cap (rejected_ramp_count_zkbr).
+- `toucan_bct_gw.c` / `toucan_bct_gw.h` (v1.4.8): Toucan BCT base carbon tonne retirement cap. `retire(count)` rejects when zero or above bct_tonne_count_cap (rejected_bct_tonne_tcbc).
+- `klima_dao_bond_gw.c` / `klima_dao_bond_gw.h` (v1.4.8): KlimaDAO bond EQ pin. `bond(bond_id)` rejects when zero or mismatched vs bond_id_pin 0x8B0Du (rejected_bond_id_kdbd).
+- `moss_mco2_gw.c` / `moss_mco2_gw.h` (v1.4.8): Moss MCO2 project bitmap. `credit(project)` rejects when zero or outside mco2_project_mask (rejected_mco2_project_msmc).
+- `nori_removal_gw.c` / `nori_removal_gw.h` (v1.4.8): Nori removal tonne cap. `remove(count)` rejects when zero or above removal_tonne_cap (rejected_removal_tonne_nori).
+- `regen_ledger_gw.c` / `regen_ledger_gw.h` (v1.4.8): Regen Ledger session EQ pin. `anchor(session_id)` rejects when zero or mismatched vs ledger_session_id_pin 0xE6E6u (rejected_ledger_session_rgln).
+- `flowcarbon_goddess_gw.c` / `flowcarbon_goddess_gw.h` (v1.4.8): Flowcarbon Goddess tier bitmap. `issue(tier)` rejects when zero or outside goddess_tier_mask (rejected_goddess_tier_fcgd).
+- `senken_registry_gw.c` / `senken_registry_gw.h` (v1.4.8): Senken registry cap. `list(count)` rejects when zero or above registry_count_cap (rejected_registry_count_snkn).
+- `helium_iot_gw.c` / `helium_iot_gw.h` (v1.4.9): Helium IoT LoRaWAN device onboarding cap. `onboard(count)` rejects when zero or above iot_device_count_cap (rejected_iot_device_hmit).
+- `hivemapper_bee_gw.c` / `hivemapper_bee_gw.h` (v1.4.9): Hivemapper Bee session EQ pin. `swarm(session_id)` rejects when zero or mismatched vs bee_session_id_pin 0xBEE1u (rejected_bee_session_hvbe).
+- `dimo_connection_gw.c` / `dimo_connection_gw.h` (v1.4.9): DIMO vehicle connection bitmap. `pair(conn)` rejects when zero or outside connection_mask (rejected_connection_dmcn).
+- `xnet_wifi_gw.c` / `xnet_wifi_gw.h` (v1.4.9): XNET WiFi tower link cap. `link(count)` rejects when zero or above wifi_tower_count_cap (rejected_wifi_tower_xnwf).
+- `wifimap_hotspot_gw.c` / `wifimap_hotspot_gw.h` (v1.4.9): Wifimap hotspot EQ pin. `pin(hotspot_id)` rejects when zero or mismatched vs hotspot_id_pin 0xF1F0u (rejected_hotspot_id_wfmh).
+- `natix_drive_gw.c` / `natix_drive_gw.h` (v1.4.9): Natix driver camera-role bitmap. `dispatch(role)` rejects when zero or outside drive_role_mask (rejected_drive_role_ntdr).
+- `farsense_remote_gw.c` / `farsense_remote_gw.h` (v1.4.9): Farsense remote-sensing cap. `sense(count)` rejects when zero or above remote_count_cap (rejected_remote_count_frsr).
+- `akash_gpu_gw.c` / `akash_gpu_gw.h` (v1.5.0): Akash GPU lease cap. `lease(count)` rejects when zero or above gpu_lease_count_cap (rejected_gpu_lease_akgp).
+- `render_network_rendering_gw.c` / `render_network_rendering_gw.h` (v1.5.0): Render Network job EQ pin. `render(job_id)` rejects when zero or mismatched vs render_job_id_pin 0xAE1Du (rejected_render_job_rnrd).
+- `gensyn_trainer_gw.c` / `gensyn_trainer_gw.h` (v1.5.0): Gensyn trainer-role bitmap. `enroll(role)` rejects when zero or outside trainer_role_mask (rejected_trainer_role_gstr).
+- `together_ai_compute_gw.c` / `together_ai_compute_gw.h` (v1.5.0): Together AI compute slot cap. `allocate(count)` rejects when zero or above compute_slot_count_cap (rejected_compute_slot_tgac).
+- `bittensor_subnet_gw.c` / `bittensor_subnet_gw.h` (v1.5.0): Bittensor subnet UID EQ pin. `register(uid)` rejects when zero or mismatched vs subnet_uid_pin 0xB15Eu (rejected_subnet_uid_btsn).
+- `ritual_compute_gw.c` / `ritual_compute_gw.h` (v1.5.0): Ritual compute-tier bitmap. `queue(tier)` rejects when zero or outside compute_tier_mask (rejected_compute_tier_rtcp).
+- `io_net_worker_gw.c` / `io_net_worker_gw.h` (v1.5.0): IO.net worker spawn cap. `spawn(count)` rejects when zero or above worker_count_cap (rejected_worker_count_iowk).
+- `vita_dao_ip_nft_gw.c` / `vita_dao_ip_nft_gw.h` (v1.5.1): VitaDAO IP-NFT mint cap. `mint(count)` rejects when zero or above ip_nft_count_cap (rejected_ip_nft_count_vdin).
+- `athena_desci_ledger_gw.c` / `athena_desci_ledger_gw.h` (v1.5.1): AthenaDAO desci ledger EQ pin 0xADE1u. `commit(id)` rejects when zero or mismatched (rejected_ledger_id_atdl).
+- `molecule_ipt_gw.c` / `molecule_ipt_gw.h` (v1.5.1): Molecule IP-Token role bitmap. `tokenize(role)` rejects when zero or outside ipt_role_mask (rejected_ipt_role_mlip).
+- `desci_nodes_commons_gw.c` / `desci_nodes_commons_gw.h` (v1.5.1): DeSci Nodes commons node cap. `register(count)` rejects when zero or above node_count_cap (rejected_node_count_dncm).
+- `bio_protocol_biodao_gw.c` / `bio_protocol_biodao_gw.h` (v1.5.1): BIO Protocol BioDAO EQ pin 0xB10Du. `form(id)` rejects when zero or mismatched (rejected_biodao_id_bpbd).
+- `genomes_io_dna_gw.c` / `genomes_io_dna_gw.h` (v1.5.1): Genomes.io DNA scope bitmap. `custody(scope)` rejects when zero or outside dna_scope_mask (rejected_dna_scope_gndn).
+- `opscientia_publication_gw.c` / `opscientia_publication_gw.h` (v1.5.1): OpSci publication cap. `publish(count)` rejects when zero or above publication_count_cap (rejected_publication_count_opsp).
+- `ezkl_prover_gw.c` / `ezkl_prover_gw.h` (v1.5.2): EZKL Halo2 zk-ML proof cap. `prove(count)` rejects when zero or above proof_count_cap (rejected_proof_count_ezpr).
+- `giza_orion_gw.c` / `giza_orion_gw.h` (v1.5.2): Giza Orion inference op EQ pin 0x9128u. `execute(op)` rejects when zero or mismatched (rejected_orion_op_gzor).
+- `modulus_labs_rockybot_gw.c` / `modulus_labs_rockybot_gw.h` (v1.5.2): Modulus Labs RockyBot strategy bitmap. `execute(strategy)` rejects when zero or outside rocky_strategy_mask (rejected_rocky_strategy_mlrb).
+- `orai_ai_oracle_gw.c` / `orai_ai_oracle_gw.h` (v1.5.2): Oraichain AI oracle request cap. `fulfill(count)` rejects when zero or above oracle_request_cap (rejected_oracle_request_oraa).
+- `vanna_ai_sql_gw.c` / `vanna_ai_sql_gw.h` (v1.5.2): Vanna.ai text-to-SQL EQ pin 0x5A10u. `synth(query)` rejects when zero or mismatched (rejected_sql_query_vnsq).
+- `spectral_signal_gw.c` / `spectral_signal_gw.h` (v1.5.2): Spectral credit-scoring signal bitmap. `score(tier)` rejects when zero or outside signal_tier_mask (rejected_signal_tier_spsl).
+- `upshot_nft_appraisal_gw.c` / `upshot_nft_appraisal_gw.h` (v1.5.2): Upshot NFT ML-appraisal cap. `appraise(count)` rejects when zero or above appraisal_count_cap (rejected_appraisal_count_upna).
+- `eigenlayer_avs_gw.c` / `eigenlayer_avs_gw.h` (v1.5.3): EigenLayer AVS operator cap. `register(count)` rejects when zero or above avs_operator_cap (rejected_avs_operator_elav).
+- `symbiotic_vault_gw.c` / `symbiotic_vault_gw.h` (v1.5.3): Symbiotic vault EQ pin 0xAB10u. `delegate(id)` rejects when zero or mismatched (rejected_vault_id_symv).
+- `karak_subnetwork_gw.c` / `karak_subnetwork_gw.h` (v1.5.3): Karak subnetwork role bitmap. `enroll(role)` rejects when zero or outside subnetwork_role_mask (rejected_subnetwork_role_krsn).
+- `byzantine_restaking_gw.c` / `byzantine_restaking_gw.h` (v1.5.3): Byzantine restake cap. `restake(count)` rejects when zero or above restake_count_cap (rejected_restake_count_byzr).
+- `puffer_nufi_gw.c` / `puffer_nufi_gw.h` (v1.5.3): Puffer NuFi LST EQ pin 0xFEE0u. `mint(id)` rejects when zero or mismatched (rejected_nufi_id_pfnf).
+- `etherfi_eigenda_gw.c` / `etherfi_eigenda_gw.h` (v1.5.3): EtherFi EigenDA blob bitmap. `post(blob)` rejects when zero or outside eigenda_blob_mask (rejected_eigenda_blob_efed).
+- `kelp_rseth_gw.c` / `kelp_rseth_gw.h` (v1.5.3): Kelp rsETH mint cap. `mint(count)` rejects when zero or above rseth_mint_cap (rejected_rseth_mint_klrs).
+- `pendle_yield_gw.c` / `pendle_yield_gw.h` (v1.5.4): Pendle yield-split cap. `split(count)` rejects when zero or above yield_split_cap (rejected_yield_split_pdyl).
+- `kelp_grand_gw.c` / `kelp_grand_gw.h` (v1.5.4): Kelp Grand epoch EQ pin 0xC20Du. `claim(epoch)` rejects when zero or mismatched (rejected_grand_epoch_klgd).
+- `swell_rswellx_gw.c` / `swell_rswellx_gw.h` (v1.5.4): Swell rswellX tier bitmap. `enroll(tier)` rejects when zero or outside rswellx_tier_mask (rejected_rswellx_tier_swrx).
+- `etherfi_liquid_gw.c` / `etherfi_liquid_gw.h` (v1.5.4): EtherFi Liquid vault cap. `deposit(count)` rejects when zero or above liquid_vault_cap (rejected_liquid_vault_efli).
+- `renzo_ezeth_gw.c` / `renzo_ezeth_gw.h` (v1.5.4): Renzo ezETH EQ pin 0xE2E7u. `mint(id)` rejects when zero or mismatched (rejected_ezeth_id_rnez).
+- `puffer_pufeth_gw.c` / `puffer_pufeth_gw.h` (v1.5.4): Puffer pufETH role bitmap. `mint(role)` rejects when zero or outside pufeth_role_mask (rejected_pufeth_role_pfpe).
+- `ionic_protocol_gw.c` / `ionic_protocol_gw.h` (v1.5.4): Ionic lending-market cap. `borrow(count)` rejects when zero or above lending_market_cap (rejected_lending_market_ionp).
+- `flashbots_mev_boost_gw.c` / `flashbots_mev_boost_gw.h` (v1.5.5): Flashbots MEV-Boost relay bid cap. `submit(count)` rejects when zero or above relay_bid_cap (rejected_relay_bid_fbmb).
+- `jito_solana_bundler_gw.c` / `jito_solana_bundler_gw.h` (v1.5.5): Jito Solana bundle EQ pin 0x71D0u. `bundle(id)` rejects when zero or mismatched (rejected_bundle_id_jtsb).
+- `cow_protocol_mev_blocker_gw.c` / `cow_protocol_mev_blocker_gw.h` (v1.5.5): CoW MEV Blocker scope bitmap. `shield(scope)` rejects when zero or outside blocker_scope_mask (rejected_blocker_scope_cpmb).
+- `blocknative_mev_share_gw.c` / `blocknative_mev_share_gw.h` (v1.5.5): Blocknative MEV-Share hint cap. `share(count)` rejects when zero or above share_hint_cap (rejected_share_hint_bnms).
+- `eden_bundle_gw.c` / `eden_bundle_gw.h` (v1.5.5): Eden bundle EQ pin 0xEDB1u. `dispatch(tag)` rejects when zero or mismatched (rejected_bundle_tag_edbl).
+- `bloxroute_guard_gw.c` / `bloxroute_guard_gw.h` (v1.5.5): bloXroute guard policy bitmap. `guard(policy)` rejects when zero or outside guard_policy_mask (rejected_guard_policy_bxrg).
+- `manifold_xyz_pbs_gw.c` / `manifold_xyz_pbs_gw.h` (v1.5.5): Manifold XYZ PBS slot cap. `propose(count)` rejects when zero or above pbs_slot_cap (rejected_pbs_slot_mxpb).
+- `biconomy_aa_gw.c` / `biconomy_aa_gw.h` (v1.5.6): Biconomy AA userop cap. `execute(count)` rejects when zero or above userop_count_cap (rejected_userop_count_bcaa).
+- `stackup_paymaster_gw.c` / `stackup_paymaster_gw.h` (v1.5.6): Stackup paymaster EQ pin 0x57A9u. `sponsor(id)` rejects when zero or mismatched (rejected_paymaster_id_stpm).
+- `alchemy_account_kit_gw.c` / `alchemy_account_kit_gw.h` (v1.5.6): Alchemy Account Kit feature bitmap. `provision(feature)` rejects when zero or outside kit_feature_mask (rejected_kit_feature_alak).
+- `zerodev_kernel_gw.c` / `zerodev_kernel_gw.h` (v1.5.6): ZeroDev Kernel plugin cap. `install(count)` rejects when zero or above kernel_plugin_cap (rejected_kernel_plugin_zdkr).
+- `pimlico_bundler_gw.c` / `pimlico_bundler_gw.h` (v1.5.6): Pimlico bundler EQ pin 0xB0D1u. `relay(hash)` rejects when zero or mismatched (rejected_bundle_hash_pmbl).
+- `etherspot_skandha_gw.c` / `etherspot_skandha_gw.h` (v1.5.6): Etherspot Skandha mode bitmap. `bundle(mode)` rejects when zero or outside skandha_mode_mask (rejected_skandha_mode_etsk).
+- `safe_account_abstraction_gw.c` / `safe_account_abstraction_gw.h` (v1.5.6): Safe AA module cap. `enable(count)` rejects when zero or above aa_module_cap (rejected_aa_module_sfaa).
+- `anoma_intent_gw.c` / `anoma_intent_gw.h` (v1.5.7): Anoma intent cap. `match(count)` rejects when zero or above intent_count_cap (rejected_intent_count_anit).
+- `essential_intents_gw.c` / `essential_intents_gw.h` (v1.5.7): Essential constraint EQ pin 0xE55Du. `solve(id)` rejects when zero or mismatched (rejected_constraint_id_esit).
+- `suave_intent_gw.c` / `suave_intent_gw.h` (v1.5.7): SUAVE tag bitmap. `propagate(tag)` rejects when zero or outside suave_tag_mask (rejected_suave_tag_svit).
+- `bungee_intent_gw.c` / `bungee_intent_gw.h` (v1.5.7): Bungee bridge-intent cap. `route(count)` rejects when zero or above bridge_intent_cap (rejected_bridge_intent_bnit).
+- `across_intents_gw.c` / `across_intents_gw.h` (v1.5.7): Across settlement EQ pin 0xAC05u. `settle(id)` rejects when zero or mismatched (rejected_settlement_id_acit).
+- `everclear_intent_gw.c` / `everclear_intent_gw.h` (v1.5.7): Everclear clearing-lane bitmap. `clear(lane)` rejects when zero or outside clearing_lane_mask (rejected_clearing_lane_evit).
+- `uniswap_x_uniswapx_gw.c` / `uniswap_x_uniswapx_gw.h` (v1.5.7): UniswapX reactor-order cap. `fill(count)` rejects when zero or above reactor_order_cap (rejected_reactor_order_uxwx).
+- `linea_voyage_gw.c` / `linea_voyage_gw.h` (v1.5.8): Linea Voyage voyage-tx cap. `relay(count)` rejects when zero or above voyage_tx_cap (rejected_voyage_tx_lnvy).
+- `scroll_canvas_gw.c` / `scroll_canvas_gw.h` (v1.5.8): Scroll Canvas badge EQ pin 0x5C80u. `mint(badge_id)` rejects when zero or mismatched (rejected_canvas_badge_srcn).
+- `zksync_era_era_gw.c` / `zksync_era_era_gw.h` (v1.5.8): zkSync Era system-tx bitmap. `execute(tag)` rejects when zero or outside era_sys_mask (rejected_era_sys_zkre).
+- `starknet_madara_gw.c` / `starknet_madara_gw.h` (v1.5.8): Starknet Madara app-chain block cap. `seal(count)` rejects when zero or above madara_block_cap (rejected_madara_block_stmd).
+- `polygon_zkevm_gw.c` / `polygon_zkevm_gw.h` (v1.5.8): Polygon zkEVM proof EQ pin 0x92E4u. `verify(proof_id)` rejects when zero or mismatched (rejected_zkevm_proof_pgzk).
+- `taiko_based_gw.c` / `taiko_based_gw.h` (v1.5.8): Taiko based-rollup sequencer bitmap. `sequence(tag)` rejects when zero or outside based_seq_mask (rejected_based_seq_tkbs).
+- `mantle_zkrollup_gw.c` / `mantle_zkrollup_gw.h` (v1.5.8): Mantle zkRollup batch cap. `post(count)` rejects when zero or above zkroll_batch_cap (rejected_zkroll_batch_mtzk).
+- `arbitrum_nitro_gw.c` / `arbitrum_nitro_gw.h` (v1.5.9): Arbitrum Nitro batch cap. `commit(count)` rejects when zero or above nitro_batch_cap (rejected_nitro_batch_abnt).
+- `optimism_bedrock_gw.c` / `optimism_bedrock_gw.h` (v1.5.9): Optimism Bedrock channel EQ pin 0x0B1Du. `frame(channel_id)` rejects when zero or mismatched (rejected_bedrock_channel_opbd).
+- `base_op_stack_gw.c` / `base_op_stack_gw.h` (v1.5.9): Base OP-stack frame bitmap. `frame(tag)` rejects when zero or outside op_frame_mask (rejected_op_frame_bsop).
+- `blast_optimistic_gw.c` / `blast_optimistic_gw.h` (v1.5.9): Blast native-yield cap. `accrue(count)` rejects when zero or above blast_yield_cap (rejected_blast_yield_bstm).
+- `metis_andromeda_gw.c` / `metis_andromeda_gw.h` (v1.5.9): Metis Andromeda epoch EQ pin 0xAD10u. `advance(epoch_id)` rejects when zero or mismatched (rejected_andromeda_epoch_mtad).
+- `boba_hybrid_compute_gw.c` / `boba_hybrid_compute_gw.h` (v1.5.9): Boba Hybrid-Compute Turing bitmap. `dispatch(tag)` rejects when zero or outside hybrid_turing_mask (rejected_hybrid_turing_bbhc).
+- `zora_op_stack_gw.c` / `zora_op_stack_gw.h` (v1.5.9): Zora OP-stack mint cap. `mint(count)` rejects when zero or above zora_mint_cap (rejected_zora_mint_zrop).
+- `celestia_da_gw.c` / `celestia_da_gw.h` (v1.6.0): Celestia DA blob-space cap. `publish(count)` rejects when zero or above blob_space_cap (rejected_blob_space_cldv).
+- `eigenda_blob_gw.c` / `eigenda_blob_gw.h` (v1.6.0): EigenDA blob-commit EQ pin 0xE16Au. `commit(commit_id)` rejects when zero or mismatched (rejected_blob_commit_egbl).
+- `avail_da_gw.c` / `avail_da_gw.h` (v1.6.0): Avail app-ID bitmap. `attest(tag)` rejects when zero or outside avail_app_mask (rejected_avail_app_avda).
+- `near_da_gw.c` / `near_da_gw.h` (v1.6.0): NEAR DA blob cap. `submit(count)` rejects when zero or above near_blob_cap (rejected_near_blob_nrda).
+- `eip4844_blob_gw.c` / `eip4844_blob_gw.h` (v1.6.0): EIP-4844 blob-version EQ pin 0x4844u. `carry(version_id)` rejects when zero or mismatched (rejected_blob_version_ep48).
+- `espresso_sequencer_gw.c` / `espresso_sequencer_gw.h` (v1.6.0): Espresso HotShot bitmap. `order(tag)` rejects when zero or outside espresso_hotshot_mask (rejected_espresso_hotshot_espq).
+- `ankr_da_gw.c` / `ankr_da_gw.h` (v1.6.0): Ankr DA blob-stream cap. `stream(count)` rejects when zero or above ankr_blob_cap (rejected_ankr_blob_akda).
+- `chainlink_ccip_gw.c` / `chainlink_ccip_gw.h` (v1.6.1): Chainlink CCIP msg cap. `route(count)` rejects when zero or above ccip_msg_cap (rejected_ccip_msg_clcp).
+- `pyth_lazer_gw.c` / `pyth_lazer_gw.h` (v1.6.1): Pyth Lazer price EQ pin 0x7A10u. `stream(price_id)` rejects when zero or mismatched (rejected_lazer_price_pylz).
+- `redstone_push_gw.c` / `redstone_push_gw.h` (v1.6.1): RedStone push-feed bitmap. `push(tag)` rejects when zero or outside push_feed_mask (rejected_push_feed_rspu).
+- `api3_airnode_gw.c` / `api3_airnode_gw.h` (v1.6.1): API3 Airnode request cap. `serve(count)` rejects when zero or above airnode_req_cap (rejected_airnode_req_ap3a).
+- `band_protocol_gw.c` / `band_protocol_gw.h` (v1.6.1): Band Protocol report EQ pin 0xBA10u. `attest(report_id)` rejects when zero or mismatched (rejected_band_report_bdpr).
+- `tellor_tributes_gw.c` / `tellor_tributes_gw.h` (v1.6.1): Tellor Tributes tribute bitmap. `submit(tag)` rejects when zero or outside tellor_tribute_mask (rejected_tellor_tribute_tltr).
+- `umbrella_feeds_gw.c` / `umbrella_feeds_gw.h` (v1.6.1): Umbrella feed cap. `update(count)` rejects when zero or above umbrella_feed_cap (rejected_umbrella_feed_umfd).
+- `thegraph_substreams_gw.c` / `thegraph_substreams_gw.h` (v1.6.2): TheGraph Substreams req cap. `stream(count)` rejects when zero or above substream_req_cap (rejected_substream_req_tgss).
+- `covalent_goldrush_gw.c` / `covalent_goldrush_gw.h` (v1.6.2): Covalent GoldRush endpoint EQ pin 0x901Du. `serve(endpoint_id)` rejects when zero or mismatched (rejected_goldrush_endpoint_cvgr).
+- `dune_simulator_gw.c` / `dune_simulator_gw.h` (v1.6.2): Dune Sim query bitmap. `query(tag)` rejects when zero or outside dune_query_mask (rejected_dune_query_dnsm).
+- `flipside_shareql_gw.c` / `flipside_shareql_gw.h` (v1.6.2): Flipside ShareQL run cap. `execute(count)` rejects when zero or above shareql_run_cap (rejected_shareql_run_fpsq).
+- `goldsky_mirror_gw.c` / `goldsky_mirror_gw.h` (v1.6.2): Goldsky Mirror table EQ pin 0x601Du. `mirror(table_id)` rejects when zero or mismatched (rejected_mirror_table_gkmr).
+- `sentio_trace_gw.c` / `sentio_trace_gw.h` (v1.6.2): Sentio trace bitmap. `trace(tag)` rejects when zero or outside sentio_trace_mask (rejected_sentio_trace_snto).
+- `alchemy_subgraphs_gw.c` / `alchemy_subgraphs_gw.h` (v1.6.2): Alchemy Subgraphs query cap. `query(count)` rejects when zero or above subgraph_query_cap (rejected_subgraph_query_alsg).
+- `infura_gateway_gw.c` / `infura_gateway_gw.h` (v1.6.3): Infura Gateway proxy cap. `proxy(count)` rejects when zero or above gateway_req_cap (rejected_gateway_req_ifgw).
+- `quicknode_stream_gw.c` / `quicknode_stream_gw.h` (v1.6.3): QuickNode stream EQ pin 0xC21Du. `stream(stream_id)` rejects when zero or mismatched (rejected_stream_id_qnst).
+- `blockdaemon_rpc_gw.c` / `blockdaemon_rpc_gw.h` (v1.6.3): Blockdaemon RPC bitmap. `rpc(method)` rejects when zero or outside bd_method_mask (rejected_bd_method_bddr).
+- `chainstack_node_gw.c` / `chainstack_node_gw.h` (v1.6.3): Chainstack node cap. `node(count)` rejects when zero or above node_req_cap (rejected_node_req_csnd).
+- `tatum_api_gw.c` / `tatum_api_gw.h` (v1.6.3): Tatum API EQ pin 0x7A7Au. `authorize(key_id)` rejects when zero or mismatched (rejected_api_key_ttmp).
+- `moralis_streams_gw.c` / `moralis_streams_gw.h` (v1.6.3): Moralis Streams bitmap. `emit(tag)` rejects when zero or outside streams_event_mask (rejected_streams_event_mrst).
+- `nownodes_multichain_gw.c` / `nownodes_multichain_gw.h` (v1.6.3): NowNodes multichain route cap. `route(count)` rejects when zero or above multichain_route_cap (rejected_multichain_route_nwnd).
+- `aztec_noir_gw.c` / `aztec_noir_gw.h` (v1.6.4): Aztec Noir proof cap. `prove(count)` rejects when zero or above noir_proof_cap (rejected_noir_proof_aznr).
+- `aleo_snarkvm_gw.c` / `aleo_snarkvm_gw.h` (v1.6.4): Aleo snarkVM EQ pin 0xA1E0u. `execute(id)` rejects when zero or mismatched (rejected_snarkvm_pin_alsv).
+- `penumbra_shielded_gw.c` / `penumbra_shielded_gw.h` (v1.6.4): Penumbra shielded-action bitmap. `shield(tag)` rejects when zero or outside shielded_act_mask (rejected_shielded_act_pnsh).
+- `iron_fish_gw.c` / `iron_fish_gw.h` (v1.6.4): Iron Fish note-emit cap. `note(count)` rejects when zero or above note_emit_cap (rejected_note_emit_ifsh).
+- `nocturne_anon_gw.c` / `nocturne_anon_gw.h` (v1.6.4): Nocturne anonymity-set EQ pin 0xACE4u. `anon(id)` rejects when zero or mismatched (rejected_anon_id_ncan).
+- `railgun_relay_gw.c` / `railgun_relay_gw.h` (v1.6.4): Railgun relay-route bitmap. `relay(tag)` rejects when zero or outside relay_route_mask (rejected_relay_route_rgrl).
+- `masp_namada_gw.c` / `masp_namada_gw.h` (v1.6.4): MASP/Namada note cap. `masp(count)` rejects when zero or above masp_note_cap (rejected_masp_note_mpnm).
+- `flashbots_searcher_gw.c` / `flashbots_searcher_gw.h` (v1.6.5): Flashbots searcher bundle cap. `submit(count)` rejects when zero or above bundle_submit_cap (rejected_bundle_submit_fbsr).
+- `bloxroute_relay_gw.c` / `bloxroute_relay_gw.h` (v1.6.5): bloXroute relay EQ pin 0xB10Du. `relay(id)` rejects when zero or mismatched (rejected_bx_relay_bxrl).
+- `eden_network_gw.c` / `eden_network_gw.h` (v1.6.5): Eden Network priority bitmap. `prio(tag)` rejects when zero or outside eden_priority_mask (rejected_eden_priority_ednw).
+- `manifold_relay_gw.c` / `manifold_relay_gw.h` (v1.6.5): Manifold relay bid cap. `bid(count)` rejects when zero or above manifold_bid_cap (rejected_manifold_bid_mfrl).
+- `agnostic_relay_gw.c` / `agnostic_relay_gw.h` (v1.6.5): Agnostic relay EQ pin 0xA61Cu. `emit(id)` rejects when zero or mismatched (rejected_agnostic_pin_agrl).
+- `ultrasound_relay_gw.c` / `ultrasound_relay_gw.h` (v1.6.5): Ultra Sound relay filter bitmap. `filter(tag)` rejects when zero or outside usound_filter_mask (rejected_usound_filter_usrl).
+- `aestus_relay_gw.c` / `aestus_relay_gw.h` (v1.6.5): Aestus relay block cap. `block(count)` rejects when zero or above aestus_block_cap (rejected_aestus_block_atrl).
+- `pimlico_paymaster_gw.c` / `pimlico_paymaster_gw.h` (v1.6.6): Pimlico paymaster cap. `sponsor(count)` rejects when zero or above pim_sponsor_cap (rejected_pim_sponsor_pmpm).
+- `stackup_bundler_gw.c` / `stackup_bundler_gw.h` (v1.6.6): Stackup bundler EQ pin 0x57ACu. `bundle(id)` rejects when zero or mismatched (rejected_stackup_pin_skbd).
+- `biconomy_paymaster_gw.c` / `biconomy_paymaster_gw.h` (v1.6.6): Biconomy policy bitmap. `sponsor(tag)` rejects when zero or outside biconomy_policy_mask (rejected_biconomy_policy_bcpm).
+- `candide_account_gw.c` / `candide_account_gw.h` (v1.6.6): Candide account op cap. `op(count)` rejects when zero or above candide_op_cap (rejected_candide_op_cdac).
+- `alchemy_paymaster_gw.c` / `alchemy_paymaster_gw.h` (v1.6.6): Alchemy AA EQ pin 0xA1AAu. `invoke(id)` rejects when zero or mismatched (rejected_alchemy_aa_alpm).
+- `zerodev_session_gw.c` / `zerodev_session_gw.h` (v1.6.6): ZeroDev session perm bitmap. `perm(tag)` rejects when zero or outside zerodev_perm_mask (rejected_zerodev_perm_zdss).
+- `particle_smartwallet_gw.c` / `particle_smartwallet_gw.h` (v1.6.6): Particle smart-wallet session cap. `session(count)` rejects when zero or above particle_session_cap (rejected_particle_session_ptsw).
+- `espresso_hotshot_gw.c` / `espresso_hotshot_gw.h` (v1.6.7): Espresso HotShot block cap. `block(count)` rejects when zero or above hotshot_blk_cap (rejected_hotshot_blk_esht).
+- `astria_sequencer_gw.c` / `astria_sequencer_gw.h` (v1.6.7): Astria sequencer EQ pin 0xA571u. `submit(id)` rejects when zero or mismatched (rejected_astria_pin_atsq).
+- `radius_sequencer_gw.c` / `radius_sequencer_gw.h` (v1.6.7): Radius sequencer route bitmap. `route(tag)` rejects when zero or outside radius_route_mask (rejected_radius_route_rdsq).
+- `rome_sequencer_gw.c` / `rome_sequencer_gw.h` (v1.6.7): Rome cross-rollup sequence cap. `seq(count)` rejects when zero or above rome_seq_cap (rejected_rome_seq_rmsq).
+- `madara_orchestrate_gw.c` / `madara_orchestrate_gw.h` (v1.6.7): Madara orchestrator EQ pin 0xC0CCu. `orchestrate(id)` rejects when zero or mismatched (rejected_madara_pin_moct).
+- `karnot_sequencer_gw.c` / `karnot_sequencer_gw.h` (v1.6.7): Karnot sequencer filter bitmap. `filter(tag)` rejects when zero or outside karnot_filter_mask (rejected_karnot_filter_krsq).
+- `surge_sequencer_gw.c` / `surge_sequencer_gw.h` (v1.6.7): Surge sequencer block cap. `block(count)` rejects when zero or above surge_blk_cap (rejected_surge_blk_sgsq).
+- `eigenlayer_strategy_gw.c` / `eigenlayer_strategy_gw.h` (v1.6.8): EigenLayer AVS op cap. `op(count)` rejects when zero or above avs_op_cap (rejected_avs_op_egst).
+- `symbiotic_network_gw.c` / `symbiotic_network_gw.h` (v1.6.8): Symbiotic vault EQ pin 0x57B1u. `deposit(id)` rejects when zero or mismatched (rejected_symb_vault_sbnt).
+- `karak_dss_gw.c` / `karak_dss_gw.h` (v1.6.8): Karak DSS service bitmap. `dss(tag)` rejects when zero or outside karak_dss_mask (rejected_karak_dss_krds).
+- `babylon_btc_stake_gw.c` / `babylon_btc_stake_gw.h` (v1.6.8): Babylon BTC stake cap. `stake(count)` rejects when zero or above btc_stake_cap (rejected_btc_stake_bbts).
+- `renzo_pzeth_gw.c` / `renzo_pzeth_gw.h` (v1.6.8): Renzo pzETH EQ pin 0xE2E7u. `restake(id)` rejects when zero or mismatched (rejected_renzo_pin_rzpz).
+- `kelp_airdrop_gw.c` / `kelp_airdrop_gw.h` (v1.6.8): Kelp airdrop bitmap. `drop(tag)` rejects when zero or outside kelp_drop_mask (rejected_kelp_drop_klar).
+- `etherfi_eeth_gw.c` / `etherfi_eeth_gw.h` (v1.6.8): EtherFi eETH restake cap. `restake(count)` rejects when zero or above eeth_restake_cap (rejected_eeth_restake_etfi).
+- `wormhole_relayer_gw.c` / `wormhole_relayer_gw.h` (v1.6.9): Wormhole relayer cap. `relay(count)` rejects when zero or above wormhole_relay_cap (rejected_wormhole_relay_wmrl).
+- `hyperlane_mailbox_gw.c` / `hyperlane_mailbox_gw.h` (v1.6.9): Hyperlane mailbox EQ pin 0xBA11u. `mail(id)` rejects when zero or mismatched (rejected_hyperlane_pin_hpmb).
+- `axelar_gateway_gw.c` / `axelar_gateway_gw.h` (v1.6.9): Axelar gateway route bitmap. `route(tag)` rejects when zero or outside axelar_route_mask (rejected_axelar_route_axgw).
+- `debridge_intent_gw.c` / `debridge_intent_gw.h` (v1.6.9): deBridge DLN order cap. `order(count)` rejects when zero or above dln_order_cap (rejected_dln_order_dbin).
+- `synapse_messaging_gw.c` / `synapse_messaging_gw.h` (v1.6.9): Synapse messaging EQ pin 0x594Au. `message(id)` rejects when zero or mismatched (rejected_synapse_pin_snms).
+- `connext_xchain_gw.c` / `connext_xchain_gw.h` (v1.6.9): Connext xchain route bitmap. `route(tag)` rejects when zero or outside connext_route_mask (rejected_connext_route_cnxc).
+- `across_relay_gw.c` / `across_relay_gw.h` (v1.6.9): Across relay quote cap. `quote(count)` rejects when zero or above across_quote_cap (rejected_across_quote_acrl).
+- `render_rndr_gw.c` / `render_rndr_gw.h` (v1.7.0): Render Network RNDR job cap. `job(count)` rejects when zero or above render_job_cap (rejected_render_job_rdrn).
+- `akash_dcloud_gw.c` / `akash_dcloud_gw.h` (v1.7.0): Akash decentralized-cloud lease EQ pin 0xACD1u. `lease(pin)` rejects when zero or mismatched akash_lease_pin (rejected_akash_lease_akcd).
+- `filecoin_storage_gw.c` / `filecoin_storage_gw.h` (v1.7.0): Filecoin storage deal bitmap. `deal(bits)` rejects when zero or outside filecoin_deal_mask (rejected_filecoin_deal_fcst).
+- `helium_lorawan_gw.c` / `helium_lorawan_gw.h` (v1.7.0): Helium LoRaWAN packet cap. `packet(count)` rejects when zero or above helium_packet_cap (rejected_helium_packet_hmlw).
+- `theta_video_gw.c` / `theta_video_gw.h` (v1.7.0): Theta video EQ pin 0x7E7Au. `stream(pin)` rejects when zero or mismatched theta_stream_pin (rejected_theta_stream_thvd).
+- `iotex_machinefi_gw.c` / `iotex_machinefi_gw.h` (v1.7.0): IoTeX MachineFi device bitmap. `device(bits)` rejects when zero or outside iotex_device_mask (rejected_iotex_device_iomf).
+- `streamr_pubsub_gw.c` / `streamr_pubsub_gw.h` (v1.7.0): Streamr pubsub topic cap. `topic(count)` rejects when zero or above streamr_topic_cap (rejected_streamr_topic_strp).
+- `pocket_portal_gw.c` / `pocket_portal_gw.h` (v1.7.1): Pocket Network relay cap. `relay(count)` rejects when zero or above pocket_relay_cap (rejected_pocket_relay_pkpt).
+- `livepeer_transcode_gw.c` / `livepeer_transcode_gw.h` (v1.7.1): Livepeer transcode EQ pin 0x7EADu. `transcode(pin)` rejects when zero or mismatched livepeer_transcode_pin (rejected_livepeer_transcode_lvtr).
+- `ankr_rpc_gw.c` / `ankr_rpc_gw.h` (v1.7.1): Ankr RPC bitmap. `rpc(bits)` rejects when zero or outside ankr_rpc_mask (rejected_ankr_rpc_akrp).
+- `arweave_perma_gw.c` / `arweave_perma_gw.h` (v1.7.1): Arweave permaweb cap. `perma(count)` rejects when zero or above arweave_perma_cap (rejected_arweave_perma_arpm).
+- `golem_compute_gw.c` / `golem_compute_gw.h` (v1.7.1): Golem compute EQ pin 0xC0DEu. `compute(pin)` rejects when zero or mismatched golem_compute_pin (rejected_golem_compute_glcp).
+- `fluence_serverless_gw.c` / `fluence_serverless_gw.h` (v1.7.1): Fluence serverless bitmap. `serverless(bits)` rejects when zero or outside fluence_serverless_mask (rejected_fluence_serverless_flsv).
+- `swan_zk_gw.c` / `swan_zk_gw.h` (v1.7.1): Swan ZK storage cap. `zk(count)` rejects when zero or above swan_zk_cap (rejected_swan_zk_swzk).
+- `miden_stark_gw.c` / `miden_stark_gw.h` (v1.7.2): Miden STARK VM trace cap. `trace(count)` rejects when zero or above miden_trace_cap (rejected_miden_trace_mdst).
+- `sp1_succinct_gw.c` / `sp1_succinct_gw.h` (v1.7.2): Succinct SP1 zkVM proof EQ pin 0x5B1Au. `proof(pin)` rejects when zero or mismatched sp1_proof_pin (rejected_sp1_proof_spsc).
+- `plonky_trace_gw.c` / `plonky_trace_gw.h` (v1.7.2): Plonky recursion trace bitmap. `trace(bits)` rejects when zero or outside plonky_trace_mask (rejected_plonky_trace_plnk).
+- `halo_circuit_gw.c` / `halo_circuit_gw.h` (v1.7.2): Halo2 circuit cap. `circuit(count)` rejects when zero or above halo_circuit_cap (rejected_halo_circuit_hlct).
+- `nova_folding_gw.c` / `nova_folding_gw.h` (v1.7.2): Nova folding EQ pin 0x0AFAu. `fold(pin)` rejects when zero or mismatched nova_fold_pin (rejected_nova_fold_nvfd).
+- `groth_snark_gw.c` / `groth_snark_gw.h` (v1.7.2): Groth16 SNARK proof bitmap. `proof(bits)` rejects when zero or outside groth_proof_mask (rejected_groth_proof_grth).
+- `stone_prover_gw.c` / `stone_prover_gw.h` (v1.7.2): StarkWare Stone prover cap. `prove(count)` rejects when zero or above stone_proof_cap (rejected_stone_proof_stnp).
+- `phala_tee_gw.c` / `phala_tee_gw.h` (v1.7.3): Phala TEE cap. `tee(count)` rejects when zero or above phala_tee_cap (rejected_phala_tee_phte).
+- `oasis_sapphire_gw.c` / `oasis_sapphire_gw.h` (v1.7.3): Oasis Sapphire runtime EQ pin 0xA515u. `runtime(pin)` rejects when zero or mismatched oasis_runtime_pin (rejected_oasis_runtime_ossp).
+- `secret_network_gw.c` / `secret_network_gw.h` (v1.7.3): Secret Network compute bitmap. `compute(bits)` rejects when zero or outside secret_compute_mask (rejected_secret_compute_scnt).
+- `marlin_oyster_gw.c` / `marlin_oyster_gw.h` (v1.7.3): Marlin Oyster enclave cap. `oyster(count)` rejects when zero or above marlin_oyster_cap (rejected_marlin_oyster_mloy).
+- `signal_protocol_gw.c` / `signal_protocol_gw.h` (v1.7.3): Signal protocol session EQ pin 0x519Au. `session(pin)` rejects when zero or mismatched signal_session_pin (rejected_signal_session_sgpr).
+- `anoma_shielded_gw.c` / `anoma_shielded_gw.h` (v1.7.3): Anoma shielded pool bitmap. `shield(bits)` rejects when zero or outside anoma_shielded_mask (rejected_anoma_shielded_ansh).
+- `intmax_l2_gw.c` / `intmax_l2_gw.h` (v1.7.3): IntMax stateless L2 cap. `l2(count)` rejects when zero or above intmax_l2_cap (rejected_intmax_l2_imxl).
+- `automata_prover_gw.c` / `automata_prover_gw.h` (v1.7.4): Automata attestation cap. `attest(count)` rejects when zero or above automata_attest_cap (rejected_automata_attest_atpv).
+- `integritee_worker_gw.c` / `integritee_worker_gw.h` (v1.7.4): Integritee TEE shard EQ pin 0x17E4u. `shard(pin)` rejects when zero or mismatched integritee_shard_pin (rejected_integritee_shard_itwk).
+- `fairblock_fbe_gw.c` / `fairblock_fbe_gw.h` (v1.7.4): Fairblock FBE (front-running-resistant encryption) bitmap. `fbe(bits)` rejects when zero or outside fairblock_fbe_mask (rejected_fairblock_fbe_fbfb).
+- `inco_fhevm_gw.c` / `inco_fhevm_gw.h` (v1.7.4): Inco fhEVM cap. `fhevm(count)` rejects when zero or above inco_fhevm_cap (rejected_inco_fhevm_infh).
+- `fhenix_fhe_gw.c` / `fhenix_fhe_gw.h` (v1.7.4): Fhenix FHE EQ pin 0xFEE1u. `fhe(pin)` rejects when zero or mismatched fhenix_fhe_pin (rejected_fhenix_fhe_fhfh).
+- `sunscreen_fhe_gw.c` / `sunscreen_fhe_gw.h` (v1.7.4): Sunscreen FHE bitmap. `screen(bits)` rejects when zero or outside sunscreen_fhe_mask (rejected_sunscreen_fhe_snfh).
+- `zama_concrete_gw.c` / `zama_concrete_gw.h` (v1.7.4): Zama Concrete FHE cap. `concrete(count)` rejects when zero or above zama_concrete_cap (rejected_zama_concrete_zmcn).
+- `cowswap_solver_gw.c` / `cowswap_solver_gw.h` (v1.7.5): CoW Protocol solver cap. `solve(count)` rejects when zero or above cowswap_solver_cap (rejected_cowswap_solver_cwsv).
+- `uniswapx_order_gw.c` / `uniswapx_order_gw.h` (v1.7.5): UniswapX Dutch order EQ pin 0x04DAu. `order(pin)` rejects when zero or mismatched uniswapx_order_pin (rejected_uniswapx_order_uxor).
+- `oneinch_limit_gw.c` / `oneinch_limit_gw.h` (v1.7.5): 1inch limit order bitmap. `limit(bits)` rejects when zero or outside oneinch_limit_mask (rejected_oneinch_limit_oilm).
+- `odos_intent_gw.c` / `odos_intent_gw.h` (v1.7.5): Odos intent cap. `intent(count)` rejects when zero or above odos_intent_cap (rejected_odos_intent_odin).
+- `reservoir_relay_gw.c` / `reservoir_relay_gw.h` (v1.7.5): Reservoir NFT relay EQ pin 0xAE5Eu. `relay(pin)` rejects when zero or mismatched reservoir_relay_pin (rejected_reservoir_relay_rvrl).
+- `bebop_jam_gw.c` / `bebop_jam_gw.h` (v1.7.5): Bebop JAM bitmap. `jam(bits)` rejects when zero or outside bebop_jam_mask (rejected_bebop_jam_bbjm).
+- `hashflow_rfq_gw.c` / `hashflow_rfq_gw.h` (v1.7.5): Hashflow RFQ cap. `rfq(count)` rejects when zero or above hashflow_rfq_cap (rejected_hashflow_rfq_hfrq).
+- `gelato_auto_gw.c` / `gelato_auto_gw.h` (v1.7.6): Gelato task cap. `task(count)` rejects when zero or above gelato_task_cap (rejected_gelato_task_gltt).
+- `chainlink_auto_gw.c` / `chainlink_auto_gw.h` (v1.7.6): Chainlink Automation EQ pin 0xC1AAu. `auto(pin)` rejects when zero or mismatched chainlink_auto_pin (rejected_chainlink_auto_clau).
+- `defender_relay_gw.c` / `defender_relay_gw.h` (v1.7.6): OpenZeppelin Defender relay bitmap. `relay(bits)` rejects when zero or outside defender_relay_mask (rejected_defender_relay_dfrl).
+- `autonolas_service_gw.c` / `autonolas_service_gw.h` (v1.7.6): Autonolas service cap. `service(count)` rejects when zero or above autonolas_service_cap (rejected_autonolas_service_ansv).
+- `powerpool_pool_gw.c` / `powerpool_pool_gw.h` (v1.7.6): PowerPool pool EQ pin 0xF00Du. `pool(pin)` rejects when zero or mismatched powerpool_pool_pin (rejected_powerpool_pool_pwpl).
+- `keeper_job_gw.c` / `keeper_job_gw.h` (v1.7.6): Keep3r Network job bitmap. `job(bits)` rejects when zero or outside keeper_job_mask (rejected_keeper_job_kpjb).
+- `brink_automate_gw.c` / `brink_automate_gw.h` (v1.7.6): Brink conditional-tx cap. `automate(count)` rejects when zero or above brink_automate_cap (rejected_brink_automate_brau).
+- `nosana_compute_gw.c` / `nosana_compute_gw.h` (v1.7.7): Nosana AI compute job cap. `compute(count)` rejects when zero or above nosana_compute_cap (rejected_nosana_compute_nsco).
+- `storj_pieces_gw.c` / `storj_pieces_gw.h` (v1.7.7): Storj piece-segment EQ pin 0x57A5u. `verify(magic)` rejects when zero or mismatched storj_pieces_pin (rejected_storj_pieces_stpc).
+- `sia_renter_gw.c` / `sia_renter_gw.h` (v1.7.7): Sia renter storage-contract bitmap. `rent(bits)` rejects when zero or outside sia_renter_mask (rejected_sia_renter_siar).
+- `hopr_cover_gw.c` / `hopr_cover_gw.h` (v1.7.7): HOPR cover-traffic packet cap. `cover(count)` rejects when zero or above hopr_cover_cap (rejected_hopr_cover_hpcv).
+- `deeper_vpn_gw.c` / `deeper_vpn_gw.h` (v1.7.7): Deeper Network VPN session EQ pin 0xDEEFu. `session(magic)` rejects when zero or mismatched deeper_vpn_pin (rejected_deeper_vpn_dpvn).
+- `nkn_relay_gw.c` / `nkn_relay_gw.h` (v1.7.7): NKN relay hop bitmap. `relay(bits)` rejects when zero or outside nkn_relay_mask (rejected_nkn_relay_nkrl).
+- `jackal_storage_gw.c` / `jackal_storage_gw.h` (v1.7.7): Jackal Cosmos storage deal cap. `store(count)` rejects when zero or above jackal_storage_cap (rejected_jackal_storage_jkst).
+- `eigenpie_mlrt_gw.c` / `eigenpie_mlrt_gw.h` (v1.7.8): Eigenpie mLRT mint cap. `mint(count)` rejects when zero or above eigenpie_mlrt_cap (rejected_eigenpie_mlrt_egpe).
+- `swell_liquid_gw.c` / `swell_liquid_gw.h` (v1.7.8): Swell Liquid Restaking EQ pin 0x57EDu. `restake(magic)` rejects when zero or mismatched swell_liquid_pin (rejected_swell_liquid_swll).
+- `puffer_carousel_gw.c` / `puffer_carousel_gw.h` (v1.7.8): Puffer Carousel point-rotation bitmap. `rotate(bits)` rejects when zero or outside puffer_carousel_mask (rejected_puffer_carousel_pfcr).
+- `inception_lrt_gw.c` / `inception_lrt_gw.h` (v1.7.8): InceptionLRT restake cap. `restake(count)` rejects when zero or above inception_lrt_cap (rejected_inception_lrt_incp).
+- `tokemak_autopilot_gw.c` / `tokemak_autopilot_gw.h` (v1.7.8): Tokemak Autopilot EQ pin 0x70CEu. `pilot(magic)` rejects when zero or mismatched tokemak_autopilot_pin (rejected_tokemak_autopilot_tkap).
+- `origin_oeth_gw.c` / `origin_oeth_gw.h` (v1.7.8): Origin OETH vault-strategy bitmap. `route(bits)` rejects when zero or outside origin_oeth_mask (rejected_origin_oeth_oroe).
+- `frax_sfrx_gw.c` / `frax_sfrx_gw.h` (v1.7.8): Frax sfrxETH/sfrxUSD stake cap. `stake(count)` rejects when zero or above frax_sfrx_cap (rejected_frax_sfrx_frsx).
+- `celestia_blob_gw.c` / `celestia_blob_gw.h` (v1.7.9): Celestia blob submission cap. `submit(count)` rejects when zero or above celestia_blob_cap (rejected_celestia_blob_clsb).
+- `eigenda_operator_gw.c` / `eigenda_operator_gw.h` (v1.7.9): EigenDA operator EQ pin 0xEDBAu. `operate(magic)` rejects when zero or mismatched eigenda_operator_pin (rejected_eigenda_operator_egop).
+- `avail_blob_gw.c` / `avail_blob_gw.h` (v1.7.9): Avail blob kate-commit bitmap. `commit(bits)` rejects when zero or outside avail_blob_mask (rejected_avail_blob_avbl).
+- `near_shard_gw.c` / `near_shard_gw.h` (v1.7.9): NEAR DA shard cap. `shard(count)` rejects when zero or above near_shard_cap (rejected_near_shard_nrsh).
+- `zerog_da_gw.c` / `zerog_da_gw.h` (v1.7.9): 0G DA sampling EQ pin 0x06DAu. `sample(magic)` rejects when zero or mismatched zerog_da_pin (rejected_zerog_da_zgda).
+- `nubit_blob_gw.c` / `nubit_blob_gw.h` (v1.7.9): Nubit Bitcoin-secured blob bitmap. `blob(bits)` rejects when zero or outside nubit_blob_mask (rejected_nubit_blob_nubl).
+- `domicon_layer_gw.c` / `domicon_layer_gw.h` (v1.7.9): Domicon DA layer cap. `layer(count)` rejects when zero or above domicon_layer_cap (rejected_domicon_layer_dmlr).
+- `op_stack_gw.c` / `op_stack_gw.h` (v1.8.0): OP-Stack chain launch cap. `launch(count)` rejects when zero or above op_stack_cap (rejected_op_stack_opst).
+- `arbitrum_orbit_gw.c` / `arbitrum_orbit_gw.h` (v1.8.0): Arbitrum Orbit EQ pin 0xA7B1u. `orbit(magic)` rejects when zero or mismatched arbitrum_orbit_pin (rejected_arbitrum_orbit_aorb).
+- `polygon_cdk_gw.c` / `polygon_cdk_gw.h` (v1.8.0): Polygon CDK component bitmap. `deploy(bits)` rejects when zero or outside polygon_cdk_mask (rejected_polygon_cdk_pgck).
+- `zksync_stack_gw.c` / `zksync_stack_gw.h` (v1.8.0): ZK-Stack chain cap. `chain(count)` rejects when zero or above zksync_stack_cap (rejected_zksync_stack_zkss).
+- `scroll_morph_gw.c` / `scroll_morph_gw.h` (v1.8.0): Scroll/Morph shared EQ pin 0x5C70u. `morph(magic)` rejects when zero or mismatched scroll_morph_pin (rejected_scroll_morph_scmp).
+- `taiko_preconf_gw.c` / `taiko_preconf_gw.h` (v1.8.0): Taiko preconf bitmap. `preconf(bits)` rejects when zero or outside taiko_preconf_mask (rejected_taiko_preconf_tkpc).
+- `cartesi_rollup_gw.c` / `cartesi_rollup_gw.h` (v1.8.0): Cartesi rollup dapp cap. `roll(count)` rejects when zero or above cartesi_rollup_cap (rejected_cartesi_rollup_ctrl).
+- `ronin_axie_gw.c` / `ronin_axie_gw.h` (v1.8.1): Ronin Axie mint cap. `mint(count)` rejects when zero or above ronin_axie_cap (rejected_ronin_axie_rnax).
+- `immutable_zkevm_gw.c` / `immutable_zkevm_gw.h` (v1.8.1): Immutable zkEVM EQ pin 0x17B6u. `zkprove(magic)` rejects when zero or mismatched immutable_zkevm_pin (rejected_immutable_zkevm_imzk).
+- `xai_game_gw.c` / `xai_game_gw.h` (v1.8.1): Xai game-node bitmap. `node(bits)` rejects when zero or outside xai_game_mask (rejected_xai_game_xaig).
+- `beam_game_gw.c` / `beam_game_gw.h` (v1.8.1): Beam game session cap. `session(count)` rejects when zero or above beam_game_cap (rejected_beam_game_beam).
+- `treasure_magic_gw.c` / `treasure_magic_gw.h` (v1.8.1): Treasure MAGIC token EQ pin 0x7EA6u. `cipher(magic)` rejects when zero or mismatched treasure_magic_pin (rejected_treasure_magic_tmag).
+- `oasys_game_gw.c` / `oasys_game_gw.h` (v1.8.1): Oasys verse-layer bitmap. `verse(bits)` rejects when zero or outside oasys_game_mask (rejected_oasys_game_oasy).
+- `saakuru_hub_gw.c` / `saakuru_hub_gw.h` (v1.8.1): Saakuru gaming hub cap. `hub(count)` rejects when zero or above saakuru_hub_cap (rejected_saakuru_hub_skru).
+- `peripheral_drivers.c`, `audio_driver.c`, `network_driver.c`, `storage_driver.c`, `usb_driver.c`: Essential driver scaffolding.
+- `gpufs.c`: In-VRAM inode filesystem scaffolding.
+
+---
+
+## 4. Current Bugs & Known Limitations
+
+**1. ~~Input Issues (Mouse Clicking in VM):~~** *Resolved in v2.0.7 (real root cause).* The v0.5.16 latch fix only touched the AbsolutePointer path and clicks stayed dead. Root cause was in `ps2_poll`: the aux filter `if(d==0xFA||d==0xAA||d==0x00)continue;` dropped every `0x00` byte, so a click-without-movement packet `[buttons,0x00,0x00]` never completed and `ps2_btn` never updated. Fixed by filtering only on byte 0, requiring the sync bit `0x08`, and storing dx/dy unconditionally. Buttons ride PS/2 in both VirtualBox and QEMU; `abs_btn_latch` OR-merge retained as secondary source. F9/F10 virtual-click fallback kept for diagnostics.
+
+**2. Incomplete Delivery & Features:**
+- **Networking Limitations:** The stack is currently limited to Layer 2 and basic Layer 3 (ICMP, DHCP, DNS). There is no TCP state machine or HTTP/TLS support yet.
+- **Application Logic:** Bundled test applications (e.g., the Calculator) have logical flaws, such as lacking proper mathematical order of operations.
+
+**3. Architectural Gaps:**
+- **GPU Utilization:** The system is "GPU-powered" in architecture and roadmap, but current functional rendering (UI/Graphics) is performed on the CPU pushing to the UEFI GOP framebuffer.
+- **Security & Isolation:** No real memory protection or isolated multi-threading. Binaries run in Ring 0 using `setjmp`/`longjmp`.
+
+---
+
+## 5. Future State Map (Roadmap)
+
+### Phase 2: True GPU Handoff
+- **M1 (shipped v0.6.0):** Multi-vendor GPU auto-select — PCI class 0x03 enumeration, vendor+generation detection, vendor-specific probe/init/shutdown driver stubs wired through `amni_gpu_auto_register_all`.
+- **M2 (v0.7.0 partial):** Feature-flagged hook in `efi_main.c` (`AMNI_FEATURE_GPU_AUTO`) that calls `amni_gpu_auto_register_all` after `connect_all`. UEFI PCI Root Bridge protocol enumeration still deferred — callers currently use the 0xCF8/0xCFC backend or sim.
+- **M3 (v0.7.0 stubs):** PM4/SDMA ring scaffolding (`pm4.c`, `sdma.c`) — packet encoders produce AMD-accurate wire format; real doorbell write + VRAM ring allocation deferred.
+- **M4 (v0.7.0 stubs):** `amni_gpu_clear` dispatches to PM4 ring (real) or framebuffer fill (sim). Validates against host-side framebuffer in tests.
+- **M5 (v0.7.0 stubs):** `amni_gpu_blit` dispatches to SDMA COPY_LINEAR (real) or memcpy (sim).
+- **M6 (v0.7.0 stubs):** `amni_scanout_init/present/shutdown` — mode tracking API ready; real GPU scanout takeover deferred.
+- **Bare-Metal GPU Command Submission:** Implementing AMD PM4/SDMA ring buffers to push rendering and compute commands directly to the GPU (replacing `pci_sim.c` with a physical PCI backend).
+- **VRAM Management:** Transitioning from UEFI `AllocatePool` to the dedicated GPU slab allocator (`gpu_mem.c`).
+- **Direct Display Backends:** Adding real display backends alongside `framebuffer_ppm.c` while keeping `framebuffer.h` stable.
+
+### Phase 3: Advanced Networking & I/O
+- **Full Network Stack:** TCP FSM with all 11 RFC 793 states (`CLOSED`→`LISTEN`→`SYN_SENT`→`SYN_RECEIVED`→`ESTABLISHED`→`FIN_WAIT_1`→`FIN_WAIT_2`→`CLOSE_WAIT`→`CLOSING`→`LAST_ACK`→`TIME_WAIT`) — scaffolded in v0.7.0; simultaneous-close path verified by test. Retransmission timers deferred.
+- **Application Layer Protocols:** TLS 1.3 record layer skeleton in v0.7.0 (RFC 8446 ClientHello wire format correct); real AEAD (AES-GCM/ChaCha20-Poly1305) deferred to next crypto pass via qcrypto hook.
+- **Storage:** Fully wire up GPU-accelerated filesystem (`gpufs.c`) backed by real NVMe/AHCI drivers.
+
+### Phase 4: Security & Process Isolation
+- **Ring 3 Execution:** Transitioning user applications to Ring 3, moving away from current `setjmp` execution.
+- **Syscall Interface:** Activating the interrupt-driven Syscall interface (`syscalls.c`).
+- **Memory Protection:** Implementing MMU/IOMMU page tables to isolate process memory natively on the GPU.
+
+### Phase 5: Ecosystem & Compatibility
+- **Compatibility Layers:** Finalizing Windows/macOS/Linux capability translation hooks (`compat_layer.c`) so upper modules call one AMNI interface.
+- **Core Broker Enforcement:** Strictly enforcing privileged MMIO writes via capability tickets (`core_broker.c` & `security_ticket.c`).
+
+---
+
+## 6. Directory Structure
+```text
+Amni-Core/
+├── src/
+│   ├── kernel/       (Boot, Graphics, Loader, Exec, Crypto, Core Logic)
+│   ├── drivers/      (Hardware abstraction, VMMDev, Peripheral Scaffolding)
+│   ├── filesystem/   (GPUFS)
+│   ├── networking/   (L2 network stack)
+│   ├── ui/           (Extended UI components)
+│   └── apps/         (Bundled test applications)
+├── docs/             (Architecture maps, Phase 1 research)
+├── tests/            (Unit testing suite - 162 + M1 GPU auto-select assertions)
+├── scripts/          (Build & deployment utilities)
+├── checklists/       (Progress tracking & status reports)
+└── build/            (Compilation output & EFI images)
+```
+
+## 7. Runbook
+
+### UEFI VM Boot (Current Prototype)
+- **Launch:** `run_vm.bat` (Auto-detects QEMU + EDK2 firmware)
+- **Requires:** QEMU 10.2+ at `C:\Program Files\qemu\` or in PATH
+- **Firmware:** Uses `-pflash` with `edk2-x86_64-code.fd` (read-only) + `build/edk2-x86_64-vars.fd` (auto-created 256KB NVRAM)
+- **Build EFI:** `clang -target x86_64-unknown-windows ...` and `lld-link` (See `Makefile` or `build.sh`)
+- **QEMU Config:** 2048M RAM, `-usb -device usb-tablet` for mouse, GOP graphics mode.
+- **Debug Fallback:** F9/F10 for virtual mouse clicks if VM pointer integration fails.
+
+### Phase 1 AMD Bootstrap
+- **Build:** `make phase1_host`
+- **Run test script:** `scripts/test-phase1-amd.sh`
+- **Display output:** `build/phase1_display.ppm`
+- **Backend select:** `AMNI_BACKEND=sim` (default) or `AMNI_BACKEND=real`
+
+### Phase 2 Unit Tests
+- **Build + run:** `make test`
+- **Current result:** 162 passed, 0 failed.

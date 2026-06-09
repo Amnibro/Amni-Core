@@ -13,11 +13,12 @@ int main(void) {
     int leafn = unhex(LEAF, leaf), can = unhex(CA, ca);
     const unsigned char *tbs, *sigseq;
     unsigned int tbsl, sigl;
-    unsigned char qx[32], qy[32], r[32], s[32], hash[32];
+    unsigned char qx[48], qy[48], r[48], s[48], hash[32];
+    int cl = 0;
     ck(amni_x509_tbs(leaf, leafn, &tbs, &tbsl) == 1, "extract EC leaf TBS");
     ck(amni_x509_signature(leaf, leafn, &sigseq, &sigl) == 1, "extract EC leaf signature SEQUENCE");
-    ck(amni_x509_ecdsa_sig(sigseq, sigl, r, s) == 1, "parse ECDSA (r,s)");
-    ck(amni_x509_ec_pubkey(ca, can, qx, qy) == 1, "extract CA EC pubkey (Qx,Qy)");
+    ck(amni_x509_ec_pubkey(ca, can, qx, qy, &cl) == 1 && cl == 32, "extract CA EC pubkey (Qx,Qy) P-256");
+    ck(amni_x509_ecdsa_sig(sigseq, sigl, r, s, cl) == 1, "parse ECDSA (r,s)");
     amni_sha256(tbs, tbsl, hash);
     ck(amni_ecdsa_p256_verify(qx, qy, hash, r, s) == 1, "EC leaf signature verifies against CA EC pubkey (real chain link)");
     leaf[tbsl / 2] ^= 0x01;

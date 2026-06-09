@@ -153,6 +153,8 @@ CORE_SRCS = \
 	$(KERNEL_DIR)/aesgcm.c \
 	$(KERNEL_DIR)/rsa.c \
 	$(KERNEL_DIR)/ec_p256.c \
+	$(KERNEL_DIR)/ec_p384.c \
+	$(KERNEL_DIR)/sha512.c \
 	$(KERNEL_DIR)/certverify.c \
 	$(KERNEL_DIR)/syslog.c \
 	$(KERNEL_DIR)/inotify.c \

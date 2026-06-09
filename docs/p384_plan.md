@@ -23,5 +23,10 @@ with ECDSA-P384 makes the chain show "chain UNVERIFIED" even when the right root
    verify TRUSTED.
 
 ## Status
-SCOPED. v3.00.0 shipped: RSA + ECDSA-P256 chain-link verify (covers all-RSA + P-256 chains) +
-authenticated POST. P-384 (+ SHA-384) is the dedicated next rung for full modern-chain coverage.
+DONE (v3.01.0): SHA-384 (sha512.c, host-tested vs FIPS KATs) + NIST P-384 ECDSA verify (ec_p384.c,
+host-tested vs a real openssl sig) shipped + compiled into the kernel. x509 reports the curve
+(coordlen 32/48) + ECDSA-SHA384 sigalg; certverify dispatches RSA-SHA256 / ECDSA-P256-SHA256 /
+ECDSA-P384-SHA384. Embedded ISRG Root X2 + GTS Root R4. VERIFIED LIVE: jsonplaceholder + postman-echo
+now verify TRUSTED (their P-384 chains), and an authenticated Bearer+JSON POST round-trips over the
+postman-echo TRUSTED connection. Remaining UNVERIFIED live hosts (github=Sectigo, example.com=SSL.com)
+just need their roots embedded -- data, not algorithm.

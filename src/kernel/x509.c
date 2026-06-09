@@ -135,18 +135,21 @@ static int spki_bits(const uint8_t* der, uint32_t len, const uint8_t** out, uint
     if(!der_field(sp,sr,0x30,&fh,&fb))return 0;sp+=fh+fb;sr-=fh+fb;
     if(!der_field(sp,sr,0x03,&fh,&fb))return 0;if(fb<1u)return 0;
     *out=sp+fh;*outlen=fb;return 1;}
-int amni_x509_ec_pubkey(const uint8_t* der, uint32_t len, uint8_t x[32], uint8_t y[32]){
+int amni_x509_ec_pubkey(const uint8_t* der, uint32_t len, uint8_t x[48], uint8_t y[48], int* coordlen){
     const uint8_t* bs;uint32_t br;if(!spki_bits(der,len,&bs,&br))return 0;
     if(br<2u||bs[0]!=0x00)return 0;bs++;br--;
-    if(br<65u||bs[0]!=0x04)return 0;
-    for(int i=0;i<32;i++){x[i]=bs[1+i];y[i]=bs[33+i];}return 1;}
-int amni_x509_ecdsa_sig(const uint8_t* sig, uint32_t sig_len, uint8_t r[32], uint8_t s[32]){
+    if(br<3u||bs[0]!=0x04)return 0;
+    int cl=(int)(br-1u)/2;if(cl!=32&&cl!=48)return 0;
+    for(int i=0;i<cl;i++){x[i]=bs[1+i];y[i]=bs[1+cl+i];}
+    if(coordlen)*coordlen=cl;return 1;}
+int amni_x509_ecdsa_sig(const uint8_t* sig, uint32_t sig_len, uint8_t r[48], uint8_t s[48], int coordlen){
+    if(coordlen!=32&&coordlen!=48)return 0;
     uint32_t sh,sb;if(!der_field(sig,sig_len,0x30,&sh,&sb))return 0;
     const uint8_t* p=sig+sh;uint32_t rem=sb,fh,fb;
-    if(!der_field(p,rem,0x02,&fh,&fb))return 0;const uint8_t* rb=p+fh;uint32_t rl=fb;while(rl>0&&rb[0]==0x00){rb++;rl--;}if(rl>32)return 0;
-    for(int i=0;i<32;i++)r[i]=0;for(uint32_t i=0;i<rl;i++)r[32-rl+i]=rb[i];p+=fh+fb;rem-=fh+fb;
-    if(!der_field(p,rem,0x02,&fh,&fb))return 0;const uint8_t* sv=p+fh;uint32_t sl=fb;while(sl>0&&sv[0]==0x00){sv++;sl--;}if(sl>32)return 0;
-    for(int i=0;i<32;i++)s[i]=0;for(uint32_t i=0;i<sl;i++)s[32-sl+i]=sv[i];return 1;}
+    if(!der_field(p,rem,0x02,&fh,&fb))return 0;const uint8_t* rb=p+fh;uint32_t rl=fb;while(rl>0&&rb[0]==0x00){rb++;rl--;}if((int)rl>coordlen)return 0;
+    for(int i=0;i<coordlen;i++)r[i]=0;for(uint32_t i=0;i<rl;i++)r[coordlen-(int)rl+i]=rb[i];p+=fh+fb;rem-=fh+fb;
+    if(!der_field(p,rem,0x02,&fh,&fb))return 0;const uint8_t* sv=p+fh;uint32_t sl=fb;while(sl>0&&sv[0]==0x00){sv++;sl--;}if((int)sl>coordlen)return 0;
+    for(int i=0;i<coordlen;i++)s[i]=0;for(uint32_t i=0;i<sl;i++)s[coordlen-(int)sl+i]=sv[i];return 1;}
 int amni_x509_sigalg(const uint8_t* der, uint32_t len){
     uint32_t oh,ob;if(!der_field(der,len,0x30,&oh,&ob))return 0;
     const uint8_t* p=der+oh;uint32_t rem=ob,fh,fb;
@@ -157,8 +160,10 @@ int amni_x509_sigalg(const uint8_t* der, uint32_t len){
     const uint8_t* oid=a+oih;
     static const uint8_t rsa[9]={0x2A,0x86,0x48,0x86,0xF7,0x0D,0x01,0x01,0x0B};
     static const uint8_t ec[8]={0x2A,0x86,0x48,0xCE,0x3D,0x04,0x03,0x02};
+    static const uint8_t ec384[8]={0x2A,0x86,0x48,0xCE,0x3D,0x04,0x03,0x03};
     if(oib==9u&&memcmp(oid,rsa,9)==0)return 1;
     if(oib==8u&&memcmp(oid,ec,8)==0)return 2;
+    if(oib==8u&&memcmp(oid,ec384,8)==0)return 3;
     return 0;}
 void amni_x509_ctx_init(amni_x509_ctx_t* ctx){if(ctx)memset(ctx,0,sizeof(*ctx));}
 int amni_x509_parse(amni_x509_ctx_t* ctx, const uint8_t* der, uint32_t len, amni_x509_cert_t* out){

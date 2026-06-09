@@ -35,7 +35,9 @@ $CLANG $CF tests/test_rsa.c src/kernel/rsa.c -o build/test_rsa.exe 2>/dev/null
 $CLANG $CF tests/test_certlink.c src/kernel/x509.c src/kernel/rsa.c src/kernel/crypto.c -o build/test_certlink.exe 2>/dev/null
 $CLANG $CF tests/test_ecdsa.c src/kernel/ec_p256.c -o build/test_ecdsa.exe 2>/dev/null
 $CLANG $CF tests/test_eccertlink.c src/kernel/x509.c src/kernel/ec_p256.c src/kernel/crypto.c -o build/test_eccertlink.exe 2>/dev/null
-$CLANG $CF tests/test_chain.c src/kernel/certverify.c src/kernel/x509.c src/kernel/rsa.c src/kernel/ec_p256.c src/kernel/crypto.c -o build/test_chain.exe 2>/dev/null
+$CLANG $CF tests/test_sha384.c src/kernel/sha512.c -o build/test_sha384.exe 2>/dev/null
+$CLANG $CF tests/test_ecdsa384.c src/kernel/ec_p384.c -o build/test_ecdsa384.exe 2>/dev/null
+$CLANG $CF tests/test_chain.c src/kernel/certverify.c src/kernel/x509.c src/kernel/rsa.c src/kernel/ec_p256.c src/kernel/ec_p384.c src/kernel/sha512.c src/kernel/crypto.c -o build/test_chain.exe 2>/dev/null
 echo "[focused] running ..."
 run build/test_elf_run.exe   build/hello.elf
 run build/test_macho_run.exe build/hellomac
@@ -64,6 +66,8 @@ run build/test_rsa.exe
 run build/test_certlink.exe
 run build/test_ecdsa.exe
 run build/test_eccertlink.exe
+run build/test_sha384.exe
+run build/test_ecdsa384.exe
 run build/test_chain.exe
 
 echo "[suite] building full kernel unit suite ..."

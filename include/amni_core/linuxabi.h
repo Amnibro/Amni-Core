@@ -2,7 +2,7 @@
 #define AMNI_CORE_LINUXABI_H
 #include <stdint.h>
 #include "amni_core/exec.h"
-typedef struct { uint64_t phdr, phent, phnum, entry; } amni_linux_auxv_t;
+typedef struct { uint64_t phdr, phent, phnum, entry, at_base; } amni_linux_auxv_t;
 void amni_linux_set_api(amni_kernel_api_t* api);
 int64_t amni_linux_dispatch(uint64_t nr, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5);
 void amni_linux_auxv_from_elf(const uint8_t* elf, uint64_t load_base, uint64_t entry, amni_linux_auxv_t* out);

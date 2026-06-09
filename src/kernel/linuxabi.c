@@ -87,6 +87,7 @@ void amni_linux_auxv_from_elf(const uint8_t* elf, uint64_t load_base, uint64_t e
     out->phent=*(const uint16_t*)(const void*)(elf+0x36);
     out->phnum=*(const uint16_t*)(const void*)(elf+0x38);
     out->entry=entry;
+    out->at_base=0;
 }
 int amni_linux_build_stack(uint64_t* sp, int argc, const uint64_t* argv, int envc, const uint64_t* envp, const amni_linux_auxv_t* aux, const uint8_t* rnd){
     int i=0; sp[i++]=(uint64_t)argc;
@@ -101,6 +102,7 @@ int amni_linux_build_stack(uint64_t* sp, int argc, const uint64_t* argv, int env
     sp[i++]=9; sp[i++]=aux->entry;
     sp[i++]=25; sp[i++]=(uint64_t)(uintptr_t)rnd;
     sp[i++]=31; sp[i++]=argc>0?argv[0]:0;
+    if(aux->at_base){ sp[i++]=7; sp[i++]=aux->at_base; }
     sp[i++]=0; sp[i++]=0;
     return i;
 }

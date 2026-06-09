@@ -2984,16 +2984,23 @@ amni_loaded_image_t limg;
 if(!amni_elf_load(ld,(uint32_t)lsz,efi_alloc,&limg)){term_puts(t,"ELF load failed\n");}
 else{
 term_puts(t,"Loaded REAL Linux ELF, entry=");term_hex(t,limg.entry_addr);term_putc(t,'\n');
-if(limg.info.has_interp){term_puts(t,"[linux] DYNAMIC ELF, interp=");term_puts(t,limg.info.interp);term_puts(t,"\n[linux] NOT RUN: dynamic exec needs the interpreter+libc staged + ld.so (next rung). Refusing to jump into a dynamic entry without a loaded libc (would fault). Static ELFs run today.\n");}
-else{
 gSyscallCtx.bs=gBS;gSyscallCtx.files=&gFiles;gSyscallCtx.term=(void*)t;gSyscallCtx.term_putc=term_putc_wrap;gSyscallCtx.ser_putc=ser_putc;
 gSyscallCtx.heap_base=0;gSyscallCtx.heap_end=0;gSyscallCtx.heap_size=0;gSyscallCtx.tcp_fetch=amni_net_tcp_fetch;gSyscallCtx.https_req=amni_net_https_req;gSyscallCtx.dns_resolve=amni_net_dns_resolve;gSyscallCtx.tcp_socket=amni_net_sock_new;gSyscallCtx.tcp_connect=amni_net_sock_connect;gSyscallCtx.tcp_send=amni_net_sock_send;gSyscallCtx.tcp_recv=amni_net_sock_recv;gSyscallCtx.tcp_poll=amni_net_sock_poll;gSyscallCtx.tcp_setnb=amni_net_sock_setnb;gSyscallCtx.tcp_sclose=amni_net_sock_close;gSyscallCtx.udp_socket=amni_net_udp_new;gSyscallCtx.udp_sendto=amni_net_udp_sendto;gSyscallCtx.udp_recvfrom=amni_net_udp_recvfrom;gSyscallCtx.udp_close=amni_net_udp_close;
 amni_efi_syscalls_init(&gSyscallCtx,&gKernelApi);
 amni_linux_set_api(&gKernelApi);
-term_puts(t,"Running via Linux syscall ABI (SYSCALL/LSTAR)...\n");
 amni_linux_auxv_t laux;amni_linux_auxv_from_elf(ld,limg.load_base,limg.entry_addr,&laux);
+uint64_t jentry=limg.entry_addr;int do_run=1;
+if(limg.info.has_interp){
+term_puts(t,"[linux] DYNAMIC ELF, interp=");term_puts(t,limg.info.interp);term_putc(t,'\n');
+efi_char16_t iwp[200];{const char*pfx="\\EFI\\amni\\programs\\";const char*ip=limg.info.interp;while(*ip=='/'||*ip=='.')ip++;int wi=0;for(int k=0;pfx[k]&&wi<190;k++)iwp[wi++]=(efi_char16_t)(unsigned char)pfx[k];for(int k=0;ip[k]&&wi<198;k++)iwp[wi++]=(efi_char16_t)(ip[k]=='/'?'\\':(unsigned char)ip[k]);iwp[wi]=0;}
+uint8_t*idp=0;uint64_t isz=0;static amni_loaded_image_t iimg;
+if(amni_efi_file_read(&gFiles,iwp,&idp,&isz)&&amni_elf_load(idp,(uint32_t)isz,efi_alloc,&iimg)){laux.at_base=iimg.load_base;jentry=iimg.entry_addr;term_puts(t,"[linux] loaded interp at base=");term_hex(t,iimg.load_base);term_puts(t,", entering ld.so (dynamic exec)...\n");}
+else{term_puts(t,"[linux] interp not staged/loadable -- NOT RUN (safe).\n");do_run=0;}
+}
+if(do_run){
+term_puts(t,"Running via Linux syscall ABI (SYSCALL/LSTAR)...\n");
 amni_linux_enosys_reset();
-int lrc=amni_linux_run(limg.entry_addr,limg.stack_base,limg.stack_size,&laux,largc,largv);
+int lrc=amni_linux_run(jentry,limg.stack_base,limg.stack_size,&laux,largc,largv);
 term_puts(t,"[linux] exited, code ");term_dec(t,(uint64_t)(lrc<0?-lrc:lrc));term_putc(t,'\n');
 int len=amni_linux_enosys_count();if(len>0){term_puts(t,"[linux] ENOSYS syscalls (unimplemented, hit by this binary): ");for(int ei=0;ei<len;ei++){term_dec(t,(uint64_t)amni_linux_enosys_get(ei));if(ei<len-1)term_putc(t,' ');}term_putc(t,'\n');}else{term_puts(t,"[linux] ENOSYS syscalls: none (all syscalls this binary used are implemented)\n");}
 }

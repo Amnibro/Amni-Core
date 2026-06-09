@@ -1675,6 +1675,7 @@ else idle=0;
 }
 return 1;
 }
+static int hdr_has(const char*h,const char*k){if(!h)return 0;int kl=0;while(k[kl])kl++;for(int i=0;h[i];i++){int j=0;while(j<kl&&h[i+j]){char a=h[i+j],b=k[j];a=(a>='A'&&a<='Z')?(char)(a+32):a;b=(b>='A'&&b<='Z')?(char)(b+32):b;if(a!=b)break;j++;}if(j==kl)return 1;}return 0;}
 static int https_run_to(const char*method,const uint8_t*body,uint32_t bodylen,const char*xhdr,int require_trust,uint8_t*out,uint32_t outcap,uint32_t*outlen){
 amni_tls_init(&gHttpsTls);
 uint8_t seed[64];https_seed(seed);
@@ -1702,7 +1703,7 @@ char req[640];int rl=0;const char*m=method&&*method?method:"GET";while(*m)req[rl
 for(int i=0;gFetchPath[i]&&rl<300;i++)req[rl++]=gFetchPath[i];
 const char*h1=" HTTP/1.0\r\nHost: ";while(*h1)req[rl++]=*h1++;
 for(int i=0;gFetchHost[i]&&rl<360;i++)req[rl++]=gFetchHost[i];
-if(body&&bodylen){const char*ct="\r\nContent-Type: application/json\r\nContent-Length: ";while(*ct)req[rl++]=*ct++;char nb[12];int ni=0;uint32_t v=bodylen;if(!v)nb[ni++]='0';else{char tb[12];int ti=0;while(v){tb[ti++]=(char)('0'+v%10);v/=10;}while(ti)nb[ni++]=tb[--ti];}for(int i=0;i<ni;i++)req[rl++]=nb[i];}
+if(body&&bodylen){if(!hdr_has(xhdr,"content-type:")){const char*ct="\r\nContent-Type: application/json";while(*ct)req[rl++]=*ct++;}const char*cl="\r\nContent-Length: ";while(*cl)req[rl++]=*cl++;char nb[12];int ni=0;uint32_t v=bodylen;if(!v)nb[ni++]='0';else{char tb[12];int ti=0;while(v){tb[ti++]=(char)('0'+v%10);v/=10;}while(ti)nb[ni++]=tb[--ti];}for(int i=0;i<ni;i++)req[rl++]=nb[i];}
 if(xhdr&&xhdr[0]){req[rl++]='\r';req[rl++]='\n';for(int i=0;xhdr[i]&&rl<560;i++)req[rl++]=xhdr[i];}
 const char*h2="\r\nUser-Agent: Amni-Core/1.0\r\nConnection: close\r\n\r\n";while(*h2)req[rl++]=*h2++;
 if(body&&bodylen)for(uint32_t i=0;i<bodylen&&rl<620;i++)req[rl++]=(char)body[i];

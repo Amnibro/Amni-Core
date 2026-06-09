@@ -1,0 +1,22 @@
+# Checklist — v3.05.0 Request correctness (Content-Type dedup) + SSE streaming consume
+
+- [x] Scan architecture-map + ROADMAP; find the duplicate Content-Type emit in https_run_to (efi_main.c:1705)
+- [x] efi_main.c: add hdr_has() case-insensitive header scan; https_run_to skips own Content-Type when xhdr already has one (always keeps Content-Length)
+- [x] fetch.js: add parseSSE(body) + claudeStream(model,messages,key,maxTokens) (stream:true + SSE parse)
+- [x] tls_echo_server.py: add /stream path (text/event-stream, message_start + 5 content_block_delta + message_stop)
+- [x] programs/jsstream.js ([A] apiPost postman-echo data populated, [B] local /stream SSE parse)
+- [x] scripts/qstream_js.ps1 runner (local server + dns + jsstream.js)
+- [x] Add jsstream.js to build_all.sh curated list
+- [x] Guardian council (5/5 approve)
+- [x] Backups *.v3.05.0.bak
+- [x] build_all (clean, 644096 bytes)
+- [x] run_tests (5399/0 + all host tests PASS)
+- [x] boot_smoke PASS (autorun 4/4, 0 panics)
+- [x] Verify live (CONCLUSIVE): jsstream.js [A] status 200 data={"event":"probe","n":17,"ok":true} body-parsed=true -- duplicate Content-Type FIXED, postman-echo data now populated (was {})
+- [x] Verify live (CONCLUSIVE): jsstream.js [B] /stream status 200 events=7 types=message_start,content_block_delta x5,message_stop last={"type":"message_stop"} -- SSE consume of the real Claude streaming shape
+- [x] claudeStream() helper added (stream:true + parseSSE); verified-shape via local /stream (real-API streaming awaits a key)
+- [x] changelog + arch-map + memory
+- [x] version bump -> 3.05.0
+- [x] refresh USB D:
+- [x] commit + push origin/master
+- [x] surface to the maintainer: real Claude 200 needs a key/OAuth; propose next pillar (UI/UX or Node arc)

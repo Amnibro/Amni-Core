@@ -46,3 +46,20 @@ export function claudeReq(model, messages, key, maxTokens) {
     var r = fetch("https://api.anthropic.com/v1/messages", { method: "POST", body: body, headers: headers, requireTrust: true, retries: 1 });
     return r ? { status: r.status, headers: r.headers, body: r.body, json: function () { return JSON.parse(r.body); } } : null;
 }
+export function parseSSE(body) {
+    var out = [];
+    var blocks = (body || "").split(/\n\n/);
+    for (var i = 0; i < blocks.length; i++) {
+        var lines = blocks[i].split(/\n/);
+        var data = "";
+        for (var j = 0; j < lines.length; j++) { if (lines[j].indexOf("data:") === 0) data += lines[j].substring(5).replace(/^\s/, ""); }
+        if (data) { try { out.push(JSON.parse(data)); } catch (e) { out.push({ raw: data }); } }
+    }
+    return out;
+}
+export function claudeStream(model, messages, key, maxTokens) {
+    var headers = { "x-api-key": key || "", "anthropic-version": "2023-06-01", "content-type": "application/json" };
+    var body = { model: model || "claude-opus-4-8", max_tokens: maxTokens || 64, stream: true, messages: messages };
+    var r = fetch("https://api.anthropic.com/v1/messages", { method: "POST", body: body, headers: headers, requireTrust: true, retries: 1 });
+    return r ? { status: r.status, body: r.body, events: parseSSE(r.body) } : null;
+}

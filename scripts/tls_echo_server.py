@@ -25,8 +25,18 @@ class H(http.server.BaseHTTPRequestHandler):
         self.send_header('Connection', 'close')
         self.end_headers()
         self.wfile.write(out)
+    def _stream(self):
+        self.send_response(200)
+        self.send_header('Content-Type', 'text/event-stream')
+        self.send_header('Connection', 'close')
+        self.end_headers()
+        self.wfile.write(b'data: {"type":"message_start"}\n\n')
+        for i in range(1, 6):
+            self.wfile.write(b'data: {"type":"content_block_delta","seq":%d,"delta":{"text":"part%d"}}\n\n' % (i, i))
+        self.wfile.write(b'data: {"type":"message_stop"}\n\n')
+        self.wfile.flush()
     def do_GET(self):
-        self._big(100000) if self.path.startswith('/big') else self._echo(b'"GET ok"')
+        self._stream() if self.path.startswith('/stream') else self._big(100000) if self.path.startswith('/big') else self._echo(b'"GET ok"')
     def log_message(self, *a):
         sys.stderr.write("[tls-echo] %s %s\n" % (self.command, self.path))
 ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)

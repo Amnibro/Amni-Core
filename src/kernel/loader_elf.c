@@ -121,6 +121,15 @@ int amni_loader_parse_elf(const uint8_t* data, uint32_t size, amni_loaded_binary
             } else if (p_type == PT_GNU_STACK) {
                 uint64_t p_memsz = read64(ph + PHDR64_MEMSZ);
                 out->stack_size = (uint32_t)p_memsz;
+            } else if (p_type == PT_INTERP) {
+                uint64_t p_offset = read64(ph + PHDR64_OFFSET);
+                uint64_t p_filesz = read64(ph + PHDR64_FILESZ);
+                if (p_offset < size && p_filesz > 0 && p_filesz < sizeof(out->interp)) {
+                    uint64_t n = (p_offset + p_filesz <= size) ? p_filesz : (size - p_offset);
+                    for (uint64_t k = 0; k < n && k < sizeof(out->interp) - 1; k++) out->interp[k] = (char)data[p_offset + k];
+                    out->interp[(n < sizeof(out->interp) - 1) ? n : sizeof(out->interp) - 1] = '\0';
+                    out->has_interp = 1;
+                }
             }
         }
 

@@ -174,6 +174,14 @@ if [ -f "$ZIG" ] || command -v "$ZIG" >/dev/null 2>&1; then
     else
         echo "musltool build failed!"
     fi
+    echo "Building dynhello (ANY-binary PROBE: DYNAMICALLY-linked musl ELF -- ET_DYN + PT_INTERP /lib/ld-musl-x86_64.so.1)..."
+    "$ZIG" cc -target x86_64-linux-musl -dynamic -fPIE -pie -O2 -o "$OUTDIR/dynhello" dynhello.c
+    if [ $? -eq 0 ]; then
+        SIZE=$(stat -f%z "$OUTDIR/dynhello" 2>/dev/null || stat -c%s "$OUTDIR/dynhello" 2>/dev/null)
+        echo "Built: $OUTDIR/dynhello ($SIZE bytes) [ET_DYN DYNAMIC musl, needs ld-musl]"
+    else
+        echo "dynhello build failed!"
+    fi
     echo "Building muslthread (Node-gap PROBE: pthread_create -> clone/futex; expected to need clone)..."
     "$ZIG" cc -target x86_64-linux-musl -fPIE -pie -O2 -o "$OUTDIR/muslthread" muslthread.c
     if [ $? -eq 0 ]; then

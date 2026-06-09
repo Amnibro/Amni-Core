@@ -7,6 +7,10 @@ int g_lx_exited,g_lx_code;
 static uint64_t g_lx_fsbase; static int g_lx_setfs; static uint8_t g_lx_random[16];
 static amni_jmpbuf_t g_lx_jmp;
 static long g_lx_tidctr=1;
+static int g_lx_enosys[24]; static int g_lx_enosys_n=0;
+int amni_linux_enosys_count(void){return g_lx_enosys_n;}
+int amni_linux_enosys_get(int i){return (i>=0&&i<g_lx_enosys_n)?g_lx_enosys[i]:-1;}
+void amni_linux_enosys_reset(void){g_lx_enosys_n=0;}
 static amni_jmpbuf_t* g_lx_clone_cur=0; static uint64_t g_lx_clone_ctid=0; static int g_lx_clone_clear=0;
 static struct { int used; uint64_t child_stack,fn,tls,ctid,ret_rip,flags_reg; long tid; } g_lx_pend[8];
 static void wrmsr(uint32_t m, uint64_t v);
@@ -70,7 +74,7 @@ int64_t amni_linux_dispatch(uint64_t nr, uint64_t a0, uint64_t a1, uint64_t a2, 
         case 202: return 0;
         case 99: { if(a0){ uint8_t* s=(uint8_t*)(uintptr_t)a0; for(int i=0;i<112;i++)s[i]=0; } return 0; }
         case 302: { if(a3){ uint64_t* rl=(uint64_t*)(uintptr_t)a3; rl[0]=8ull*1024*1024; rl[1]=~0ull; } return 0; }
-        default: return -38;
+        default: if(g_lx_enosys_n<24){int dup=0;for(int i=0;i<g_lx_enosys_n;i++)if(g_lx_enosys[i]==(int)nr){dup=1;break;}if(!dup)g_lx_enosys[g_lx_enosys_n++]=(int)nr;} return -38;
     }
 }
 void amni_linux_parse_sockaddr(const uint8_t* sa, uint16_t* family, uint16_t* port, uint32_t* ip){

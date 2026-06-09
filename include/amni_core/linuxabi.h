@@ -12,4 +12,7 @@ int amni_linux_run(uint64_t entry, uint8_t* stack_base, uint32_t stack_size, con
 int amni_linux_exited(void);
 int amni_linux_exit_code(void);
 uint64_t amni_linux_last_fsbase(void);
+int amni_linux_enosys_count(void);
+int amni_linux_enosys_get(int i);
+void amni_linux_enosys_reset(void);
 #endif

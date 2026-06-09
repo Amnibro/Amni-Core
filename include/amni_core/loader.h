@@ -58,6 +58,8 @@ typedef struct {
     uint8_t is_pie;           /* position-independent */
     uint8_t is_64bit;
     uint16_t machine;         /* architecture identifier */
+    uint8_t has_interp;       /* ELF has a PT_INTERP -> dynamically linked */
+    char interp[64];          /* PT_INTERP path (e.g. /lib/ld-musl-x86_64.so.1) */
 } amni_loaded_binary_t;
 
 /* Format detection */

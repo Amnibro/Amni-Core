@@ -9,6 +9,9 @@ void amni_linux_auxv_from_elf(const uint8_t* elf, uint64_t load_base, uint64_t e
 void amni_linux_parse_sockaddr(const uint8_t* sa, uint16_t* family, uint16_t* port, uint32_t* ip);
 int amni_linux_build_stack(uint64_t* sp, int argc, const uint64_t* argv, int envc, const uint64_t* envp, const amni_linux_auxv_t* aux, const uint8_t* rnd);
 int amni_linux_run(uint64_t entry, uint8_t* stack_base, uint32_t stack_size, const amni_linux_auxv_t* aux, int argc, char** argv);
+void amni_linux_exec(uint64_t entry, uint8_t* stack_base, uint32_t stack_size, const amni_linux_auxv_t* aux, int argc, char** argv);
+void amni_linux_set_execve(int(*fn)(const char*, char**));
+void amni_linux_pump_threads(void);
 int amni_linux_exited(void);
 int amni_linux_exit_code(void);
 uint64_t amni_linux_last_fsbase(void);

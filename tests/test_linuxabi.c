@@ -70,7 +70,7 @@ int main(void){
     uint8_t stp[144]; memset(stp,0,144); int64_t str=amni_linux_dispatch(262,(uint64_t)-100,(uint64_t)(uintptr_t)"hello.txt",(uint64_t)(uintptr_t)stp,0,0,0); uint32_t spm=*(uint32_t*)(stp+24); int64_t sps=*(int64_t*)(stp+48);
     if(str!=0||spm!=0x8000u||sps!=17){printf("FAIL newfstatat (ret=%lld mode=%x size=%lld)\n",(long long)str,spm,(long long)sps);ok=0;}else printf("PASS newfstatat(path) -> S_IFREG + st_size via sys_open/sys_fsize\n");
     uint8_t st4[144]; memset(st4,0,144); int64_t s4=amni_linux_dispatch(4,(uint64_t)(uintptr_t)"hello.txt",(uint64_t)(uintptr_t)st4,0,0,0,0); uint32_t s4m=*(uint32_t*)(st4+24);
-    if(s4!=0||s4m!=0x8000u){printf("FAIL stat(4) (ret=%lld mode=%x)\n",(long long)s4,s4m);ok=0;}else printf("PASS stat(path) -> S_IFREG\n");
+    if(s4!=0||s4m!=0x81EDu){printf("FAIL stat(4) (ret=%lld mode=%x)\n",(long long)s4,s4m);ok=0;}else printf("PASS stat(path) -> S_IFREG|0755 (exec bits for PATH search)\n");
     if(amni_linux_dispatch(290,17,0,0,0,0,0)!=5){printf("FAIL eventfd2\n");ok=0;}else printf("PASS eventfd2 -> sys_eventfd\n");
     int pf[2]={0,0}; amni_linux_dispatch(293,(uint64_t)(uintptr_t)pf,0,0,0,0,0);
     if(pf[0]!=6||pf[1]!=7){printf("FAIL pipe2 (r=%d w=%d)\n",pf[0],pf[1]);ok=0;}else printf("PASS pipe2 -> sys_pipe fills [r,w]\n");

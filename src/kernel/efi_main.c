@@ -2988,6 +2988,7 @@ gSyscallCtx.bs=gBS;gSyscallCtx.files=&gFiles;gSyscallCtx.term=(void*)t;gSyscallC
 gSyscallCtx.heap_base=0;gSyscallCtx.heap_end=0;gSyscallCtx.heap_size=0;gSyscallCtx.tcp_fetch=amni_net_tcp_fetch;gSyscallCtx.https_req=amni_net_https_req;gSyscallCtx.dns_resolve=amni_net_dns_resolve;gSyscallCtx.tcp_socket=amni_net_sock_new;gSyscallCtx.tcp_connect=amni_net_sock_connect;gSyscallCtx.tcp_send=amni_net_sock_send;gSyscallCtx.tcp_recv=amni_net_sock_recv;gSyscallCtx.tcp_poll=amni_net_sock_poll;gSyscallCtx.tcp_setnb=amni_net_sock_setnb;gSyscallCtx.tcp_sclose=amni_net_sock_close;gSyscallCtx.udp_socket=amni_net_udp_new;gSyscallCtx.udp_sendto=amni_net_udp_sendto;gSyscallCtx.udp_recvfrom=amni_net_udp_recvfrom;gSyscallCtx.udp_close=amni_net_udp_close;
 amni_efi_syscalls_init(&gSyscallCtx,&gKernelApi);
 amni_linux_set_api(&gKernelApi);
+amni_efi_syscalls_set_pump(amni_linux_pump_threads);
 amni_linux_set_trace(ser_putc,limg.info.has_interp?1:0);
 amni_linux_auxv_t laux;amni_linux_auxv_from_elf(ld,limg.load_base,limg.entry_addr,&laux);
 uint64_t jentry=limg.entry_addr;int do_run=1;

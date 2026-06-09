@@ -17,12 +17,18 @@ then fail-closed for named hosts -> a fully trusted authenticated API call from 
   openssl leaf (TBS+sig) + CA (RSA pubkey), SHA-256 the TBS, verify -> 1; tamper TBS -> 0.
 - rsa.c compiled into the kernel (build_efi + Makefile) -- ready to wire.
 
+## DONE (v2.97.0)
+- **ECDSA-P256-SHA256 verify** (`src/kernel/ec_p256.c`): NIST P-256 generic modular arithmetic +
+  Jacobian point double/add + scalar mul + `amni_ecdsa_p256_verify` (w=s^-1; u1=z*w; u2=r*w;
+  R=u1*G+u2*Q; Rx mod n == r). HOST-TESTED bit-exact vs a real openssl ECDSA-P256-SHA256 signature +
+  tamper/wrong-pubkey rejection (tests/test_ecdsa.c).
+- **x509 EC extraction**: `amni_x509_ec_pubkey` (04||X||Y from SPKI) + `amni_x509_ecdsa_sig` (r,s).
+- **Real ECDSA cert chain-link** HOST-TESTED (tests/test_eccertlink.c): real openssl ECDSA CA->leaf,
+  verify leaf signed-by CA = 1, tamper = 0. So BOTH RSA (v2.95) and ECDSA-P256 (v2.97) chain-link
+  verify work on real certs -- covering essentially all real CA certs. Both compiled into the kernel.
+
 ## REMAINING (next rungs)
-1. **ECDSA-P256-SHA256 verify** -- the LIVE hosts (Cloudflare, GitHub/Sectigo, Google/WE1) use ECDSA
-   P-256 certs, not RSA. Needs NIST P-256 point math (Jacobian add/double, scalar mul) over the
-   prime field + ECDSA verify (u1=H*s^-1, u2=r*s^-1, R=u1*G+u2*Q, check Rx==r mod n). Host-test vs a
-   real ECDSA cert link. This is the gate to a LIVE "cert TRUSTED" against the real hosts.
-2. **Full chain capture in TLS** -- amni_tls_client_handshake currently stores only the LEAF
+1. **Full chain capture in TLS** -- amni_tls_client_handshake currently stores only the LEAF
    (ctx->server_cert). Capture ALL certs in the Certificate message (leaf + intermediates) so the
    chain can be walked.
 3. **Embedded root trust store** -- embed a few well-known root CA pubkeys (ISRG Root X1 RSA-4096 for

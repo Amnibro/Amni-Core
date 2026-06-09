@@ -35,4 +35,6 @@ uint64_t amni_x509_epoch_ms(uint32_t year, uint32_t mo, uint32_t da, uint32_t hh
 int amni_x509_tbs(const uint8_t* der, uint32_t len, const uint8_t** tbs, uint32_t* tbs_len);
 int amni_x509_signature(const uint8_t* der, uint32_t len, const uint8_t** sig, uint32_t* sig_len);
 int amni_x509_rsa_pubkey(const uint8_t* der, uint32_t len, const uint8_t** n, uint32_t* n_len, const uint8_t** e, uint32_t* e_len);
+int amni_x509_ec_pubkey(const uint8_t* der, uint32_t len, uint8_t x[32], uint8_t y[32]);
+int amni_x509_ecdsa_sig(const uint8_t* sig, uint32_t sig_len, uint8_t r[32], uint8_t s[32]);
 #endif

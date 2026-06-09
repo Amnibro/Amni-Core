@@ -33,6 +33,8 @@ $CLANG $CF tests/test_x509.c src/kernel/x509.c -o build/test_x509.exe 2>/dev/nul
 $CLANG $CF tests/test_aesgcm.c src/kernel/aesgcm.c -o build/test_aesgcm.exe 2>/dev/null
 $CLANG $CF tests/test_rsa.c src/kernel/rsa.c -o build/test_rsa.exe 2>/dev/null
 $CLANG $CF tests/test_certlink.c src/kernel/x509.c src/kernel/rsa.c src/kernel/crypto.c -o build/test_certlink.exe 2>/dev/null
+$CLANG $CF tests/test_ecdsa.c src/kernel/ec_p256.c -o build/test_ecdsa.exe 2>/dev/null
+$CLANG $CF tests/test_eccertlink.c src/kernel/x509.c src/kernel/ec_p256.c src/kernel/crypto.c -o build/test_eccertlink.exe 2>/dev/null
 echo "[focused] running ..."
 run build/test_elf_run.exe   build/hello.elf
 run build/test_macho_run.exe build/hellomac
@@ -59,6 +61,8 @@ run build/test_x509.exe
 run build/test_aesgcm.exe
 run build/test_rsa.exe
 run build/test_certlink.exe
+run build/test_ecdsa.exe
+run build/test_eccertlink.exe
 
 echo "[suite] building full kernel unit suite ..."
 CORE=$(sed -n '/^CORE_SRCS = /,/^TEST_SRCS/p' Makefile | grep -oE '\$\([A-Z_]+_DIR\)/[a-z0-9_]+\.c' | grep -v TESTS_DIR \

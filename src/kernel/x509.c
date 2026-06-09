@@ -124,6 +124,29 @@ int amni_x509_rsa_pubkey(const uint8_t* der, uint32_t len, const uint8_t** n, ui
     uint32_t eh,eb;if(!der_field(rp,rr,0x02,&eh,&eb))return 0;
     const uint8_t* ex=rp+eh;uint32_t exl=eb;while(exl>0&&ex[0]==0x00){ex++;exl--;}
     *e=ex;*e_len=exl;return 1;}
+static int spki_bits(const uint8_t* der, uint32_t len, const uint8_t** out, uint32_t* outlen){
+    const uint8_t* tbs;uint32_t tl;if(!amni_x509_tbs(der,len,&tbs,&tl))return 0;
+    uint32_t th,tb;if(!der_field(tbs,tl,0x30,&th,&tb))return 0;
+    const uint8_t* p=tbs+th;uint32_t rem=tb,fh,fb;
+    if(rem>0&&p[0]==0xA0){if(!der_field(p,rem,0xA0,&fh,&fb))return 0;p+=fh+fb;rem-=fh+fb;}
+    for(int skip=0;skip<5;skip++){uint8_t tag=skip==0?0x02:0x30;if(!der_field(p,rem,tag,&fh,&fb))return 0;p+=fh+fb;rem-=fh+fb;}
+    uint32_t sh,sb;if(!der_field(p,rem,0x30,&sh,&sb))return 0;
+    const uint8_t* sp=p+sh;uint32_t sr=sb;
+    if(!der_field(sp,sr,0x30,&fh,&fb))return 0;sp+=fh+fb;sr-=fh+fb;
+    if(!der_field(sp,sr,0x03,&fh,&fb))return 0;if(fb<1u)return 0;
+    *out=sp+fh;*outlen=fb;return 1;}
+int amni_x509_ec_pubkey(const uint8_t* der, uint32_t len, uint8_t x[32], uint8_t y[32]){
+    const uint8_t* bs;uint32_t br;if(!spki_bits(der,len,&bs,&br))return 0;
+    if(br<2u||bs[0]!=0x00)return 0;bs++;br--;
+    if(br<65u||bs[0]!=0x04)return 0;
+    for(int i=0;i<32;i++){x[i]=bs[1+i];y[i]=bs[33+i];}return 1;}
+int amni_x509_ecdsa_sig(const uint8_t* sig, uint32_t sig_len, uint8_t r[32], uint8_t s[32]){
+    uint32_t sh,sb;if(!der_field(sig,sig_len,0x30,&sh,&sb))return 0;
+    const uint8_t* p=sig+sh;uint32_t rem=sb,fh,fb;
+    if(!der_field(p,rem,0x02,&fh,&fb))return 0;const uint8_t* rb=p+fh;uint32_t rl=fb;while(rl>0&&rb[0]==0x00){rb++;rl--;}if(rl>32)return 0;
+    for(int i=0;i<32;i++)r[i]=0;for(uint32_t i=0;i<rl;i++)r[32-rl+i]=rb[i];p+=fh+fb;rem-=fh+fb;
+    if(!der_field(p,rem,0x02,&fh,&fb))return 0;const uint8_t* sv=p+fh;uint32_t sl=fb;while(sl>0&&sv[0]==0x00){sv++;sl--;}if(sl>32)return 0;
+    for(int i=0;i<32;i++)s[i]=0;for(uint32_t i=0;i<sl;i++)s[32-sl+i]=sv[i];return 1;}
 void amni_x509_ctx_init(amni_x509_ctx_t* ctx){if(ctx)memset(ctx,0,sizeof(*ctx));}
 int amni_x509_parse(amni_x509_ctx_t* ctx, const uint8_t* der, uint32_t len, amni_x509_cert_t* out){
     if(!ctx||!der||!out)return 0;

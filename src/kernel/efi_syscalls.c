@@ -94,10 +94,14 @@ static int64_t efi_sys_open(const char* path, int flags, int mode) {
         uint16_t port = 443; if (*p==':') { p++; port=0; while(*p>='0'&&*p<='9'){ port=(uint16_t)(port*10+(*p-'0')); p++; } }
         if (isname) { if(!g_syscall_ctx->dns_resolve) return -2; if(g_syscall_ctx->dns_resolve(host, ip)!=0) return -113; }
         char rpath[160]; int rpl=0; if (*p=='/') { while (*p && *p!='#' && rpl<159) rpath[rpl++]=*p++; } if (!rpl) rpath[rpl++]='/'; rpath[rpl]=0;
-        const char* method = "GET"; const char* body = 0; uint32_t bodylen = 0;
-        if (*p=='#') { method="POST"; body=p+1; while (body[bodylen]) bodylen++; }
+        const char* method = "GET"; const char* body = 0; uint32_t bodylen = 0; static char hdrbuf[512]; hdrbuf[0]=0;
+        if (*p=='#') { method="POST"; const char* after=p+1; int sep=-1;
+            for (int i=0; after[i]; i++) { if(after[i]=='\r'&&after[i+1]=='\n'&&after[i+2]=='\r'&&after[i+3]=='\n'){ sep=i; break; } }
+            if (sep>=0) { int hl=sep<511?sep:511; for(int i=0;i<hl;i++)hdrbuf[i]=after[i]; hdrbuf[hl]=0; body=after+sep+4; }
+            else body=after;
+            while (body[bodylen]) bodylen++; }
         uint8_t* buf = (uint8_t*)efi_sys_mmap(0, EFI_WCAP, 0, 0); if (!buf) return -12;
-        int got = g_syscall_ctx->https_req(ip, port, host, rpath, method, (const uint8_t*)body, bodylen, buf, EFI_WCAP);
+        int got = g_syscall_ctx->https_req(ip, port, host, rpath, method, (const uint8_t*)body, bodylen, hdrbuf, buf, EFI_WCAP);
         if (got < 0) { if (g_syscall_ctx->bs) g_syscall_ctx->bs->free_pages((efi_physical_address_t)buf, EFI_WCAP/4096); return got==-2 ? -113 : got==-3 ? -111 : got==-5 ? -71 : -101; }
         int fd = efi_fd_alloc(); if (fd < 0) { if (g_syscall_ctx->bs) g_syscall_ctx->bs->free_pages((efi_physical_address_t)buf, EFI_WCAP/4096); return fd; }
         g_files[fd].kind=FK_FILE; g_files[fd].mmaped=1; g_files[fd].data=buf; g_files[fd].size=(uint64_t)got; g_files[fd].pos=0; g_files[fd].cap=EFI_WCAP;

@@ -3,7 +3,12 @@ export function fetch(url, opts) {
     opts = opts || {};
     var u = url.indexOf("https://") === 0 ? "amnis://" + url.substring(8) : url.indexOf("http://") === 0 ? "amni://" + url.substring(7) : url;
     var method = (opts.method || "GET").toUpperCase();
-    if (method !== "GET" && opts.body != null) u = u + "#" + (typeof opts.body === "string" ? opts.body : JSON.stringify(opts.body));
+    if (method !== "GET" && opts.body != null) {
+        var bodystr = typeof opts.body === "string" ? opts.body : JSON.stringify(opts.body);
+        var hdrlines = "";
+        if (opts.headers) { for (var k in opts.headers) hdrlines += (hdrlines ? "\r\n" : "") + k + ": " + opts.headers[k]; }
+        u = u + "#" + (hdrlines ? hdrlines + "\r\n\r\n" : "") + bodystr;
+    }
     var tries = opts.retries != null ? opts.retries : 3;
     var f = null;
     for (var attempt = 0; attempt < tries && !f; attempt++) f = std.open(u, "r");

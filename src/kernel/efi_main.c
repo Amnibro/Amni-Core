@@ -1675,7 +1675,7 @@ else idle=0;
 }
 return 1;
 }
-static int https_run_to(const char*method,const uint8_t*body,uint32_t bodylen,uint8_t*out,uint32_t outcap,uint32_t*outlen){
+static int https_run_to(const char*method,const uint8_t*body,uint32_t bodylen,const char*xhdr,uint8_t*out,uint32_t outcap,uint32_t*outlen){
 amni_tls_init(&gHttpsTls);
 uint8_t seed[64];https_seed(seed);
 amni_tls_set_x25519_priv(&gHttpsTls,seed);
@@ -1702,6 +1702,7 @@ for(int i=0;gFetchPath[i]&&rl<300;i++)req[rl++]=gFetchPath[i];
 const char*h1=" HTTP/1.0\r\nHost: ";while(*h1)req[rl++]=*h1++;
 for(int i=0;gFetchHost[i]&&rl<360;i++)req[rl++]=gFetchHost[i];
 if(body&&bodylen){const char*ct="\r\nContent-Type: application/json\r\nContent-Length: ";while(*ct)req[rl++]=*ct++;char nb[12];int ni=0;uint32_t v=bodylen;if(!v)nb[ni++]='0';else{char tb[12];int ti=0;while(v){tb[ti++]=(char)('0'+v%10);v/=10;}while(ti)nb[ni++]=tb[--ti];}for(int i=0;i<ni;i++)req[rl++]=nb[i];}
+if(xhdr&&xhdr[0]){req[rl++]='\r';req[rl++]='\n';for(int i=0;xhdr[i]&&rl<560;i++)req[rl++]=xhdr[i];}
 const char*h2="\r\nUser-Agent: Amni-Core/1.0\r\nConnection: close\r\n\r\n";while(*h2)req[rl++]=*h2++;
 if(body&&bodylen)for(uint32_t i=0;i<bodylen&&rl<620;i++)req[rl++]=(char)body[i];
 uint8_t rec[800];uint32_t reclen=0;
@@ -1723,8 +1724,8 @@ if(!out)term_puts(&gTerm,"\n[https complete]\n");
 if(outlen)*outlen=ol;
 return printed>0?1:0;
 }
-static int https_run(void){return https_run_to("GET",0,0,0,0,0);}
-int amni_net_https_req(const uint8_t ip[4],uint16_t port,const char*host,const char*path,const char*method,const uint8_t*body,uint32_t bodylen,uint8_t*out,uint32_t outcap){
+static int https_run(void){return https_run_to("GET",0,0,0,0,0,0);}
+int amni_net_https_req(const uint8_t ip[4],uint16_t port,const char*host,const char*path,const char*method,const uint8_t*body,uint32_t bodylen,const char*xhdr,uint8_t*out,uint32_t outcap){
 if(!gNetUp)return -1;
 net_drain_rx();
 uint8_t mac[6];int got=0;
@@ -1739,7 +1740,7 @@ uint8_t fl;uint32_t sq,ak;const uint8_t*pl;int pll;static uint8_t rb[1600];int e
 for(int i=0;i<400&&!est;i++){if(net_check_tcp(gFetchIp,gFetchDport,gFetchSp,&fl,&sq,&ak,&pl,&pll,rb,sizeof(rb))){if((fl&0x12)==0x12){gHttpsAck=sq+1;gHttpsSeq=seq+1;net_send_tcp(gFetchIp,gFetchMac,gFetchSp,gFetchDport,gHttpsSeq,gHttpsAck,0x10,0,0);est=1;}}else stall_ms(10);}
 if(!est)return -3;
 gHttpsRxHead=gHttpsRxTail=0;
-uint32_t ol=0;int hr=https_run_to(method,body,bodylen,out,outcap,&ol);
+uint32_t ol=0;int hr=https_run_to(method,body,bodylen,xhdr,out,outcap,&ol);
 return hr<0?-5:(int)ol;
 }
 static int coop_fetch_tick(coop_task_t*tk){

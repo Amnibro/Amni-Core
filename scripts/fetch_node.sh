@@ -21,11 +21,12 @@ if [ ! -f root/usr/bin/node ]; then
   done
 fi
 echo "fetch_node: staging node + libs (sonames) into $P ..."
-mkdir -p "$P/usr/bin" "$P/usr/lib"
+mkdir -p "$P/usr/bin" "$P/usr/lib" "$P/lib"
 cp -f root/usr/bin/node "$P/usr/bin/node"
+# ld.so searches /lib first -- stage the libs there (also /usr/lib for completeness)
 for f in $(find root -name "lib*.so.*" -type f); do
   base=$(basename "$f"); soname=$(echo "$base" | sed -E 's/(\.so\.[0-9]+)\..*/\1/')
-  cp -f "$f" "$P/usr/lib/$soname"
+  cp -f "$f" "$P/lib/$soname"; cp -f "$f" "$P/usr/lib/$soname"
 done
 # musl default ld search path includes /usr/lib; also drop a config to be explicit
 mkdir -p "$P/etc"; printf '/lib:/usr/lib\n' > "$P/etc/ld-musl-x86_64.path"

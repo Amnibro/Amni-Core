@@ -2,9 +2,13 @@
 #include "amni_core/efi_syscalls.h"
 
 amni_efi_syscall_ctx_t* g_syscall_ctx = 0;
+static int g_trc=0;
+static uint64_t g_ino=2;
+static void trc(const char*s){ if(g_trc&&g_syscall_ctx&&g_syscall_ctx->ser_putc){ while(*s)g_syscall_ctx->ser_putc(*s++); } }
+static void trcx(uint64_t v){ if(!g_trc)return; char b[20]; int i=0; if(!v){trc("0");return;} char t[20]; int n=0; while(v){t[n++]="0123456789abcdef"[v&15]; v>>=4;} while(n)b[i++]=t[--n]; b[i]=0; trc(b); }
 
 /* --- File descriptor table: file/dir/write + event-loop primitives (eventfd/pipe/epoll) --- */
-#define EFI_NFD 16
+#define EFI_NFD 64
 #define EFI_WCAP (256*1024)
 #define FK_FILE 0
 #define FK_EVENTFD 3
@@ -119,6 +123,8 @@ static int64_t efi_sys_open(const char* path, int flags, int mode) {
         return fd;
     }
     if (!g_syscall_ctx->files) return -2;
+    { const char* z=path; while(*z){ if(z[0]=='.'&&z[1]=='s'&&z[2]=='o'){ g_trc=1; break; } z++; } }
+    trc("[open "); trc(path);
     efi_char16_t wp[128]; efi_path_wide(path, wp);
     int writing = (flags & 3) || (flags & 0x40);
     int fd = -1; for (int i = 3; i < EFI_NFD; i++) if (!g_files[i].used) { fd = i; break; }
@@ -132,9 +138,11 @@ static int64_t efi_sys_open(const char* path, int flags, int mode) {
     }
     uint8_t* data = 0; uint64_t size = 0;
     if (amni_efi_file_read(g_syscall_ctx->files, wp, &data, &size)) {
-        g_files[fd].used = 1; g_files[fd].writing = 0; g_files[fd].isdir = 0; g_files[fd].kind = FK_FILE; g_files[fd].pipe_idx = -1; g_files[fd].data = data; g_files[fd].size = size; g_files[fd].pos = 0; g_files[fd].cap = 0;
+        g_files[fd].used = 1; g_files[fd].writing = 0; g_files[fd].isdir = 0; g_files[fd].kind = FK_FILE; g_files[fd].pipe_idx = -1; g_files[fd].data = data; g_files[fd].size = size; g_files[fd].pos = 0; g_files[fd].cap = 0; g_files[fd].evcount = g_ino++;
+        trc(" ->fd "); trcx((uint64_t)fd); trc(" sz "); trcx(size); trc("]\n");
         return fd;
     }
+    trc(" ->ENOENT]\n");
     amni_efi_dir_entry_t ents[32];
     int ne = amni_efi_file_list(g_syscall_ctx->files, wp, ents, 32);
     if (ne < 0) return -2;
@@ -198,6 +206,10 @@ static int64_t efi_sys_fsize(int fd) {
     if (fd >= 3 && fd < EFI_NFD && g_files[fd].used) return g_files[fd].isdir ? -2 : (int64_t)g_files[fd].size;
     return -1;
 }
+static int64_t efi_sys_finode(int fd) {
+    if (fd >= 3 && fd < EFI_NFD && g_files[fd].used && g_files[fd].kind == FK_FILE) return (int64_t)g_files[fd].evcount;
+    return 0;
+}
 
 /* --- sys_read: eventfd/pipe/file fds serve bytes; fd 0 is keyboard (stub) --- */
 static uint64_t efi_sys_read(int fd, void* buf, uint64_t len) {
@@ -251,6 +263,7 @@ static void* efi_sys_mmap(void* addr, uint64_t len, int prot, int flags) {
 static void* efi_sys_mmap_fd(void* addr, uint64_t len, int prot, int flags, int fd, uint64_t offset) {
     void* m = efi_sys_mmap(addr, len, prot, flags);
     if (!m || (uint64_t)(uintptr_t)m >= (uint64_t)-4095) return m ? m : (void*)(uintptr_t)-12; /* propagate -errno from mmap */
+    trc("[mmapfd fd="); trcx((uint64_t)(uint32_t)fd); trc(" len="); trcx(len); trc(" off="); trcx(offset); trc(" fl="); trcx((uint64_t)(uint32_t)flags); trc(" ret="); trcx((uint64_t)(uintptr_t)m); trc("]\n");
     if ((flags & 0x20) || fd < 3 || fd >= EFI_NFD || !g_files[fd].used || g_files[fd].kind != FK_FILE || !g_files[fd].data) return m;
     uint64_t fsz = g_files[fd].size;
     if (offset < fsz) { uint64_t avail = fsz - offset, n = (avail < len) ? avail : len; memcpy(m, g_files[fd].data + offset, (size_t)n); }
@@ -308,6 +321,7 @@ void amni_efi_syscalls_init(amni_efi_syscall_ctx_t* ctx, amni_kernel_api_t* api)
     api->sys_close  = efi_sys_close;
     api->sys_lseek  = efi_sys_lseek;
     api->sys_fsize  = efi_sys_fsize;
+    api->sys_finode = efi_sys_finode;
     api->sys_eventfd= efi_sys_eventfd;
     api->sys_pipe   = efi_sys_pipe;
     api->sys_epoll  = efi_sys_epoll;

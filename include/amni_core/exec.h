@@ -36,6 +36,7 @@ typedef struct {
     int64_t  (*sys_close)(int fd);
     int64_t  (*sys_lseek)(int fd, int64_t off, int whence);
     int64_t  (*sys_fsize)(int fd);
+    int64_t  (*sys_finode)(int fd);
     int64_t  (*sys_eventfd)(uint64_t initval);
     int64_t  (*sys_pipe)(int* fds);
     int64_t  (*sys_epoll)(void);

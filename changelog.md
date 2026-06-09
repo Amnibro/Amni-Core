@@ -1,5 +1,13 @@
 # Changelog
 
+## Version 3.10.0 - Pillar 3 (UI/UX): elevated window focus + chrome polish (2026-06-09)
+- **🎉 Premium polish #3 (window chrome, all in `gfx_win_draw`): a subtle gradient sheen on title bars, an elevated double focus ring (brighter orange inner + soft outer glow), and hover glow on the min/max/close titlebar buttons.**
+- **Title gradient sheen:** the flat title fill now gets a `gfx_grad_v` overlay (top `gfx_blend(tc,COL_WHT,24)` → `tc`) between the rounded corners, under the orange accent strip — a soft lit gradient instead of a flat slab.
+- **Elevated focus ring:** the focused window's single ring is now two concentric `gfx_rect_round` outlines — an inner bright orange (R+1, `blend 120`) + a soft outer halo (R+2, `blend 45`) — so the active window reads as lifted/glowing.
+- **Button hover glow:** min/max/close detect `c->mx/c->my` over their (unchanged) rects → close brightens to `(248,96,86)`, min/max get an orange-tinted fill on hover. Positions are byte-identical, so the existing efi_main.c button hit-tests still match (no hit-test edit, no click-map risk).
+- **Verified LIVE** (`scripts/qshot.ps1`, `build/ui_v310_before.png` → `build/ui_v310_after.png`): the after-shot shows the focused Terminal with a visibly **warmer/brighter orange focus ring** (more elevated) + the subtle gradient title. Honest: this is a refined/subtle polish (vs the dramatic v3.08 orange / v3.09 header); the button hover glow appears on mouse-over (not in the centered-cursor static shot).
+- Verification: LIVE in-VM screenshot + hermetic suite **5,399 passed, 0 failed** + all host KATs PASS; EFI image builds (647680 bytes); boot smoke PASS (normal boot unchanged, autorun 4/4); USB D: refreshed. Touched: `src/kernel/gfx.c` (gfx_win_draw only). Repo: committed + pushed to PRIVATE github.com/Amnibro/Amni-Core. Backups: `backups/gfx.c.v3.10.0.bak`. Next UI rungs: refined desktop icon spacing/hover, app-window body padding, a subtle window open/focus animation.
+
 ## Version 3.09.0 - Pillar 3 (UI/UX): glass taskbar glow + a branded "Amni-Core" Start menu (2026-06-09)
 - **🎉 Premium polish #2: the taskbar got a glass orange-glow lit edge, and the Start menu got a branded "Amni-Core" accent header + brighter orange hover with a left accent bar — and the menu's click hit-test was updated in lockstep (verified by clicking a menu item and watching the right app open).**
 - **Taskbar glass glow (gfx.c `gfx_taskbar`):** under the existing 1px orange accent top line, 5 rows now fade from the accent into the bar (`gfx_blend(gTH_tbA, gTH_accent, 46−gy*8)`) for a premium lit/glass edge. Pure paint — no layout change.

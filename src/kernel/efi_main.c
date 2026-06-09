@@ -91,6 +91,9 @@ static uint8_t gTrayFs=0;     /* filesystem: 0=none, 1=mounted */
 /* Theme: 0=Amni, 1=Windows 11, 2=NixOS */
 static uint8_t gTheme=0;
 static int gWallpaperMode=11;
+static char gClaudeTranscript[8192]="Ready. Click 'Ask Claude' to greet the real Anthropic API over Amni-Core's own fail-closed TLS. With no key set you'll get a 401 (which proves the transport) -- drop a key in \\EFI\\amni\\programs\\claude.key for a real answer.";
+static int gClaudePending=0;
+static int gClaudeAsked=0;
 /* Notepad line numbers */
 static uint8_t gNpLineNums=1;
 /* Tooltip state */
@@ -5331,6 +5334,20 @@ gfx_str_ui(c,clx+12,cly+36,w->title,(col_t){160,90,70,0xFF});
 gfx_str_ui(c,clx+12,cly+62,"A real Win32 program opened this; Amni-Core gfx renders it.",(col_t){90,90,90,0xFF});}
 break;}
 case 0:term_render(c,w,&gTerm);break;
+case GFX_APP_CLAUDE:{
+int32_t bx0=w->x+10;
+gfx_str_ui(c,bx0,cy,"Claude  -  the real Anthropic API over Amni-Core's own fail-closed TLS",(col_t){255,178,96,0xFF});
+int32_t maxc=(w->w-28)/8;if(maxc<8)maxc=8;if(maxc>150)maxc=150;
+int32_t maxrows=(w->h-GFX_TITLEBAR_H-80)/13;if(maxrows<1)maxrows=1;
+char line[160];int lc=0,row=0;
+for(int i=0;gClaudeTranscript[i]&&row<maxrows;i++){char ch=gClaudeTranscript[i];if(ch=='\r')continue;
+if(ch=='\n'||lc>=maxc){line[lc]=0;gfx_str(c,bx0,cy+24+row*13,line,(col_t){222,226,236,0xFF},(col_t){0,0,0,0},1);row++;lc=0;if(ch=='\n')continue;}
+if(lc<159)line[lc++]=ch;}
+if(lc>0&&row<maxrows){line[lc]=0;gfx_str(c,bx0,cy+24+row*13,line,(col_t){222,226,236,0xFF},(col_t){0,0,0,0},1);}
+int32_t abx=w->x+12,aby=w->y+w->h-32;
+gfx_button(c,abx,aby,108,24,gClaudePending?"Asking...":"Ask Claude",gTH_accent,(c->mx>=abx&&c->mx<abx+108&&c->my>=aby&&c->my<aby+24));
+gfx_str_ui(c,abx+122,aby+5,gClaudeAsked?"reached api.anthropic.com (drop claude.key for a real reply)":"click to greet Claude",(col_t){150,156,170,0xFF});
+break;}
 case 1:
 gfx_str(c,cx,cy,"== System Information ==",COL_LBLU,(col_t){0,0,0,0},1);
 gfx_str(c,cx,cy+16,"OS:        Amni-Core GPU OS v0.17.0",COL_WHT,(col_t){0,0,0,0},1);
@@ -5901,8 +5918,8 @@ for(int i=0;i<c->win_cnt;i++)
 if(c->wins[i].active&&c->wins[i].app_id==(uint8_t)app_id)return;
 int32_t wx=(int32_t)c->w/2-300+app_id*40;
 int32_t wy=40+app_id*30;
-static const char* titles[]={"Terminal","System Info","Files","Benchmark","Settings","Notepad","Calculator","Task Manager","Image Viewer","Device Manager","Paint"};
-static const col_t tbars[]={{120,60,30,0xFF},{40,20,30,0xFF},{35,40,20,0xFF},{30,30,40,0xFF},{200,60,140,0xFF},{180,180,45,0xFF},{220,200,60,0xFF},{40,140,220,0xFF},{80,40,120,0xFF},{60,100,60,0xFF},{60,100,220,0xFF}};
+static const char* titles[]={"Terminal","System Info","Files","Benchmark","Settings","Notepad","Calculator","Task Manager","Image Viewer","Device Manager","Paint","Claude"};
+static const col_t tbars[]={{120,60,30,0xFF},{40,20,30,0xFF},{35,40,20,0xFF},{30,30,40,0xFF},{200,60,140,0xFF},{180,180,45,0xFF},{220,200,60,0xFF},{40,140,220,0xFF},{80,40,120,0xFF},{60,100,60,0xFF},{60,100,220,0xFF},{200,110,40,0xFF}};
 int32_t aw=(app_id==GFX_APP_CALC)?280:(app_id==GFX_APP_TASKMGR||app_id==GFX_APP_DEVMGR)?500:(app_id==GFX_APP_PAINT)?600:600;
 int32_t ah=(app_id==GFX_APP_CALC)?300:(app_id==GFX_APP_IMGVIEW)?450:(app_id==GFX_APP_PAINT)?480:400;
 int idx=gfx_win_open(c,titles[app_id],wx,wy,aw,ah,(uint8_t)app_id,tbars[app_id]);
@@ -5925,6 +5942,7 @@ else{gFsUseReal=0;}
 }
 if(app_id==GFX_APP_CALC){gCalc.acc=0;gCalc.acc2=0;gCalc.cur=0;gCalc.op1=0;gCalc.op2=0;gCalc.dlen=0;gCalc.disp[0]='0';gCalc.disp[1]=0;gCalc.dlen=1;gCalc.fresh=1;gCalc.neg=0;gCalc.dec_mode=0;gCalc.dec_places=0;}
 if(app_id==GFX_APP_PAINT)paint_init();
+if(app_id==GFX_APP_CLAUDE){gClaudePending=1;gClaudeAsked=0;}
 }
 #define BGW 640
 #define BGH 480
@@ -6008,10 +6026,14 @@ if(inten>0)gfx_px(c,x,y,gfx_blend(base,glow,(uint8_t)inten));
 static void frame(gfx_ctx_t*c){
 efi_time_t tm={0,0,0,0,0,0,0,0,0,0,0};
 if(c->rt)c->rt->get_time(&tm,0);
+if(gClaudePending){int cwi=-1;for(int i=0;i<c->win_cnt;i++)if(c->wins[i].active&&c->wins[i].app_id==GFX_APP_CLAUDE){cwi=i;break;}
+if(cwi<0){gClaudePending=0;}
+else if(!gNetUp){const char*m="Network is down -- open a Terminal and run 'dhcp' (then re-open Claude).";int n=0;while(m[n]){gClaudeTranscript[n]=m[n];n++;}gClaudeTranscript[n]=0;gClaudePending=0;}
+else{int st=claude_ask("Say hi from Amni-Core in one short sentence.",gClaudeTranscript,sizeof(gClaudeTranscript));gClaudeAsked=1;gClaudePending=0;(void)st;}}
 if(gBgRotate&&c->frame_cnt>0&&c->frame_cnt%720==0){gBgRotIdx=(gBgRotIdx+1)%6;bg_apply(gBgRotList[gBgRotIdx]);}
 /* Tooltip hover detection */
 {int icon=-1;int got_tip=0;
-static const char*icon_tips[]={"Terminal","System Info","File Browser","Benchmark","Settings","Notepad","Calculator","Task Manager","Image Viewer","Device Manager","Paint"};
+static const char*icon_tips[]={"Terminal","System Info","File Browser","Benchmark","Settings","Notepad","Calculator","Task Manager","Image Viewer","Device Manager","Paint","Claude AI"};
 if(hit_icon(c,c->mx,c->my,&icon)&&icon<GFX_APP_COUNT){
 const char*tip=icon_tips[icon];int tl=0;while(tip[tl])tl++;
 if(tl>0&&tl<47){for(int i=0;i<tl;i++)gTooltip[i]=tip[i];gTooltip[tl]=0;gTooltipLen=tl;
@@ -6756,6 +6778,9 @@ for(int bi=0;bi<20;bi++){
 int32_t bx=ox+(bi%4)*(bw+pad),by=oy+(bi/4)*(bh+pad);
 if(gfx_hit_btn(bx,by,bw,bh,gG.mx,gG.my)){calc_press(&gCalc,btc[bi]);break;}
 }
+}else if(gG.wins[hit].app_id==GFX_APP_CLAUDE){
+win_t*clw=&gG.wins[hit];
+if(gfx_hit_btn(clw->x+12,clw->y+clw->h-32,108,24,gG.mx,gG.my)&&!gClaudePending){gClaudePending=1;}
 }else if(gG.wins[hit].app_id==GFX_APP_NOTEPAD){
 win_t*nw=&gG.wins[hit];
 if(gfx_hit_btn(nw->x+nw->w-76,nw->y+GFX_TITLEBAR_H+4,64,22,gG.mx,gG.my)){studio_run();}

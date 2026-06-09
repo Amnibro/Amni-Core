@@ -1,0 +1,21 @@
+# Checklist — v3.13.0 GUI Claude chat app (GFX_APP_CLAUDE)
+
+- [x] Scout app framework (enum, render_app, open_app, icon arrays, hit_icon loop, click handler, gfx_button, gfx_draw_icon)
+- [x] gfx.h: GFX_APP_CLAUDE 11, GFX_APP_COUNT 11->12
+- [x] efi_main.c globals: gClaudeTranscript/gClaudePending/gClaudeAsked
+- [x] open_app: titles[]+"Claude", tbars[]+orange, init gClaudePending=1 on open (auto-greet)
+- [x] render_app case GFX_APP_CLAUDE: header + word-wrapped transcript + Ask button + status
+- [x] frame() trigger: gClaudePending && Claude window -> claude_ask once (gNetUp-guarded)
+- [x] click handler: Ask button -> gClaudePending=1
+- [x] gfx.c: gfx_desktop names[]+"Claude", gfx_start_menu items[]+"Claude" + dots[]+orange, gfx_draw_icon case 11 (chat bubble)
+- [x] efi_main.c frame() icon_tips[]+"Claude AI"
+- [x] icon_x/icon_y loop over GFX_APP_COUNT auto-covers the 12th icon (verified)
+- [x] Guardian council (5/5) + backups *.v3.13.0.bak
+- [x] build_all (clean, 661504 bytes)
+- [x] run_tests (5399/0 + all host tests PASS)
+- [x] boot_smoke PASS (autorun 4/4, 0 panics)
+- [x] Verify live (CONCLUSIVE, scripts/qclaudeapp.ps1, build/ui_claudeapp.png): Start-menu Claude item (12th) OPENED the Claude window (hit-test lockstep OK); auto-greet -> serial [dns] api.anthropic.com -> [tls] chain=3 TRUSTED; window renders header + "x-api-key header is required" (401 extracted) + Ask Claude button + status; Claude desktop icon + taskbar button present. Key-ready
+- [x] changelog + arch-map + memory
+- [x] version bump -> 3.13.0
+- [x] refresh USB D:
+- [x] commit + push origin/master

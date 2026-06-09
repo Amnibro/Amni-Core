@@ -305,7 +305,7 @@ else{
 col_t t1=COL(12,20,58),t2=COL(4,8,24);
 gfx_grad_v(c,0,0,(int32_t)c->w,(int32_t)c->h-GFX_TASKBAR_H,t1,t2);
 }
-static const char* names[]={"Terminal","System","Files","Bench","Settings","Notepad","Calc","Tasks","Images","Devices","Paint"};
+static const char* names[]={"Terminal","System","Files","Bench","Settings","Notepad","Calc","Tasks","Images","Devices","Paint","Claude"};
 c->hover_icon=-1;
 for(int i=0;i<GFX_APP_COUNT;i++){
 int32_t bx=c->icon_x[i],by=c->icon_y[i];
@@ -394,6 +394,12 @@ gfx_rect(c,cx-12,cy-12,24,24,COL_ORG);
 gfx_line(c,cx-8,cy+8,cx+4,cy-6,COL_WHT);
 gfx_fill(c,cx+4,cy-8,4,4,COL_YEL);
 gfx_fill(c,cx-8,cy+6,4,4,COL_RED);break;
+case 11: /* Claude */
+gfx_fill_round(c,cx-13,cy-11,26,18,6,COL(255,140,40),RC_ALL);
+gfx_fill(c,cx-7,cy+5,7,6,COL(255,140,40));
+gfx_fill(c,cx-7,cy-3,3,3,COL(40,24,10));
+gfx_fill(c,cx-1,cy-3,3,3,COL(40,24,10));
+gfx_fill(c,cx+5,cy-3,3,3,COL(40,24,10));break;
 }
 }
 void gfx_taskbar(gfx_ctx_t* c,efi_time_t* t){
@@ -466,8 +472,8 @@ gfx_str_ui(c,(int32_t)c->w-gfx_str_ui_w(dbuf)-12,ty+20,dbuf,gTH_taskfg);
 }
 void gfx_start_menu(gfx_ctx_t*c){
 if(c->menu_open!=GFX_MENU_START)return;
-static const char*items[]={"Terminal","System Info","Files","Benchmark","Settings","Notepad","Calculator","Task Manager","Image Viewer","Device Manager","Paint"};
-static const col_t dots[]={{80,180,100,0xFF},{220,140,80,0xFF},{60,200,220,0xFF},{200,100,200,0xFF},{200,60,140,0xFF},{180,180,45,0xFF},{220,200,60,0xFF},{40,140,220,0xFF},{160,80,200,0xFF},{80,160,80,0xFF},{220,100,60,0xFF}};
+static const char*items[]={"Terminal","System Info","Files","Benchmark","Settings","Notepad","Calculator","Task Manager","Image Viewer","Device Manager","Paint","Claude"};
+static const col_t dots[]={{80,180,100,0xFF},{220,140,80,0xFF},{60,200,220,0xFF},{200,100,200,0xFF},{200,60,140,0xFF},{180,180,45,0xFF},{220,200,60,0xFF},{40,140,220,0xFF},{160,80,200,0xFF},{80,160,80,0xFF},{220,100,60,0xFF},{255,140,40,0xFF}};
 int32_t n=GFX_APP_COUNT,mh=n*GFX_START_ITEM_H+10+GFX_START_HDR;
 int32_t mx=gTH_center?(gTB_startX+gTB_startW/2-GFX_START_W/2):6;
 if(mx<6)mx=6;if(mx+GFX_START_W>(int32_t)c->w-6)mx=(int32_t)c->w-GFX_START_W-6;

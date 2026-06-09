@@ -19,7 +19,7 @@ function Drain([int]$ms){ $e=(Get-Date).AddMilliseconds($ms); while((Get-Date) -
 function Send([string]$cmd){ foreach($ch in ($cmd+"`r").ToCharArray()){ $b=[Text.Encoding]::ASCII.GetBytes([string]$ch); $ss.Write($b,0,$b.Length); $ss.Flush(); Start-Sleep -Milliseconds 110 } }
 $bd=(Get-Date).AddSeconds(25); while((Get-Date) -lt $bd){ Drain 700; if($sb.ToString() -match 'AUTORUN: done'){break} }
 Start-Sleep -Milliseconds 800; Drain 600
-Send "linux $Cmd"; Drain 30000
+Send "linux $Cmd"; Drain 55000
 $sc.Close(); Stop-Process -Id $p.Id -Force -EA SilentlyContinue
 $txt=$sb.ToString() -replace "`e\[[0-9;]*m",""
 [IO.File]::WriteAllText("$root\build\node_serial.txt",$txt)

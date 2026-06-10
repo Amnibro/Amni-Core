@@ -2998,6 +2998,19 @@ else{term_color(t,31);term_puts(t,"exited(");term_dec(t,(uint64_t)gProcs[i].exit
 term_reset(t);term_puts(t,"  ");term_puts(t,gProcs[i].name);
 term_puts(t,"  ");term_dec(t,gProcs[i].mem_used/1024);term_puts(t,"KB\n");
 }
+}else if(seq(low,"pgwin")){
+term_puts(t,"Paging-window probe: map a non-identity 2MiB window (vaddr->fresh phys)\n");
+uint8_t* raw=(uint8_t*)efi_alloc(0x400000);
+if(!raw){term_puts(t,"  alloc failed\n");}
+else{
+uint64_t phys=((uint64_t)(uintptr_t)raw+0x1FFFFFull)&~0x1FFFFFull;
+uint64_t vaddr=0x100000000ull;
+term_puts(t,"  fresh phys =");term_hex(t,phys);term_puts(t,"  window vaddr =");term_hex(t,vaddr);term_putc(t,'\n');
+int r=amni_sub_map_window_probe(vaddr,phys);
+term_puts(t,"  write@vaddr read@phys + write@phys read@vaddr alias =");term_puts(t,r==1?"OK":(r==-2?"align-err":(r==-3?"range-err":"FAIL")));term_putc(t,'\n');
+term_puts(t,"  firmware CR3 restored; boot services intact\n");
+term_puts(t,r==1?"  => PAGING-WINDOW PRIMITIVE VERIFIED (non-identity vaddr->phys map works)\n":"  => PAGING-WINDOW FAILED\n");
+}
 }else if(n>5&&low[0]=='e'&&low[1]=='c'&&low[2]=='h'&&low[3]=='o'&&low[4]==' '){
 for(int i=5;i<n;i++)term_putc(t,c[i]);
 term_putc(t,'\n');

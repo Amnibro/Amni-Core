@@ -144,6 +144,34 @@ int amni_sub_paging_probe(uint64_t* our_cr3, int* using_1gib, uint64_t fb_base){
     (void)fbbyte;
     return (readback==0xA5A5A5A5u)?1:0;
 }
+int amni_sub_map_window_probe(uint64_t vaddr, uint64_t phys){
+    const uint64_t P=1ull,RW=2ull,PS=0x80ull;
+    if((vaddr&0x1FFFFFull)||(phys&0x1FFFFFull))return -2;
+    uint64_t wi=(vaddr>>30)&0x1FF, wj=(vaddr>>21)&0x1FF;
+    if(wi>=16)return -3;
+    for(int i=0;i<512;i++)g_sub_pml4[i]=0;
+    g_sub_pml4[0]=amni_sub_pte((uint64_t)(uintptr_t)g_sub_pdpt,P|RW);
+    for(int i=0;i<512;i++)g_sub_pdpt[i]=0;
+    for(uint64_t i=0;i<16;i++){
+        g_sub_pdpt[i]=amni_sub_pte((uint64_t)(uintptr_t)g_sub_pd[i],P|RW);
+        for(uint64_t j=0;j<512;j++){
+            uint64_t v=(i<<30)|(j<<21);
+            uint64_t tgt=(i==wi&&j==wj)?phys:v;
+            g_sub_pd[i][j]=amni_sub_pte(tgt,P|RW|PS);
+        }
+    }
+    uint64_t newcr3=(uint64_t)(uintptr_t)g_sub_pml4, saved=0;
+    __asm__ volatile("mov %%cr3,%0":"=r"(saved));
+    volatile uint32_t* pv=(volatile uint32_t*)(uintptr_t)vaddr;
+    volatile uint32_t* pp=(volatile uint32_t*)(uintptr_t)phys;
+    __asm__ volatile("cli\n\tmov %0,%%cr3\n\t"::"r"(newcr3):"memory");
+    *pv=0xCAFEBABEu;
+    uint32_t a=*pp;
+    *pp=0x12345678u;
+    uint32_t b=*pv;
+    __asm__ volatile("mov %0,%%cr3\n\tsti\n\t"::"r"(saved):"memory");
+    return (a==0xCAFEBABEu&&b==0x12345678u)?1:0;
+}
 static void outb(uint16_t port, uint8_t val){ __asm__ volatile("outb %0,%1"::"a"(val),"Nd"(port)); }
 static uint8_t inb(uint16_t port){ uint8_t r; __asm__ volatile("inb %1,%0":"=a"(r):"Nd"(port)); return r; }
 uint32_t amni_sub_pit_divisor(uint32_t hz){ return hz?(1193182u/hz):0u; }

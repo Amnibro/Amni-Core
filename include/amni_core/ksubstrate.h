@@ -7,6 +7,7 @@ void amni_sub_make_idt_gate(uint8_t* e, uint64_t handler, uint16_t sel, uint8_t 
 int amni_sub_idt_probe(uint32_t* trap_vec, uint32_t* trap_count);
 uint64_t amni_sub_pte(uint64_t addr, uint64_t flags);
 int amni_sub_paging_probe(uint64_t* our_cr3, int* using_1gib, uint64_t fb_base);
+int amni_sub_map_window_probe(uint64_t vaddr, uint64_t phys);
 uint32_t amni_sub_pit_divisor(uint32_t hz);
 int amni_sub_timer_probe(uint32_t* ticks);
 uint32_t amni_sub_pack_pixel(uint8_t r, uint8_t g, uint8_t b, int bgr);

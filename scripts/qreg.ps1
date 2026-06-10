@@ -29,6 +29,7 @@ Send "linux /bin/busybox sort /sorthay.txt"; Drain 9000
 Send "linux /bin/busybox wc /rghay.txt"; Drain 9000
 Send "linux dynhello"; Drain 7000
 Send "linux /mmaploop"; Drain 14000
+Send "linux /forktest"; Drain 8000
 Send "linux /usr/bin/rg --version"; Drain 12000
 Send "linux /usr/bin/rg NEEDLE /rghay.txt"; Drain 12000
 $sc.Close(); Stop-Process -Id $p.Id -Force -EA SilentlyContinue
@@ -46,6 +47,7 @@ $rgsearch=($txt -match 'another NEEDLE here')
 $mmaploop=($txt -match 'mmaploop-ok-17')
 $bbsort=($txt -match 'apple[\s\S]*banana[\s\S]*cherry[\s\S]*pear')
 $bbwc=($txt -match '\b5\b\s+\b14\b\s+\b80\b.*rghay')
+$fork=(($txt -match 'forktest-child-17') -and ($txt -match 'forktest-parent-17'))
 Write-Host "=== REGRESSION VERDICT ==="
 Write-Host ("exectest exec-win-17 : {0}" -f $exec)
 Write-Host ("selfexe self-exe-read: {0}" -f $selfexe)
@@ -59,5 +61,6 @@ Write-Host ("ripgrep regex search : {0}" -f $rgsearch)
 Write-Host ("mmaploop reclaim     : {0}" -f $mmaploop)
 Write-Host ("busybox sort         : {0}" -f $bbsort)
 Write-Host ("busybox wc           : {0}" -f $bbwc)
-$all=$exec -and $selfexe -and $thello -and $nodever -and $busy -and $shexec -and $dyn -and $rgver -and $rgsearch -and $mmaploop -and $bbsort -and $bbwc
+Write-Host ("forktest fork+wait4  : {0}" -f $fork)
+$all=$exec -and $selfexe -and $thello -and $nodever -and $busy -and $shexec -and $dyn -and $rgver -and $rgsearch -and $mmaploop -and $bbsort -and $bbwc -and $fork
 Write-Host ("ALL-REG-PASS: {0}" -f $all)

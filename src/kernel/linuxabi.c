@@ -30,9 +30,12 @@ static void(*g_lx_ser)(char)=0; static int g_lx_systrace=0;
 static uint64_t g_lx_scount=0; static uint16_t g_lx_sring[32]; static int g_lx_srp=0;
 static uint64_t g_lx_rdfd=0,g_lx_rdsz=0; static int64_t g_lx_rdret=0;
 void amni_linux_set_trace(void(*p)(char),int on){ g_lx_ser=p; g_lx_systrace=on; }
+static const char* g_lx_self_path="/usr/bin/claude";
+void amni_linux_set_self_path(const char* p){ if(p)g_lx_self_path=p; }
 static void lxhex(uint64_t v){ if(!g_lx_ser)return; char t[18]; int n=0; if(!v){ g_lx_ser('0'); return; } while(v){ t[n++]="0123456789abcdef"[v&15]; v>>=4; } while(n)g_lx_ser(t[--n]); }
 static void lxtr(uint64_t v){ if(g_lx_systrace!=1||!g_lx_ser)return; g_lx_ser('<'); lxhex(v); g_lx_ser('>'); }
 static void lxhb(void){ if(!g_lx_ser)return; const char* p="\n[HB "; while(*p)g_lx_ser(*p++); lxhex(g_lx_scount); g_lx_ser(' '); g_lx_ser('L'); g_lx_ser(':'); for(int i=0;i<32;i++){ lxhex(g_lx_sring[(g_lx_srp+i)&31]); g_lx_ser(','); } const char* q=" rd="; while(*q)g_lx_ser(*q++); lxhex(g_lx_rdfd); g_lx_ser('/'); lxhex(g_lx_rdsz); g_lx_ser('/'); lxhex((uint64_t)g_lx_rdret); g_lx_ser(']'); g_lx_ser('\n'); }
+static int64_t lx_readlink(const char* p, char* o, uint64_t cap){ if(!p||!o)return -22; const char* e="/proc/self/exe"; int i=0; while(e[i]&&p[i]==e[i])i++; if(!(e[i]==0&&p[i]==0))return -22; const char* r=g_lx_self_path; uint64_t n=0; while(r[n]&&n<cap){o[n]=r[n];n++;} return (int64_t)n; }
 int64_t amni_linux_dispatch(uint64_t nr, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5){
     (void)a3;(void)a4;(void)a5;
     g_lx_sring[(g_lx_srp++)&31]=(uint16_t)nr; lxtr(nr); if(g_lx_systrace==2&&((++g_lx_scount)%50000ull)==0) lxhb();
@@ -60,7 +63,8 @@ int64_t amni_linux_dispatch(uint64_t nr, uint64_t a0, uint64_t a1, uint64_t a2, 
         case 110: case 109: return 0;
         case 16: { uint64_t rq=a1; return (rq==0x5401||rq==0x5402||rq==0x5403||rq==0x5404||rq==0x5413||rq==0x540B||rq==0x540F||rq==0x5410)?-25:0; }
         case 79: if(a0){ char* b=(char*)(uintptr_t)a0; b[0]='/'; b[1]=0; } return 2;
-        case 89: return -22;
+        case 89: return lx_readlink((const char*)(uintptr_t)a0,(char*)(uintptr_t)a1,a2);
+        case 267: return lx_readlink((const char*)(uintptr_t)a1,(char*)(uintptr_t)a2,a3);
         case 257: return (g_lx_api&&g_lx_api->sys_open)?g_lx_api->sys_open((const char*)(uintptr_t)a1,(int)a2,(int)a3):-2;
         case 2: return (g_lx_api&&g_lx_api->sys_open)?g_lx_api->sys_open((const char*)(uintptr_t)a0,(int)a1,(int)a2):-2;
         case 3: return (g_lx_api&&g_lx_api->sys_close)?g_lx_api->sys_close((int)a0):0;

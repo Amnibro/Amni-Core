@@ -11,4 +11,4 @@
 - [x] Strip diagnostic scaffolding (inline trace, mmap/mprotect trace, open-genesis); kept heartbeat; rebuilt clean (no warnings)
 - [x] No regression: suite **5399/0**, boot_smoke **PASS**, qreg (exectest/node/busybox/dynhello)
 - [x] changelog + node_plan + arch-map + memory (v3.51.0)
-- [ ] claude clean-build #UD-gone confirmation + USB + commit + push origin/master
+- [x] claude clean-build #UD-gone confirmation (0 exceptions, executes JSC JIT) + USB D: refreshed + commit 56d2e52 + pushed origin/master (a995feb..56d2e52)

@@ -36,6 +36,9 @@ typedef struct {
     int (*udp_sendto)(int sid, uint32_t ip, uint16_t port, const uint8_t* buf, uint32_t len);
     int (*udp_recvfrom)(int sid, uint8_t* buf, uint32_t cap, uint32_t* out_ip, uint16_t* out_port);
     void (*udp_close)(int sid);
+    uint8_t* self_exe_data;
+    uint64_t self_exe_size;
+    const char* self_exe_path;
 } amni_efi_syscall_ctx_t;
 
 /* Initialize syscall context and populate kernel API table */

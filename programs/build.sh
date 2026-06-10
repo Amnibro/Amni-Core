@@ -29,6 +29,14 @@ $CLANG -target x86_64-unknown-linux-elf \
     -mstackrealign -O2 -I. -o "$OUTDIR/exectest" \
     exectest.c
 if [ $? -eq 0 ]; then echo "Built: $OUTDIR/exectest"; else echo "exectest build failed!"; fi
+echo "Building selfexe (ET_EXEC -- /proc/self/exe readlink+open+read self-image probe)..."
+$CLANG -target x86_64-unknown-linux-elf \
+    -nostdlib -static -no-pie -ffreestanding \
+    -fno-stack-protector -fno-unwind-tables -fno-asynchronous-unwind-tables \
+    -fuse-ld=lld -e _start -Wl,-Ttext=0x200000 \
+    -mstackrealign -O2 -I. -o "$OUTDIR/selfexe" \
+    selfexe.c
+if [ $? -eq 0 ]; then echo "Built: $OUTDIR/selfexe"; else echo "selfexe build failed!"; fi
 
 echo "Building linuxhello (REAL Linux syscall-ABI ELF -- raw syscall, no crt0)..."
 $CLANG -target x86_64-unknown-linux-elf \

@@ -20,6 +20,7 @@ function Send([string]$cmd){ foreach($ch in ($cmd+"`r").ToCharArray()){ $b=[Text
 $bd=(Get-Date).AddSeconds(30); while((Get-Date) -lt $bd){ Drain 700; if($sb.ToString() -match 'AUTORUN: done'){break} }
 Start-Sleep -Milliseconds 800; Drain 600
 Send "linux /exectest"; Drain 6000
+Send "linux /selfexe"; Drain 6000
 Send "linux /usr/bin/node /thello.js"; Drain 30000
 Send "linux /usr/bin/node --version"; Drain 12000
 Send "linux /bin/busybox echo busyboxreg17"; Drain 8000
@@ -29,6 +30,7 @@ $sc.Close(); Stop-Process -Id $p.Id -Force -EA SilentlyContinue
 $txt=$sb.ToString() -replace "`e\[[0-9;]*m",""
 [IO.File]::WriteAllText("$root\build\reg_serial.txt",$txt)
 $exec=($txt -match 'exec-win-17')
+$selfexe=($txt -match 'selfexe-ok-17')
 $thello=(($txt -match 'amni-sync:17') -and ($txt -match 'amni-node-js:17'))
 $nodever=($txt -match 'v22\.')
 $busy=($txt -match 'busyboxreg17')
@@ -36,10 +38,11 @@ $shexec=($txt -match 'shexec17')
 $dyn=($txt -match 'DYNAMIC ELF, interp=/lib/ld-musl')
 Write-Host "=== REGRESSION VERDICT ==="
 Write-Host ("exectest exec-win-17 : {0}" -f $exec)
+Write-Host ("selfexe self-exe-read: {0}" -f $selfexe)
 Write-Host ("node thello all-four : {0}" -f $thello)
 Write-Host ("node --version v22   : {0}" -f $nodever)
 Write-Host ("busybox echo         : {0}" -f $busy)
 Write-Host ("busybox sh execve    : {0}" -f $shexec)
 Write-Host ("dynhello ld-musl     : {0}" -f $dyn)
-$all=$exec -and $thello -and $nodever -and $busy -and $shexec -and $dyn
+$all=$exec -and $selfexe -and $thello -and $nodever -and $busy -and $shexec -and $dyn
 Write-Host ("ALL-REG-PASS: {0}" -f $all)

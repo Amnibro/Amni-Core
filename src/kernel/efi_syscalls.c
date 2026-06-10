@@ -86,6 +86,7 @@ static int efi_path_wide(const char* path, efi_char16_t* wp) {
 static int64_t efi_sys_open(const char* path, int flags, int mode) {
     (void)mode;
     if (!g_syscall_ctx || !path) return -2;
+    if (g_syscall_ctx->self_exe_data) { const char* a="/proc/self/exe"; const char* b=g_syscall_ctx->self_exe_path; int i=0; while(a[i]&&path[i]==a[i])i++; int m=(!a[i]&&!path[i]); if(!m&&b){ i=0; while(b[i]&&path[i]==b[i])i++; m=(!b[i]&&!path[i]); } if(m){ int fd=efi_fd_alloc(); if(fd<0)return fd; g_files[fd].kind=FK_FILE; g_files[fd].data=g_syscall_ctx->self_exe_data; g_files[fd].size=g_syscall_ctx->self_exe_size; g_files[fd].pos=0; g_files[fd].mmaped=0; g_files[fd].writing=0; g_files[fd].cap=0; return fd; } }
     if (path[0]=='a'&&path[1]=='m'&&path[2]=='n'&&path[3]=='i'&&path[4]==':'&&path[5]=='/'&&path[6]=='/') {
         if (!g_syscall_ctx->tcp_fetch) return -2;
         const char* p = path + 7; char host[80]; int hl=0; uint8_t ip[4] = {0,0,0,0}; int oct = 0, val = 0, isname = 0;
@@ -193,7 +194,7 @@ static int64_t efi_sys_close(int fd) {
         } else if (g_files[fd].writing || g_files[fd].isdir) {
             if (g_files[fd].writing && g_syscall_ctx && g_syscall_ctx->files && g_files[fd].data) amni_efi_file_write(g_syscall_ctx->files, g_files[fd].wpath, g_files[fd].data, g_files[fd].size);
             if (g_syscall_ctx && g_syscall_ctx->bs && g_files[fd].data) g_syscall_ctx->bs->free_pages((efi_physical_address_t)g_files[fd].data, (g_files[fd].cap + 4095) / 4096);
-        } else if (g_syscall_ctx && g_syscall_ctx->files && g_files[fd].data) {
+        } else if (g_syscall_ctx && g_syscall_ctx->files && g_files[fd].data && g_files[fd].data != g_syscall_ctx->self_exe_data) {
             amni_efi_file_free(g_syscall_ctx->files, g_files[fd].data);
         }
         g_files[fd].used = 0; g_files[fd].writing = 0; g_files[fd].isdir = 0; g_files[fd].kind = FK_FILE; g_files[fd].mmaped = 0; g_files[fd].evcount = 0; g_files[fd].pipe_idx = -1; g_files[fd].data = 0; g_files[fd].size = 0; g_files[fd].pos = 0; g_files[fd].cap = 0;

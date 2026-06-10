@@ -3068,6 +3068,7 @@ else{
 term_puts(t,"Loaded REAL Linux ELF, entry=");term_hex(t,limg.entry_addr);term_putc(t,'\n');
 gSyscallCtx.bs=gBS;gSyscallCtx.files=&gFiles;gSyscallCtx.term=(void*)t;gSyscallCtx.term_putc=term_putc_wrap;gSyscallCtx.ser_putc=ser_putc;
 gSyscallCtx.heap_base=0;gSyscallCtx.heap_end=0;gSyscallCtx.heap_size=0;gSyscallCtx.tcp_fetch=amni_net_tcp_fetch;gSyscallCtx.https_req=amni_net_https_req;gSyscallCtx.dns_resolve=amni_net_dns_resolve;gSyscallCtx.tcp_socket=amni_net_sock_new;gSyscallCtx.tcp_connect=amni_net_sock_connect;gSyscallCtx.tcp_send=amni_net_sock_send;gSyscallCtx.tcp_recv=amni_net_sock_recv;gSyscallCtx.tcp_poll=amni_net_sock_poll;gSyscallCtx.tcp_setnb=amni_net_sock_setnb;gSyscallCtx.tcp_sclose=amni_net_sock_close;gSyscallCtx.udp_socket=amni_net_udp_new;gSyscallCtx.udp_sendto=amni_net_udp_sendto;gSyscallCtx.udp_recvfrom=amni_net_udp_recvfrom;gSyscallCtx.udp_close=amni_net_udp_close;
+gSyscallCtx.self_exe_data=ld;gSyscallCtx.self_exe_size=lsz;gSyscallCtx.self_exe_path=largv[0];amni_linux_set_self_path(largv[0]);
 amni_efi_syscalls_init(&gSyscallCtx,&gKernelApi);
 amni_linux_set_api(&gKernelApi);
 amni_efi_syscalls_set_pump(amni_linux_pump_threads);

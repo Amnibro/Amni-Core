@@ -20,4 +20,5 @@ int amni_linux_enosys_count(void);
 int amni_linux_enosys_get(int i);
 void amni_linux_enosys_reset(void);
 void amni_linux_set_trace(void(*p)(char), int on);
+void amni_linux_set_self_path(const char* p);
 #endif

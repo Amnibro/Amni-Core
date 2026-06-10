@@ -497,6 +497,15 @@ return 0;
 }
 return(void*)phys;
 }
+static uint64_t lx_window_alloc(uint64_t vstart, uint64_t span){
+uint8_t* raw=(uint8_t*)efi_alloc(span+0x200000);
+if(!raw)return 0;
+uint64_t phys=((uint64_t)(uintptr_t)raw+0x1FFFFFull)&~0x1FFFFFull;
+uint64_t cr3=amni_sub_map_window(vstart,span,phys);
+if(!cr3)return 0;
+amni_linux_set_win_cr3(cr3);
+return phys;
+}
 static int lx_execve_cb(const char* path, char** argv){
 if(!gFiles.initialized||!path)return -2;
 efi_char16_t wp[200];const char* pp=path;while(*pp=='/'||*pp=='.')pp++;
@@ -3048,6 +3057,8 @@ int lwi=0;for(int pi=0;lpfx[pi]&&lwi<108;pi++)lwp[lwi++]=lpfx[pi];
 lwp[lwi]=0;
 term_puts(t,"Amni-Layer/Linux: loading ");term_puts(t,largv[0]);term_puts(t,"...\n");
 amni_elf_set_fixed_alloc(efi_alloc_at);
+amni_elf_set_window_alloc(lx_window_alloc);
+amni_linux_set_win_cr3(0);
 uint8_t*ld=0;uint64_t lsz=0;
 if(!amni_efi_file_read(&gFiles,lwp,&ld,&lsz)){term_puts(t,"File not found\n");}
 else{
@@ -3064,6 +3075,7 @@ amni_linux_set_execve(lx_execve_cb);
 amni_elf_set_fixed_alloc(efi_alloc_at);
 amni_linux_set_trace(ser_putc,limg.info.has_interp?1:0);
 amni_linux_auxv_t laux;amni_linux_auxv_from_elf(ld,limg.load_base,limg.entry_addr,&laux);
+if(limg.win_exec){uint64_t phoff=*(uint64_t*)(void*)(ld+0x20);uint16_t phnum=*(uint16_t*)(void*)(ld+0x38);uint16_t phent=*(uint16_t*)(void*)(ld+0x36);for(uint16_t pi=0;pi<phnum;pi++){const uint8_t* ph=ld+phoff+(uint64_t)pi*phent;if(*(uint32_t*)(void*)ph==6u){laux.phdr=*(uint64_t*)(void*)(ph+16);break;}}}
 uint64_t jentry=limg.entry_addr;int do_run=1;
 if(limg.info.has_interp){
 term_puts(t,"[linux] DYNAMIC ELF, interp=");term_puts(t,limg.info.interp);term_putc(t,'\n');

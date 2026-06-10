@@ -82,6 +82,7 @@ typedef struct {
     uint64_t entry_addr;            /* adjusted entry point */
     uint8_t* stack_base;            /* allocated stack */
     uint64_t stack_size;            /* stack size in bytes */
+    uint8_t win_exec;               /* ET_EXEC loaded via paging-window (entry_addr is the linked vaddr) */
 } amni_loaded_image_t;
 
 /* Load ELF into memory: allocate pages, copy segments, apply relocations.
@@ -90,6 +91,7 @@ typedef struct {
 typedef void* (*amni_alloc_fn)(uint64_t size);
 int amni_elf_load(const uint8_t* data, uint32_t size, amni_alloc_fn alloc, amni_loaded_image_t* out);
 void amni_elf_set_fixed_alloc(void* (*f)(uint64_t, uint64_t));
+void amni_elf_set_window_alloc(uint64_t (*f)(uint64_t vstart, uint64_t span));
 int amni_pe_load(const uint8_t* data, uint32_t size, amni_alloc_fn alloc, amni_loaded_image_t* out);
 int amni_macho_load(const uint8_t* data, uint32_t size, amni_alloc_fn alloc, amni_loaded_image_t* out);
 

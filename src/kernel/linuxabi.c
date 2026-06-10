@@ -212,8 +212,11 @@ __asm__(
 );
 static uint64_t rdmsr(uint32_t m){ uint32_t lo,hi; __asm__ volatile("rdmsr":"=a"(lo),"=d"(hi):"c"(m)); return ((uint64_t)hi<<32)|lo; }
 static void wrmsr(uint32_t m, uint64_t v){ __asm__ volatile("wrmsr"::"a"((uint32_t)v),"d"((uint32_t)(v>>32)),"c"(m)); }
+uint64_t g_lx_win_cr3=0, g_lx_fw_cr3=0;
+void amni_linux_set_win_cr3(uint64_t cr3){ g_lx_win_cr3=cr3; }
 int amni_linux_run(uint64_t entry, uint8_t* stack_base, uint32_t stack_size, const amni_linux_auxv_t* aux, int argc, char** argv){
     uint64_t efer=rdmsr(0xC0000080u),star=rdmsr(0xC0000081u),lstar=rdmsr(0xC0000082u),fmask=rdmsr(0xC0000084u),ofsb=rdmsr(0xC0000100u);
+    __asm__ volatile("mov %%cr3,%0":"=r"(g_lx_fw_cr3));
     uint64_t cs,oss,ods,oes;
     __asm__ volatile("mov %%cs,%0":"=r"(cs));
     __asm__ volatile("mov %%ss,%0":"=r"(oss));
@@ -227,6 +230,7 @@ int amni_linux_run(uint64_t entry, uint8_t* stack_base, uint32_t stack_size, con
     g_lx_exited=0; g_lx_code=0; g_lx_setfs=0;
     int jv=amni_setjmp(&g_lx_jmp);
     if(jv!=0){
+        if(g_lx_win_cr3){ uint64_t fw=g_lx_fw_cr3; __asm__ volatile("movq %0,%%cr3\n\t"::"r"(fw):"memory"); g_lx_win_cr3=0; }
         wrmsr(0xC0000080u,efer); wrmsr(0xC0000081u,star); wrmsr(0xC0000082u,lstar); wrmsr(0xC0000084u,fmask); wrmsr(0xC0000100u,ofsb);
         uint16_t ss16=(uint16_t)oss,ds16=(uint16_t)ods,es16=(uint16_t)oes;
         __asm__ volatile("movw %0,%%ds\n\t movw %1,%%es\n\t movw %2,%%ss\n\t sti\n\t"::"rm"(ds16),"rm"(es16),"rm"(ss16):"memory");
@@ -244,7 +248,8 @@ int amni_linux_run(uint64_t entry, uint8_t* stack_base, uint32_t stack_size, con
     uint64_t* sp=(uint64_t*)(uintptr_t)((((uint64_t)(uintptr_t)(stack_base+stack_size))-(uint64_t)used*8)&~0xFull);
     amni_linux_build_stack(sp,n,argvp,en,envp,a,g_lx_random);
     uint64_t nsp=(uint64_t)(uintptr_t)sp, ent=entry;
-    __asm__ volatile("cli\n\t movq %0,%%rsp\n\t xorq %%rbp,%%rbp\n\t jmpq *%1\n\t"::"r"(nsp),"r"(ent):"memory");
+    if(g_lx_win_cr3){ uint64_t wc=g_lx_win_cr3; __asm__ volatile("cli\n\t movq %2,%%cr3\n\t movq %0,%%rsp\n\t xorq %%rbp,%%rbp\n\t jmpq *%1\n\t"::"r"(nsp),"r"(ent),"r"(wc):"memory"); }
+    else __asm__ volatile("cli\n\t movq %0,%%rsp\n\t xorq %%rbp,%%rbp\n\t jmpq *%1\n\t"::"r"(nsp),"r"(ent):"memory");
     __builtin_unreachable();
 }
 void amni_linux_exec(uint64_t entry, uint8_t* stack_base, uint32_t stack_size, const amni_linux_auxv_t* aux, int argc, char** argv){

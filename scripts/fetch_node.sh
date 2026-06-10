@@ -34,6 +34,8 @@ printf 'const fs=require("fs");fs.writeSync(1,"amni-sync:"+(1+16)+"\\n");fs.writ
 ' > "$P/thello.js"
 printf 'const http=require("http");console.log("amni-net-start");http.get("http://10.0.2.2:8099/",(res)=>{let d="";res.on("data",(c)=>{d+=c;});res.on("end",()=>{console.log("amni-http:"+res.statusCode+":len"+d.length);});}).on("error",(e)=>{console.log("amni-http-err:"+e.code);});
 ' > "$P/thello_net.js"
+printf 'const https=require("https");console.log("amni-tls-start");const req=https.get({host:"10.0.2.2",port:8443,path:"/",rejectUnauthorized:false},(res)=>{let d="";res.on("data",(c)=>{d+=c;});res.on("end",()=>{console.log("amni-tls:"+res.statusCode+":"+d.slice(0,40));});});req.on("error",(e)=>{console.log("amni-tls-err:"+e.code+":"+(e.message||"").slice(0,60));});req.setTimeout(20000,()=>{console.log("amni-tls-timeout");req.destroy();});
+' > "$P/thello_tls.js"
 CC="$ROOT/build/claude_code_stage"
 if [ ! -f "$CC/musl/package/claude" ]; then
   echo "fetch_node: downloading @anthropic-ai/claude-code-linux-x64-musl (the REAL native Claude Code)..."

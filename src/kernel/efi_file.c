@@ -70,18 +70,17 @@ int amni_efi_file_read(amni_efi_file_ctx_t* ctx, const efi_char16_t* path,
     s = ctx->bs->allocate_pool(EfiLoaderData, fsize, (void**)&buf);
     if (s != EFI_SUCCESS || !buf) { file->close(file); return 0; }
 
-    /* Read entire file */
-    uint64_t read_size = fsize;
-    s = file->read(file, &read_size, buf);
-    if (s != EFI_SUCCESS) {
-        ctx->bs->free_pool(buf);
-        file->close(file);
-        return 0;
+    uint64_t done = 0;
+    while (done < fsize) {
+        uint64_t chunk = fsize - done;
+        s = file->read(file, &chunk, buf + done);
+        if (s != EFI_SUCCESS) { ctx->bs->free_pool(buf); file->close(file); return 0; }
+        if (chunk == 0) break;
+        done += chunk;
     }
-
     file->close(file);
     *out_data = buf;
-    *out_size = read_size;
+    *out_size = done;
     return 1;
 }
 

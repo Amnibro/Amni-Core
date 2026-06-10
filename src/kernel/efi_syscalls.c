@@ -6,6 +6,7 @@ static int g_trc=0;
 static void(*g_pump)(void)=0;
 void amni_efi_syscalls_set_pump(void(*p)(void)){ g_pump=p; }
 static uint64_t g_ino=2;
+static int seqz(const char* a, const char* b){ int i=0; while(a[i]&&a[i]==b[i])i++; return !a[i]&&!b[i]; }
 static void trc(const char*s){ if(g_trc&&g_syscall_ctx&&g_syscall_ctx->ser_putc){ while(*s)g_syscall_ctx->ser_putc(*s++); } }
 static void trcx(uint64_t v){ if(!g_trc)return; char b[20]; int i=0; if(!v){trc("0");return;} char t[20]; int n=0; while(v){t[n++]="0123456789abcdef"[v&15]; v>>=4;} while(n)b[i++]=t[--n]; b[i]=0; trc(b); }
 
@@ -22,6 +23,8 @@ static void trcx(uint64_t v){ if(!g_trc)return; char b[20]; int i=0; if(!v){trc(
 #define FK_UDP 9
 #define FK_RANDOM 10
 #define EFI_NPIPE 8
+static uint64_t g_win_lo=0, g_win_hi=0, g_mmap_bump=0;
+void amni_efi_syscalls_set_window(uint64_t lo, uint64_t hi){ g_win_lo=lo; g_win_hi=hi; g_mmap_bump = hi ? ((hi + 0x1FFFFFull) & ~0x1FFFFFull) : 0; }
 static void* efi_sys_mmap(void* addr, uint64_t len, int prot, int flags);
 static struct { int used; int writing; int isdir; int kind; int mmaped; uint64_t evcount; int pipe_idx; uint8_t* data; uint64_t size; uint64_t pos; uint64_t cap; efi_char16_t wpath[128]; } g_files[EFI_NFD];
 static struct { int used; int refs; uint8_t buf[4096]; uint64_t wpos; uint64_t rpos; } g_pipes[EFI_NPIPE];
@@ -87,6 +90,8 @@ static int64_t efi_sys_open(const char* path, int flags, int mode) {
     (void)mode;
     if (!g_syscall_ctx || !path) return -2;
     if (g_syscall_ctx->self_exe_data) { const char* a="/proc/self/exe"; const char* b=g_syscall_ctx->self_exe_path; int i=0; while(a[i]&&path[i]==a[i])i++; int m=(!a[i]&&!path[i]); if(!m&&b){ i=0; while(b[i]&&path[i]==b[i])i++; m=(!b[i]&&!path[i]); } if(m){ int fd=efi_fd_alloc(); if(fd<0)return fd; g_files[fd].kind=FK_FILE; g_files[fd].data=g_syscall_ctx->self_exe_data; g_files[fd].size=g_syscall_ctx->self_exe_size; g_files[fd].pos=0; g_files[fd].mmaped=0; g_files[fd].writing=0; g_files[fd].cap=0; return fd; } }
+    if (seqz(path,"/sys/fs/cgroup/memory/memory.limit_in_bytes")||seqz(path,"/sys/fs/cgroup/memory/memory.soft_limit_in_bytes")||seqz(path,"/sys/fs/cgroup/memory.max")) { uint8_t* b=(uint8_t*)efi_sys_mmap(0,4096,0,0); if(b&&(uint64_t)(uintptr_t)b<(uint64_t)-4095){ const char* v="2147483648\n"; uint64_t n=0; while(v[n]){b[n]=(uint8_t)v[n];n++;} int fd=efi_fd_alloc(); if(fd>=0){ g_files[fd].kind=FK_FILE; g_files[fd].mmaped=1; g_files[fd].data=b; g_files[fd].size=n; g_files[fd].pos=0; g_files[fd].cap=4096; return fd; } } }
+    if (seqz(path,"/proc/self/statm")) { uint8_t* b=(uint8_t*)efi_sys_mmap(0,4096,0,0); if(b&&(uint64_t)(uintptr_t)b<(uint64_t)-4095){ const char* v="131072 16384 4096 8192 0 32768 0\n"; uint64_t n=0; while(v[n]){b[n]=(uint8_t)v[n];n++;} int fd=efi_fd_alloc(); if(fd>=0){ g_files[fd].kind=FK_FILE; g_files[fd].mmaped=1; g_files[fd].data=b; g_files[fd].size=n; g_files[fd].pos=0; g_files[fd].cap=4096; return fd; } } }
     if (path[0]=='a'&&path[1]=='m'&&path[2]=='n'&&path[3]=='i'&&path[4]==':'&&path[5]=='/'&&path[6]=='/') {
         if (!g_syscall_ctx->tcp_fetch) return -2;
         const char* p = path + 7; char host[80]; int hl=0; uint8_t ip[4] = {0,0,0,0}; int oct = 0, val = 0, isname = 0;
@@ -263,6 +268,26 @@ static void* efi_sys_mmap(void* addr, uint64_t len, int prot, int flags) {
         return (void*)(uintptr_t)phys;
     }
     uint64_t align = 0; if (len >= 0x400000) { align = 0x400000; while (align < len && align < 0x4000000) align <<= 1; }
+    if (g_win_hi) {
+        uint64_t al = (align > 0x1000) ? align : 0x1000;
+        uint64_t ex = al / 4096; efi_physical_address_t bp = 0;
+        if (g_syscall_ctx->bs->allocate_pages(0, EfiLoaderData, pages + ex, &bp) == EFI_SUCCESS && bp) {
+            uint64_t base = ((uint64_t)bp + al - 1) & ~(al - 1), end = base + pages * 4096;
+            if ((base >= g_win_hi || end <= g_win_lo) && end <= (16ull << 30)) {
+                if (base > (uint64_t)bp) g_syscall_ctx->bs->free_pages(bp, (base - (uint64_t)bp) / 4096);
+                uint64_t en = (uint64_t)bp + (pages + ex) * 4096; if (en > end) g_syscall_ctx->bs->free_pages(end, (en - end) / 4096);
+                memset((void*)(uintptr_t)base, 0, pages * 4096); return (void*)(uintptr_t)base;
+            }
+            g_syscall_ctx->bs->free_pages(bp, pages + ex);
+        }
+        for (int t = 0; t < 16384; t++) {
+            uint64_t cand = (g_mmap_bump + al - 1) & ~(al - 1);
+            efi_physical_address_t phys = cand;
+            if (g_syscall_ctx->bs->allocate_pages(2, EfiLoaderData, pages, &phys) == EFI_SUCCESS) { g_mmap_bump = cand + (uint64_t)pages * 4096; memset((void*)(uintptr_t)cand, 0, (size_t)pages * 4096); return (void*)(uintptr_t)cand; }
+            g_mmap_bump = cand + al;
+        }
+        return (void*)(uintptr_t)-12;
+    }
     if (align > 0x1000) {
         uint64_t ex = align / 4096; efi_physical_address_t bp = 0;
         if (g_syscall_ctx->bs->allocate_pages(0, EfiLoaderData, pages + ex, &bp) == EFI_SUCCESS && bp) {

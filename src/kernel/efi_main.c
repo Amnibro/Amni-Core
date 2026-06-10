@@ -504,6 +504,7 @@ uint64_t phys=((uint64_t)(uintptr_t)raw+0x1FFFFFull)&~0x1FFFFFull;
 uint64_t cr3=amni_sub_map_window(vstart,span,phys);
 if(!cr3)return 0;
 amni_linux_set_win_cr3(cr3);
+amni_efi_syscalls_set_window(vstart,vstart+span);
 return phys;
 }
 static int lx_execve_cb(const char* path, char** argv){
@@ -3059,6 +3060,7 @@ term_puts(t,"Amni-Layer/Linux: loading ");term_puts(t,largv[0]);term_puts(t,"...
 amni_elf_set_fixed_alloc(efi_alloc_at);
 amni_elf_set_window_alloc(lx_window_alloc);
 amni_linux_set_win_cr3(0);
+amni_efi_syscalls_set_window(0,0);
 uint8_t*ld=0;uint64_t lsz=0;
 if(!amni_efi_file_read(&gFiles,lwp,&ld,&lsz)){term_puts(t,"File not found\n");}
 else{

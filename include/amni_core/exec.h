@@ -39,6 +39,7 @@ typedef struct {
     int64_t  (*sys_finode)(int fd);
     int64_t  (*sys_eventfd)(uint64_t initval);
     int64_t  (*sys_pipe)(int* fds);
+    int64_t  (*sys_socketpair)(int domain, int type, int proto, int* sv);
     int64_t  (*sys_epoll)(void);
     int64_t  (*sys_epoll_ctl)(int epfd, int op, int fd, uint32_t events, uint64_t data);
     int64_t  (*sys_epoll_wait)(int epfd, void* out, int maxevents, int timeout);

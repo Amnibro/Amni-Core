@@ -53,6 +53,14 @@ $CLANG -target x86_64-unknown-linux-elf \
     -mstackrealign -O2 -I. -o "$OUTDIR/forktest" \
     forktest.c
 if [ $? -eq 0 ]; then echo "Built: $OUTDIR/forktest"; else echo "forktest build failed!"; fi
+echo "Building sockpairtest (ET_EXEC -- AF_UNIX socketpair bidirectional probe)..."
+$CLANG -target x86_64-unknown-linux-elf \
+    -nostdlib -static -no-pie -ffreestanding \
+    -fno-stack-protector -fno-unwind-tables -fno-asynchronous-unwind-tables \
+    -fuse-ld=lld -e _start -Wl,-Ttext=0x200000 \
+    -mstackrealign -O2 -I. -o "$OUTDIR/sockpairtest" \
+    sockpairtest.c
+if [ $? -eq 0 ]; then echo "Built: $OUTDIR/sockpairtest"; else echo "sockpairtest build failed!"; fi
 
 echo "Building linuxhello (REAL Linux syscall-ABI ELF -- raw syscall, no crt0)..."
 $CLANG -target x86_64-unknown-linux-elf \

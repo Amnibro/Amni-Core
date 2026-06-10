@@ -261,6 +261,18 @@ static void* efi_sys_mmap(void* addr, uint64_t len, int prot, int flags) {
         memset((void*)(uintptr_t)phys, 0, pages * 4096);
         return (void*)(uintptr_t)phys;
     }
+    uint64_t align = 0; if (len >= 0x400000) { align = 0x400000; while (align < len && align < 0x4000000) align <<= 1; }
+    if (align > 0x1000) {
+        uint64_t ex = align / 4096; efi_physical_address_t bp = 0;
+        if (g_syscall_ctx->bs->allocate_pages(0, EfiLoaderData, pages + ex, &bp) == EFI_SUCCESS && bp) {
+            efi_physical_address_t al = (bp + align - 1) & ~(align - 1);
+            if (al > bp) g_syscall_ctx->bs->free_pages(bp, (al - bp) / 4096);
+            efi_physical_address_t tl = al + pages * 4096, en = bp + (pages + ex) * 4096;
+            if (en > tl) g_syscall_ctx->bs->free_pages(tl, (en - tl) / 4096);
+            memset((void*)(uintptr_t)al, 0, pages * 4096);
+            return (void*)(uintptr_t)al;
+        }
+    }
     efi_physical_address_t phys = 0;
     efi_status_t s = g_syscall_ctx->bs->allocate_pages(0 /* AllocateAnyPages */,
                                                         EfiLoaderData, pages, &phys);

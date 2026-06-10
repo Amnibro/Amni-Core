@@ -13,4 +13,4 @@
 - [x] Strip diagnostic scaffolding (inline 2000-syscall trace + [OPEN]/[RD] genesis + useri/userx + g_rdgen/g_opgen); kept heartbeat + FK_RANDOM; removed throwaway qclaudedbg/qclaudehsw runners
 - [x] No regression: suite **5399/0 ALL GREEN**, test_linuxabi + test_ksubstrate PASS, boot_smoke PASS, combined live regression (exectest exec-win-17, node /thello.js all-four, node --version v22, busybox echo + sh execve, dynhello ld-musl) **ALL PASS**
 - [x] changelog + node_plan + arch-map (v3.50.0)
-- [ ] memory + USB refresh + commit + push origin/master
+- [x] memory ([[project_amni_core_amni_layer]] native-binary arc) + USB D: refreshed + commit a995feb + pushed origin/master (d1c93c7..a995feb)

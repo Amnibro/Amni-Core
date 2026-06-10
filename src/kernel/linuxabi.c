@@ -83,6 +83,9 @@ int64_t amni_linux_dispatch(uint64_t nr, uint64_t a0, uint64_t a1, uint64_t a2, 
         case 200: case 234: { if(g_lx_systrace==1&&g_lx_ser){ g_lx_ser('K'); lxtr(a0); lxtr(nr==234?a2:a1); } return 0; }
         case 125: { if(a1){ uint32_t* d=(uint32_t*)(uintptr_t)a1; for(int i=0;i<6;i++)d[i]=0; } return 0; }
         case 10: case 28: return 0;
+        case 204: { if(a1<8)return -22; uint8_t* m=(uint8_t*)(uintptr_t)a2; if(m){ for(int i=0;i<8;i++)m[i]=0; m[0]=1; } return 8; }
+        case 203: return 0;
+        case 309: { if(a0)*(uint32_t*)(uintptr_t)a0=0; if(a1)*(uint32_t*)(uintptr_t)a1=0; return 0; }
         case 290: return (g_lx_api&&g_lx_api->sys_eventfd)?g_lx_api->sys_eventfd(a0):-38;
         case 293: case 22: return (g_lx_api&&g_lx_api->sys_pipe)?g_lx_api->sys_pipe((int*)(uintptr_t)a0):-38;
         case 291: case 213: return (g_lx_api&&g_lx_api->sys_epoll)?g_lx_api->sys_epoll():-38;

@@ -2998,6 +2998,19 @@ else{term_color(t,31);term_puts(t,"exited(");term_dec(t,(uint64_t)gProcs[i].exit
 term_reset(t);term_puts(t,"  ");term_puts(t,gProcs[i].name);
 term_puts(t,"  ");term_dec(t,gProcs[i].mem_used/1024);term_puts(t,"KB\n");
 }
+}else if(seq(low,"pgrun")){
+term_puts(t,"Paging-window EXEC probe: run code at a non-identity window vaddr under our CR3\n");
+uint8_t* raw=(uint8_t*)efi_alloc(0x400000);
+if(!raw){term_puts(t,"  alloc failed\n");}
+else{
+uint64_t phys=((uint64_t)(uintptr_t)raw+0x1FFFFFull)&~0x1FFFFFull;
+uint64_t vaddr=0x200000ull;
+term_puts(t,"  fresh phys =");term_hex(t,phys);term_puts(t,"  exec vaddr =");term_hex(t,vaddr);term_putc(t,'\n');
+int r=amni_sub_run_window_probe(vaddr,phys);
+term_puts(t,"  result code =");term_hex(t,(uint64_t)(int64_t)r);term_puts(t," (1=OK -10=stub-broken -20=window-ret0 -21=window-wrong -3=map-err) =");term_puts(t,r==1?"OK":"FAIL");term_putc(t,'\n');
+term_puts(t,"  firmware CR3 restored; boot services intact\n");
+term_puts(t,r==1?"  => WINDOW EXEC VERIFIED (code at a firmware-occupied vaddr runs from fresh phys + touches identity mem)\n":"  => WINDOW EXEC FAILED\n");
+}
 }else if(seq(low,"pgwin")){
 term_puts(t,"Paging-window probe: map a non-identity 2MiB window (vaddr->fresh phys)\n");
 uint8_t* raw=(uint8_t*)efi_alloc(0x400000);

@@ -172,6 +172,43 @@ int amni_sub_map_window_probe(uint64_t vaddr, uint64_t phys){
     __asm__ volatile("mov %0,%%cr3\n\tsti\n\t"::"r"(saved):"memory");
     return (a==0xCAFEBABEu&&b==0x12345678u)?1:0;
 }
+static uint64_t g_win2_pml4[512] __attribute__((aligned(4096)));
+static uint64_t g_win2_pdpt[512] __attribute__((aligned(4096)));
+static uint64_t g_win2_pd[16][512] __attribute__((aligned(4096)));
+uint64_t amni_sub_map_window(uint64_t vaddr_base, uint64_t size, uint64_t phys_base){
+    const uint64_t P=1ull,RW=2ull,PS=0x80ull;
+    if((vaddr_base&0x1FFFFFull)||(phys_base&0x1FFFFFull)||!size)return 0;
+    uint64_t vend=vaddr_base+((size+0x1FFFFFull)&~0x1FFFFFull);
+    if(vend>(16ull<<30))return 0;
+    for(int i=0;i<512;i++)g_win2_pml4[i]=0;
+    g_win2_pml4[0]=amni_sub_pte((uint64_t)(uintptr_t)g_win2_pdpt,P|RW);
+    for(int i=0;i<512;i++)g_win2_pdpt[i]=0;
+    for(uint64_t i=0;i<16;i++){
+        g_win2_pdpt[i]=amni_sub_pte((uint64_t)(uintptr_t)g_win2_pd[i],P|RW);
+        for(uint64_t j=0;j<512;j++){
+            uint64_t v=(i<<30)|(j<<21);
+            uint64_t tgt=(v>=vaddr_base&&v<vend)?(phys_base+(v-vaddr_base)):v;
+            g_win2_pd[i][j]=amni_sub_pte(tgt,P|RW|PS);
+        }
+    }
+    return (uint64_t)(uintptr_t)g_win2_pml4;
+}
+int amni_sub_run_window_probe(uint64_t vaddr, uint64_t phys){
+    if((vaddr&0x1FFFFFull)||(phys&0x1FFFFFull))return -2;
+    static const uint8_t stub[]={0x8B,0x01,0x83,0xC0,0x01,0x89,0x01,0xC3};
+    uint8_t* code=(uint8_t*)(uintptr_t)phys;
+    for(unsigned i=0;i<sizeof(stub);i++)code[i]=stub[i];
+    volatile int s1=16; int r1=((int(*)(int*))(uintptr_t)phys)((int*)&s1);
+    if(r1!=17||s1!=17)return -10;
+    uint64_t cr3=amni_sub_map_window(vaddr,0x200000,phys);
+    if(!cr3)return -3;
+    volatile int s2=16; int r2=0;
+    uint64_t saved=0; __asm__ volatile("mov %%cr3,%0":"=r"(saved));
+    __asm__ volatile("cli\n\tmov %0,%%cr3\n\t"::"r"(cr3):"memory");
+    r2=((int(*)(int*))(uintptr_t)vaddr)((int*)&s2);
+    __asm__ volatile("mov %0,%%cr3\n\tsti\n\t"::"r"(saved):"memory");
+    return (r2==17&&s2==17)?1:(r2==0?-20:-21);
+}
 static void outb(uint16_t port, uint8_t val){ __asm__ volatile("outb %0,%1"::"a"(val),"Nd"(port)); }
 static uint8_t inb(uint16_t port){ uint8_t r; __asm__ volatile("inb %1,%0":"=a"(r):"Nd"(port)); return r; }
 uint32_t amni_sub_pit_divisor(uint32_t hz){ return hz?(1193182u/hz):0u; }

@@ -23,6 +23,7 @@ static void trcx(uint64_t v){ if(!g_trc)return; char b[20]; int i=0; if(!v){trc(
 #define FK_UDP 9
 #define FK_RANDOM 10
 #define FK_UNIX 11
+#define FK_MEMFD 12
 #define EFI_NPIPE 8
 static uint64_t g_win_lo=0, g_win_hi=0, g_mmap_bump=0;
 void amni_efi_syscalls_set_window(uint64_t lo, uint64_t hi){ g_win_lo=lo; g_win_hi=hi; g_mmap_bump = hi ? ((hi + 0x1FFFFFull) & ~0x1FFFFFull) : 0; }
@@ -53,6 +54,8 @@ static int64_t efi_sys_poll(void* fds, uint64_t nfds, int timeout){ if(!fds&&nfd
 static int64_t efi_sys_epoll_wait(int epfd, void* out, int maxevents, int timeout){ if(epfd<3||epfd>=EFI_NFD||!g_files[epfd].used||g_files[epfd].kind!=FK_EPOLL||!out)return -9; int ep=g_files[epfd].pipe_idx; if(ep<0||ep>=EFI_NEP||!g_epolls[ep].used)return -9; int n=efi_epoll_scan(ep,out,maxevents); if(n>0||timeout==0)return n; if(g_trc){ trc("[epblk ep"); trcx((uint64_t)epfd); trc(" to="); trcx((uint64_t)(uint32_t)timeout); for(int j=0;j<EFI_NINT;j++)if(g_epolls[ep].in[j].used){ trc(" fd"); trcx((uint64_t)g_epolls[ep].in[j].fd); trc(":ev"); trcx((uint64_t)g_epolls[ep].in[j].events); trc(":k"); trcx((uint64_t)(g_epolls[ep].in[j].fd>=0&&g_epolls[ep].in[j].fd<EFI_NFD&&g_files[g_epolls[ep].in[j].fd].used?g_files[g_epolls[ep].in[j].fd].kind:99)); } trc("]"); } int budget=(timeout<0||timeout>8000)?8000:timeout; for(int el=0; el<budget; el+=2){ if(g_pump)g_pump(); n=efi_epoll_scan(ep,out,maxevents); if(n>0)return n; if(g_syscall_ctx&&g_syscall_ctx->bs)g_syscall_ctx->bs->stall(2000); n=efi_epoll_scan(ep,out,maxevents); if(n>0)return n; } return efi_epoll_scan(ep,out,maxevents); }
 static int64_t efi_sys_pipe(int* fds){ if(!fds)return -14; int pi; for(pi=0;pi<EFI_NPIPE;pi++)if(!g_pipes[pi].used)break; if(pi==EFI_NPIPE)return -24; int r=efi_fd_alloc(); if(r<0)return r; int w=efi_fd_alloc(); if(w<0){ g_files[r].used=0; return w; } g_pipes[pi].used=1; g_pipes[pi].refs=2; g_pipes[pi].wpos=0; g_pipes[pi].rpos=0; g_files[r].kind=FK_PIPE_R; g_files[r].pipe_idx=pi; g_files[w].kind=FK_PIPE_W; g_files[w].pipe_idx=pi; fds[0]=r; fds[1]=w; if(g_trc){ trc("[pipe r"); trcx((uint64_t)r); trc(" w"); trcx((uint64_t)w); trc("]"); } return 0; }
 static int64_t efi_sys_socketpair(int domain,int type,int proto,int* sv){ (void)type;(void)proto; if(domain!=1||!sv)return -22; int pab,pba; for(pab=0;pab<EFI_NPIPE;pab++)if(!g_pipes[pab].used)break; if(pab==EFI_NPIPE)return -24; g_pipes[pab].used=1; for(pba=0;pba<EFI_NPIPE;pba++)if(!g_pipes[pba].used)break; if(pba==EFI_NPIPE){ g_pipes[pab].used=0; return -24; } int a=efi_fd_alloc(); if(a<0){ g_pipes[pab].used=0; return a; } int b=efi_fd_alloc(); if(b<0){ g_pipes[pab].used=0; g_files[a].used=0; return b; } g_pipes[pab].used=1; g_pipes[pab].refs=2; g_pipes[pab].wpos=0; g_pipes[pab].rpos=0; g_pipes[pba].used=1; g_pipes[pba].refs=2; g_pipes[pba].wpos=0; g_pipes[pba].rpos=0; g_files[a].kind=FK_UNIX; g_files[a].pipe_idx=pab; g_files[a].evcount=(uint64_t)pba; g_files[b].kind=FK_UNIX; g_files[b].pipe_idx=pba; g_files[b].evcount=(uint64_t)pab; sv[0]=a; sv[1]=b; return 0; }
+static int64_t efi_sys_memfd_create(const char* name, unsigned int flags){ (void)name; (void)flags; int fd=efi_fd_alloc(); if(fd<0)return fd; g_files[fd].kind=FK_MEMFD; g_files[fd].data=0; g_files[fd].size=0; g_files[fd].cap=0; return fd; }
+static int64_t efi_sys_ftruncate(int fd, uint64_t len){ if(fd<3||fd>=EFI_NFD||!g_files[fd].used)return -9; if(g_files[fd].kind!=FK_MEMFD)return 0; if(len>g_files[fd].cap){ uint8_t* nb=(uint8_t*)efi_sys_mmap(0,len?len:1,0,0); if((uint64_t)(uintptr_t)nb>=(uint64_t)-4095)return -12; if(g_files[fd].data&&g_files[fd].size){ uint64_t o=g_files[fd].size; for(uint64_t i=0;i<o;i++)nb[i]=g_files[fd].data[i]; } g_files[fd].data=nb; g_files[fd].cap=len; } g_files[fd].size=len; return 0; }
 
 /* --- sys_write: eventfd/pipe/file fds; fd 1/2 -> terminal+serial --- */
 static uint64_t efi_sys_write(int fd, const void* buf, uint64_t len) {
@@ -194,6 +197,7 @@ static int64_t efi_sys_close(int fd) {
             int pw = g_files[fd].pipe_idx, pr = (int)g_files[fd].evcount;
             if (pw >= 0 && pw < EFI_NPIPE && g_pipes[pw].used && --g_pipes[pw].refs <= 0) g_pipes[pw].used = 0;
             if (pr >= 0 && pr < EFI_NPIPE && g_pipes[pr].used && --g_pipes[pr].refs <= 0) g_pipes[pr].used = 0;
+        } else if (g_files[fd].kind == FK_MEMFD) {
         } else if (g_files[fd].kind == FK_EPOLL) {
             int ep = g_files[fd].pipe_idx; if (ep >= 0 && ep < EFI_NEP) g_epolls[ep].used = 0;
         } else if (g_files[fd].kind == FK_SOCKET) {
@@ -318,6 +322,7 @@ static void* efi_sys_mmap(void* addr, uint64_t len, int prot, int flags) {
 
 /* --- sys_mmap_fd: file-backed mmap for the Linux personality (ld.so maps libs) --- */
 static void* efi_sys_mmap_fd(void* addr, uint64_t len, int prot, int flags, int fd, uint64_t offset) {
+    if (fd >= 3 && fd < EFI_NFD && g_files[fd].used && g_files[fd].kind == FK_MEMFD && g_files[fd].data && offset < g_files[fd].cap) return (void*)(g_files[fd].data + offset);
     void* m = efi_sys_mmap(addr, len, prot, flags);
     if (!m || (uint64_t)(uintptr_t)m >= (uint64_t)-4095) return m ? m : (void*)(uintptr_t)-12; /* propagate -errno from mmap */
     trc("[mmapfd fd="); trcx((uint64_t)(uint32_t)fd); trc(" len="); trcx(len); trc(" off="); trcx(offset); trc(" fl="); trcx((uint64_t)(uint32_t)flags); trc(" ret="); trcx((uint64_t)(uintptr_t)m); trc("]\n");
@@ -382,6 +387,8 @@ void amni_efi_syscalls_init(amni_efi_syscall_ctx_t* ctx, amni_kernel_api_t* api)
     api->sys_eventfd= efi_sys_eventfd;
     api->sys_pipe   = efi_sys_pipe;
     api->sys_socketpair = efi_sys_socketpair;
+    api->sys_memfd_create = efi_sys_memfd_create;
+    api->sys_ftruncate = efi_sys_ftruncate;
     api->sys_epoll  = efi_sys_epoll;
     api->sys_epoll_ctl = efi_sys_epoll_ctl;
     api->sys_epoll_wait = efi_sys_epoll_wait;

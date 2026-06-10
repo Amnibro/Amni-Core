@@ -1,5 +1,12 @@
 # Changelog
 
+## Version 3.72.0 - GUI FOUNDATION RUNG 3: shared memory (memfd_create + shared mmap) — clients can hand pixel buffers to a compositor (2026-06-10)
+- **`memfd_create`(319) + `ftruncate`(77) + a shared `mmap` of the memfd work.** New `FK_MEMFD` fd kind: `memfd_create` returns an fd with no backing; `ftruncate` allocates (or grows, copying old contents) the backing region; **`mmap` of the memfd returns the SAME backing pointer** so all mappers share one region (writes through one mapping are visible through every other) — that's shared memory in our single identity-mapped address space.
+- **VERIFIED** with `programs/shmtest.c`: `memfd_create` → `ftruncate(4096)` → `mmap` ptrA → write a pattern (`[0]=17`, `[1000]=42`, `[4095]=99`) → `mmap` ptrB → ptrB sees the pattern → `shmtest-ok-17`, exit 0, **ENOSYS none**. Added to `qreg`.
+- **WHY (GUI):** the compositor model is — a client renders pixels into a shm buffer, passes the fd over the unix socket, the compositor `mmap`s it and blits to the framebuffer. With shm + socketpair (v3.71) + the GOP framebuffer we already own, an **in-process first-window demo** (client surface → compositor blit → framebuffer) is the next visible milestone.
+- **Safety:** additive `FK_MEMFD` kind; the close path gets an explicit `FK_MEMFD` no-free branch so it never `free_pool`s a `free_pages`-backed region (corruption) and never double-frees the backing that per-process reclaim already frees when it's mapped (case-9 tracked). Existing fd kinds untouched; full qreg ALL-REG-PASS.
+- No paging/boot change. suite 5399/0; boot_smoke PASS; qreg ALL-REG-PASS (incl. shmtest); qrg recursive=True.
+
 ## Version 3.71.0 - GUI FOUNDATION RUNG 2 (start): AF_UNIX socketpair — bidirectional local IPC (how GUI clients talk to the display server) (2026-06-10)
 - **`socketpair(AF_UNIX, SOCK_STREAM, 0, sv)`(53) works — a connected bidirectional local-socket pair.** New `FK_UNIX` fd kind built on the existing pipe-ring machinery: each fd holds a write-pipe (`pipe_idx`) and a read-pipe (`evcount`), cross-wired so fd A writes the pipe fd B reads and vice-versa. `read`/`write`/`poll-readable`/`poll-writable`/`close` get additive `FK_UNIX` branches; existing fd kinds untouched.
 - **VERIFIED** with `programs/sockpairtest.c`: `socketpair` → write `ping-17` on `sv[0]` → read it on `sv[1]`; write `pong-17` on `sv[1]` → read it on `sv[0]` → `sockpair-ok-17`, exit 0, **ENOSYS none**. Both directions proven. Added to `qreg`.

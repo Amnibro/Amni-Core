@@ -109,6 +109,8 @@ int64_t amni_linux_dispatch(uint64_t nr, uint64_t a0, uint64_t a1, uint64_t a2, 
         case 271: { if(!g_lx_api||!g_lx_api->sys_poll)return -38; int to=-1; if(a2){ uint64_t* ts=(uint64_t*)(uintptr_t)a2; to=(int)(ts[0]*1000ull+ts[1]/1000000ull); } if(!g_lx_clone_cur||to==0)return g_lx_api->sys_poll((void*)(uintptr_t)a0,a1,to); { int iter=0; for(;;){ int64_t n=g_lx_api->sys_poll((void*)(uintptr_t)a0,a1,0); if(n!=0)return n; if(to>0&&++iter>(to>>1)+1)return 0; lx_park(); } } }
         case 41: return (g_lx_api&&g_lx_api->sys_socket)?g_lx_api->sys_socket((int)a0,(int)a1,(int)a2):-97;
         case 53: return (g_lx_api&&g_lx_api->sys_socketpair)?g_lx_api->sys_socketpair((int)a0,(int)a1,(int)a2,(int*)(uintptr_t)a3):-38;
+        case 319: return (g_lx_api&&g_lx_api->sys_memfd_create)?g_lx_api->sys_memfd_create((const char*)(uintptr_t)a0,(unsigned int)a1):-38;
+        case 77: return (g_lx_api&&g_lx_api->sys_ftruncate)?g_lx_api->sys_ftruncate((int)a0,a1):-38;
         case 54: case 48: return 0;
         case 55: { if(a3){ uint32_t n2=a4?*(uint32_t*)(uintptr_t)a4:4; if(n2>4)n2=4; for(uint32_t i=0;i<n2;i++)((uint8_t*)(uintptr_t)a3)[i]=0; if(a4)*(uint32_t*)(uintptr_t)a4=4; } return 0; }
         case 51: case 52: { if(a1){ uint8_t* sa=(uint8_t*)(uintptr_t)a1; for(int i=0;i<16;i++)sa[i]=0; sa[0]=2; if(a2)*(uint32_t*)(uintptr_t)a2=16; } return 0; }

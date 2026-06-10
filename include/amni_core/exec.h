@@ -42,6 +42,7 @@ typedef struct {
     int64_t  (*sys_epoll)(void);
     int64_t  (*sys_epoll_ctl)(int epfd, int op, int fd, uint32_t events, uint64_t data);
     int64_t  (*sys_epoll_wait)(int epfd, void* out, int maxevents, int timeout);
+    int64_t  (*sys_poll)(void* fds, uint64_t nfds, int timeout);
     int64_t  (*sys_socket)(int domain, int type, int proto);
     int64_t  (*sys_connect)(int fd, uint32_t ip, uint16_t port);
     int64_t  (*sys_send)(int fd, const void* buf, uint64_t len);

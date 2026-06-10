@@ -26,6 +26,8 @@ Send "linux /usr/bin/node --version"; Drain 12000
 Send "linux /bin/busybox echo busyboxreg17"; Drain 8000
 Send "linux /bin/busybox sh -c `"echo shexec17`""; Drain 9000
 Send "linux dynhello"; Drain 7000
+Send "linux /usr/bin/rg --version"; Drain 12000
+Send "linux /usr/bin/rg NEEDLE /rghay.txt"; Drain 12000
 $sc.Close(); Stop-Process -Id $p.Id -Force -EA SilentlyContinue
 $txt=$sb.ToString() -replace "`e\[[0-9;]*m",""
 [IO.File]::WriteAllText("$root\build\reg_serial.txt",$txt)
@@ -36,6 +38,8 @@ $nodever=($txt -match 'v22\.')
 $busy=($txt -match 'busyboxreg17')
 $shexec=($txt -match 'shexec17')
 $dyn=($txt -match 'DYNAMIC ELF, interp=/lib/ld-musl')
+$rgver=($txt -match 'ripgrep 14\.')
+$rgsearch=($txt -match 'another NEEDLE here')
 Write-Host "=== REGRESSION VERDICT ==="
 Write-Host ("exectest exec-win-17 : {0}" -f $exec)
 Write-Host ("selfexe self-exe-read: {0}" -f $selfexe)
@@ -44,5 +48,7 @@ Write-Host ("node --version v22   : {0}" -f $nodever)
 Write-Host ("busybox echo         : {0}" -f $busy)
 Write-Host ("busybox sh execve    : {0}" -f $shexec)
 Write-Host ("dynhello ld-musl     : {0}" -f $dyn)
-$all=$exec -and $selfexe -and $thello -and $nodever -and $busy -and $shexec -and $dyn
+Write-Host ("ripgrep 14 --version : {0}" -f $rgver)
+Write-Host ("ripgrep regex search : {0}" -f $rgsearch)
+$all=$exec -and $selfexe -and $thello -and $nodever -and $busy -and $shexec -and $dyn -and $rgver -and $rgsearch
 Write-Host ("ALL-REG-PASS: {0}" -f $all)

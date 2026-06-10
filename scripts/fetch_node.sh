@@ -55,4 +55,6 @@ mkdir -p "$P/claude"
 cp -f "$CC/js/package/cli.js" "$P/claude/cli.js"
 cp -f "$CC/js/package/package.json" "$P/claude/package.json"
 echo "fetch_node: staged JS-era Claude Code 2.1.112 ($(stat -c%s "$P/claude/cli.js") bytes cli.js)"
+RG="$CC/js/package/vendor/ripgrep/x64-linux/rg"
+if [ -f "$RG" ]; then cp -f "$RG" "$P/usr/bin/rg"; printf 'the quick brown fox\nNEEDLE seventeen 17\njumps over\nanother NEEDLE here\nlazy dog\n' > "$P/rghay.txt"; echo "fetch_node: staged ripgrep ($(stat -c%s "$P/usr/bin/rg") bytes static-PIE) + rghay.txt"; fi
 echo "fetch_node: staged node ($(stat -c%s "$P/usr/bin/node") bytes) + $(ls "$P/usr/lib" | wc -l) libs"

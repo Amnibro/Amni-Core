@@ -3034,6 +3034,25 @@ term_puts(t,"  write@vaddr read@phys + write@phys read@vaddr alias =");term_puts
 term_puts(t,"  firmware CR3 restored; boot services intact\n");
 term_puts(t,r==1?"  => PAGING-WINDOW PRIMITIVE VERIFIED (non-identity vaddr->phys map works)\n":"  => PAGING-WINDOW FAILED\n");
 }
+}else if(seq(low,"compose")){
+term_puts(t,"Compositor: blit a client surface (shm-style pixel buffer) -> GOP framebuffer\n");
+if(!gG.fb){term_puts(t,"  no framebuffer\n");}
+else{
+uint32_t* fb=gG.fb; uint32_t stride=gG.stride,W=gG.w,H=gG.h; int bgr=gG.is_bgr;
+static uint32_t surf[400*260]; int sw=400,sh=260;
+uint32_t body=amni_sub_pack_pixel(30,34,48,bgr),tbar=amni_sub_pack_pixel(40,90,200,bgr),bord=amni_sub_pack_pixel(210,216,232,bgr);
+for(int i=0;i<sw*sh;i++)surf[i]=body;
+for(int y=0;y<28;y++)for(int x=0;x<sw;x++)surf[y*sw+x]=tbar;
+for(int x=0;x<sw;x++){surf[x]=bord;surf[(sh-1)*sw+x]=bord;}
+for(int y=0;y<sh;y++){surf[y*sw]=bord;surf[y*sw+sw-1]=bord;}
+int wx=(W>(uint32_t)sw)?(int)(W-(uint32_t)sw)/2:20,wy=(H>(uint32_t)sh)?(int)(H-(uint32_t)sh)/3:20;
+for(int y=0;y<sh;y++){if((uint32_t)(wy+y)>=H)break;for(int x=0;x<sw;x++){if((uint32_t)(wx+x)>=W)break;fb[(uint32_t)(wy+y)*stride+(uint32_t)(wx+x)]=surf[y*sw+x];}}
+kgo_text(fb,stride,W,H,wx+12,wy+6,"Amni Window",amni_sub_pack_pixel(255,255,255,bgr),2);
+uint32_t pt=fb[(uint32_t)(wy+10)*stride+(uint32_t)(wx+sw-20)],pb=fb[(uint32_t)(wy+sh/2)*stride+(uint32_t)(wx+sw/2)],pd=fb[(uint32_t)(wy+sh-1)*stride+(uint32_t)(wx+sw/2)];
+int ok=(pt==tbar)&&(pb==body)&&(pd==bord);
+term_puts(t,"  window @");term_hex(t,(uint64_t)wx);term_putc(t,',');term_hex(t,(uint64_t)wy);term_puts(t," 400x260; readback tb=");term_hex(t,pt);term_puts(t," body=");term_hex(t,pb);term_puts(t," border=");term_hex(t,pd);term_putc(t,'\n');
+term_puts(t,ok?"compose-ok-17 -- surface composited to framebuffer + pixel-readback VERIFIED\n":"compose-FAIL -- readback mismatch\n");
+}
 }else if(n>5&&low[0]=='e'&&low[1]=='c'&&low[2]=='h'&&low[3]=='o'&&low[4]==' '){
 for(int i=5;i<n;i++)term_putc(t,c[i]);
 term_putc(t,'\n');

@@ -36,6 +36,10 @@ static void lxhex(uint64_t v){ if(!g_lx_ser)return; char t[18]; int n=0; if(!v){
 static void lxtr(uint64_t v){ if(g_lx_systrace!=1||!g_lx_ser)return; g_lx_ser('<'); lxhex(v); g_lx_ser('>'); }
 static void lxhb(void){ if(!g_lx_ser)return; const char* p="\n[HB "; while(*p)g_lx_ser(*p++); lxhex(g_lx_scount); g_lx_ser(' '); g_lx_ser('L'); g_lx_ser(':'); for(int i=0;i<32;i++){ lxhex(g_lx_sring[(g_lx_srp+i)&31]); g_lx_ser(','); } const char* q=" rd="; while(*q)g_lx_ser(*q++); lxhex(g_lx_rdfd); g_lx_ser('/'); lxhex(g_lx_rdsz); g_lx_ser('/'); lxhex((uint64_t)g_lx_rdret); g_lx_ser(']'); g_lx_ser('\n'); }
 static int64_t lx_readlink(const char* p, char* o, uint64_t cap){ if(!p||!o)return -22; const char* e="/proc/self/exe"; int i=0; while(e[i]&&p[i]==e[i])i++; if(!(e[i]==0&&p[i]==0))return -22; const char* r=g_lx_self_path; uint64_t n=0; while(r[n]&&n<cap){o[n]=r[n];n++;} return (int64_t)n; }
+static struct { uint64_t base,len; } g_lx_mt[160]; static int g_lx_mtn=0;
+static void lx_mt_add(uint64_t b, uint64_t l){ if(!b||b>=(uint64_t)-4096||!l)return; for(int i=0;i<g_lx_mtn;i++)if(g_lx_mt[i].base==b){g_lx_mt[i].len=l;return;} if(g_lx_mtn<160){g_lx_mt[g_lx_mtn].base=b;g_lx_mt[g_lx_mtn].len=l;g_lx_mtn++;} }
+static int lx_mt_del(uint64_t b, uint64_t l){ for(int i=0;i<g_lx_mtn;i++)if(g_lx_mt[i].base==b&&g_lx_mt[i].len==l){ g_lx_mt[i]=g_lx_mt[--g_lx_mtn]; return 1; } return 0; }
+static void lx_reclaim(void){ if(g_lx_api&&g_lx_api->sys_munmap)for(int i=0;i<g_lx_mtn;i++)g_lx_api->sys_munmap((void*)(uintptr_t)g_lx_mt[i].base,g_lx_mt[i].len); g_lx_mtn=0; }
 int64_t amni_linux_dispatch(uint64_t nr, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5){
     (void)a3;(void)a4;(void)a5;
     g_lx_sring[(g_lx_srp++)&31]=(uint16_t)nr; lxtr(nr); if(g_lx_systrace==2){ if(((++g_lx_scount)%50000ull)==0) lxhb(); }
@@ -44,8 +48,8 @@ int64_t amni_linux_dispatch(uint64_t nr, uint64_t a0, uint64_t a1, uint64_t a2, 
         case 0: { int64_t rr=(g_lx_api&&g_lx_api->sys_read)?(int64_t)g_lx_api->sys_read((int)a0,(void*)(uintptr_t)a1,a2):0; if(g_lx_systrace==2){ g_lx_rdfd=a0; g_lx_rdsz=a2; g_lx_rdret=rr; } return rr; }
         case 60: case 231: g_lx_exited=1; g_lx_code=(int)a0; return 0;
         case 12: return (g_lx_api&&g_lx_api->sys_brk)?(int64_t)(uintptr_t)g_lx_api->sys_brk((void*)(uintptr_t)a0):0;
-        case 9: return (g_lx_api&&g_lx_api->sys_mmap_fd)?(int64_t)(uintptr_t)g_lx_api->sys_mmap_fd((void*)(uintptr_t)a0,a1,(int)a2,(int)a3,(int)a4,a5):((g_lx_api&&g_lx_api->sys_mmap)?(int64_t)(uintptr_t)g_lx_api->sys_mmap((void*)(uintptr_t)a0,a1,(int)a2,(int)a3):(int64_t)-12);
-        case 11: return 0;
+        case 9: { int64_t r=(g_lx_api&&g_lx_api->sys_mmap_fd)?(int64_t)(uintptr_t)g_lx_api->sys_mmap_fd((void*)(uintptr_t)a0,a1,(int)a2,(int)a3,(int)a4,a5):((g_lx_api&&g_lx_api->sys_mmap)?(int64_t)(uintptr_t)g_lx_api->sys_mmap((void*)(uintptr_t)a0,a1,(int)a2,(int)a3):(int64_t)-12); if(!(a3&0x10ull)&&r>0&&(uint64_t)r<(uint64_t)-4096)lx_mt_add((uint64_t)r,((a1+4095)&~4095ull)); return r; }
+        case 11: { if(g_lx_api&&g_lx_api->sys_munmap&&lx_mt_del(a0,((a1+4095)&~4095ull)))g_lx_api->sys_munmap((void*)(uintptr_t)a0,((a1+4095)&~4095ull)); return 0; }
         case 24: return 0;
         case 436: { if(g_lx_api&&g_lx_api->sys_close){ uint64_t hi=(a1>4096)?4096:a1; for(uint64_t f=(a0<3)?3:a0;f<=hi;f++)g_lx_api->sys_close((int)f); } return 0; }
         case 158: if(a0==0x1002ull){ g_lx_fsbase=a1; g_lx_setfs=1; } return 0;
@@ -245,6 +249,7 @@ int amni_linux_run(uint64_t entry, uint8_t* stack_base, uint32_t stack_size, con
     wrmsr(0xC0000080u,efer|1ull);
     g_lx_exited=0; g_lx_code=0; g_lx_setfs=0;
     for(int ri=0;ri<LX_NTH;ri++)g_lx_pend[ri].used=0; g_lx_clone_cur=0; g_lx_cur_idx=-1; g_lx_rr=0;
+    lx_reclaim();
     int jv=amni_setjmp(&g_lx_jmp);
     if(jv!=0){
         if(g_lx_win_cr3){ uint64_t fw=g_lx_fw_cr3; __asm__ volatile("movq %0,%%cr3\n\t"::"r"(fw):"memory"); g_lx_win_cr3=0; }

@@ -244,6 +244,7 @@ int amni_linux_run(uint64_t entry, uint8_t* stack_base, uint32_t stack_size, con
     wrmsr(0xC0000084u,0x200ull);
     wrmsr(0xC0000080u,efer|1ull);
     g_lx_exited=0; g_lx_code=0; g_lx_setfs=0;
+    for(int ri=0;ri<LX_NTH;ri++)g_lx_pend[ri].used=0; g_lx_clone_cur=0; g_lx_cur_idx=-1; g_lx_rr=0;
     int jv=amni_setjmp(&g_lx_jmp);
     if(jv!=0){
         if(g_lx_win_cr3){ uint64_t fw=g_lx_fw_cr3; __asm__ volatile("movq %0,%%cr3\n\t"::"r"(fw):"memory"); g_lx_win_cr3=0; }
@@ -269,6 +270,7 @@ int amni_linux_run(uint64_t entry, uint8_t* stack_base, uint32_t stack_size, con
     __builtin_unreachable();
 }
 void amni_linux_exec(uint64_t entry, uint8_t* stack_base, uint32_t stack_size, const amni_linux_auxv_t* aux, int argc, char** argv){
+    for(int ri=0;ri<LX_NTH;ri++)g_lx_pend[ri].used=0; g_lx_clone_cur=0; g_lx_cur_idx=-1; g_lx_rr=0;
     for(int i=0;i<16;i++)g_lx_random[i]=(uint8_t)__builtin_ia32_rdtsc();
     amni_linux_auxv_t za={0,0,0,entry,0}; const amni_linux_auxv_t* a=aux?aux:&za;
     static const char* env[]={"PATH=/bin:/usr/bin:/EFI/amni/programs","HOME=/","TERM=amni","USER=root","PWD=/","SHELL=/bin/busybox","BUN_JSC_useJIT=0",0};

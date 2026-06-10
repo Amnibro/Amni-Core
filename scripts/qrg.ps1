@@ -22,11 +22,13 @@ $m1=$sb.Length
 Send "linux /usr/bin/rg --version"; Drain 22000
 $m2=$sb.Length
 Send "linux /usr/bin/rg NEEDLE /rghay.txt"; Drain 22000
+Send "linux /usr/bin/rg NEEDLE /rgtree"; Drain 25000
 $sc.Close(); Stop-Process -Id $p.Id -Force -EA SilentlyContinue
 $txt=$sb.ToString() -replace "`e\[[0-9;]*m",""
 [IO.File]::WriteAllText("$root\build\rg_serial.txt",$txt)
 Write-Host "--- serial tail ---"
 ($txt -split "`n" | ForEach-Object { $_.TrimEnd("`r") } | Select-Object -Last 30) | ForEach-Object { Write-Host $_ }
-$ver=($txt -match 'ripgrep \d+\.\d+'); $match=($txt -match 'NEEDLE seventeen 17'|Out-Null); $hit=($txt -match 'NEEDLE')
-$col='Yellow'; if($ver){ $col='Green' }
-Write-Host ("RESULT: rg-version={0} rg-search-hit={1}" -f $ver,$hit) -ForegroundColor $col
+$ver=($txt -match 'ripgrep \d+\.\d+'); $hit=($txt -match 'NEEDLE seventeen 17')
+$reca=($txt -match 'a1\.txt'); $recdeep=($txt -match 'deep\.txt'); $rec=($reca -and $recdeep)
+$col='Yellow'; if($ver -and $hit -and $rec){ $col='Green' }
+Write-Host ("RESULT: rg-version={0} rg-search-hit={1} rg-recursive={2} (a1={3} deep={4})" -f $ver,$hit,$rec,$reca,$recdeep) -ForegroundColor $col

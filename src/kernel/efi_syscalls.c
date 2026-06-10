@@ -138,7 +138,6 @@ static int64_t efi_sys_open(const char* path, int flags, int mode) {
     }
     { const char* d=path; while(*d=='/'||*d=='.')d++; if(d[0]=='d'&&d[1]=='e'&&d[2]=='v'&&d[3]=='/'){ const char* r=d+4; int isr=(r[0]=='u'&&r[1]=='r'&&r[2]=='a'&&r[3]=='n'&&r[4]=='d'&&r[5]=='o'&&r[6]=='m'&&r[7]==0)||(r[0]=='r'&&r[1]=='a'&&r[2]=='n'&&r[3]=='d'&&r[4]=='o'&&r[5]=='m'&&r[6]==0); if(isr){ int rfd=efi_fd_alloc(); if(rfd<0)return rfd; g_files[rfd].kind=FK_RANDOM; g_files[rfd].size=0; g_files[rfd].pos=0; return rfd; } } }
     if (!g_syscall_ctx->files) return -2;
-    { const char* z=path; while(*z){ if(z[0]=='.'&&z[1]=='s'&&z[2]=='o'){ g_trc=1; break; } z++; } }
     trc("[open "); trc(path);
     efi_char16_t wp[128]; efi_path_wide(path, wp);
     int writing = (flags & 3) || (flags & 0x40);

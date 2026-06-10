@@ -3073,7 +3073,7 @@ amni_linux_set_api(&gKernelApi);
 amni_efi_syscalls_set_pump(amni_linux_pump_threads);
 amni_linux_set_execve(lx_execve_cb);
 amni_elf_set_fixed_alloc(efi_alloc_at);
-amni_linux_set_trace(ser_putc,limg.info.has_interp?1:0);
+amni_linux_set_trace(ser_putc,(limg.info.has_interp&&lsz<0x4000000ull)?1:0);
 amni_linux_auxv_t laux;amni_linux_auxv_from_elf(ld,limg.load_base,limg.entry_addr,&laux);
 if(limg.win_exec){uint64_t phoff=*(uint64_t*)(void*)(ld+0x20);uint16_t phnum=*(uint16_t*)(void*)(ld+0x38);uint16_t phent=*(uint16_t*)(void*)(ld+0x36);for(uint16_t pi=0;pi<phnum;pi++){const uint8_t* ph=ld+phoff+(uint64_t)pi*phent;if(*(uint32_t*)(void*)ph==6u){laux.phdr=*(uint64_t*)(void*)(ph+16);break;}}}
 uint64_t jentry=limg.entry_addr;int do_run=1;

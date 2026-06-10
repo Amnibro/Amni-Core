@@ -20,6 +20,7 @@ static void trcx(uint64_t v){ if(!g_trc)return; char b[20]; int i=0; if(!v){trc(
 #define FK_SOCKET 7
 #define FK_TIMERFD 8
 #define FK_UDP 9
+#define FK_RANDOM 10
 #define EFI_NPIPE 8
 static void* efi_sys_mmap(void* addr, uint64_t len, int prot, int flags);
 static struct { int used; int writing; int isdir; int kind; int mmaped; uint64_t evcount; int pipe_idx; uint8_t* data; uint64_t size; uint64_t pos; uint64_t cap; efi_char16_t wpath[128]; } g_files[EFI_NFD];
@@ -27,7 +28,7 @@ static struct { int used; int refs; uint8_t buf[4096]; uint64_t wpos; uint64_t r
 #define EFI_NEP 4
 #define EFI_NINT 16
 static struct { int used; struct { int used; int fd; uint32_t events; uint64_t data; } in[EFI_NINT]; } g_epolls[EFI_NEP];
-static int efi_fd_readable(int fd){ if(fd<3||fd>=EFI_NFD||!g_files[fd].used)return 0; if(g_files[fd].kind==FK_EVENTFD)return g_files[fd].evcount>0; if(g_files[fd].kind==FK_PIPE_R){int pi=g_files[fd].pipe_idx; return pi>=0&&g_pipes[pi].used&&g_pipes[pi].wpos>g_pipes[pi].rpos;} if(g_files[fd].kind==FK_SOCKET)return (g_syscall_ctx&&g_syscall_ctx->tcp_poll&&(g_syscall_ctx->tcp_poll(g_files[fd].pipe_idx,1)&1))?1:0; if(g_files[fd].kind==FK_TIMERFD)return (g_files[fd].evcount!=0&&__builtin_ia32_rdtsc()>=g_files[fd].evcount)?1:0; if(g_files[fd].kind==FK_FILE)return 1; return 0; }
+static int efi_fd_readable(int fd){ if(fd<3||fd>=EFI_NFD||!g_files[fd].used)return 0; if(g_files[fd].kind==FK_RANDOM)return 1; if(g_files[fd].kind==FK_EVENTFD)return g_files[fd].evcount>0; if(g_files[fd].kind==FK_PIPE_R){int pi=g_files[fd].pipe_idx; return pi>=0&&g_pipes[pi].used&&g_pipes[pi].wpos>g_pipes[pi].rpos;} if(g_files[fd].kind==FK_SOCKET)return (g_syscall_ctx&&g_syscall_ctx->tcp_poll&&(g_syscall_ctx->tcp_poll(g_files[fd].pipe_idx,1)&1))?1:0; if(g_files[fd].kind==FK_TIMERFD)return (g_files[fd].evcount!=0&&__builtin_ia32_rdtsc()>=g_files[fd].evcount)?1:0; if(g_files[fd].kind==FK_FILE)return 1; return 0; }
 static int efi_fd_alloc(void){ for(int i=3;i<EFI_NFD;i++)if(!g_files[i].used){ for(int j=0;j<128;j++)g_files[i].wpath[j]=0; g_files[i].used=1; g_files[i].writing=0; g_files[i].isdir=0; g_files[i].kind=FK_FILE; g_files[i].mmaped=0; g_files[i].evcount=0; g_files[i].pipe_idx=-1; g_files[i].data=0; g_files[i].size=0; g_files[i].pos=0; g_files[i].cap=0; return i; } return -24; }
 static int64_t efi_sys_eventfd(uint64_t initval){ int fd=efi_fd_alloc(); if(fd<0)return fd; g_files[fd].kind=FK_EVENTFD; g_files[fd].evcount=initval; if(g_trc){ trc("[efd"); trcx((uint64_t)fd); trc("]"); } return fd; }
 static int64_t efi_sys_socket(int domain, int type, int proto){ (void)proto; if(domain!=2)return -97; int fd=efi_fd_alloc(); if(fd<0)return fd; g_files[fd].evcount=(uint64_t)type; int base=type&0xff, nb=(type&0x800)?1:0; if(base==2){ g_files[fd].kind=FK_UDP; g_files[fd].pipe_idx=(g_syscall_ctx&&g_syscall_ctx->udp_socket)?g_syscall_ctx->udp_socket():-1; } else { g_files[fd].kind=FK_SOCKET; g_files[fd].pipe_idx=(g_syscall_ctx&&g_syscall_ctx->tcp_socket)?g_syscall_ctx->tcp_socket(nb):-1; } return fd; }
@@ -127,6 +128,7 @@ static int64_t efi_sys_open(const char* path, int flags, int mode) {
         g_files[fd].kind=FK_FILE; g_files[fd].mmaped=1; g_files[fd].data=buf; g_files[fd].size=(uint64_t)got; g_files[fd].pos=0; g_files[fd].cap=EFI_WCAP;
         return fd;
     }
+    { const char* d=path; while(*d=='/'||*d=='.')d++; if(d[0]=='d'&&d[1]=='e'&&d[2]=='v'&&d[3]=='/'){ const char* r=d+4; int isr=(r[0]=='u'&&r[1]=='r'&&r[2]=='a'&&r[3]=='n'&&r[4]=='d'&&r[5]=='o'&&r[6]=='m'&&r[7]==0)||(r[0]=='r'&&r[1]=='a'&&r[2]=='n'&&r[3]=='d'&&r[4]=='o'&&r[5]=='m'&&r[6]==0); if(isr){ int rfd=efi_fd_alloc(); if(rfd<0)return rfd; g_files[rfd].kind=FK_RANDOM; g_files[rfd].size=0; g_files[rfd].pos=0; return rfd; } } }
     if (!g_syscall_ctx->files) return -2;
     { const char* z=path; while(*z){ if(z[0]=='.'&&z[1]=='s'&&z[2]=='o'){ g_trc=1; break; } z++; } }
     trc("[open "); trc(path);
@@ -221,6 +223,7 @@ static int64_t efi_sys_finode(int fd) {
 static uint64_t efi_sys_read(int fd, void* buf, uint64_t len) {
     if(g_trc){ trc("[r"); trcx((uint64_t)(uint32_t)fd); trc(","); trcx(len); trc("]"); }
     if (fd >= 3 && fd < EFI_NFD && g_files[fd].used && buf) {
+        if (g_files[fd].kind == FK_RANDOM) { uint64_t s=__builtin_ia32_rdtsc()|1ull; uint8_t* b=(uint8_t*)buf; for(uint64_t i=0;i<len;i++){ s^=s<<13; s^=s>>7; s^=s<<17; b[i]=(uint8_t)s; } return len; }
         if (g_files[fd].kind == FK_EVENTFD) { if (len >= 8) { *(uint64_t*)buf = g_files[fd].evcount; g_files[fd].evcount = 0; return 8; } return (uint64_t)-22; }
         if (g_files[fd].kind == FK_SOCKET) { if (g_syscall_ctx && g_syscall_ctx->tcp_recv) { int r = g_syscall_ctx->tcp_recv(g_files[fd].pipe_idx, (uint8_t*)buf, (uint32_t)len); return (uint64_t)(int64_t)r; } return 0; }
         if (g_files[fd].kind == FK_TIMERFD) { if (len < 8) return (uint64_t)-22; uint64_t now = __builtin_ia32_rdtsc(); if (g_files[fd].evcount == 0 || now < g_files[fd].evcount) return (uint64_t)-11; uint64_t exp = 1; if (g_files[fd].size) { exp += (now - g_files[fd].evcount) / g_files[fd].size; g_files[fd].evcount = now + g_files[fd].size; } else g_files[fd].evcount = 0; *(uint64_t*)buf = exp; return 8; }

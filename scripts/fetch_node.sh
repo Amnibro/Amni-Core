@@ -44,4 +44,13 @@ if [ ! -f "$CC/musl/package/claude" ]; then
 fi
 cp -f "$CC/musl/package/claude" "$P/usr/bin/claude"
 echo "fetch_node: staged REAL Claude Code ($(stat -c%s "$P/usr/bin/claude") bytes, linux-x64-musl ET_EXEC)"
+if [ ! -f "$CC/js/package/cli.js" ]; then
+  echo "fetch_node: downloading JS-era claude-code 2.1.112 (last pure-JS version)..."
+  cd "$CC"; curl -sL -o cc-js.tgz "https://registry.npmjs.org/@anthropic-ai/claude-code/-/claude-code-2.1.112.tgz"
+  mkdir -p js; tar -xzf cc-js.tgz -C js
+fi
+mkdir -p "$P/claude"
+cp -f "$CC/js/package/cli.js" "$P/claude/cli.js"
+cp -f "$CC/js/package/package.json" "$P/claude/package.json"
+echo "fetch_node: staged JS-era Claude Code 2.1.112 ($(stat -c%s "$P/claude/cli.js") bytes cli.js)"
 echo "fetch_node: staged node ($(stat -c%s "$P/usr/bin/node") bytes) + $(ls "$P/usr/lib" | wc -l) libs"

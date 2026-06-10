@@ -101,7 +101,7 @@ int main(void){
     amni_linux_dispatch(257,(uint64_t)-100,(uint64_t)(uintptr_t)"f",0,0,0,0); char rv0[10],rv1[10]; memset(rv0,0,10); memset(rv1,0,10); uint64_t riov[4]={(uint64_t)(uintptr_t)rv0,9,(uint64_t)(uintptr_t)rv1,9}; int64_t rv=amni_linux_dispatch(19,3,(uint64_t)(uintptr_t)riov,2,0,0,0);
     if(rv!=17||strncmp(rv0,"amni-fs-t",9)!=0||strncmp(rv1,"est-data",8)!=0){printf("FAIL readv (ret=%lld rv0=%s rv1=%s)\n",(long long)rv,rv0,rv1);ok=0;}else printf("PASS readv scatters sys_read across iovecs, returns total\n");
     uint8_t st[144]; memset(st,0xCD,sizeof(st)); int64_t fs=amni_linux_dispatch(5,1,(uint64_t)(uintptr_t)st,0,0,0,0); uint32_t mode=*(uint32_t*)(st+24);
-    if(fs!=0||mode!=0x2000u){printf("FAIL fstat (ret=%lld mode=%x)\n",(long long)fs,mode);ok=0;}else printf("PASS fstat zeros stat + st_mode=S_IFCHR (line-buffered stdout)\n");
+    if(fs!=0||mode!=0x81EDu){printf("FAIL fstat (ret=%lld mode=%x)\n",(long long)fs,mode);ok=0;}else printf("PASS fstat zeros stat + st_mode=S_IFREG (sync-flush stdout, redirected model)\n");
     if(amni_linux_dispatch(35,0,0,0,0,0,0)!=0){printf("FAIL nanosleep\n");ok=0;}else printf("PASS nanosleep -> 0\n");
     if(amni_linux_dispatch(13,0,0,0,0,0,0)!=0||amni_linux_dispatch(14,0,0,0,0,0,0)!=0||amni_linux_dispatch(131,0,0,0,0,0,0)!=0){printf("FAIL signal stubs\n");ok=0;}else printf("PASS rt_sigaction/rt_sigprocmask/sigaltstack -> 0\n");
     amni_linux_dispatch(60,42,0,0,0,0,0);

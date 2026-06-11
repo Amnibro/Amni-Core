@@ -32,6 +32,8 @@ done
 mkdir -p "$P/etc"; printf '/lib:/usr/lib\n' > "$P/etc/ld-musl-x86_64.path"
 printf 'const fs=require("fs");fs.writeSync(1,"amni-sync:"+(1+16)+"\\n");fs.writeFileSync("/amni_rt.txt","fs-roundtrip-"+(16+1));const back=fs.readFileSync("/amni_rt.txt","utf8");console.log("amni-fs:"+back);setTimeout(()=>{console.log("amni-timer:"+(16+1));},50);console.log("amni-node-js:"+(1+16));
 ' > "$P/thello.js"
+printf 'const crypto=require("crypto");const h=crypto.createHash("sha256").update("amni-core").digest("hex");console.log("amni-crypto:"+h.slice(0,8));const r=crypto.randomBytes(8).toString("hex");console.log("amni-rand:"+(r.length===16?17:0));const hm=crypto.createHmac("sha256","k").update("x").digest("hex");console.log("amni-hmac:"+hm.slice(0,4));console.log("amni-node2-js:"+(1+16));
+' > "$P/thello2.js"
 printf 'const http=require("http");console.log("amni-net-start");http.get("http://10.0.2.2:8099/",(res)=>{let d="";res.on("data",(c)=>{d+=c;});res.on("end",()=>{console.log("amni-http:"+res.statusCode+":len"+d.length);});}).on("error",(e)=>{console.log("amni-http-err:"+e.code);});
 ' > "$P/thello_net.js"
 printf 'const https=require("https");console.log("amni-tls-start");const req=https.get({host:"10.0.2.2",port:8443,path:"/",rejectUnauthorized:false},(res)=>{let d="";res.on("data",(c)=>{d+=c;});res.on("end",()=>{console.log("amni-tls:"+res.statusCode+":"+d.slice(0,40));});});req.on("error",(e)=>{console.log("amni-tls-err:"+e.code+":"+(e.message||"").slice(0,60));});req.setTimeout(20000,()=>{console.log("amni-tls-timeout");req.destroy();});

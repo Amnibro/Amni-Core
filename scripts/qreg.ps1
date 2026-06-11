@@ -16,7 +16,7 @@ $sc=$null; foreach($t in 1..30){ try{ $sc=New-Object System.Net.Sockets.TcpClien
 if(-not $sc){ Write-Host 'no boot'; Stop-Process -Id $p.Id -Force; exit 1 }
 $ss=$sc.GetStream(); $ss.ReadTimeout=300; $sb=New-Object Text.StringBuilder; $tb=New-Object byte[] 8192
 function Drain([int]$ms){ $e=(Get-Date).AddMilliseconds($ms); while((Get-Date) -lt $e){ try{ $n=$ss.Read($tb,0,$tb.Length); if($n -gt 0){[void]$sb.Append([Text.Encoding]::ASCII.GetString($tb,0,$n))} }catch{} } }
-function Send([string]$cmd){ foreach($ch in ($cmd+"`r").ToCharArray()){ $b=[Text.Encoding]::ASCII.GetBytes([string]$ch); $ss.Write($b,0,$b.Length); $ss.Flush(); Start-Sleep -Milliseconds 160; try{ $n=$ss.Read($tb,0,$tb.Length); if($n -gt 0){[void]$sb.Append([Text.Encoding]::ASCII.GetString($tb,0,$n))} }catch{} } }
+function Send([string]$cmd){ foreach($ch in ($cmd+"`r").ToCharArray()){ $b=[Text.Encoding]::ASCII.GetBytes([string]$ch); $ss.Write($b,0,$b.Length); $ss.Flush(); Start-Sleep -Milliseconds 170; $ec=""; try{ $n=$ss.Read($tb,0,$tb.Length); if($n -gt 0){ $ec=[Text.Encoding]::ASCII.GetString($tb,0,$n); [void]$sb.Append($ec) } }catch{}; if($ch -ne "`r" -and $ec.Length -eq 0){ $ss.Write($b,0,$b.Length); $ss.Flush(); Start-Sleep -Milliseconds 170; try{ $n2=$ss.Read($tb,0,$tb.Length); if($n2 -gt 0){[void]$sb.Append([Text.Encoding]::ASCII.GetString($tb,0,$n2))} }catch{} } } }
 $bd=(Get-Date).AddSeconds(30); while((Get-Date) -lt $bd){ Drain 700; if($sb.ToString() -match 'AUTORUN: done'){break} }
 Start-Sleep -Milliseconds 800; Drain 600
 Send "linux /exectest"; Drain 6000
@@ -55,7 +55,7 @@ Send "stackwin"; Drain 4000
 Send "linux /usr/bin/rg --version"; Drain 12000
 Send "linux /usr/bin/rg NEEDLE /rghay.txt"; Drain 12000
 Send "linux /usr/bin/node /thello.js"; Drain 30000
-Send "linux /usr/bin/node --version"; Drain 12000
+Send "linux /usr/bin/node --version"; Drain 30000
 $sc.Close(); Stop-Process -Id $p.Id -Force -EA SilentlyContinue
 $txt=$sb.ToString() -replace "`e\[[0-9;]*m",""
 [IO.File]::WriteAllText("$root\build\reg_serial.txt",$txt)

@@ -6,7 +6,7 @@ Copy-Item "C:\Program Files\qemu\share\edk2-i386-vars.fd" "$root\build\efi_vars.
 Get-Process qemu-system-x86_64 -ErrorAction SilentlyContinue | Stop-Process -Force
 Get-Process python -ErrorAction SilentlyContinue | Stop-Process -Force
 Start-Sleep -Seconds 1
-$srv=Start-Process "python" -WorkingDirectory $root -ArgumentList @("scripts/tls_echo_server.py","8443","build/untrusted/untrusted.crt","build/untrusted/untrusted.key") -PassThru -WindowStyle Hidden
+$srv=Start-Process "python" -WorkingDirectory $root -ArgumentList @("scripts/tls_echo_server.py","8443","build/amnipki/server.crt","build/amnipki/server.key") -PassThru -WindowStyle Hidden
 Start-Sleep -Seconds 2
 $a=@('-drive',"if=pflash,format=raw,readonly=on,file=$root\build\efi_code.fd",
  '-drive',"if=pflash,format=raw,file=$root\build\efi_vars.fd",

@@ -14,6 +14,7 @@ int amni_sub_cow_probe(uint64_t vaddr, uint64_t pp, uint64_t cp);
 int amni_sub_fork_probe(uint64_t vaddr, uint64_t pp, uint64_t cp);
 uint64_t amni_sub_dup_window(uint64_t vbase, uint64_t pp, uint64_t cp);
 uint64_t amni_sub_fork2_cr3(uint64_t vb1, uint64_t pp1, uint64_t cp1, uint64_t vb2, uint64_t pp2, uint64_t cp2);
+uint64_t amni_sub_fork2_cr3n(int idx, uint64_t vb1, uint64_t pp1, uint64_t cp1, uint64_t vb2, uint64_t pp2, uint64_t cp2);
 int amni_sub_sched_fork_probe(uint64_t vaddr, uint64_t pp, uint64_t cp);
 int amni_sub_proc_probe(uint64_t vaddr, uint64_t pp, uint64_t cp, uint32_t* po, uint32_t* co, uint32_t* ro);
 int amni_sub_exec_probe(uint64_t vaddr, uint64_t pp, uint64_t cp, uint64_t cp2, uint32_t* e1, uint32_t* e2, uint32_t* e3, uint32_t* r2, uint32_t* r3);

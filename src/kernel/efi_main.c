@@ -3092,6 +3092,22 @@ term_puts(t,"  parent exit_status =");term_dec(t,(int)pex);term_puts(t,"  child 
 term_puts(t,"  firmware CR3 restored; boot services intact\n");
 term_puts(t,r==1?"pgproc-ok-17 -- the full fork lifecycle (fork->dup address space->schedule by CR3->_exit->wait4 reap) runs end-to-end\n":"  => PROC PROBE FAILED\n");
 }
+}else if(seq(low,"pgexec")){
+term_puts(t,"fork+exec machinery: a REAL compiled program runs under forked child CR3s (3-process table + multi-child wait4 reap)\n");
+uint8_t* raw=(uint8_t*)efi_alloc(0xA00000);
+if(!raw){term_puts(t,"  alloc failed\n");}
+else{
+uint64_t pp=((uint64_t)(uintptr_t)raw+0x1FFFFFull)&~0x1FFFFFull;
+uint64_t cp=pp+0x200000ull, cp2=pp+0x400000ull;
+uint64_t vaddr=0x100000000ull;
+uint32_t e1=0,e2=0,e3=0,r2=0,r3=0;
+term_puts(t,"  parent phys =");term_hex(t,pp);term_puts(t,"  child2 phys =");term_hex(t,cp);term_puts(t,"  child3 phys =");term_hex(t,cp2);term_putc(t,'\n');
+int r=amni_sub_exec_probe(vaddr,pp,cp,cp2,&e1,&e2,&e3,&r2,&r3);
+term_puts(t,"  real compiled body forkkid() copied to the window; G+=45/quantum; pid1 parent x1, pid2 child x2, pid3 child x3 (each its own CR3)\n");
+term_puts(t,"  exits: pid1=");term_dec(t,(int)e1);term_puts(t," pid2=");term_dec(t,(int)e2);term_puts(t," pid3=");term_dec(t,(int)e3);term_puts(t,"   wait4 reaped: pid2=");term_dec(t,(int)r2);term_puts(t," pid3=");term_dec(t,(int)r3);term_putc(t,'\n');
+term_puts(t,"  firmware CR3 restored; boot services intact\n");
+term_puts(t,r==1?"pgexec-ok-17 -- a REAL compiled program ran under forked child address spaces; 3-process scheduler + multi-child reap (last gate before live fork+exec)\n":"  => EXEC PROBE FAILED\n");
+}
 }else if(seq(low,"compose")){
 term_puts(t,"Compositor: blit a client surface (shm-style pixel buffer) -> GOP framebuffer\n");
 if(!gG.fb){term_puts(t,"  no framebuffer\n");}

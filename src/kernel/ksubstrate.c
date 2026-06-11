@@ -221,12 +221,16 @@ int amni_sub_cow_probe(uint64_t vaddr, uint64_t pp, uint64_t cp){
 static uint64_t g_win3_pml4[512] __attribute__((aligned(4096)));
 static uint64_t g_win3_pdpt[512] __attribute__((aligned(4096)));
 static uint64_t g_win3_pd[16][512] __attribute__((aligned(4096)));
-uint64_t amni_sub_dup_window(uint64_t vbase, uint64_t pp, uint64_t cp){
+static uint64_t g_win4_pml4[512] __attribute__((aligned(4096)));
+static uint64_t g_win4_pdpt[512] __attribute__((aligned(4096)));
+static uint64_t g_win4_pd[16][512] __attribute__((aligned(4096)));
+static uint64_t dup_into(uint64_t* pml4, uint64_t* pdpt, uint64_t (*pd)[512], uint64_t vbase, uint64_t pp, uint64_t cp){
     if((vbase&0x1FFFFFull)||(pp&0x1FFFFFull)||(cp&0x1FFFFFull)||(vbase>=(16ull<<30)))return 0;
     for(uint64_t o=0;o<0x200000ull;o+=4)*(volatile uint32_t*)(uintptr_t)(cp+o)=*(volatile uint32_t*)(uintptr_t)(pp+o);
-    cow_build(g_win3_pml4,g_win3_pdpt,g_win3_pd,vbase,cp);
-    return (uint64_t)(uintptr_t)g_win3_pml4;
+    cow_build(pml4,pdpt,pd,vbase,cp);
+    return (uint64_t)(uintptr_t)pml4;
 }
+uint64_t amni_sub_dup_window(uint64_t vbase, uint64_t pp, uint64_t cp){ return dup_into(g_win3_pml4,g_win3_pdpt,g_win3_pd,vbase,pp,cp); }
 int amni_sub_fork_probe(uint64_t vaddr, uint64_t pp, uint64_t cp){
     if((vaddr&0x1FFFFFull)||(pp&0x1FFFFFull)||(cp&0x1FFFFFull)||(vaddr>=(16ull<<30)))return -2;
     static const uint8_t stub[]={0x8B,0x01,0x83,0xC0,0x01,0x89,0x01,0xC3};
@@ -303,6 +307,40 @@ int amni_sub_proc_probe(uint64_t vaddr, uint64_t pp, uint64_t cp, uint32_t* po, 
     co?(*co=g_proc[1].exit_status):0;
     ro?(*ro=reaped):0;
     return (g_proc[0].exit_status==103u&&g_proc[1].exit_status==107u&&reaped==107u)?1:0;
+}
+__attribute__((noinline,used)) static int amni_sub_forkkid(int* p){ int s=*p; for(int i=1;i<=9;i++)s+=i; *p=s; return s; }
+int amni_sub_exec_probe(uint64_t vaddr, uint64_t pp, uint64_t cp, uint64_t cp2, uint32_t* e1, uint32_t* e2, uint32_t* e3, uint32_t* r2, uint32_t* r3){
+    if((vaddr&0x1FFFFFull)||(pp&0x1FFFFFull)||(cp&0x1FFFFFull)||(cp2&0x1FFFFFull)||(vaddr>=(16ull<<30)))return -2;
+    uint8_t* psrc=(uint8_t*)(uintptr_t)&amni_sub_forkkid;
+    uint8_t* pdst=(uint8_t*)(uintptr_t)pp;
+    for(int i=0;i<192;i++)pdst[i]=psrc[i];
+    int chk=200;
+    if(amni_sub_forkkid(&chk)!=245||chk!=245)return -5;
+    *(volatile uint32_t*)(uintptr_t)(pp+0x100000ull)=200u;
+    cow_build(g_win2_pml4,g_win2_pdpt,g_win2_pd,vaddr,pp);
+    uint64_t pcr3=(uint64_t)(uintptr_t)g_win2_pml4, saved=0;
+    int(*body)(int*)=(int(*)(int*))(uintptr_t)vaddr;
+    int* g=(int*)(uintptr_t)(vaddr+0x100000ull);
+    __asm__ volatile("mov %%cr3,%0":"=r"(saved));
+    __asm__ volatile("cli":::"memory");
+    uint64_t c2=dup_into(g_win3_pml4,g_win3_pdpt,g_win3_pd,vaddr,pp,cp);
+    uint64_t c3=dup_into(g_win4_pml4,g_win4_pdpt,g_win4_pd,vaddr,pp,cp2);
+    for(int i=0;i<4;i++)g_proc[i].state=0;
+    g_proc[0].pid=1;g_proc[0].ppid=0;g_proc[0].state=1;g_proc[0].remaining=1;g_proc[0].exit_status=0;g_proc[0].cr3=pcr3;
+    g_proc[1].pid=2;g_proc[1].ppid=1;g_proc[1].state=1;g_proc[1].remaining=2;g_proc[1].exit_status=0;g_proc[1].cr3=c2;
+    g_proc[2].pid=3;g_proc[2].ppid=1;g_proc[2].state=1;g_proc[2].remaining=3;g_proc[2].exit_status=0;g_proc[2].cr3=c3;
+    int active=3;
+    while(active>0)for(int i=0;i<3;i++)g_proc[i].state==1?({__asm__ volatile("mov %0,%%cr3"::"r"(g_proc[i].cr3):"memory");body(g);g_proc[i].remaining--;g_proc[i].remaining==0?({g_proc[i].exit_status=*(volatile uint32_t*)(uintptr_t)(vaddr+0x100000ull);g_proc[i].state=3;active--;0;}):0;__asm__ volatile("mov %0,%%cr3"::"r"(saved):"memory");0;}):0;
+    uint32_t reap2=0,reap3=0;
+    for(int i=0;i<3;i++)(g_proc[i].state==3&&g_proc[i].ppid==1&&g_proc[i].pid==2)?({reap2=g_proc[i].exit_status;g_proc[i].state=4;0;}):0;
+    for(int i=0;i<3;i++)(g_proc[i].state==3&&g_proc[i].ppid==1&&g_proc[i].pid==3)?({reap3=g_proc[i].exit_status;g_proc[i].state=4;0;}):0;
+    __asm__ volatile("sti":::"memory");
+    e1?(*e1=g_proc[0].exit_status):0;
+    e2?(*e2=g_proc[1].exit_status):0;
+    e3?(*e3=g_proc[2].exit_status):0;
+    r2?(*r2=reap2):0;
+    r3?(*r3=reap3):0;
+    return (g_proc[0].exit_status==245u&&g_proc[1].exit_status==290u&&g_proc[2].exit_status==335u&&reap2==290u&&reap3==335u)?1:0;
 }
 int amni_sub_run_window_probe(uint64_t vaddr, uint64_t phys){
     if((vaddr&0x1FFFFFull)||(phys&0x1FFFFFull))return -2;

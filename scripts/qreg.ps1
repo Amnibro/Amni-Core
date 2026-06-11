@@ -39,6 +39,7 @@ Send "pgcow"; Drain 5000
 Send "pgfork"; Drain 5000
 Send "pgsched"; Drain 5000
 Send "pgproc"; Drain 5000
+Send "pgexec"; Drain 5000
 Send "linux /usr/bin/rg --version"; Drain 12000
 Send "linux /usr/bin/rg NEEDLE /rghay.txt"; Drain 12000
 $sc.Close(); Stop-Process -Id $p.Id -Force -EA SilentlyContinue
@@ -66,6 +67,7 @@ $pgcow=($txt -match 'pgcow-ok-17')
 $pgfork=($txt -match 'pgfork-ok-17')
 $pgsched=($txt -match 'pgsched-ok-17')
 $pgproc=($txt -match 'pgproc-ok-17')
+$pgexec=($txt -match 'pgexec-ok-17')
 Write-Host "=== REGRESSION VERDICT ==="
 Write-Host ("exectest exec-win-17 : {0}" -f $exec)
 Write-Host ("selfexe self-exe-read: {0}" -f $selfexe)
@@ -89,5 +91,6 @@ Write-Host ("pgcow CR3-isolation  : {0}" -f $pgcow)
 Write-Host ("pgfork exec-isolation: {0}" -f $pgfork)
 Write-Host ("pgsched CR3-scheduler: {0}" -f $pgsched)
 Write-Host ("pgproc fork-lifecycle: {0}" -f $pgproc)
-$all=$exec -and $selfexe -and $thello -and $nodever -and $busy -and $shexec -and $dyn -and $rgver -and $rgsearch -and $mmaploop -and $bbsort -and $bbwc -and $fork -and $sockpair -and $shm -and $fbtest -and $inputt -and $compose -and $pgcow -and $pgfork -and $pgsched -and $pgproc
+Write-Host ("pgexec real-prog-fork: {0}" -f $pgexec)
+$all=$exec -and $selfexe -and $thello -and $nodever -and $busy -and $shexec -and $dyn -and $rgver -and $rgsearch -and $mmaploop -and $bbsort -and $bbwc -and $fork -and $sockpair -and $shm -and $fbtest -and $inputt -and $compose -and $pgcow -and $pgfork -and $pgsched -and $pgproc -and $pgexec
 Write-Host ("ALL-REG-PASS: {0}" -f $all)

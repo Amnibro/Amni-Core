@@ -3175,6 +3175,21 @@ term_puts(t,"  interleave order = ");term_puts(t,order?order:"");term_puts(t," (
 term_puts(t,"  firmware CR3 restored; boot services intact\n");
 term_puts(t,r==1?"concurfork-ok-17 -- COW child + parent ran CONCURRENTLY (PCPCPC), diverged from one snapshot (parent 80 / child 53) memory-isolated, child reaped via the process table\n":"  => CONCURFORK PROBE FAILED\n");
 }
+}else if(seq(low,"dualcow")){
+term_puts(t,"dualcow: one child CR3 COW-isolates TWO regions at once (the program window AND the stack window) -- the mapping concurrent fork needs\n");
+uint8_t* raw=(uint8_t*)efi_alloc(0xC00000);
+if(!raw){term_puts(t,"  alloc failed\n");}
+else{
+uint64_t pp1=((uint64_t)(uintptr_t)raw+0x1FFFFFull)&~0x1FFFFFull;
+uint64_t pp2=pp1+0x200000ull, cp1=pp1+0x400000ull, cp2=pp1+0x600000ull;
+uint64_t vb1=0x100000000ull, vb2=0x140000000ull;
+int o1=0,o2=0;
+int r=amni_sub_dual_cow_probe(vb1,vb2,pp1,pp2,cp1,cp2,&o1,&o2);
+term_puts(t,"  program window vaddr =");term_hex(t,vb1);term_puts(t,"  stack window vaddr =");term_hex(t,vb2);term_putc(t,'\n');
+term_puts(t,"  parent writes A1/A2; copy both -> child; child reads A1/A2 then writes B1/B2; parent re-reads both = ");term_puts(t,(o1&&o2)?"A1/A2 (BOTH ISOLATED)":(o1?"stack-leaked":(o2?"prog-leaked":"NOT-ISOLATED")));term_putc(t,'\n');
+term_puts(t,"  firmware CR3 restored; boot services intact\n");
+term_puts(t,r==1?"concurstack-ok-17 -- a single child CR3 isolated BOTH the program window and the stack window from the parent (the prerequisite for a concurrent COW child with its own stack)\n":"  => DUALCOW PROBE FAILED\n");
+}
 }else if(seq(low,"compose")){
 term_puts(t,"Compositor: blit a client surface (shm-style pixel buffer) -> GOP framebuffer\n");
 if(!gG.fb){term_puts(t,"  no framebuffer\n");}

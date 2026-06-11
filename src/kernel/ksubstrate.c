@@ -432,6 +432,33 @@ int amni_sub_forkcow_run(uint64_t vaddr, uint64_t pp, uint64_t cp, int seed, uin
     parent_out?(*parent_out=pv):0;
     return (pv==(uint32_t)seed&&cv==(uint32_t)(seed+45))?1:0;
 }
+static void cow_build2(uint64_t* pml4, uint64_t* pdpt, uint64_t (*pd)[512], uint64_t vb1, uint64_t pb1, uint64_t vb2, uint64_t pb2){
+    const uint64_t P=1ull,RW=2ull,PS=0x80ull; uint64_t v1e=vb1+0x200000ull, v2e=vb2+0x200000ull;
+    for(int i=0;i<512;i++)pml4[i]=0; pml4[0]=amni_sub_pte((uint64_t)(uintptr_t)pdpt,P|RW);
+    for(int i=0;i<512;i++)pdpt[i]=0;
+    for(uint64_t i=0;i<16;i++){ pdpt[i]=amni_sub_pte((uint64_t)(uintptr_t)pd[i],P|RW); for(uint64_t j=0;j<512;j++){ uint64_t v=(i<<30)|(j<<21); uint64_t tgt=(v>=vb1&&v<v1e)?(pb1+(v-vb1)):((v>=vb2&&v<v2e)?(pb2+(v-vb2)):v); pd[i][j]=amni_sub_pte(tgt,P|RW|PS); } }
+}
+int amni_sub_dual_cow_probe(uint64_t vb1, uint64_t vb2, uint64_t pp1, uint64_t pp2, uint64_t cp1, uint64_t cp2, int* o1, int* o2){
+    if((vb1&0x1FFFFFull)||(vb2&0x1FFFFFull)||(pp1&0x1FFFFFull)||(pp2&0x1FFFFFull)||(cp1&0x1FFFFFull)||(cp2&0x1FFFFFull)||(vb1>=(16ull<<30))||(vb2>=(16ull<<30)))return -2;
+    cow_build2(g_win2_pml4,g_win2_pdpt,g_win2_pd,vb1,pp1,vb2,pp2);
+    cow_build2(g_win3_pml4,g_win3_pdpt,g_win3_pd,vb1,cp1,vb2,cp2);
+    uint64_t parentcr3=(uint64_t)(uintptr_t)g_win2_pml4, childcr3=(uint64_t)(uintptr_t)g_win3_pml4, saved=0;
+    __asm__ volatile("mov %%cr3,%0":"=r"(saved));
+    __asm__ volatile("cli":::"memory");
+    __asm__ volatile("mov %0,%%cr3"::"r"(parentcr3):"memory");
+    *(volatile uint32_t*)(uintptr_t)vb1=0xA1A1A1A1u; *(volatile uint32_t*)(uintptr_t)vb2=0xA2A2A2A2u;
+    __asm__ volatile("mov %0,%%cr3"::"r"(saved):"memory");
+    for(uint64_t o=0;o<0x200000ull;o+=4){*(volatile uint32_t*)(uintptr_t)(cp1+o)=*(volatile uint32_t*)(uintptr_t)(pp1+o);*(volatile uint32_t*)(uintptr_t)(cp2+o)=*(volatile uint32_t*)(uintptr_t)(pp2+o);}
+    __asm__ volatile("mov %0,%%cr3"::"r"(childcr3):"memory");
+    uint32_t c1=*(volatile uint32_t*)(uintptr_t)vb1, c2=*(volatile uint32_t*)(uintptr_t)vb2;
+    *(volatile uint32_t*)(uintptr_t)vb1=0xB1B1B1B1u; *(volatile uint32_t*)(uintptr_t)vb2=0xB2B2B2B2u;
+    __asm__ volatile("mov %0,%%cr3"::"r"(parentcr3):"memory");
+    uint32_t p1=*(volatile uint32_t*)(uintptr_t)vb1, p2=*(volatile uint32_t*)(uintptr_t)vb2;
+    __asm__ volatile("mov %0,%%cr3\n\tsti"::"r"(saved):"memory");
+    o1?(*o1=(c1==0xA1A1A1A1u&&p1==0xA1A1A1A1u)):0;
+    o2?(*o2=(c2==0xA2A2A2A2u&&p2==0xA2A2A2A2u)):0;
+    return (c1==0xA1A1A1A1u&&c2==0xA2A2A2A2u&&p1==0xA1A1A1A1u&&p2==0xA2A2A2A2u)?1:0;
+}
 int amni_sub_run_window_probe(uint64_t vaddr, uint64_t phys){
     if((vaddr&0x1FFFFFull)||(phys&0x1FFFFFull))return -2;
     static const uint8_t stub[]={0x8B,0x01,0x83,0xC0,0x01,0x89,0x01,0xC3};

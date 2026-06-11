@@ -18,6 +18,7 @@ typedef struct {
    (Win64 kernel) must be told to marshal args there — otherwise buf is garbage. */
 AMNI_SYSV int  amni_setjmp(amni_jmpbuf_t* buf);
 AMNI_SYSV void amni_longjmp(amni_jmpbuf_t* buf, int val);
+AMNI_SYSV void amni_longjmp_cr3(amni_jmpbuf_t* buf, int val, uint64_t cr3);
 
 /* Kernel API table passed to loaded binaries in RDI (SysV ABI) */
 #define AMNI_API_VERSION 1u

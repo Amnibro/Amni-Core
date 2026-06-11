@@ -48,6 +48,25 @@ AMNI_SYSV __attribute__((naked)) void amni_longjmp(amni_jmpbuf_t* buf, int val) 
         ::: "memory"
     );
 }
+AMNI_SYSV __attribute__((naked)) void amni_longjmp_cr3(amni_jmpbuf_t* buf, int val, uint64_t cr3) {
+    __asm__ volatile(
+        "movq %%rdx, %%cr3\n"
+        "movl %%esi, %%eax\n"
+        "testl %%eax, %%eax\n"
+        "jnz 1f\n"
+        "incl %%eax\n"
+        "1:\n"
+        "movq  0(%%rdi), %%rbx\n"
+        "movq  8(%%rdi), %%rbp\n"
+        "movq 16(%%rdi), %%r12\n"
+        "movq 24(%%rdi), %%r13\n"
+        "movq 32(%%rdi), %%r14\n"
+        "movq 40(%%rdi), %%r15\n"
+        "movq 48(%%rdi), %%rsp\n"
+        "jmpq *56(%%rdi)\n"
+        ::: "memory"
+    );
+}
 
 /*
  * Execute a loaded ELF. Sets up stack with argc/argv, passes API table in RDI,

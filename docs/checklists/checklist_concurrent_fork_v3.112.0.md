@@ -1,0 +1,23 @@
+# Checklist — v3.112.0: LIVE concurrent multi-process fork (the GUI gate CRACKED)
+
+- [x] Scan node_plan + v3.111 finding (dual CR3 built, every start-input valid, root cause = start mechanism)
+- [x] Guardian council (docs/guardian_councils/guardian_council_concurrent_fork_v3.112.md)
+- [x] Back up revert targets (backups/{linuxabi.c,exec.c,exec.h}.v3.112.bak)
+- [x] exec.c/exec.h: amni_longjmp_cr3 (switches CR3 first instruction -> stack-clean, re-entrant)
+- [x] linuxabi.c pend struct: +forkstyle,fk_cr3,fk_a0..a5
+- [x] linuxabi.c case 57 cow2: register FORK-STYLE child (dual fk_cr3 + saved a0..a5) + return child pid to parent + g_lx_cow2_live=1
+- [x] linuxabi.c lx_run_one: forkstyle FRESH start (switch fk_cr3; restore a0..a5->rdi/rsi/rdx/r10/r8/r9; popfq; rax=0; rsp=child_stack; jmp ret_rip via %rip-relative globals = stack-clean) + parked resume (amni_longjmp_cr3)
+- [x] linuxabi.c lx_park: forkstyle CR3-clean park (amni_longjmp_cr3 back to parent)
+- [x] linuxabi.c case 24 sched_yield: cow2 drive (parent->lx_run_one, child->lx_park)
+- [x] linuxabi.c case 60: cow2 child exit (zombie + amni_longjmp_cr3 to parent jv=1)
+- [x] linuxabi.c case 61 wait4: drive the still-parked child to exit, then reap
+- [x] forkcow3.c + build.sh + build_all.sh staging (real artifact)
+- [x] DEBUG TRAIL: pg=1030 (isolation OK) -> w=-10 ECHILD (child still parked at wait4) -> fixed wait4-drive -> w=2/st=9 but pid=0 (register clobber)
+- [x] FIX 1 (re-entrancy): lx_run_one saves/restores g_lx_a0..a5 + g_lx_nr per-invocation (LSTAR exit restores rdi..r9 from these globals; child syscalls clobber them)
+- [x] FIX 2 (callee-saved): LSTAR entry/exit preserve rbx/rbp/r12-r15 via the guest stack below the call frame (re-entrant: offsets from g_lx_guest_rsp)
+- [x] VERIFIED CLEAN (no debug) forkcow3-prog-17 concurrent-isolated + exit 0 (robust, not allocation-luck)
+- [x] NO regression: node True/True, boot_smoke PASS, level-1 cow: forkcow True, claude --version 2.1.112
+- [x] full qreg ALL-REG-PASS (clean run, serial 19664B, no flood)
+- [x] CHANGELOG.md + node_plan.md + architecture-map.md updated
+- [x] VERSION bump 3.111.0 -> 3.112.0
+- [x] commit (NO coauthor trailer) + push origin/master

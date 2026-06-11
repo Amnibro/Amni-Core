@@ -342,6 +342,32 @@ int amni_sub_exec_probe(uint64_t vaddr, uint64_t pp, uint64_t cp, uint64_t cp2, 
     r3?(*r3=reap3):0;
     return (g_proc[0].exit_status==245u&&g_proc[1].exit_status==290u&&g_proc[2].exit_status==335u&&reap2==290u&&reap3==335u)?1:0;
 }
+int amni_sub_forkcow_run(uint64_t vaddr, uint64_t pp, uint64_t cp, int seed, uint32_t* child_out, uint32_t* parent_out){
+    if((vaddr&0x1FFFFFull)||(pp&0x1FFFFFull)||(cp&0x1FFFFFull)||(vaddr>=(16ull<<30)))return -2;
+    uint8_t* psrc=(uint8_t*)(uintptr_t)&amni_sub_forkkid;
+    uint8_t* pdst=(uint8_t*)(uintptr_t)pp;
+    for(int i=0;i<192;i++)pdst[i]=psrc[i];
+    int chk=seed;
+    if(amni_sub_forkkid(&chk)!=seed+45||chk!=seed+45)return -5;
+    *(volatile uint32_t*)(uintptr_t)(pp+0x100000ull)=(uint32_t)seed;
+    cow_build(g_win2_pml4,g_win2_pdpt,g_win2_pd,vaddr,pp);
+    uint64_t pcr3=(uint64_t)(uintptr_t)g_win2_pml4, saved=0;
+    int(*body)(int*)=(int(*)(int*))(uintptr_t)vaddr;
+    int* g=(int*)(uintptr_t)(vaddr+0x100000ull);
+    __asm__ volatile("mov %%cr3,%0":"=r"(saved));
+    __asm__ volatile("cli":::"memory");
+    uint64_t ccr3=dup_into(g_win3_pml4,g_win3_pdpt,g_win3_pd,vaddr,pp,cp);
+    __asm__ volatile("mov %0,%%cr3"::"r"(ccr3):"memory");
+    body(g);
+    __asm__ volatile("mov %0,%%cr3"::"r"(pcr3):"memory");
+    uint32_t pv=*(volatile uint32_t*)(uintptr_t)(vaddr+0x100000ull);
+    __asm__ volatile("mov %0,%%cr3"::"r"(ccr3):"memory");
+    uint32_t cv=*(volatile uint32_t*)(uintptr_t)(vaddr+0x100000ull);
+    __asm__ volatile("mov %0,%%cr3\n\tsti"::"r"(saved):"memory");
+    child_out?(*child_out=cv):0;
+    parent_out?(*parent_out=pv):0;
+    return (pv==(uint32_t)seed&&cv==(uint32_t)(seed+45))?1:0;
+}
 int amni_sub_run_window_probe(uint64_t vaddr, uint64_t phys){
     if((vaddr&0x1FFFFFull)||(phys&0x1FFFFFull))return -2;
     static const uint8_t stub[]={0x8B,0x01,0x83,0xC0,0x01,0x89,0x01,0xC3};

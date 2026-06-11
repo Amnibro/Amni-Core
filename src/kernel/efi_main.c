@@ -3120,6 +3120,29 @@ amni_linux_proc_reset();
 int good=(fkr==0&&cntf==1&&exr>0&&wrr==exr&&((wst>>8)&0xff)==9&&cnta==0);
 term_puts(t,"  fork->ret=");term_dec(t,(int)fkr);term_puts(t," table_count=");term_dec(t,cntf);term_puts(t,"; exit(9)->childpid=");term_dec(t,(int)exr);term_puts(t,"; wait4->reap=");term_dec(t,(int)wrr);term_puts(t," status=");term_dec(t,(wst>>8)&0xff);term_puts(t," count_after=");term_dec(t,cnta);term_putc(t,'\n');
 term_puts(t,good?"lxproc-ok-17 -- fork populates the process table, exit zombifies, wait4 reaps by ppid -- through the live syscall path; vfork return semantics intact\n":"  => LXPROC FAILED\n");
+}else if(seq(low,"forkcow")){
+term_puts(t,"forkcow: the LIVE fork/exit/wait4 lifecycle around a REAL dup_into address-space copy; child diverges, PARENT image UNCHANGED\n");
+uint8_t* raw=(uint8_t*)efi_alloc(0x800000);
+if(!raw){term_puts(t,"  alloc failed\n");}
+else{
+uint64_t pp=((uint64_t)(uintptr_t)raw+0x1FFFFFull)&~0x1FFFFFull;
+uint64_t cp=pp+0x200000ull;
+uint64_t vaddr=0x100000000ull;
+uint32_t childg=0,parentg=0;
+amni_linux_proc_reset();
+int64_t fkr=amni_linux_dispatch(57,0,0,0,0,0,0);
+int cntf=amni_linux_proc_count();
+int isol=amni_sub_forkcow_run(vaddr,pp,cp,10,&childg,&parentg);
+int64_t exr=amni_linux_dispatch(60,(uint64_t)childg,0,0,0,0,0);
+int wst=-1; int64_t wrr=amni_linux_dispatch(61,0,(uint64_t)(uintptr_t)&wst,0,0,0,0);
+int cnta=amni_linux_proc_count();
+amni_linux_proc_reset();
+term_puts(t,"  fork->ret=");term_dec(t,(int)fkr);term_puts(t," table_count=");term_dec(t,cntf);term_puts(t,"; dup_into child CR3 + run: child G=");term_dec(t,(int)childg);term_puts(t," parent G=");term_dec(t,(int)parentg);term_putc(t,'\n');
+term_puts(t,"  child _exit(status=childG) -> childpid=");term_dec(t,(int)exr);term_puts(t,"; wait4 -> reap=");term_dec(t,(int)wrr);term_puts(t," status=");term_dec(t,(wst>>8)&0xff);term_puts(t," count_after=");term_dec(t,cnta);term_putc(t,'\n');
+int good=(isol==1&&fkr==0&&cntf==1&&parentg==10u&&childg==55u&&exr>0&&wrr==exr&&((wst>>8)&0xff)==55&&cnta==0);
+term_puts(t,"  firmware CR3 restored; boot services intact\n");
+term_puts(t,good?"forkcow-ok-17 -- a REAL COW fork: child ran on its OWN copied address space (G 10->55), the PARENT's image stayed 10, reaped via the live fork/exit/wait4 lifecycle\n":"  => FORKCOW FAILED\n");
+}
 }else if(seq(low,"compose")){
 term_puts(t,"Compositor: blit a client surface (shm-style pixel buffer) -> GOP framebuffer\n");
 if(!gG.fb){term_puts(t,"  no framebuffer\n");}

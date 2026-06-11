@@ -97,7 +97,7 @@ int amni_efi_file_list(amni_efi_file_ctx_t* ctx, const efi_char16_t* dir_path,
     efi_file_protocol_t* dir = 0;
     efi_status_t s = ctx->root->open(ctx->root, &dir, (efi_char16_t*)dir_path,
                                      EFI_FILE_MODE_READ, 0);
-    if (s != EFI_SUCCESS || !dir) return 0;
+    if (s != EFI_SUCCESS || !dir) return -1;
 
     int count = 0;
     uint8_t buf[512];

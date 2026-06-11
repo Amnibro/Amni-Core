@@ -74,6 +74,8 @@ int64_t amni_linux_dispatch(uint64_t nr, uint64_t a0, uint64_t a1, uint64_t a2, 
         case 21: { const char* p=(const char*)(uintptr_t)a0; if(!p||!p[0])return -2; if(g_lx_api&&g_lx_api->sys_access)return g_lx_api->sys_access(p); if(!g_lx_api||!g_lx_api->sys_open)return -2; int64_t fd=g_lx_api->sys_open(p,0,0); if(fd<0)return -2; if(g_lx_api->sys_close)g_lx_api->sys_close((int)fd); return 0; }
         case 83: case 258: { const char* p=(const char*)(uintptr_t)((nr==258)?a1:a0); return (g_lx_api&&g_lx_api->sys_mkdir&&p)?g_lx_api->sys_mkdir(p):0; }
         case 87: case 263: { const char* p=(const char*)(uintptr_t)((nr==263)?a1:a0); return (g_lx_api&&g_lx_api->sys_unlink&&p)?g_lx_api->sys_unlink(p):0; }
+        case 82: { const char* o=(const char*)(uintptr_t)a0,* n=(const char*)(uintptr_t)a1; return (g_lx_api&&g_lx_api->sys_rename&&o&&n)?g_lx_api->sys_rename(o,n):-2; }
+        case 264: case 316: { const char* o=(const char*)(uintptr_t)a1,* n=(const char*)(uintptr_t)a3; return (g_lx_api&&g_lx_api->sys_rename&&o&&n)?g_lx_api->sys_rename(o,n):-2; }
         case 90: case 91: case 268: return 0;
         case 235: case 261: case 280: return 0;
         case 9: { int64_t r=(g_lx_api&&g_lx_api->sys_mmap_fd)?(int64_t)(uintptr_t)g_lx_api->sys_mmap_fd((void*)(uintptr_t)a0,a1,(int)a2,(int)a3,(int)a4,a5):((g_lx_api&&g_lx_api->sys_mmap)?(int64_t)(uintptr_t)g_lx_api->sys_mmap((void*)(uintptr_t)a0,a1,(int)a2,(int)a3):(int64_t)-12); if(!(a3&0x10ull)&&r>0&&(uint64_t)r<(uint64_t)-4096)lx_mt_add((uint64_t)r,((a1+4095)&~4095ull)); return r; }

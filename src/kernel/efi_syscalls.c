@@ -240,6 +240,7 @@ static int64_t efi_sys_lseek(int fd, int64_t off, int whence) {
 static int64_t efi_sys_access(const char* path) { if(!g_syscall_ctx||!g_syscall_ctx->files||!g_syscall_ctx->files->initialized||!path||!path[0])return -2; efi_char16_t wp[128]; efi_path_wide(path, wp); efi_file_protocol_t* f=0; efi_status_t s=g_syscall_ctx->files->root->open(g_syscall_ctx->files->root,&f,(efi_char16_t*)wp,EFI_FILE_MODE_READ,0); if(s!=0||!f)return -2; f->close(f); return 0; }
 static int64_t efi_sys_mkdir(const char* path) { if(!g_syscall_ctx||!path||!path[0])return -2; efi_char16_t wp[128]; efi_path_wide(path, wp); return amni_efi_dir_create(g_syscall_ctx->files, wp) ? 0 : 0; }
 static int64_t efi_sys_unlink(const char* path) { if(!g_syscall_ctx||!path||!path[0])return -2; efi_char16_t wp[128]; efi_path_wide(path, wp); return amni_efi_file_delete(g_syscall_ctx->files, wp) ? 0 : -2; }
+static int64_t efi_sys_rename(const char* oldp, const char* newp) { if(!g_syscall_ctx||!g_syscall_ctx->files||!oldp||!newp||!oldp[0]||!newp[0])return -2; efi_char16_t wo[128],wn[128]; efi_path_wide(oldp,wo); efi_path_wide(newp,wn); uint8_t* data=0; uint64_t size=0; if(!amni_efi_file_read(g_syscall_ctx->files,wo,&data,&size))return -2; int w=amni_efi_file_write(g_syscall_ctx->files,wn,data,size); g_syscall_ctx->files->bs?g_syscall_ctx->files->bs->free_pool(data):0; if(!w)return -1; amni_efi_file_delete(g_syscall_ctx->files,wo); return 0; }
 static int64_t efi_sys_fsize(int fd) {
     if (fd >= 3 && fd < EFI_NFD && g_files[fd].used) return g_files[fd].isdir ? -2 : (int64_t)g_files[fd].size;
     return -1;
@@ -406,6 +407,7 @@ void amni_efi_syscalls_init(amni_efi_syscall_ctx_t* ctx, amni_kernel_api_t* api)
     api->sys_mkdir  = efi_sys_mkdir;
     api->sys_unlink = efi_sys_unlink;
     api->sys_access = efi_sys_access;
+    api->sys_rename = efi_sys_rename;
     api->sys_fb_ioctl = efi_sys_fb_ioctl;
     api->sys_epoll  = efi_sys_epoll;
     api->sys_epoll_ctl = efi_sys_epoll_ctl;

@@ -1,0 +1,21 @@
+# Checklist — v3.109.0: rename(2) + ENOENT-for-missing-files -> Claude CLI loads config + advances past config-setup
+
+- [x] Scan node_plan.md (v3.108 CLI config empty: "Unexpected end of JSON input")
+- [x] Guardian council (docs/guardian_councils/guardian_council_native_claude_v3.109.md)
+- [x] Back up revert targets (backups/{linuxabi.c,efi_syscalls.c,exec.h,efi_file.c}.v3.109.bak)
+- [x] efi_syscalls.c: efi_sys_rename (COPY+DELETE: amni_efi_file_read(old)->write(new)->free_pool->delete(old)) + api wiring
+- [x] exec.h: +sys_rename api field
+- [x] linuxabi.c: case 82 rename(a0,a1), case 264/316 renameat/renameat2(a1,a3)
+- [x] thello6.js (fetch_node.sh heredoc, uses fs.writeSync for sync output) + qrename.ps1
+- [x] VERIFIED rename: thello6 -> rn-start/rn-wrote/rn-renamed/amni-rename:17:{"a":17} (write+rename+read roundtrip works)
+- [x] DIAGNOSED config-empty ROOT CAUSE: amni_efi_file_list returned 0 (not <0) on EFI dir-open FAILURE (non-existent path) -> efi_sys_open built an empty-dir-listing fd for a missing FILE -> readFileSync got empty -> JSON.parse('') error
+- [x] FIX: efi_file.c amni_efi_file_list open-fail returns -1 (absent) vs 0 (real empty dir); efi_sys_open then returns -2 (ENOENT) for missing paths
+- [x] Verified all 8 amni_efi_file_list callers safe (guard ne<0 OR loop for(i<cnt) with cnt=-1 -> no iterations)
+- [x] RECORDED gotcha: node console.log is async-buffered (lost on quick exit); node test scripts must use fs.writeSync(1,...) for sync output (thello5/6 "hang" was this, not the file ops)
+- [x] Build clean (no duplicate-case)
+- [x] VERIFIED `node /claude/cli.js -p hi`: config error GONE -- the CLI loads config + advances PAST config-setup into auth/network (then needs an API key + network, the documented frontier)
+- [x] NO regression: boot_smoke PASS; node green (True/True); busybox-exec green; rg/ls (readdir) green; claude --version still 2.1.112 + exit 0
+- [x] full qreg ALL-REG-PASS
+- [x] CHANGELOG.md + node_plan.md + architecture-map.md updated
+- [x] VERSION bump 3.108.0 -> 3.109.0
+- [x] commit + push origin/master

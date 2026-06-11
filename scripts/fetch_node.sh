@@ -38,6 +38,8 @@ printf 'const y=new Date().getUTCFullYear();console.log("amni-clock-year:"+y);co
 ' > "$P/thello4.js"
 printf 'const fs=require("fs");try{fs.mkdirSync("/cfgtest");}catch(e){}let w=0,rn=0;try{fs.writeFileSync("/cfgtest/t.json",JSON.stringify({a:1+16}));w=1;}catch(e){console.log("amni-cfg-werr:"+e.code);}let b="";try{b=fs.readFileSync("/cfgtest/t.json","utf8");}catch(e){console.log("amni-cfg-rerr:"+e.code);}console.log("amni-cfg:"+b);try{fs.writeFileSync("/cfgtest/t2.json","X");fs.renameSync("/cfgtest/t2.json","/cfgtest/t3.json");rn=1;}catch(e){console.log("amni-rename-err:"+e.code);}console.log("amni-cfg-ok:"+((w&&b==="{\\"a\\":17}")?17:0)+" rename:"+rn);
 ' > "$P/thello5.js"
+printf 'const fs=require("fs");fs.writeSync(1,"rn-start\\n");try{fs.writeFileSync("/rn.tmp",JSON.stringify({a:1+16}));fs.writeSync(1,"rn-wrote\\n");fs.renameSync("/rn.tmp","/rn.json");fs.writeSync(1,"rn-renamed\\n");const b=fs.readFileSync("/rn.json","utf8");fs.writeSync(1,"amni-rename:"+(b==="{\\"a\\":17}"?17:0)+":"+b+"\\n");}catch(e){fs.writeSync(1,"amni-rn-err:"+(e.code||e.message)+"\\n");}
+' > "$P/thello6.js"
 printf 'const{execFileSync}=require("child_process");try{const o=execFileSync("/bin/busybox",["echo","spawn17"]).toString();console.log("amni-spawn:"+o.trim());}catch(e){console.log("amni-spawn-err:"+(e.code||e.message||"").toString().slice(0,40));}console.log("amni-node3-js:"+(1+16));
 ' > "$P/thello3.js"
 printf 'const http=require("http");console.log("amni-net-start");http.get("http://10.0.2.2:8099/",(res)=>{let d="";res.on("data",(c)=>{d+=c;});res.on("end",()=>{console.log("amni-http:"+res.statusCode+":len"+d.length);});}).on("error",(e)=>{console.log("amni-http-err:"+e.code);});

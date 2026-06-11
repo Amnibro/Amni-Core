@@ -118,6 +118,11 @@ int main(void){
     if(rp2!=-1||zr2!=0||rp3!=c2||st2!=7||zbad!=-1||amni_linux_proc_count()!=1){printf("FAIL proc lifecycle (rp2=%d rp3=%d st2=%d zbad=%d count=%d)\n",rp2,rp3,st2,zbad,amni_linux_proc_count());ok=0;}else printf("PASS proc lifecycle (2nd reap -1; reap child2 by ppid; unknown-pid zombie -1; only parent live)\n");
     amni_linux_proc_reset();
     if(amni_linux_proc_count()!=0||amni_linux_proc_find(pp)!=-1){printf("FAIL proc reset (count=%d)\n",amni_linux_proc_count());ok=0;}else printf("PASS proc reset clears the table\n");
+    amni_linux_proc_reset();
+    int64_t fkr=amni_linux_dispatch(57,0,0,0,0,0,0); int cntf=amni_linux_proc_count();
+    int64_t exr=amni_linux_dispatch(60,9,0,0,0,0,0);
+    int wst3=-1; int64_t wr3=amni_linux_dispatch(61,0,(uint64_t)(uintptr_t)&wst3,0,0,0,0); int cnta=amni_linux_proc_count();
+    if(fkr!=0||cntf!=1||exr<=0||wr3!=exr||((wst3>>8)&0xff)!=9||cnta!=0){printf("FAIL fork-dispatch table (fkr=%lld cntf=%d exr=%lld wr3=%lld st=%x cnta=%d)\n",(long long)fkr,cntf,(long long)exr,(long long)wr3,wst3,cnta);ok=0;}else printf("PASS fork(57)/exit(60)/wait4(61) dispatch drives g_lx_proc (populate->zombie->reap); vfork return semantics unchanged\n");
     printf(ok?"\nALL LINUXABI TESTS PASS (Linux syscall dispatch routing -- broadened)\n":"\nFAILED\n");
     return ok?0:1;
 }

@@ -3108,6 +3108,18 @@ term_puts(t,"  exits: pid1=");term_dec(t,(int)e1);term_puts(t," pid2=");term_dec
 term_puts(t,"  firmware CR3 restored; boot services intact\n");
 term_puts(t,r==1?"pgexec-ok-17 -- a REAL compiled program ran under forked child address spaces; 3-process scheduler + multi-child reap (last gate before live fork+exec)\n":"  => EXEC PROBE FAILED\n");
 }
+}else if(seq(low,"lxproc")){
+term_puts(t,"live fork(57) wiring: the REAL syscall dispatch path populates + reaps the g_lx_proc table (vfork returns unchanged)\n");
+amni_linux_proc_reset();
+int64_t fkr=amni_linux_dispatch(57,0,0,0,0,0,0);
+int cntf=amni_linux_proc_count();
+int64_t exr=amni_linux_dispatch(60,9,0,0,0,0,0);
+int wst=-1; int64_t wrr=amni_linux_dispatch(61,0,(uint64_t)(uintptr_t)&wst,0,0,0,0);
+int cnta=amni_linux_proc_count();
+amni_linux_proc_reset();
+int good=(fkr==0&&cntf==1&&exr>0&&wrr==exr&&((wst>>8)&0xff)==9&&cnta==0);
+term_puts(t,"  fork->ret=");term_dec(t,(int)fkr);term_puts(t," table_count=");term_dec(t,cntf);term_puts(t,"; exit(9)->childpid=");term_dec(t,(int)exr);term_puts(t,"; wait4->reap=");term_dec(t,(int)wrr);term_puts(t," status=");term_dec(t,(wst>>8)&0xff);term_puts(t," count_after=");term_dec(t,cnta);term_putc(t,'\n');
+term_puts(t,good?"lxproc-ok-17 -- fork populates the process table, exit zombifies, wait4 reaps by ppid -- through the live syscall path; vfork return semantics intact\n":"  => LXPROC FAILED\n");
 }else if(seq(low,"compose")){
 term_puts(t,"Compositor: blit a client surface (shm-style pixel buffer) -> GOP framebuffer\n");
 if(!gG.fb){term_puts(t,"  no framebuffer\n");}

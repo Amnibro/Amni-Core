@@ -318,18 +318,18 @@ void amni_linux_exec(uint64_t entry, uint8_t* stack_base, uint32_t stack_size, c
 }
 int amni_linux_cow_active(void){ return g_lx_cow_active; }
 uint64_t amni_linux_cow_child_phys(void){ return g_lx_cow_child_phys; }
-void amni_linux_cow_exec_jump(uint64_t entry, uint8_t* stack_base, uint32_t stack_size, int argc, char** argv){
+void amni_linux_cow_exec_jump(uint64_t entry, uint8_t* stack_base, uint32_t stack_size, int argc, char** argv, const amni_linux_auxv_t* aux){
     for(int i=0;i<16;i++)g_lx_random[i]=(uint8_t)__builtin_ia32_rdtsc();
-    amni_linux_auxv_t za={0,0,0,entry,0};
+    amni_linux_auxv_t za={0,0,0,entry,0}; const amni_linux_auxv_t* a=aux?aux:&za;
     static const char* env[]={"PATH=/bin:/usr/bin:/EFI/amni/programs","HOME=/","TERM=amni","USER=root","PWD=/","SHELL=/bin/busybox","BUN_JSC_useJIT=0",0};
     uint64_t argvp[33]; int n=(argc>0&&argv)?(argc>32?32:argc):0;
     for(int k=0;k<n;k++)argvp[k]=(uint64_t)(uintptr_t)argv[k];
     n?0:(argvp[0]=(uint64_t)(uintptr_t)"exec",n=1);
     uint64_t envp[16]; int en=0;
     for(en=0;env[en]&&en<15;en++)envp[en]=(uint64_t)(uintptr_t)env[en];
-    int used=1+n+1+en+1+16;
+    int used=1+n+1+en+1+18;
     uint64_t* sp=(uint64_t*)(uintptr_t)((((uint64_t)(uintptr_t)(stack_base+stack_size))-(uint64_t)used*8)&~0xFull);
-    amni_linux_build_stack(sp,n,argvp,en,envp,&za,g_lx_random);
+    amni_linux_build_stack(sp,n,argvp,en,envp,a,g_lx_random);
     uint64_t nsp=(uint64_t)(uintptr_t)sp, ent=entry; g_lx_setfs=0;
     __asm__ volatile("cli\n\t movq %0,%%rsp\n\t xorq %%rbp,%%rbp\n\t jmpq *%1\n\t"::"r"(nsp),"r"(ent):"memory");
     __builtin_unreachable();

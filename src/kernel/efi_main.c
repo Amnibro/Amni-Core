@@ -529,7 +529,6 @@ cowx?(amni_elf_set_window_alloc(lx_window_alloc),0):0;
 if(!eok)return -8;
 amni_linux_auxv_t eaux;amni_linux_auxv_from_elf(ld,eimg.load_base,eimg.entry_addr,&eaux);
 uint64_t jentry=eimg.entry_addr;
-if(cowx){amni_linux_cow_exec_jump(jentry,eimg.stack_base,eimg.stack_size,g_cowargc,g_cowargp);return -8;}
 if(eimg.info.has_interp){
 efi_char16_t iwp[200];const char* ip=eimg.info.interp;while(*ip=='/'||*ip=='.')ip++;
 int vi=0;for(int k=0;pfx[k]&&vi<190;k++)iwp[vi++]=(efi_char16_t)(unsigned char)pfx[k];
@@ -539,6 +538,7 @@ uint8_t* idp=0;uint64_t isz=0;static amni_loaded_image_t iimg2;
 if(!(amni_efi_file_read(&gFiles,iwp,&idp,&isz)&&amni_elf_load(idp,(uint32_t)isz,efi_alloc,&iimg2)))return -8;
 eaux.at_base=iimg2.load_base;jentry=iimg2.entry_addr;
 }
+if(cowx){amni_linux_cow_exec_jump(jentry,eimg.stack_base,eimg.stack_size,g_cowargc,g_cowargp,&eaux);return -8;}
 int eargc=0;if(argv)while(argv[eargc]&&eargc<32)eargc++;
 amni_linux_exec(jentry,eimg.stack_base,eimg.stack_size,&eaux,eargc,argv);
 return -8;

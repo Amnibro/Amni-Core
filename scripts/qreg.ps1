@@ -16,7 +16,7 @@ $sc=$null; foreach($t in 1..30){ try{ $sc=New-Object System.Net.Sockets.TcpClien
 if(-not $sc){ Write-Host 'no boot'; Stop-Process -Id $p.Id -Force; exit 1 }
 $ss=$sc.GetStream(); $ss.ReadTimeout=300; $sb=New-Object Text.StringBuilder; $tb=New-Object byte[] 8192
 function Drain([int]$ms){ $e=(Get-Date).AddMilliseconds($ms); while((Get-Date) -lt $e){ try{ $n=$ss.Read($tb,0,$tb.Length); if($n -gt 0){[void]$sb.Append([Text.Encoding]::ASCII.GetString($tb,0,$n))} }catch{} } }
-function Send([string]$cmd){ foreach($ch in ($cmd+"`r").ToCharArray()){ $b=[Text.Encoding]::ASCII.GetBytes([string]$ch); $ss.Write($b,0,$b.Length); $ss.Flush(); Start-Sleep -Milliseconds 110 } }
+function Send([string]$cmd){ foreach($ch in ($cmd+"`r").ToCharArray()){ $b=[Text.Encoding]::ASCII.GetBytes([string]$ch); $ss.Write($b,0,$b.Length); $ss.Flush(); Start-Sleep -Milliseconds 160; try{ $n=$ss.Read($tb,0,$tb.Length); if($n -gt 0){[void]$sb.Append([Text.Encoding]::ASCII.GetString($tb,0,$n))} }catch{} } }
 $bd=(Get-Date).AddSeconds(30); while((Get-Date) -lt $bd){ Drain 700; if($sb.ToString() -match 'AUTORUN: done'){break} }
 Start-Sleep -Milliseconds 800; Drain 600
 Send "linux /exectest"; Drain 6000
@@ -49,6 +49,7 @@ Send "linux /forkcow2"; Drain 8000
 Send "linux cow:/coforked"; Drain 8000
 Send "linux cow:/forkexec"; Drain 8000
 Send "linux cow:/forkexec2"; Drain 8000
+Send "linux cow:/forkexec3"; Drain 14000
 Send "stackwin"; Drain 4000
 Send "linux /usr/bin/rg --version"; Drain 12000
 Send "linux /usr/bin/rg NEEDLE /rghay.txt"; Drain 12000
@@ -89,6 +90,7 @@ $concurfork=($txt -match 'concurfork-ok-17')
 $coforked=($txt -match 'coforked-prog-17 isolated')
 $forkexec=(($txt -match 'forkexec-prog-17 launched') -and ($txt -match 'exec-win-17'))
 $forkexec2=(($txt -match 'forkexec2-prog-17 launched') -and ($txt -match 'exectest2-arg=argpass17'))
+$forkexec3=(($txt -match 'forkexec3-prog-17 launched') -and ($txt -match 'dyn hello: 1\+16=17'))
 $dualcow=($txt -match 'concurstack-ok-17')
 $concurdual=($txt -match 'concurdual-ok-17')
 $stackwin=($txt -match 'stackwin-ok-17')
@@ -125,8 +127,9 @@ Write-Host ("concurfork model    : {0}" -f $concurfork)
 Write-Host ("coforked cow:-optin : {0}" -f $coforked)
 Write-Host ("forkexec fork+execve : {0}" -f $forkexec)
 Write-Host ("forkexec2 argv-pass  : {0}" -f $forkexec2)
+Write-Host ("forkexec3 dynamic-exe: {0}" -f $forkexec3)
 Write-Host ("dualcow prog+stack  : {0}" -f $dualcow)
 Write-Host ("concurdual complete : {0}" -f $concurdual)
 Write-Host ("stackwin 2mib-align : {0}" -f $stackwin)
-$all=$exec -and $selfexe -and $thello -and $nodever -and $busy -and $shexec -and $dyn -and $rgver -and $rgsearch -and $mmaploop -and $bbsort -and $bbwc -and $fork -and $sockpair -and $shm -and $fbtest -and $inputt -and $compose -and $pgcow -and $pgfork -and $pgsched -and $pgproc -and $pgexec -and $lxproc -and $forkcow -and $forkcowrun -and $forkcow2 -and $coro -and $concurfork -and $coforked -and $forkexec -and $forkexec2 -and $dualcow -and $concurdual -and $stackwin
+$all=$exec -and $selfexe -and $thello -and $nodever -and $busy -and $shexec -and $dyn -and $rgver -and $rgsearch -and $mmaploop -and $bbsort -and $bbwc -and $fork -and $sockpair -and $shm -and $fbtest -and $inputt -and $compose -and $pgcow -and $pgfork -and $pgsched -and $pgproc -and $pgexec -and $lxproc -and $forkcow -and $forkcowrun -and $forkcow2 -and $coro -and $concurfork -and $coforked -and $forkexec -and $forkexec2 -and $forkexec3 -and $dualcow -and $concurdual -and $stackwin
 Write-Host ("ALL-REG-PASS: {0}" -f $all)

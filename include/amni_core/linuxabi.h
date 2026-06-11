@@ -34,5 +34,5 @@ void amni_linux_set_stack_win(uint64_t vbase, uint64_t phys);
 uint64_t amni_linux_stack_vbase(void);
 int amni_linux_cow_active(void);
 uint64_t amni_linux_cow_child_phys(void);
-void amni_linux_cow_exec_jump(uint64_t entry, uint8_t* stack_base, uint32_t stack_size, int argc, char** argv);
+void amni_linux_cow_exec_jump(uint64_t entry, uint8_t* stack_base, uint32_t stack_size, int argc, char** argv, const amni_linux_auxv_t* aux);
 #endif

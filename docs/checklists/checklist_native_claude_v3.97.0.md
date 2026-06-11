@@ -1,0 +1,23 @@
+# Checklist — v3.97.0: fork+exec launcher runs a DYNAMIC/interp ELF (gated cow:)
+
+- [x] Scan node_plan.md (v3.96 argv passthrough; non-cow has_interp path loads ld-musl)
+- [x] Guardian council (docs/guardian_councils/guardian_council_native_claude_v3.97.md)
+- [x] Back up revert targets (backups/linuxabi.c.v3.97.bak, efi_main.c.v3.97.bak, linuxabi.h.v3.97.bak)
+- [x] Realize: PIE/ET_DYN loads via efi_alloc (identity), NOT the COW window -> runs under g_win3 directly; cow_exec_alloc unused for dynamic
+- [x] linuxabi.c: amni_linux_cow_exec_jump gains `const amni_linux_auxv_t* aux` (uses it, za fallback); reserve +18 stack slots for optional AT_BASE
+- [x] linuxabi.h: updated decl
+- [x] efi_main.c: remove early cow return; let has_interp block run for cow; add cow jump AFTER it passing &eaux
+- [x] programs/forkexec3.c: fork -> child execve("/dynhello") -> parent wait4 -> forkexec3-prog-17 launched
+- [x] programs/build.sh + scripts/build_all.sh: build + stage forkexec3
+- [x] scripts/qforkexec3.ps1: single-probe (port 55622) -> dyn hello: 1+16=17 + forkexec3-prog-17 launched (regex escapes the +)
+- [x] Build clean
+- [x] VERIFIED qforkexec3.ps1: launched=True exec-ran=True (ld-musl ran dynhello), exit 0, ENOSYS none
+- [x] boot_smoke PASS
+- [x] node green (qnode.ps1 True/True)
+- [x] forkexec (static) + forkexec2 (argv) STILL green (signature change safe)
+- [x] qreg.ps1: add `linux cow:/forkexec3` + $forkexec3 check + ALL-REG-PASS aggregation (node LAST)
+- [x] qreg.ps1 Send HARDENED (160ms + per-char echo-drain) — two runs flaked on DIFFERENT unrelated commands (`/ur/bin/rg`, `inux /forkcow2` = dropped chars in the char-by-char serial Send under TCG timing); the echo-drain keeps the serial buffer clear -> deterministic green
+- [x] full qreg ALL-REG-PASS (clean after Send hardening; forkcow2 + rg confirmed fine via single-probe)
+- [x] CHANGELOG.md + node_plan.md + architecture-map.md updated
+- [x] VERSION bump 3.96.0 -> 3.97.0
+- [x] commit + push origin/master

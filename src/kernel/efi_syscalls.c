@@ -276,8 +276,8 @@ static void efi_sys_exit(int code) {
 
 /* --- sys_mmap: allocate pages via EFI --- */
 static void* efi_sys_mmap(void* addr, uint64_t len, int prot, int flags) {
-    (void)prot;
     if (!g_syscall_ctx || !g_syscall_ctx->bs || len == 0) return 0;
+    (prot==0 && len>=0x100000000ull) ? (len=0x10000000ull) : (uint64_t)0;
     uint64_t pages = (len + 4095) / 4096;
     /* MAP_FIXED(0x10) with an address: ld.so places library segments at chosen addrs.
        Honor the requested (page-aligned) address via AllocateAddress; if it's already

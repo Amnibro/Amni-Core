@@ -85,6 +85,14 @@ $CLANG -target x86_64-unknown-linux-elf \
     -mstackrealign -O2 -I. -o "$OUTDIR/forkcow3exec" \
     forkcow3exec.c
 if [ $? -eq 0 ]; then echo "Built: $OUTDIR/forkcow3exec"; else echo "forkcow3exec build failed!"; fi
+echo "Building forkcow3fb (ET_EXEC -- two concurrent processes both draw to /dev/fb0)..."
+$CLANG -target x86_64-unknown-linux-elf \
+    -nostdlib -static -no-pie -ffreestanding \
+    -fno-stack-protector -fno-unwind-tables -fno-asynchronous-unwind-tables \
+    -fuse-ld=lld -e _start -Wl,-Ttext=0x200000 \
+    -mstackrealign -O2 -I. -o "$OUTDIR/forkcow3fb" \
+    forkcow3fb.c
+if [ $? -eq 0 ]; then echo "Built: $OUTDIR/forkcow3fb"; else echo "forkcow3fb build failed!"; fi
 echo "Building forkexec (ET_EXEC -- serial fork+execve launcher: child execs /exectest in its own COW window)..."
 $CLANG -target x86_64-unknown-linux-elf \
     -nostdlib -static -no-pie -ffreestanding \

@@ -46,6 +46,7 @@ typedef struct {
     int64_t  (*sys_unlink)(const char* path);
     int64_t  (*sys_access)(const char* path);
     int64_t  (*sys_rename)(const char* oldp, const char* newp);
+    int      (*load_env)(const char** out, int max);
     int      (*sys_fb_ioctl)(int fd, uint64_t req, void* arg);
     int64_t  (*sys_epoll)(void);
     int64_t  (*sys_epoll_ctl)(int epfd, int op, int fd, uint32_t events, uint64_t data);

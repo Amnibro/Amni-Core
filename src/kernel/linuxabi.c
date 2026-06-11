@@ -298,8 +298,10 @@ int amni_linux_run(uint64_t entry, uint8_t* stack_base, uint32_t stack_size, con
     uint64_t argvp[33]; int n=(argc>0&&argv)?(argc>32?32:argc):0;
     for(int k=0;k<n;k++)argvp[k]=(uint64_t)(uintptr_t)argv[k];
     if(n==0){ argvp[0]=(uint64_t)(uintptr_t)"linux"; n=1; }
-    uint64_t envp[16]; int en=0;
+    uint64_t envp[24]; int en=0;
     for(en=0;env[en]&&en<15;en++)envp[en]=(uint64_t)(uintptr_t)env[en];
+    const char* xe[8]; int xn=(g_lx_api&&g_lx_api->load_env)?g_lx_api->load_env(xe,8):0;
+    for(int k=0;k<xn&&en<23;k++)envp[en++]=(uint64_t)(uintptr_t)xe[k];
     int used=1+n+1+en+1+16;
     uint64_t* sp=(uint64_t*)(uintptr_t)((((uint64_t)(uintptr_t)(stack_base+stack_size))-(uint64_t)used*8)&~0xFull);
     amni_linux_build_stack(sp,n,argvp,en,envp,a,g_lx_random);
@@ -317,8 +319,10 @@ void amni_linux_exec(uint64_t entry, uint8_t* stack_base, uint32_t stack_size, c
     uint64_t argvp[33]; int n=(argc>0&&argv)?(argc>32?32:argc):0;
     for(int k=0;k<n;k++)argvp[k]=(uint64_t)(uintptr_t)argv[k];
     if(n==0){ argvp[0]=(uint64_t)(uintptr_t)"exec"; n=1; }
-    uint64_t envp[16]; int en=0;
+    uint64_t envp[24]; int en=0;
     for(en=0;env[en]&&en<15;en++)envp[en]=(uint64_t)(uintptr_t)env[en];
+    const char* xe[8]; int xn=(g_lx_api&&g_lx_api->load_env)?g_lx_api->load_env(xe,8):0;
+    for(int k=0;k<xn&&en<23;k++)envp[en++]=(uint64_t)(uintptr_t)xe[k];
     int used=1+n+1+en+1+16;
     uint64_t* sp=(uint64_t*)(uintptr_t)((((uint64_t)(uintptr_t)(stack_base+stack_size))-(uint64_t)used*8)&~0xFull);
     amni_linux_build_stack(sp,n,argvp,en,envp,a,g_lx_random);

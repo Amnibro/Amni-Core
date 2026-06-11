@@ -30,6 +30,7 @@ for f in $(find root -name "lib*.so.*" -type f); do
 done
 # musl default ld search path includes /usr/lib; also drop a config to be explicit
 mkdir -p "$P/etc"; printf '/lib:/usr/lib\n' > "$P/etc/ld-musl-x86_64.path"
+printf 'AMNIENV=envpass17\nANTHROPIC_API_KEY=sk-amni-dummy-17\n' > "$P/etc/amni_env"
 printf 'const fs=require("fs");fs.writeSync(1,"amni-sync:"+(1+16)+"\\n");fs.writeFileSync("/amni_rt.txt","fs-roundtrip-"+(16+1));const back=fs.readFileSync("/amni_rt.txt","utf8");console.log("amni-fs:"+back);setTimeout(()=>{console.log("amni-timer:"+(16+1));},50);console.log("amni-node-js:"+(1+16));
 ' > "$P/thello.js"
 printf 'const crypto=require("crypto");const h=crypto.createHash("sha256").update("amni-core").digest("hex");console.log("amni-crypto:"+h.slice(0,8));const r=crypto.randomBytes(8).toString("hex");console.log("amni-rand:"+(r.length===16?17:0));const hm=crypto.createHmac("sha256","k").update("x").digest("hex");console.log("amni-hmac:"+hm.slice(0,4));console.log("amni-node2-js:"+(1+16));
@@ -40,6 +41,8 @@ printf 'const fs=require("fs");try{fs.mkdirSync("/cfgtest");}catch(e){}let w=0,r
 ' > "$P/thello5.js"
 printf 'const fs=require("fs");fs.writeSync(1,"rn-start\\n");try{fs.writeFileSync("/rn.tmp",JSON.stringify({a:1+16}));fs.writeSync(1,"rn-wrote\\n");fs.renameSync("/rn.tmp","/rn.json");fs.writeSync(1,"rn-renamed\\n");const b=fs.readFileSync("/rn.json","utf8");fs.writeSync(1,"amni-rename:"+(b==="{\\"a\\":17}"?17:0)+":"+b+"\\n");}catch(e){fs.writeSync(1,"amni-rn-err:"+(e.code||e.message)+"\\n");}
 ' > "$P/thello6.js"
+printf 'const fs=require("fs");fs.writeSync(1,"amni-env:"+(process.env.AMNIENV||"none")+":key="+(process.env.ANTHROPIC_API_KEY?process.env.ANTHROPIC_API_KEY.slice(0,11):"none")+"\\n");
+' > "$P/thello7.js"
 printf 'const{execFileSync}=require("child_process");try{const o=execFileSync("/bin/busybox",["echo","spawn17"]).toString();console.log("amni-spawn:"+o.trim());}catch(e){console.log("amni-spawn-err:"+(e.code||e.message||"").toString().slice(0,40));}console.log("amni-node3-js:"+(1+16));
 ' > "$P/thello3.js"
 printf 'const http=require("http");console.log("amni-net-start");http.get("http://10.0.2.2:8099/",(res)=>{let d="";res.on("data",(c)=>{d+=c;});res.on("end",()=>{console.log("amni-http:"+res.statusCode+":len"+d.length);});}).on("error",(e)=>{console.log("amni-http-err:"+e.code);});

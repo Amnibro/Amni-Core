@@ -109,6 +109,14 @@ $CLANG -target x86_64-unknown-linux-elf \
     -mstackrealign -O2 -I. -o "$OUTDIR/wmclick" \
     wmclick.c
 if [ $? -eq 0 ]; then echo "Built: $OUTDIR/wmclick"; else echo "wmclick build failed!"; fi
+echo "Building wmdrag (ET_EXEC -- WM z-order layering + raise + move/recomposite)..."
+$CLANG -target x86_64-unknown-linux-elf \
+    -nostdlib -static -no-pie -ffreestanding \
+    -fno-stack-protector -fno-unwind-tables -fno-asynchronous-unwind-tables \
+    -fuse-ld=lld -e _start -Wl,-Ttext=0x200000 \
+    -mstackrealign -O2 -I. -o "$OUTDIR/wmdrag" \
+    wmdrag.c
+if [ $? -eq 0 ]; then echo "Built: $OUTDIR/wmdrag"; else echo "wmdrag build failed!"; fi
 echo "Building forkexec (ET_EXEC -- serial fork+execve launcher: child execs /exectest in its own COW window)..."
 $CLANG -target x86_64-unknown-linux-elf \
     -nostdlib -static -no-pie -ffreestanding \

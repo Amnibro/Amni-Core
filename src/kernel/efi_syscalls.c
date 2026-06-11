@@ -62,31 +62,46 @@ static int64_t efi_sys_pipe(int* fds){ if(!fds)return -14; int pi; for(pi=0;pi<E
 static int64_t efi_sys_socketpair(int domain,int type,int proto,int* sv){ (void)type;(void)proto; if(domain!=1||!sv)return -22; int pab,pba; for(pab=0;pab<EFI_NPIPE;pab++)if(!g_pipes[pab].used)break; if(pab==EFI_NPIPE)return -24; g_pipes[pab].used=1; for(pba=0;pba<EFI_NPIPE;pba++)if(!g_pipes[pba].used)break; if(pba==EFI_NPIPE){ g_pipes[pab].used=0; return -24; } int a=efi_fd_alloc(); if(a<0){ g_pipes[pab].used=0; return a; } int b=efi_fd_alloc(); if(b<0){ g_pipes[pab].used=0; g_files[a].used=0; return b; } g_pipes[pab].used=1; g_pipes[pab].refs=2; g_pipes[pab].wpos=0; g_pipes[pab].rpos=0; g_pipes[pba].used=1; g_pipes[pba].refs=2; g_pipes[pba].wpos=0; g_pipes[pba].rpos=0; g_files[a].kind=FK_UNIX; g_files[a].pipe_idx=pab; g_files[a].evcount=(uint64_t)pba; g_files[b].kind=FK_UNIX; g_files[b].pipe_idx=pba; g_files[b].evcount=(uint64_t)pab; sv[0]=a; sv[1]=b; return 0; }
 static int64_t efi_sys_memfd_create(const char* name, unsigned int flags){ (void)name; (void)flags; int fd=efi_fd_alloc(); if(fd<0)return fd; g_files[fd].kind=FK_MEMFD; g_files[fd].data=0; g_files[fd].size=0; g_files[fd].cap=0; return fd; }
 static int64_t efi_sys_ftruncate(int fd, uint64_t len){ if(fd<3||fd>=EFI_NFD||!g_files[fd].used)return -9; if(g_files[fd].kind!=FK_MEMFD)return 0; if(len>g_files[fd].cap){ uint8_t* nb=(uint8_t*)efi_sys_mmap(0,len?len:1,0,0); if((uint64_t)(uintptr_t)nb>=(uint64_t)-4095)return -12; if(g_files[fd].data&&g_files[fd].size){ uint64_t o=g_files[fd].size; for(uint64_t i=0;i<o;i++)nb[i]=g_files[fd].data[i]; } g_files[fd].data=nb; g_files[fd].cap=len; } g_files[fd].size=len; return 0; }
-static int g_wm_n=0;
+static int g_wm_n=0; static uint32_t g_wz=1;
 static uint32_t wm_pack(uint8_t r,uint8_t g,uint8_t b){ return g_fb_bgr?(0xFF000000u|((uint32_t)b<<16)|((uint32_t)g<<8)|r):(0xFF000000u|((uint32_t)r<<16)|((uint32_t)g<<8)|b); }
 #define WM_MAXW 8
-static struct { int used; uint32_t x,y,w,h,tb,bw,winw,winh; int cx,cy,btn,focused; } g_wins[WM_MAXW];
+#define WSURF_MAX (160*120)
+static uint32_t g_wbuf[WM_MAXW][WSURF_MAX];
+static struct { int used; uint32_t x,y,w,h,tb,bw,winw,winh,z; int cx,cy,btn,focused; } g_wins[WM_MAXW];
 static int g_wm_focus=-1;
-static void wm_titlebar(int idx,int foc){ if(idx<0||idx>=WM_MAXW||!g_wins[idx].used||!g_fb_base)return; uint32_t* fb=(uint32_t*)(void*)g_fb_base; uint32_t c=foc?wm_pack(230,140,40):wm_pack(40,90,200),x=g_wins[idx].x,y=g_wins[idx].y,winw=g_wins[idx].winw,tb=g_wins[idx].tb,bw=g_wins[idx].bw; for(uint32_t ry=0;ry<tb+bw;ry++){ if((y+ry)>=g_fb_h)break; for(uint32_t rx=0;rx<winw;rx++){ if((x+rx)>=g_fb_w)break; fb[(y+ry)*g_fb_stride+(x+rx)]=c; } } }
+static void wm_draw_one(int i){
+    if(i<0||i>=WM_MAXW||!g_wins[i].used||!g_fb_base)return;
+    uint32_t* fb=(uint32_t*)(void*)g_fb_base; uint32_t x=g_wins[i].x,y=g_wins[i].y,w=g_wins[i].w,h=g_wins[i].h,tb=g_wins[i].tb,bw=g_wins[i].bw,winw=g_wins[i].winw,winh=g_wins[i].winh;
+    uint32_t tbar=g_wins[i].focused?wm_pack(230,140,40):wm_pack(40,90,200),bord=wm_pack(210,216,232);
+    for(uint32_t ry=0;ry<tb+bw;ry++){ if(y+ry>=g_fb_h)break; for(uint32_t rx=0;rx<winw;rx++){ if(x+rx>=g_fb_w)break; fb[(y+ry)*g_fb_stride+(x+rx)]=tbar; } }
+    for(uint32_t ry=0;ry<h;ry++){ if(y+tb+bw+ry>=g_fb_h)break; for(uint32_t rx=0;rx<w;rx++){ if(x+bw+rx>=g_fb_w)break; uint32_t si=ry*w+rx; fb[(y+tb+bw+ry)*g_fb_stride+(x+bw+rx)]=(si<WSURF_MAX)?g_wbuf[i][si]:0; } }
+    for(uint32_t rx=0;rx<winw;rx++){ if(x+rx>=g_fb_w)break; (y<g_fb_h)?(fb[y*g_fb_stride+(x+rx)]=bord):0; (y+winh-1<g_fb_h)?(fb[(y+winh-1)*g_fb_stride+(x+rx)]=bord):0; }
+    for(uint32_t ry=0;ry<winh;ry++){ if(y+ry>=g_fb_h)break; (x<g_fb_w)?(fb[(y+ry)*g_fb_stride+x]=bord):0; (x+winw-1<g_fb_w)?(fb[(y+ry)*g_fb_stride+(x+winw-1)]=bord):0; }
+}
+static void wm_composite(void){
+    if(!g_fb_base)return;
+    uint32_t* fb=(uint32_t*)(void*)g_fb_base; uint32_t bg=wm_pack(20,22,30);
+    for(uint32_t y=0;y<g_fb_h;y++)for(uint32_t x=0;x<g_fb_w;x++)fb[y*g_fb_stride+x]=bg;
+    int drawn[WM_MAXW]; for(int i=0;i<WM_MAXW;i++)drawn[i]=0;
+    for(int k=0;k<WM_MAXW;k++){ int best=-1; uint32_t bz=0; for(int i=0;i<WM_MAXW;i++){ if(g_wins[i].used&&!drawn[i]&&(best<0||g_wins[i].z<bz)){best=i;bz=g_wins[i].z;} } if(best<0)break; drawn[best]=1; wm_draw_one(best); }
+}
 static void efi_wm_present(const uint32_t* surf, uint32_t w, uint32_t h, uint32_t* ox, uint32_t* oy, int* oid){
     oid?(*oid=-1):0;
     if(!g_fb_base||!surf||!w||!h||w>2000||h>2000){ ox?(*ox=0):0; oy?(*oy=0):0; return; }
-    uint32_t* fb=(uint32_t*)(void*)g_fb_base; uint32_t tb=24,bw=2;
-    int x=40+g_wm_n*40,y=40+g_wm_n*40; g_wm_n=(g_wm_n+1)&7;
-    uint32_t winw=w+2*bw,winh=h+tb+2*bw,tbar=wm_pack(230,140,40),bord=wm_pack(210,216,232);
+    uint32_t tb=24,bw=2; int x=40+g_wm_n*40,y=40+g_wm_n*40; g_wm_n=(g_wm_n+1)&7;
+    uint32_t winw=w+2*bw,winh=h+tb+2*bw;
     int id=-1; for(int i=0;i<WM_MAXW;i++)if(!g_wins[i].used){id=i;break;}
-    id>=0?({g_wins[id].used=1;g_wins[id].x=(uint32_t)x;g_wins[id].y=(uint32_t)y;g_wins[id].w=w;g_wins[id].h=h;g_wins[id].tb=tb;g_wins[id].bw=bw;g_wins[id].winw=winw;g_wins[id].winh=winh;g_wins[id].cx=0;g_wins[id].cy=0;g_wins[id].btn=0;g_wins[id].focused=1;0;}):0;
+    if(id<0){ ox?(*ox=0):0; oy?(*oy=0):0; return; }
+    g_wins[id].used=1;g_wins[id].x=(uint32_t)x;g_wins[id].y=(uint32_t)y;g_wins[id].w=w;g_wins[id].h=h;g_wins[id].tb=tb;g_wins[id].bw=bw;g_wins[id].winw=winw;g_wins[id].winh=winh;g_wins[id].z=g_wz++;g_wins[id].cx=0;g_wins[id].cy=0;g_wins[id].btn=0;g_wins[id].focused=1;
+    for(uint32_t ry=0;ry<h;ry++)for(uint32_t rx=0;rx<w;rx++){ uint32_t si=ry*w+rx; (si<WSURF_MAX)?(g_wbuf[id][si]=surf[si]):0; }
     int prevf=g_wm_focus; (prevf>=0&&prevf!=id&&g_wins[prevf].used)?(g_wins[prevf].focused=0):0; g_wm_focus=id;
-    for(uint32_t ry=0;ry<tb+bw;ry++){ if((uint32_t)(y+ry)>=g_fb_h)break; for(uint32_t rx=0;rx<winw;rx++){ if((uint32_t)(x+rx)>=g_fb_w)break; fb[(uint32_t)(y+ry)*g_fb_stride+(uint32_t)(x+rx)]=tbar; } }
-    for(uint32_t ry=0;ry<h;ry++){ if((uint32_t)(y+tb+bw+ry)>=g_fb_h)break; for(uint32_t rx=0;rx<w;rx++){ if((uint32_t)(x+bw+rx)>=g_fb_w)break; fb[(uint32_t)(y+tb+bw+ry)*g_fb_stride+(uint32_t)(x+bw+rx)]=surf[ry*w+rx]; } }
-    for(uint32_t rx=0;rx<winw;rx++){ if((uint32_t)(x+rx)>=g_fb_w)break; ((uint32_t)y<g_fb_h)?(fb[(uint32_t)y*g_fb_stride+(uint32_t)(x+rx)]=bord):0; ((uint32_t)(y+winh-1)<g_fb_h)?(fb[(uint32_t)(y+winh-1)*g_fb_stride+(uint32_t)(x+rx)]=bord):0; }
-    for(uint32_t ry=0;ry<winh;ry++){ if((uint32_t)(y+ry)>=g_fb_h)break; ((uint32_t)x<g_fb_w)?(fb[(uint32_t)(y+ry)*g_fb_stride+(uint32_t)x]=bord):0; ((uint32_t)(x+winw-1)<g_fb_w)?(fb[(uint32_t)(y+ry)*g_fb_stride+(uint32_t)(x+winw-1)]=bord):0; }
-    (prevf>=0&&prevf!=id&&g_wins[prevf].used)?(wm_titlebar(prevf,0),0):0;
+    wm_composite();
     ox?(*ox=(uint32_t)x):0; oy?(*oy=(uint32_t)y):0; oid?(*oid=id):0;
 }
-static void efi_wm_click(uint32_t sx,uint32_t sy,int btn){ int hit=-1; for(int i=WM_MAXW-1;i>=0;i--){ if(g_wins[i].used&&sx>=g_wins[i].x&&sx<g_wins[i].x+g_wins[i].winw&&sy>=g_wins[i].y&&sy<g_wins[i].y+g_wins[i].winh){ hit=i; break; } } if(hit<0)return; g_wins[hit].cx=(int)(sx-g_wins[hit].x); g_wins[hit].cy=(int)(sy-g_wins[hit].y); g_wins[hit].btn=btn; int prevf=g_wm_focus; (prevf>=0&&prevf!=hit&&g_wins[prevf].used)?({g_wins[prevf].focused=0;wm_titlebar(prevf,0);0;}):0; g_wins[hit].focused=1; g_wm_focus=hit; wm_titlebar(hit,1); }
+static void efi_wm_click(uint32_t sx,uint32_t sy,int btn){ int hit=-1; uint32_t bz=0; for(int i=0;i<WM_MAXW;i++){ if(g_wins[i].used&&sx>=g_wins[i].x&&sx<g_wins[i].x+g_wins[i].winw&&sy>=g_wins[i].y&&sy<g_wins[i].y+g_wins[i].winh&&(hit<0||g_wins[i].z>bz)){hit=i;bz=g_wins[i].z;} } if(hit<0)return; g_wins[hit].cx=(int)(sx-g_wins[hit].x); g_wins[hit].cy=(int)(sy-g_wins[hit].y); g_wins[hit].btn=btn; int prevf=g_wm_focus; (prevf>=0&&prevf!=hit&&g_wins[prevf].used)?(g_wins[prevf].focused=0):0; g_wins[hit].focused=1; g_wm_focus=hit; g_wins[hit].z=g_wz++; wm_composite(); }
+static void efi_wm_move(int id,uint32_t nx,uint32_t ny){ if(id<0||id>=WM_MAXW||!g_wins[id].used)return; g_wins[id].x=nx; g_wins[id].y=ny; g_wins[id].z=g_wz++; g_wm_focus=id; for(int i=0;i<WM_MAXW;i++)g_wins[i].focused=(i==id)?1:0; wm_composite(); }
 static void efi_wm_poll(int id,uint8_t* a){ if(id<0||id>=WM_MAXW||!g_wins[id].used){ for(int i=0;i<16;i++)a[i]=0; return; } *(uint32_t*)(void*)(a+0)=(uint32_t)g_wins[id].focused; *(int32_t*)(void*)(a+4)=g_wins[id].cx; *(int32_t*)(void*)(a+8)=g_wins[id].cy; *(int32_t*)(void*)(a+12)=g_wins[id].btn; }
-static int efi_sys_fb_ioctl(int fd, uint64_t req, void* arg){ if(fd<3||fd>=EFI_NFD||!g_files[fd].used||!arg)return 0; uint8_t* a=(uint8_t*)arg; if(g_files[fd].kind==FK_INPUT){ if(req==0x80044501){ *(int*)(void*)a=0x010001; return 1; } if((req&0xFFFFu)==0x4506){ const char* nm="amni-input"; int i=0; while(nm[i]&&i<31){a[i]=(uint8_t)nm[i];i++;} a[i]=0; return 1; } if((req&0xFF00u)==0x4500||(req&0xFFFFu)==0x4518){ uint64_t sz=(req>>16)&0x3FFF; for(uint64_t i=0;i<sz;i++)a[i]=0; return 1; } return 0; } if(g_files[fd].kind!=FK_FBDEV)return 0; if(req==0x4600){ for(int i=0;i<160;i++)a[i]=0; *(uint32_t*)(void*)(a+0)=g_fb_w; *(uint32_t*)(void*)(a+4)=g_fb_h; *(uint32_t*)(void*)(a+8)=g_fb_w; *(uint32_t*)(void*)(a+12)=g_fb_h; *(uint32_t*)(void*)(a+24)=32; return 1; } if(req==0x4602){ for(int i=0;i<80;i++)a[i]=0; *(uint32_t*)(void*)(a+24)=g_fb_stride*4u*g_fb_h; *(uint32_t*)(void*)(a+48)=g_fb_stride*4u; return 1; } if(req==0x41570001){ const uint32_t* surf=(const uint32_t*)(uintptr_t)*(uint64_t*)(void*)(a+0); uint32_t w=*(uint32_t*)(void*)(a+8),h=*(uint32_t*)(void*)(a+12),ox=0,oy=0; int id=-1; efi_wm_present(surf,w,h,&ox,&oy,&id); *(uint32_t*)(void*)(a+16)=ox; *(uint32_t*)(void*)(a+20)=oy; *(int32_t*)(void*)(a+24)=id; return 1; } if(req==0x41570002){ efi_wm_click(*(uint32_t*)(void*)(a+0),*(uint32_t*)(void*)(a+4),*(int32_t*)(void*)(a+8)); return 1; } if(req==0x41570003){ int id=*(int32_t*)(void*)(a+0); efi_wm_poll(id,a); return 1; } return 0; }
+static int efi_sys_fb_ioctl(int fd, uint64_t req, void* arg){ if(fd<3||fd>=EFI_NFD||!g_files[fd].used||!arg)return 0; uint8_t* a=(uint8_t*)arg; if(g_files[fd].kind==FK_INPUT){ if(req==0x80044501){ *(int*)(void*)a=0x010001; return 1; } if((req&0xFFFFu)==0x4506){ const char* nm="amni-input"; int i=0; while(nm[i]&&i<31){a[i]=(uint8_t)nm[i];i++;} a[i]=0; return 1; } if((req&0xFF00u)==0x4500||(req&0xFFFFu)==0x4518){ uint64_t sz=(req>>16)&0x3FFF; for(uint64_t i=0;i<sz;i++)a[i]=0; return 1; } return 0; } if(g_files[fd].kind!=FK_FBDEV)return 0; if(req==0x4600){ for(int i=0;i<160;i++)a[i]=0; *(uint32_t*)(void*)(a+0)=g_fb_w; *(uint32_t*)(void*)(a+4)=g_fb_h; *(uint32_t*)(void*)(a+8)=g_fb_w; *(uint32_t*)(void*)(a+12)=g_fb_h; *(uint32_t*)(void*)(a+24)=32; return 1; } if(req==0x4602){ for(int i=0;i<80;i++)a[i]=0; *(uint32_t*)(void*)(a+24)=g_fb_stride*4u*g_fb_h; *(uint32_t*)(void*)(a+48)=g_fb_stride*4u; return 1; } if(req==0x41570001){ const uint32_t* surf=(const uint32_t*)(uintptr_t)*(uint64_t*)(void*)(a+0); uint32_t w=*(uint32_t*)(void*)(a+8),h=*(uint32_t*)(void*)(a+12),ox=0,oy=0; int id=-1; efi_wm_present(surf,w,h,&ox,&oy,&id); *(uint32_t*)(void*)(a+16)=ox; *(uint32_t*)(void*)(a+20)=oy; *(int32_t*)(void*)(a+24)=id; return 1; } if(req==0x41570002){ efi_wm_click(*(uint32_t*)(void*)(a+0),*(uint32_t*)(void*)(a+4),*(int32_t*)(void*)(a+8)); return 1; } if(req==0x41570003){ int id=*(int32_t*)(void*)(a+0); efi_wm_poll(id,a); return 1; } if(req==0x41570004){ efi_wm_move(*(int32_t*)(void*)(a+0),*(uint32_t*)(void*)(a+4),*(uint32_t*)(void*)(a+8)); return 1; } return 0; }
 
 /* --- sys_write: eventfd/pipe/file fds; fd 1/2 -> terminal+serial --- */
 static uint64_t efi_sys_write(int fd, const void* buf, uint64_t len) {

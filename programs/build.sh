@@ -72,6 +72,9 @@ if [ $? -eq 0 ]; then echo "Built: $OUTDIR/shmtest"; else echo "shmtest build fa
 echo "Building fbtest (ET_EXEC -- /dev/fb0 Linux framebuffer draw probe)..."
 $CLANG -target x86_64-unknown-linux-elf -nostdlib -static -no-pie -ffreestanding -fno-stack-protector -fno-unwind-tables -fno-asynchronous-unwind-tables -fuse-ld=lld -e _start -Wl,-Ttext=0x200000 -mstackrealign -O2 -I. -o "$OUTDIR/fbtest" fbtest.c
 if [ $? -eq 0 ]; then echo "Built: $OUTDIR/fbtest"; else echo "fbtest build failed!"; fi
+echo "Building inputtest (ET_EXEC -- evdev /dev/input/event0 read probe)..."
+$CLANG -target x86_64-unknown-linux-elf -nostdlib -static -no-pie -ffreestanding -fno-stack-protector -fno-unwind-tables -fno-asynchronous-unwind-tables -fuse-ld=lld -e _start -Wl,-Ttext=0x200000 -mstackrealign -O2 -I. -o "$OUTDIR/inputtest" inputtest.c
+if [ $? -eq 0 ]; then echo "Built: $OUTDIR/inputtest"; else echo "inputtest build failed!"; fi
 
 echo "Building linuxhello (REAL Linux syscall-ABI ELF -- raw syscall, no crt0)..."
 $CLANG -target x86_64-unknown-linux-elf \

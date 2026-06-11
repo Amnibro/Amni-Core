@@ -33,6 +33,7 @@ Send "linux /forktest"; Drain 8000
 Send "linux /sockpairtest"; Drain 8000
 Send "linux /shmtest"; Drain 8000
 Send "linux /fbtest"; Drain 8000
+Send "linux /inputtest"; Drain 8000
 Send "compose"; Drain 5000
 Send "linux /usr/bin/rg --version"; Drain 12000
 Send "linux /usr/bin/rg NEEDLE /rghay.txt"; Drain 12000
@@ -55,6 +56,7 @@ $fork=(($txt -match 'forktest-child-17') -and ($txt -match 'forktest-parent-17')
 $sockpair=($txt -match 'sockpair-ok-17')
 $shm=($txt -match 'shmtest-ok-17')
 $fbtest=($txt -match 'fbtest-ok-17')
+$inputt=($txt -match 'inputtest-ok-17')
 $compose=($txt -match 'compose-ok-17')
 Write-Host "=== REGRESSION VERDICT ==="
 Write-Host ("exectest exec-win-17 : {0}" -f $exec)
@@ -73,6 +75,7 @@ Write-Host ("forktest fork+wait4  : {0}" -f $fork)
 Write-Host ("sockpair AF_UNIX     : {0}" -f $sockpair)
 Write-Host ("shmtest shared-mem   : {0}" -f $shm)
 Write-Host ("fbtest /dev/fb0      : {0}" -f $fbtest)
+Write-Host ("inputtest evdev      : {0}" -f $inputt)
 Write-Host ("compose GUI window   : {0}" -f $compose)
-$all=$exec -and $selfexe -and $thello -and $nodever -and $busy -and $shexec -and $dyn -and $rgver -and $rgsearch -and $mmaploop -and $bbsort -and $bbwc -and $fork -and $sockpair -and $shm -and $fbtest -and $compose
+$all=$exec -and $selfexe -and $thello -and $nodever -and $busy -and $shexec -and $dyn -and $rgver -and $rgsearch -and $mmaploop -and $bbsort -and $bbwc -and $fork -and $sockpair -and $shm -and $fbtest -and $inputt -and $compose
 Write-Host ("ALL-REG-PASS: {0}" -f $all)

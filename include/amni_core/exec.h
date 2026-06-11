@@ -42,6 +42,9 @@ typedef struct {
     int64_t  (*sys_socketpair)(int domain, int type, int proto, int* sv);
     int64_t  (*sys_memfd_create)(const char* name, unsigned int flags);
     int64_t  (*sys_ftruncate)(int fd, uint64_t len);
+    int64_t  (*sys_mkdir)(const char* path);
+    int64_t  (*sys_unlink)(const char* path);
+    int64_t  (*sys_access)(const char* path);
     int      (*sys_fb_ioctl)(int fd, uint64_t req, void* arg);
     int64_t  (*sys_epoll)(void);
     int64_t  (*sys_epoll_ctl)(int epfd, int op, int fd, uint32_t events, uint64_t data);

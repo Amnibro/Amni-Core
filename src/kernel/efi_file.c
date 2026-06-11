@@ -166,6 +166,15 @@ int amni_efi_file_create(amni_efi_file_ctx_t* ctx, const efi_char16_t* path) {
     return 1;
 }
 
+int amni_efi_dir_create(amni_efi_file_ctx_t* ctx, const efi_char16_t* path) {
+    if (!ctx || !ctx->initialized || !path) return 0;
+    efi_file_protocol_t* dir = 0;
+    efi_status_t s = ctx->root->open(ctx->root, &dir, (efi_char16_t*)path,
+                                     EFI_FILE_MODE_READ | EFI_FILE_MODE_WRITE | EFI_FILE_MODE_CREATE, EFI_FILE_DIRECTORY);
+    if (s != EFI_SUCCESS || !dir) return 0;
+    dir->close(dir);
+    return 1;
+}
 int amni_efi_file_delete(amni_efi_file_ctx_t* ctx, const efi_char16_t* path) {
     if (!ctx || !ctx->initialized || !path) return 0;
 

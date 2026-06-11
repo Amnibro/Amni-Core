@@ -82,6 +82,7 @@ int  amni_efi_file_list(amni_efi_file_ctx_t* ctx, const efi_char16_t* dir_path,
 int  amni_efi_file_write(amni_efi_file_ctx_t* ctx, const efi_char16_t* path,
                          const uint8_t* data, uint64_t size);
 int  amni_efi_file_create(amni_efi_file_ctx_t* ctx, const efi_char16_t* path);
+int  amni_efi_dir_create(amni_efi_file_ctx_t* ctx, const efi_char16_t* path);
 int  amni_efi_file_delete(amni_efi_file_ctx_t* ctx, const efi_char16_t* path);
 
 #endif

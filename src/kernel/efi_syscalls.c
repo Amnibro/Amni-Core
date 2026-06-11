@@ -237,6 +237,9 @@ static int64_t efi_sys_lseek(int fd, int64_t off, int whence) {
     return 0;
 }
 
+static int64_t efi_sys_access(const char* path) { if(!g_syscall_ctx||!g_syscall_ctx->files||!g_syscall_ctx->files->initialized||!path||!path[0])return -2; efi_char16_t wp[128]; efi_path_wide(path, wp); efi_file_protocol_t* f=0; efi_status_t s=g_syscall_ctx->files->root->open(g_syscall_ctx->files->root,&f,(efi_char16_t*)wp,EFI_FILE_MODE_READ,0); if(s!=0||!f)return -2; f->close(f); return 0; }
+static int64_t efi_sys_mkdir(const char* path) { if(!g_syscall_ctx||!path||!path[0])return -2; efi_char16_t wp[128]; efi_path_wide(path, wp); return amni_efi_dir_create(g_syscall_ctx->files, wp) ? 0 : 0; }
+static int64_t efi_sys_unlink(const char* path) { if(!g_syscall_ctx||!path||!path[0])return -2; efi_char16_t wp[128]; efi_path_wide(path, wp); return amni_efi_file_delete(g_syscall_ctx->files, wp) ? 0 : -2; }
 static int64_t efi_sys_fsize(int fd) {
     if (fd >= 3 && fd < EFI_NFD && g_files[fd].used) return g_files[fd].isdir ? -2 : (int64_t)g_files[fd].size;
     return -1;
@@ -400,6 +403,9 @@ void amni_efi_syscalls_init(amni_efi_syscall_ctx_t* ctx, amni_kernel_api_t* api)
     api->sys_socketpair = efi_sys_socketpair;
     api->sys_memfd_create = efi_sys_memfd_create;
     api->sys_ftruncate = efi_sys_ftruncate;
+    api->sys_mkdir  = efi_sys_mkdir;
+    api->sys_unlink = efi_sys_unlink;
+    api->sys_access = efi_sys_access;
     api->sys_fb_ioctl = efi_sys_fb_ioctl;
     api->sys_epoll  = efi_sys_epoll;
     api->sys_epoll_ctl = efi_sys_epoll_ctl;

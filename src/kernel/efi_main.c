@@ -3144,6 +3144,22 @@ int good=(isol==1&&fkr==0&&cntf==1&&parentg==10u&&childg==55u&&exr>0&&wrr==exr&&
 term_puts(t,"  firmware CR3 restored; boot services intact\n");
 term_puts(t,good?"forkcow-ok-17 -- a REAL COW fork: child ran on its OWN copied address space (G 10->55), the PARENT's image stayed 10, reaped via the live fork/exit/wait4 lifecycle\n":"  => FORKCOW FAILED\n");
 }
+}else if(seq(low,"coro")){
+term_puts(t,"coro: two coroutines, each with its OWN CR3, interleave via full-context yields while staying memory-isolated (the basis for concurrent fork)\n");
+uint8_t* raw=(uint8_t*)efi_alloc(0x800000);
+if(!raw){term_puts(t,"  alloc failed\n");}
+else{
+uint64_t ppA=((uint64_t)(uintptr_t)raw+0x1FFFFFull)&~0x1FFFFFull;
+uint64_t ppB=ppA+0x200000ull;
+uint64_t vaddr=0x100000000ull;
+uint32_t gA=0,gB=0; char* order=0; int olen=0;
+int r=amni_sub_coro_probe(vaddr,ppA,ppB,&gA,&gB,&order,&olen);
+term_puts(t,"  A phys =");term_hex(t,ppA);term_puts(t,"  B phys =");term_hex(t,ppB);term_puts(t,"  same vaddr =");term_hex(t,vaddr);term_putc(t,'\n');
+term_puts(t,"  each coroutine increments ITS window global + yields to the other (full register-context + CR3 switch)\n");
+term_puts(t,"  interleave order = ");term_puts(t,order?order:"");term_puts(t,"   A global =");term_dec(t,(int)gA);term_puts(t,"  B global =");term_dec(t,(int)gB);term_putc(t,'\n');
+term_puts(t,"  firmware CR3 restored; boot services intact\n");
+term_puts(t,r==1?"coro-ok-17 -- two coroutines ran in their OWN address spaces, interleaved (ABAB) and memory-isolated (each global=4); full-context CR3 switch works\n":"  => CORO PROBE FAILED\n");
+}
 }else if(seq(low,"compose")){
 term_puts(t,"Compositor: blit a client surface (shm-style pixel buffer) -> GOP framebuffer\n");
 if(!gG.fb){term_puts(t,"  no framebuffer\n");}

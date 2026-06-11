@@ -508,8 +508,11 @@ amni_linux_set_win_phys(vstart,phys);
 amni_efi_syscalls_set_window(vstart,vstart+span);
 return phys;
 }
+static uint64_t g_cow_exec_phys=0;
+static uint64_t cow_exec_alloc(uint64_t vstart, uint64_t span){(void)vstart;(void)span;return g_cow_exec_phys;}
 static int lx_execve_cb(const char* path, char** argv){
 if(!gFiles.initialized||!path)return -2;
+int cowx=(amni_linux_cow_active()&&amni_linux_cow_child_phys())?1:0;
 efi_char16_t wp[200];const char* pp=path;while(*pp=='/'||*pp=='.')pp++;
 const char* pfx="\\EFI\\amni\\programs\\";int wi=0;
 for(int k=0;pfx[k]&&wi<190;k++)wp[wi++]=(efi_char16_t)(unsigned char)pfx[k];
@@ -518,9 +521,13 @@ wp[wi]=0;
 uint8_t* ld=0;uint64_t lsz=0;
 if(!amni_efi_file_read(&gFiles,wp,&ld,&lsz))return -2;
 static amni_loaded_image_t eimg;
-if(!amni_elf_load(ld,(uint32_t)lsz,efi_alloc,&eimg))return -8;
+cowx?({g_cow_exec_phys=amni_linux_cow_child_phys();amni_elf_set_window_alloc(cow_exec_alloc);0;}):0;
+int eok=amni_elf_load(ld,(uint32_t)lsz,efi_alloc,&eimg);
+cowx?(amni_elf_set_window_alloc(lx_window_alloc),0):0;
+if(!eok)return -8;
 amni_linux_auxv_t eaux;amni_linux_auxv_from_elf(ld,eimg.load_base,eimg.entry_addr,&eaux);
 uint64_t jentry=eimg.entry_addr;
+if(cowx){int eargc=0;if(argv)while(argv[eargc]&&eargc<32)eargc++;amni_linux_cow_exec_jump(jentry,eimg.stack_base,eimg.stack_size,eargc,argv);return -8;}
 if(eimg.info.has_interp){
 efi_char16_t iwp[200];const char* ip=eimg.info.interp;while(*ip=='/'||*ip=='.')ip++;
 int vi=0;for(int k=0;pfx[k]&&vi<190;k++)iwp[vi++]=(efi_char16_t)(unsigned char)pfx[k];

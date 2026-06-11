@@ -1,0 +1,22 @@
+# Checklist — v3.95.0: serial fork+execve launcher (a real process launcher, gated to cow:)
+
+- [x] Scan architecture_map.md + node_plan.md (serial cow: fork proven; lx_execve_cb confirmed a real ELF loader)
+- [x] Guardian council (docs/guardian_councils/guardian_council_native_claude_v3.95.md) — unanimous: load into child window + non-resetting cow-exec jump
+- [x] Back up revert targets (backups/linuxabi.c.v3.95exec.bak, efi_main.c.v3.95exec.bak, linuxabi.h.v3.95exec.bak)
+- [x] linuxabi.c: amni_linux_cow_active() + amni_linux_cow_child_phys() accessors
+- [x] linuxabi.c: amni_linux_cow_exec_jump(entry,stack_base,stack_size,argc,argv) — builds argv/envp/auxv stack + jmps; NO pend/vfork/proc reset; NO CR3 switch (child already on g_win3)
+- [x] linuxabi.h: 3 new decls
+- [x] efi_main.c: cow_exec_alloc (returns child window phys) + lx_execve_cb cow-aware (cowx gate; swap window_alloc -> cow_exec_alloc -> load -> restore -> cow_exec_jump); non-cow path byte-identical
+- [x] programs/forkexec.c: fork -> child execve("/exectest") -> parent wait4 -> check status==0 -> forkexec-prog-17 launched
+- [x] programs/build.sh + scripts/build_all.sh: stage forkexec
+- [x] scripts/qforkexec.ps1: single-probe (port 55620) -> exec-win-17 + forkexec-prog-17 launched
+- [x] Build clean (bash scripts/build_all.sh; only pre-existing -Wunused-value warnings)
+- [x] VERIFIED qforkexec.ps1: launched=True exec-ran=True, exit 0, ENOSYS none
+- [x] boot_smoke PASS
+- [x] node green (qnode.ps1 True/True) — re-staged via fetch_node.sh
+- [x] serial cow-fork green (qforkcow.ps1 forkcow-ok-17)
+- [x] qreg.ps1: add `linux cow:/forkexec` + $forkexec check + ALL-REG-PASS aggregation (node stays LAST)
+- [x] full qreg ALL-REG-PASS
+- [x] CHANGELOG.md + node_plan.md + architecture_map.md updated
+- [x] VERSION bump 3.94.0 -> 3.95.0
+- [x] commit + push origin/master

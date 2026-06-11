@@ -193,6 +193,7 @@ uint64_t amni_sub_map_window(uint64_t vaddr_base, uint64_t size, uint64_t phys_b
     }
     return (uint64_t)(uintptr_t)g_win2_pml4;
 }
+static void cow_build2(uint64_t* pml4, uint64_t* pdpt, uint64_t (*pd)[512], uint64_t vb1, uint64_t pb1, uint64_t vb2, uint64_t pb2);
 static void cow_build(uint64_t* pml4, uint64_t* pdpt, uint64_t (*pd)[512], uint64_t vbase, uint64_t pbase){
     const uint64_t P=1ull,RW=2ull,PS=0x80ull; uint64_t vend=vbase+0x200000ull;
     for(int i=0;i<512;i++)pml4[i]=0; pml4[0]=amni_sub_pte((uint64_t)(uintptr_t)pdpt,P|RW);
@@ -405,6 +406,33 @@ int amni_sub_concur_fork_probe(uint64_t vaddr, uint64_t ppP, uint64_t ppC, uint3
     int pc=(g_coro_oi==6)?1:0;
     for(int i=0;i<g_coro_oi;i++)pc=(g_coro_order[i]==((i&1)?'C':'P'))?pc:0;
     return (a==80u&&b==53u&&rp==53u&&pc)?1:0;
+}
+#define CDUAL_V2 0x140000000ull
+static void concur_dual_parent(void){ for(int i=0;i<3;i++){ *(volatile int*)(uintptr_t)(CORO_VADDR+0x100000ull)+=10; *(volatile int*)(uintptr_t)(CDUAL_V2+0x100000ull)+=100; coro_log('P'); amni_sub_coro_switch(&g_coro_rsp[1],g_coro_rsp[2],g_coro_cr3[2]); } amni_sub_coro_switch(&g_coro_rsp[1],g_coro_rsp[0],g_coro_cr3[0]); }
+static void concur_dual_child(void){ for(int i=0;i<3;i++){ *(volatile int*)(uintptr_t)(CORO_VADDR+0x100000ull)+=1; *(volatile int*)(uintptr_t)(CDUAL_V2+0x100000ull)+=2; coro_log('C'); (i==2)?({g_proc[1].exit_status=(uint32_t)*(volatile int*)(uintptr_t)(CORO_VADDR+0x100000ull);g_proc[1].state=3;0;}):0; amni_sub_coro_switch(&g_coro_rsp[2],g_coro_rsp[1],g_coro_cr3[1]); } }
+static uint64_t g_win4_pml4b(void){ return (uint64_t)(uintptr_t)g_win4_pml4; }
+int amni_sub_concur_dual_probe(uint64_t vb1, uint64_t vb2, uint64_t pp1, uint64_t pp2, uint64_t cp1, uint64_t cp2, uint32_t* gP1, uint32_t* gP2, uint32_t* gC1, uint32_t* gC2, char** order_out, int* order_len, uint32_t* reaped){
+    if((vb1&0x1FFFFFull)||(vb2&0x1FFFFFull)||(pp1&0x1FFFFFull)||(pp2&0x1FFFFFull)||(cp1&0x1FFFFFull)||(cp2&0x1FFFFFull)||(vb1>=(16ull<<30))||(vb2>=(16ull<<30)))return -2;
+    cow_build2(g_win2_pml4,g_win2_pdpt,g_win2_pd,vb1,pp1,vb2,pp2);
+    *(volatile uint32_t*)(uintptr_t)(pp1+0x100000ull)=50; *(volatile uint32_t*)(uintptr_t)(pp2+0x100000ull)=500;
+    for(uint64_t o=0;o<0x200000ull;o+=4){*(volatile uint32_t*)(uintptr_t)(cp1+o)=*(volatile uint32_t*)(uintptr_t)(pp1+o);*(volatile uint32_t*)(uintptr_t)(cp2+o)=*(volatile uint32_t*)(uintptr_t)(pp2+o);}
+    cow_build2(g_win4_pml4,g_win4_pdpt,g_win4_pd,vb1,cp1,vb2,cp2);
+    for(int i=0;i<4;i++)g_proc[i].state=0;
+    g_proc[1].pid=2;g_proc[1].ppid=1;g_proc[1].state=1;g_proc[1].remaining=0;g_proc[1].exit_status=0;g_proc[1].cr3=g_win4_pml4b();
+    g_coro_oi=0; g_coro_order[0]=0;
+    uint64_t saved=0; __asm__ volatile("mov %%cr3,%0":"=r"(saved));
+    g_coro_cr3[0]=saved; g_coro_cr3[1]=(uint64_t)(uintptr_t)g_win2_pml4; g_coro_cr3[2]=g_win4_pml4b();
+    g_coro_rsp[1]=amni_sub_seed_stack(g_coro_stack_a,sizeof(g_coro_stack_a),concur_dual_parent);
+    g_coro_rsp[2]=amni_sub_seed_stack(g_coro_stack_b,sizeof(g_coro_stack_b),concur_dual_child);
+    __asm__ volatile("cli":::"memory");
+    amni_sub_coro_switch(&g_coro_rsp[0],g_coro_rsp[1],g_coro_cr3[1]);
+    __asm__ volatile("sti":::"memory");
+    uint32_t a1=*(volatile uint32_t*)(uintptr_t)(pp1+0x100000ull),a2=*(volatile uint32_t*)(uintptr_t)(pp2+0x100000ull),b1=*(volatile uint32_t*)(uintptr_t)(cp1+0x100000ull),b2=*(volatile uint32_t*)(uintptr_t)(cp2+0x100000ull);
+    uint32_t rp=(g_proc[1].state==3)?(g_proc[1].exit_status):0; (g_proc[1].state==3)?(g_proc[1].state=4):0;
+    gP1?(*gP1=a1):0; gP2?(*gP2=a2):0; gC1?(*gC1=b1):0; gC2?(*gC2=b2):0; order_out?(*order_out=g_coro_order):0; order_len?(*order_len=g_coro_oi):0; reaped?(*reaped=rp):0;
+    int pc=(g_coro_oi==6)?1:0;
+    for(int i=0;i<g_coro_oi;i++)pc=(g_coro_order[i]==((i&1)?'C':'P'))?pc:0;
+    return (a1==80u&&a2==800u&&b1==53u&&b2==506u&&rp==53u&&pc)?1:0;
 }
 int amni_sub_forkcow_run(uint64_t vaddr, uint64_t pp, uint64_t cp, int seed, uint32_t* child_out, uint32_t* parent_out){
     if((vaddr&0x1FFFFFull)||(pp&0x1FFFFFull)||(cp&0x1FFFFFull)||(vaddr>=(16ull<<30)))return -2;

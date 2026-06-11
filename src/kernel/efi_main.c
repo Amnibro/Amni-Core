@@ -3190,6 +3190,21 @@ term_puts(t,"  parent writes A1/A2; copy both -> child; child reads A1/A2 then w
 term_puts(t,"  firmware CR3 restored; boot services intact\n");
 term_puts(t,r==1?"concurstack-ok-17 -- a single child CR3 isolated BOTH the program window and the stack window from the parent (the prerequisite for a concurrent COW child with its own stack)\n":"  => DUALCOW PROBE FAILED\n");
 }
+}else if(seq(low,"concurdual")){
+term_puts(t,"concurdual: the COMPLETE concurrent-fork model -- COW child + parent INTERLEAVE while BOTH program AND stack windows stay isolated; child reaped\n");
+uint8_t* raw=(uint8_t*)efi_alloc(0xC00000);
+if(!raw){term_puts(t,"  alloc failed\n");}
+else{
+uint64_t pp1=((uint64_t)(uintptr_t)raw+0x1FFFFFull)&~0x1FFFFFull;
+uint64_t pp2=pp1+0x200000ull, cp1=pp1+0x400000ull, cp2=pp1+0x600000ull;
+uint64_t vb1=0x100000000ull, vb2=0x140000000ull;
+uint32_t gP1=0,gP2=0,gC1=0,gC2=0,reap=0; char* order=0; int olen=0;
+int r=amni_sub_concur_dual_probe(vb1,vb2,pp1,pp2,cp1,cp2,&gP1,&gP2,&gC1,&gC2,&order,&olen,&reap);
+term_puts(t,"  program window =");term_hex(t,vb1);term_puts(t,"  stack window =");term_hex(t,vb2);term_puts(t,"  fork snapshot prog=50 stack=500\n");
+term_puts(t,"  interleave = ");term_puts(t,order?order:"");term_puts(t,"   parent[prog=");term_dec(t,(int)gP1);term_puts(t," stack=");term_dec(t,(int)gP2);term_puts(t,"]  child[prog=");term_dec(t,(int)gC1);term_puts(t," stack=");term_dec(t,(int)gC2);term_puts(t,"]  reaped=");term_dec(t,(int)reap);term_putc(t,'\n');
+term_puts(t,"  firmware CR3 restored; boot services intact\n");
+term_puts(t,r==1?"concurdual-ok-17 -- parent+child interleaved (PCPCPC) with BOTH program (80/53) AND stack (800/506) windows isolated; child reaped -- the complete concurrent-COW-fork model\n":"  => CONCURDUAL PROBE FAILED\n");
+}
 }else if(seq(low,"compose")){
 term_puts(t,"Compositor: blit a client surface (shm-style pixel buffer) -> GOP framebuffer\n");
 if(!gG.fb){term_puts(t,"  no framebuffer\n");}

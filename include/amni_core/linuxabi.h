@@ -30,4 +30,6 @@ int amni_linux_proc_state(int pid);
 int amni_linux_proc_count(void);
 void amni_linux_set_cowfork(int on, uint64_t child_phys);
 void amni_linux_set_win_phys(uint64_t vbase, uint64_t phys);
+void amni_linux_set_stack_win(uint64_t vbase, uint64_t phys);
+uint64_t amni_linux_stack_vbase(void);
 #endif

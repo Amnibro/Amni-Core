@@ -346,8 +346,16 @@ int amni_elf_load(const uint8_t* data, uint32_t size, amni_alloc_fn alloc, amni_
     /* Allocate stack */
     uint64_t stack_sz = out->info.stack_size ? out->info.stack_size : DEFAULT_STACK_SIZE;
     stack_sz = ALIGN_UP(stack_sz, PAGE_SIZE);
-    uint8_t* stack = (uint8_t*)alloc(stack_sz);
-    if (!stack) return 0;
+    uint8_t* stack;
+    if (out->win_exec) {
+        stack_sz = stack_sz > 0x200000u ? 0x200000u : stack_sz;
+        uint8_t* raw = (uint8_t*)alloc(stack_sz + 0x200000u);
+        if (!raw) return 0;
+        stack = (uint8_t*)(uintptr_t)(((uint64_t)(uintptr_t)raw + 0x1FFFFFull) & ~0x1FFFFFull);
+    } else {
+        stack = (uint8_t*)alloc(stack_sz);
+        if (!stack) return 0;
+    }
     memset(stack, 0, stack_sz);
 
     /* Fill output */

@@ -49,6 +49,7 @@ Send "concurdual"; Drain 5000
 Send "linux /forkcow"; Drain 8000
 Send "linux /forkcow2"; Drain 8000
 Send "linux cow:/coforked"; Drain 8000
+Send "stackwin"; Drain 4000
 Send "linux /usr/bin/rg --version"; Drain 12000
 Send "linux /usr/bin/rg NEEDLE /rghay.txt"; Drain 12000
 $sc.Close(); Stop-Process -Id $p.Id -Force -EA SilentlyContinue
@@ -86,6 +87,7 @@ $concurfork=($txt -match 'concurfork-ok-17')
 $coforked=($txt -match 'coforked-prog-17 isolated')
 $dualcow=($txt -match 'concurstack-ok-17')
 $concurdual=($txt -match 'concurdual-ok-17')
+$stackwin=($txt -match 'stackwin-ok-17')
 Write-Host "=== REGRESSION VERDICT ==="
 Write-Host ("exectest exec-win-17 : {0}" -f $exec)
 Write-Host ("selfexe self-exe-read: {0}" -f $selfexe)
@@ -119,5 +121,6 @@ Write-Host ("concurfork model    : {0}" -f $concurfork)
 Write-Host ("coforked cow:-optin : {0}" -f $coforked)
 Write-Host ("dualcow prog+stack  : {0}" -f $dualcow)
 Write-Host ("concurdual complete : {0}" -f $concurdual)
-$all=$exec -and $selfexe -and $thello -and $nodever -and $busy -and $shexec -and $dyn -and $rgver -and $rgsearch -and $mmaploop -and $bbsort -and $bbwc -and $fork -and $sockpair -and $shm -and $fbtest -and $inputt -and $compose -and $pgcow -and $pgfork -and $pgsched -and $pgproc -and $pgexec -and $lxproc -and $forkcow -and $forkcowrun -and $forkcow2 -and $coro -and $concurfork -and $coforked -and $dualcow -and $concurdual
+Write-Host ("stackwin 2mib-align : {0}" -f $stackwin)
+$all=$exec -and $selfexe -and $thello -and $nodever -and $busy -and $shexec -and $dyn -and $rgver -and $rgsearch -and $mmaploop -and $bbsort -and $bbwc -and $fork -and $sockpair -and $shm -and $fbtest -and $inputt -and $compose -and $pgcow -and $pgfork -and $pgsched -and $pgproc -and $pgexec -and $lxproc -and $forkcow -and $forkcowrun -and $forkcow2 -and $coro -and $concurfork -and $coforked -and $dualcow -and $concurdual -and $stackwin
 Write-Host ("ALL-REG-PASS: {0}" -f $all)

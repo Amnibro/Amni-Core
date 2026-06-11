@@ -3205,6 +3205,12 @@ term_puts(t,"  interleave = ");term_puts(t,order?order:"");term_puts(t,"   paren
 term_puts(t,"  firmware CR3 restored; boot services intact\n");
 term_puts(t,r==1?"concurdual-ok-17 -- parent+child interleaved (PCPCPC) with BOTH program (80/53) AND stack (800/506) windows isolated; child reaped -- the complete concurrent-COW-fork model\n":"  => CONCURDUAL PROBE FAILED\n");
 }
+}else if(seq(low,"stackwin")){
+term_puts(t,"stackwin: is the last win_exec program's guest stack now 2MiB-aligned (one window the child CR3 can COW-isolate)?\n");
+uint64_t sb=amni_linux_stack_vbase();
+int aligned=(sb!=0&&(sb&0x1FFFFFull)==0)?1:0;
+term_puts(t,"  last win_exec stack base =");term_hex(t,sb);term_puts(t,aligned?"  (2MiB-ALIGNED)":(sb==0?"  (none run yet)":"  (NOT aligned)"));term_putc(t,'\n');
+term_puts(t,aligned?"stackwin-ok-17 -- the win_exec guest stack is 2MiB-aligned + <=2MiB, so it is exactly one cow_build2 window the child CR3 can copy+isolate (live-fork blocker A solved)\n":"  => STACKWIN NOT ALIGNED\n");
 }else if(seq(low,"compose")){
 term_puts(t,"Compositor: blit a client surface (shm-style pixel buffer) -> GOP framebuffer\n");
 if(!gG.fb){term_puts(t,"  no framebuffer\n");}
@@ -3282,6 +3288,7 @@ else{term_puts(t,"[linux] interp not staged/loadable -- NOT RUN (safe).\n");do_r
 if(do_run){
 term_puts(t,"Running via Linux syscall ABI (SYSCALL/LSTAR)...\n");
 amni_linux_enosys_reset();
+limg.win_exec?amni_linux_set_stack_win((uint64_t)(uintptr_t)limg.stack_base,(uint64_t)(uintptr_t)limg.stack_base):(void)0;
 int armcow=lcowpref;{const char* nm=largv[0];for(int ai=0;nm[ai]&&nm[ai+1]&&nm[ai+2]&&nm[ai+3]&&nm[ai+4]&&nm[ai+5]&&nm[ai+6];ai++)if(nm[ai]=='f'&&nm[ai+1]=='o'&&nm[ai+2]=='r'&&nm[ai+3]=='k'&&nm[ai+4]=='c'&&nm[ai+5]=='o'&&nm[ai+6]=='w'){armcow=1;break;}}
 if(armcow){uint8_t* cwbuf=(uint8_t*)efi_alloc(0x400000);if(cwbuf){uint64_t ccp=((uint64_t)(uintptr_t)cwbuf+0x1FFFFFull)&~0x1FFFFFull;amni_linux_set_cowfork(1,ccp);term_puts(t,"[linux] AMNI_COWFORK armed (real COW fork for this run; default fork stays vfork)\n");}}
 int lrc=amni_linux_run(jentry,limg.stack_base,limg.stack_size,&laux,largc,largv);

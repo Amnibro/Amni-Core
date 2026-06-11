@@ -4,6 +4,9 @@ static amni_kernel_api_t* g_lx_api;
 static int g_lx_cowfork=0,g_lx_cow_active=0; static uint64_t g_lx_cow_parent_cr3=0,g_lx_cow_child_cr3=0,g_lx_cow_child_phys=0,g_lx_win_phys=0,g_lx_win_vbase=0;
 void amni_linux_set_cowfork(int on, uint64_t child_phys){ g_lx_cowfork=on?1:0; g_lx_cow_child_phys=child_phys; g_lx_cow_active=0; }
 void amni_linux_set_win_phys(uint64_t vbase, uint64_t phys){ g_lx_win_vbase=vbase; g_lx_win_phys=phys; }
+static uint64_t g_lx_stack_vbase=0, g_lx_stack_phys=0;
+void amni_linux_set_stack_win(uint64_t vbase, uint64_t phys){ g_lx_stack_vbase=vbase; g_lx_stack_phys=phys; }
+uint64_t amni_linux_stack_vbase(void){ return g_lx_stack_vbase; }
 uint64_t g_lx_nr,g_lx_a0,g_lx_a1,g_lx_a2,g_lx_a3,g_lx_a4,g_lx_a5;
 uint64_t g_lx_ret_rip,g_lx_flags,g_lx_guest_rsp,g_lx_result;
 uint64_t g_lx_ss;

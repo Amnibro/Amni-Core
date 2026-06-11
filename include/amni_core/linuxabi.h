@@ -21,4 +21,11 @@ int amni_linux_enosys_get(int i);
 void amni_linux_enosys_reset(void);
 void amni_linux_set_trace(void(*p)(char), int on);
 void amni_linux_set_self_path(const char* p);
+void amni_linux_proc_reset(void);
+int amni_linux_proc_alloc(int ppid, uint64_t cr3, uint64_t rip, uint64_t rsp);
+int amni_linux_proc_find(int pid);
+int amni_linux_proc_set_zombie(int pid, int status);
+int amni_linux_proc_reap(int ppid, int* status);
+int amni_linux_proc_state(int pid);
+int amni_linux_proc_count(void);
 #endif

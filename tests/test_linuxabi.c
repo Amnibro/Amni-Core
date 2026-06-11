@@ -106,6 +106,18 @@ int main(void){
     if(amni_linux_dispatch(13,0,0,0,0,0,0)!=0||amni_linux_dispatch(14,0,0,0,0,0,0)!=0||amni_linux_dispatch(131,0,0,0,0,0,0)!=0){printf("FAIL signal stubs\n");ok=0;}else printf("PASS rt_sigaction/rt_sigprocmask/sigaltstack -> 0\n");
     amni_linux_dispatch(60,42,0,0,0,0,0);
     if(!amni_linux_exited()||amni_linux_exit_code()!=42){printf("FAIL exit not recorded (exited=%d code=%d)\n",amni_linux_exited(),amni_linux_exit_code());ok=0;}else printf("PASS exit(42) -> exited flag + code 42\n");
+    amni_linux_proc_reset();
+    int pp=amni_linux_proc_alloc(0,0x1000,0x200000,0x7fff0);
+    int c1=amni_linux_proc_alloc(pp,0x2000,0x200000,0x7fff0);
+    int c2=amni_linux_proc_alloc(pp,0x3000,0x200000,0x7fff0);
+    if(pp<=0||c1<=0||c2<=0||c1==c2||c1==pp||amni_linux_proc_count()!=3||amni_linux_proc_state(pp)!=1){printf("FAIL proc alloc (pp=%d c1=%d c2=%d count=%d)\n",pp,c1,c2,amni_linux_proc_count());ok=0;}else printf("PASS proc table alloc (parent + 2 children, distinct pids, all ready)\n");
+    int st=-1; int rno=amni_linux_proc_reap(pp,0);
+    int zr=amni_linux_proc_set_zombie(c1,42); int rp=amni_linux_proc_reap(pp,&st);
+    if(rno!=-1||zr!=0||rp!=c1||st!=42||amni_linux_proc_state(c1)!=4){printf("FAIL proc reap (rno=%d zr=%d rp=%d st=%d)\n",rno,zr,rp,st);ok=0;}else printf("PASS proc reap (no-zombie -> -1; zombie+status -> reap returns child pid+status, marks reaped)\n");
+    int rp2=amni_linux_proc_reap(pp,0); int zr2=amni_linux_proc_set_zombie(c2,7); int st2=-1; int rp3=amni_linux_proc_reap(pp,&st2); int zbad=amni_linux_proc_set_zombie(9999,1);
+    if(rp2!=-1||zr2!=0||rp3!=c2||st2!=7||zbad!=-1||amni_linux_proc_count()!=1){printf("FAIL proc lifecycle (rp2=%d rp3=%d st2=%d zbad=%d count=%d)\n",rp2,rp3,st2,zbad,amni_linux_proc_count());ok=0;}else printf("PASS proc lifecycle (2nd reap -1; reap child2 by ppid; unknown-pid zombie -1; only parent live)\n");
+    amni_linux_proc_reset();
+    if(amni_linux_proc_count()!=0||amni_linux_proc_find(pp)!=-1){printf("FAIL proc reset (count=%d)\n",amni_linux_proc_count());ok=0;}else printf("PASS proc reset clears the table\n");
     printf(ok?"\nALL LINUXABI TESTS PASS (Linux syscall dispatch routing -- broadened)\n":"\nFAILED\n");
     return ok?0:1;
 }

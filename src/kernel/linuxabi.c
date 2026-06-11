@@ -12,6 +12,15 @@ static int g_lx_enosys[24]; static int g_lx_enosys_n=0;
 int amni_linux_enosys_count(void){return g_lx_enosys_n;}
 int amni_linux_enosys_get(int i){return (i>=0&&i<g_lx_enosys_n)?g_lx_enosys[i]:-1;}
 void amni_linux_enosys_reset(void){g_lx_enosys_n=0;}
+typedef struct{int pid,ppid,state,exit_status;uint64_t cr3,entry_rip,entry_rsp;}amni_lx_proc_t;
+static amni_lx_proc_t g_lx_proc[16];
+void amni_linux_proc_reset(void){for(int i=0;i<16;i++)g_lx_proc[i].state=0;}
+int amni_linux_proc_alloc(int ppid,uint64_t cr3,uint64_t rip,uint64_t rsp){for(int i=0;i<16;i++)if(!g_lx_proc[i].state){int pid=(int)(++g_lx_pidctr);g_lx_proc[i].pid=pid;g_lx_proc[i].ppid=ppid;g_lx_proc[i].state=1;g_lx_proc[i].exit_status=0;g_lx_proc[i].cr3=cr3;g_lx_proc[i].entry_rip=rip;g_lx_proc[i].entry_rsp=rsp;return pid;}return -1;}
+int amni_linux_proc_find(int pid){for(int i=0;i<16;i++)if(g_lx_proc[i].state&&g_lx_proc[i].pid==pid)return i;return -1;}
+int amni_linux_proc_set_zombie(int pid,int status){int i=amni_linux_proc_find(pid);return i<0?-1:(g_lx_proc[i].state=3,g_lx_proc[i].exit_status=status,0);}
+int amni_linux_proc_reap(int ppid,int* status){for(int i=0;i<16;i++)if(g_lx_proc[i].state==3&&g_lx_proc[i].ppid==ppid){status?(*status=g_lx_proc[i].exit_status):0;g_lx_proc[i].state=4;return g_lx_proc[i].pid;}return -1;}
+int amni_linux_proc_state(int pid){int i=amni_linux_proc_find(pid);return i<0?-1:g_lx_proc[i].state;}
+int amni_linux_proc_count(void){int n=0;for(int i=0;i<16;i++)n+=(g_lx_proc[i].state&&g_lx_proc[i].state!=4)?1:0;return n;}
 static amni_jmpbuf_t* g_lx_clone_cur=0; static uint64_t g_lx_clone_ctid=0; static int g_lx_clone_clear=0;
 #define LX_NTH 16
 static struct { int used,started,parked; uint64_t child_stack,fn,tls,ctid,ret_rip,flags_reg,fs,s_rip,s_rsp,s_flg; long tid; amni_jmpbuf_t ctx; } g_lx_pend[LX_NTH];

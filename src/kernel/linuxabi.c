@@ -1,5 +1,9 @@
 #include "amni_core/linuxabi.h"
+#include "amni_core/ksubstrate.h"
 static amni_kernel_api_t* g_lx_api;
+static int g_lx_cowfork=0,g_lx_cow_active=0; static uint64_t g_lx_cow_parent_cr3=0,g_lx_cow_child_cr3=0,g_lx_cow_child_phys=0,g_lx_win_phys=0,g_lx_win_vbase=0;
+void amni_linux_set_cowfork(int on, uint64_t child_phys){ g_lx_cowfork=on?1:0; g_lx_cow_child_phys=child_phys; g_lx_cow_active=0; }
+void amni_linux_set_win_phys(uint64_t vbase, uint64_t phys){ g_lx_win_vbase=vbase; g_lx_win_phys=phys; }
 uint64_t g_lx_nr,g_lx_a0,g_lx_a1,g_lx_a2,g_lx_a3,g_lx_a4,g_lx_a5;
 uint64_t g_lx_ret_rip,g_lx_flags,g_lx_guest_rsp,g_lx_result;
 uint64_t g_lx_ss;
@@ -56,8 +60,8 @@ int64_t amni_linux_dispatch(uint64_t nr, uint64_t a0, uint64_t a1, uint64_t a2, 
     switch(nr){
         case 1: return (g_lx_api&&g_lx_api->sys_write)?(int64_t)g_lx_api->sys_write((int)a0,(const void*)(uintptr_t)a1,a2):(int64_t)a2;
         case 0: { int64_t rr=(g_lx_api&&g_lx_api->sys_read)?(int64_t)g_lx_api->sys_read((int)a0,(void*)(uintptr_t)a1,a2):0; if(g_lx_systrace==2){ g_lx_rdfd=a0; g_lx_rdsz=a2; g_lx_rdret=rr; } return rr; }
-        case 60: case 231: { if(g_lx_vfork_pending){ g_lx_zpid=g_lx_vf_cpid; g_lx_zstatus=(int)a0; g_lx_zreaped=0; amni_linux_proc_set_zombie((int)g_lx_vf_cpid,(int)a0); g_lx_vfork_pending=0; g_lx_ret_rip=g_lx_vf_rip; g_lx_guest_rsp=g_lx_vf_rsp; g_lx_flags=g_lx_vf_flg; return (int64_t)g_lx_vf_cpid; } g_lx_exited=1; g_lx_code=(int)a0; return 0; }
-        case 57: case 58: { if(g_lx_vfork_pending)return -11; long cp=amni_linux_proc_alloc(1,0,g_lx_ret_rip,g_lx_guest_rsp); cp=(cp>0)?cp:(++g_lx_pidctr); g_lx_vfork_pending=1; g_lx_vf_rip=g_lx_ret_rip; g_lx_vf_rsp=g_lx_guest_rsp; g_lx_vf_flg=g_lx_flags; g_lx_vf_cpid=cp; return 0; }
+        case 60: case 231: { if(g_lx_vfork_pending){ g_lx_zpid=g_lx_vf_cpid; g_lx_zstatus=(int)a0; g_lx_zreaped=0; amni_linux_proc_set_zombie((int)g_lx_vf_cpid,(int)a0); g_lx_cow_active?({__asm__ volatile("mov %0,%%cr3"::"r"(g_lx_cow_parent_cr3):"memory");g_lx_cow_active=0;0;}):0; g_lx_vfork_pending=0; g_lx_ret_rip=g_lx_vf_rip; g_lx_guest_rsp=g_lx_vf_rsp; g_lx_flags=g_lx_vf_flg; return (int64_t)g_lx_vf_cpid; } g_lx_exited=1; g_lx_code=(int)a0; return 0; }
+        case 57: case 58: { if(g_lx_vfork_pending)return -11; uint64_t ccr3=(g_lx_cowfork&&!g_lx_cow_active&&g_lx_cow_child_phys&&g_lx_win_phys)?amni_sub_dup_window(g_lx_win_vbase,g_lx_win_phys,g_lx_cow_child_phys):0; long cp=amni_linux_proc_alloc(1,ccr3,g_lx_ret_rip,g_lx_guest_rsp); cp=(cp>0)?cp:(++g_lx_pidctr); g_lx_vfork_pending=1; g_lx_vf_rip=g_lx_ret_rip; g_lx_vf_rsp=g_lx_guest_rsp; g_lx_vf_flg=g_lx_flags; g_lx_vf_cpid=cp; ccr3?({__asm__ volatile("mov %%cr3,%0":"=r"(g_lx_cow_parent_cr3));g_lx_cow_child_cr3=ccr3;g_lx_cow_active=1;__asm__ volatile("mov %0,%%cr3"::"r"(ccr3):"memory");0;}):0; return 0; }
         case 61: case 247: { if(g_lx_zpid&&!g_lx_zreaped){ void* st=(void*)(uintptr_t)((nr==247)?a2:a1); if(st)*(int*)st=(g_lx_zstatus&0xff)<<8; g_lx_zreaped=1; amni_linux_proc_reap(1,0); return g_lx_zpid; } return -10; }
         case 12: return (g_lx_api&&g_lx_api->sys_brk)?(int64_t)(uintptr_t)g_lx_api->sys_brk((void*)(uintptr_t)a0):0;
         case 9: { int64_t r=(g_lx_api&&g_lx_api->sys_mmap_fd)?(int64_t)(uintptr_t)g_lx_api->sys_mmap_fd((void*)(uintptr_t)a0,a1,(int)a2,(int)a3,(int)a4,a5):((g_lx_api&&g_lx_api->sys_mmap)?(int64_t)(uintptr_t)g_lx_api->sys_mmap((void*)(uintptr_t)a0,a1,(int)a2,(int)a3):(int64_t)-12); if(!(a3&0x10ull)&&r>0&&(uint64_t)r<(uint64_t)-4096)lx_mt_add((uint64_t)r,((a1+4095)&~4095ull)); return r; }
@@ -264,7 +268,7 @@ int amni_linux_run(uint64_t entry, uint8_t* stack_base, uint32_t stack_size, con
     wrmsr(0xC0000080u,efer|1ull);
     g_lx_exited=0; g_lx_code=0; g_lx_setfs=0;
     for(int ri=0;ri<LX_NTH;ri++)g_lx_pend[ri].used=0; g_lx_clone_cur=0; g_lx_cur_idx=-1; g_lx_rr=0;
-    g_lx_vfork_pending=0; g_lx_pidctr=1; g_lx_zpid=0; g_lx_zreaped=1; amni_linux_proc_reset();
+    g_lx_vfork_pending=0; g_lx_pidctr=1; g_lx_zpid=0; g_lx_zreaped=1; amni_linux_proc_reset(); g_lx_cow_active=0;
     lx_reclaim();
     int jv=amni_setjmp(&g_lx_jmp);
     if(jv!=0){
@@ -292,7 +296,7 @@ int amni_linux_run(uint64_t entry, uint8_t* stack_base, uint32_t stack_size, con
 }
 void amni_linux_exec(uint64_t entry, uint8_t* stack_base, uint32_t stack_size, const amni_linux_auxv_t* aux, int argc, char** argv){
     for(int ri=0;ri<LX_NTH;ri++)g_lx_pend[ri].used=0; g_lx_clone_cur=0; g_lx_cur_idx=-1; g_lx_rr=0;
-    g_lx_vfork_pending=0; g_lx_zpid=0; g_lx_zreaped=1; amni_linux_proc_reset();
+    g_lx_vfork_pending=0; g_lx_zpid=0; g_lx_zreaped=1; amni_linux_proc_reset(); g_lx_cow_active=0;
     for(int i=0;i<16;i++)g_lx_random[i]=(uint8_t)__builtin_ia32_rdtsc();
     amni_linux_auxv_t za={0,0,0,entry,0}; const amni_linux_auxv_t* a=aux?aux:&za;
     static const char* env[]={"PATH=/bin:/usr/bin:/EFI/amni/programs","HOME=/","TERM=amni","USER=root","PWD=/","SHELL=/bin/busybox","BUN_JSC_useJIT=0",0};

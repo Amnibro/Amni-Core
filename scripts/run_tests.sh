@@ -28,7 +28,7 @@ $CLANG $CF tests/test_pm4_conformance.c src/kernel/pm4.c -o build/test_pm4.exe 2
 $CLANG $CF tests/test_amniscript.c src/kernel/amniscript.c -o build/test_amniscript.exe 2>/dev/null
 $CLANG $CF tests/test_seg32.c src/kernel/seg32.c -o build/test_seg32.exe 2>/dev/null
 $CLANG $CF tests/test_ksubstrate.c src/kernel/ksubstrate.c -o build/test_ksubstrate.exe 2>/dev/null
-$CLANG $CF tests/test_linuxabi.c src/kernel/linuxabi.c src/kernel/exec.c -o build/test_linuxabi.exe 2>/dev/null
+$CLANG $CF tests/test_linuxabi.c src/kernel/linuxabi.c src/kernel/exec.c src/kernel/ksubstrate.c -o build/test_linuxabi.exe 2>/dev/null
 $CLANG $CF tests/test_x509.c src/kernel/x509.c -o build/test_x509.exe 2>/dev/null
 $CLANG $CF tests/test_aesgcm.c src/kernel/aesgcm.c -o build/test_aesgcm.exe 2>/dev/null
 $CLANG $CF tests/test_rsa.c src/kernel/rsa.c -o build/test_rsa.exe 2>/dev/null

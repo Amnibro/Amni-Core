@@ -28,4 +28,6 @@ int amni_linux_proc_set_zombie(int pid, int status);
 int amni_linux_proc_reap(int ppid, int* status);
 int amni_linux_proc_state(int pid);
 int amni_linux_proc_count(void);
+void amni_linux_set_cowfork(int on, uint64_t child_phys);
+void amni_linux_set_win_phys(uint64_t vbase, uint64_t phys);
 #endif

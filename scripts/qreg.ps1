@@ -21,8 +21,6 @@ $bd=(Get-Date).AddSeconds(30); while((Get-Date) -lt $bd){ Drain 700; if($sb.ToSt
 Start-Sleep -Milliseconds 800; Drain 600
 Send "linux /exectest"; Drain 6000
 Send "linux /selfexe"; Drain 6000
-Send "linux /usr/bin/node /thello.js"; Drain 30000
-Send "linux /usr/bin/node --version"; Drain 12000
 Send "linux /bin/busybox echo busyboxreg17"; Drain 8000
 Send "linux /bin/busybox sh -c `"echo shexec17`""; Drain 9000
 Send "linux /bin/busybox sort /sorthay.txt"; Drain 9000
@@ -52,6 +50,8 @@ Send "linux cow:/coforked"; Drain 8000
 Send "stackwin"; Drain 4000
 Send "linux /usr/bin/rg --version"; Drain 12000
 Send "linux /usr/bin/rg NEEDLE /rghay.txt"; Drain 12000
+Send "linux /usr/bin/node /thello.js"; Drain 30000
+Send "linux /usr/bin/node --version"; Drain 12000
 $sc.Close(); Stop-Process -Id $p.Id -Force -EA SilentlyContinue
 $txt=$sb.ToString() -replace "`e\[[0-9;]*m",""
 [IO.File]::WriteAllText("$root\build\reg_serial.txt",$txt)

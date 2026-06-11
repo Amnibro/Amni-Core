@@ -34,12 +34,17 @@ printf 'const fs=require("fs");fs.writeSync(1,"amni-sync:"+(1+16)+"\\n");fs.writ
 ' > "$P/thello.js"
 printf 'const crypto=require("crypto");const h=crypto.createHash("sha256").update("amni-core").digest("hex");console.log("amni-crypto:"+h.slice(0,8));const r=crypto.randomBytes(8).toString("hex");console.log("amni-rand:"+(r.length===16?17:0));const hm=crypto.createHmac("sha256","k").update("x").digest("hex");console.log("amni-hmac:"+hm.slice(0,4));console.log("amni-node2-js:"+(1+16));
 ' > "$P/thello2.js"
+printf 'const y=new Date().getUTCFullYear();console.log("amni-clock-year:"+y);console.log("amni-clock-ok:"+(y>=2025?17:0));
+' > "$P/thello4.js"
 printf 'const{execFileSync}=require("child_process");try{const o=execFileSync("/bin/busybox",["echo","spawn17"]).toString();console.log("amni-spawn:"+o.trim());}catch(e){console.log("amni-spawn-err:"+(e.code||e.message||"").toString().slice(0,40));}console.log("amni-node3-js:"+(1+16));
 ' > "$P/thello3.js"
 printf 'const http=require("http");console.log("amni-net-start");http.get("http://10.0.2.2:8099/",(res)=>{let d="";res.on("data",(c)=>{d+=c;});res.on("end",()=>{console.log("amni-http:"+res.statusCode+":len"+d.length);});}).on("error",(e)=>{console.log("amni-http-err:"+e.code);});
 ' > "$P/thello_net.js"
 printf 'const https=require("https");console.log("amni-tls-start");const req=https.get({host:"10.0.2.2",port:8443,path:"/",rejectUnauthorized:false},(res)=>{let d="";res.on("data",(c)=>{d+=c;});res.on("end",()=>{console.log("amni-tls:"+res.statusCode+":"+d.slice(0,40));});});req.on("error",(e)=>{console.log("amni-tls-err:"+e.code+":"+(e.message||"").slice(0,60));});req.setTimeout(20000,()=>{console.log("amni-tls-timeout");req.destroy();});
 ' > "$P/thello_tls.js"
+[ -f "$ROOT/build/untrusted/untrusted.crt" ] && cp -f "$ROOT/build/untrusted/untrusted.crt" "$P/untrusted.crt"
+printf 'const https=require("https");console.log("amni-tls2-start ca="+(process.env.NODE_EXTRA_CA_CERTS||"none"));const o={host:"10.0.2.2",port:8443,path:"/",rejectUnauthorized:true,checkServerIdentity:function(){return undefined;}};const req=https.get(o,function(res){let d="";res.on("data",function(c){d+=c;});res.on("end",function(){console.log("amni-tls2:"+res.statusCode);});});req.on("error",function(e){console.log("amni-tls2-err:"+e.code);});req.setTimeout(20000,function(){console.log("amni-tls2-timeout");req.destroy();});
+' > "$P/thello_tls2.js"
 CC="$ROOT/build/claude_code_stage"
 if [ ! -f "$CC/musl/package/claude" ]; then
   echo "fetch_node: downloading @anthropic-ai/claude-code-linux-x64-musl (the REAL native Claude Code)..."

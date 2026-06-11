@@ -1,0 +1,21 @@
+# Checklist — v3.103.0: REAL wall-clock (CMOS RTC) for TLS cert validation
+
+- [x] Scan node_plan.md (v3.102 envp; pursuing verified TLS = cert-trust)
+- [x] Guardian council (docs/guardian_councils/guardian_council_native_claude_v3.103.md)
+- [x] Back up revert targets (backups/linuxabi.c.v3.103.bak, fetch_node.sh.v3.103.bak)
+- [x] thello_tls2.js (rejectUnauthorized:true) + forkexec9.c (envp NODE_EXTRA_CA_CERTS=/untrusted.crt) + untrusted.crt staged via fetch_node.sh
+- [x] FOUND: node verified-TLS -> CERT_NOT_YET_VALID (envp delivered the CA: node printed ca=/untrusted.crt; cert validity-period check failed)
+- [x] ROOT CAUSE: OS clock = rdtsc/1e9 = seconds-since-boot (~1970), before every cert's notBefore
+- [x] FIX: linuxabi.c lx_cmos (CMOS port-IO 0x70/0x71) + lx_rtc_epoch (BCD/binary, Y/M/D->Unix) + lx_realtime_ns (RTC-anchored + TSC); case 228 REALTIME(a0==0)->RTC else MONOTONIC->rdtsc; case 96/201 REALTIME->RTC
+- [x] Fixed lx_cmos asm (outb needs AL: split into two stmts with "a" constraints)
+- [x] thello4.js (Date year) via fetch_node.sh + qthello4.ps1 direct probe
+- [x] Build clean
+- [x] VERIFIED qthello4.ps1: amni-clock-year:2026 + amni-clock-ok:17 (node new Date() returns real year; was 1970)
+- [x] VERIFIED clock unblocks TLS date stage: forkexec9 error moved CERT_NOT_YET_VALID -> DEPTH_ZERO_SELF_SIGNED_CERT (node now sees right date + validates chain; correctly rejects non-CA self-signed test cert -> node cert-validation WORKS; clean 200 needs a proper CA cert = follow-up)
+- [x] NO timer regression: MONOTONIC kept on rdtsc; node setTimeout (thello amni-timer:17) still fires
+- [x] boot_smoke PASS; node green (True/True); TLS handshake forkexec7 still 200
+- [x] forkexec9 single-probe-only (verified-TLS exploration; node ~80s); qthello4 single-probe-only (clock; node already in qreg twice)
+- [x] full qreg ALL-REG-PASS (incl. node thello timer = MONOTONIC unaffected)
+- [x] CHANGELOG.md + node_plan.md + architecture-map.md updated
+- [x] VERSION bump 3.102.0 -> 3.103.0
+- [x] commit + push origin/master

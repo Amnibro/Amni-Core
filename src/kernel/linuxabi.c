@@ -57,6 +57,10 @@ static struct { uint64_t base,len; } g_lx_mt[160]; static int g_lx_mtn=0;
 static void lx_mt_add(uint64_t b, uint64_t l){ if(!b||b>=(uint64_t)-4096||!l)return; for(int i=0;i<g_lx_mtn;i++)if(g_lx_mt[i].base==b){g_lx_mt[i].len=l;return;} if(g_lx_mtn<160){g_lx_mt[g_lx_mtn].base=b;g_lx_mt[g_lx_mtn].len=l;g_lx_mtn++;} }
 static int lx_mt_del(uint64_t b, uint64_t l){ for(int i=0;i<g_lx_mtn;i++)if(g_lx_mt[i].base==b&&g_lx_mt[i].len==l){ g_lx_mt[i]=g_lx_mt[--g_lx_mtn]; return 1; } return 0; }
 static void lx_reclaim(void){ if(g_lx_api&&g_lx_api->sys_munmap)for(int i=0;i<g_lx_mtn;i++)g_lx_api->sys_munmap((void*)(uintptr_t)g_lx_mt[i].base,g_lx_mt[i].len); g_lx_mtn=0; }
+static uint8_t lx_cmos(uint8_t r){ uint8_t v; __asm__ volatile("outb %0,$0x70"::"a"(r)); __asm__ volatile("inb $0x71,%0":"=a"(v)); return v; }
+static uint64_t lx_rtc_epoch(void){ int g=0; while((lx_cmos(0x0A)&0x80)&&g++<100000){} uint8_t s=lx_cmos(0),mi=lx_cmos(2),h=lx_cmos(4),d=lx_cmos(7),mo=lx_cmos(8),y=lx_cmos(9),st=lx_cmos(0x0B); (st&4)?0:({s=(s&0x0F)+(s>>4)*10;mi=(mi&0x0F)+(mi>>4)*10;h=(h&0x0F)+(h>>4)*10;d=(d&0x0F)+(d>>4)*10;mo=(mo&0x0F)+(mo>>4)*10;y=(y&0x0F)+(y>>4)*10;0;}); int year=2000+y; if(mo<1||mo>12||d<1||d>31||year<2024||year>2099)return 0; static const uint64_t md[]={0,31,59,90,120,151,181,212,243,273,304,334}; uint64_t days=0; for(int yy=1970;yy<year;yy++)days+=(((yy%4==0&&yy%100!=0)||yy%400==0)?366:365); days+=md[mo-1]; ((mo>2)&&(((year%4==0&&year%100!=0)||year%400==0)))?days++:0; days+=d-1; return days*86400ull+(uint64_t)h*3600ull+(uint64_t)mi*60ull+(uint64_t)s; }
+static uint64_t g_lx_epoch0=0,g_lx_tsc0=0;
+static uint64_t lx_realtime_ns(void){ g_lx_epoch0?0:({uint64_t e=lx_rtc_epoch(); g_lx_epoch0=e?e:1749470000ull; g_lx_tsc0=__builtin_ia32_rdtsc();0;}); return g_lx_epoch0*1000000000ull+(__builtin_ia32_rdtsc()-g_lx_tsc0); }
 int64_t amni_linux_dispatch(uint64_t nr, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5){
     (void)a3;(void)a4;(void)a5;
     g_lx_sring[(g_lx_srp++)&31]=(uint16_t)nr; lxtr(nr); if(g_lx_systrace==2){ if(((++g_lx_scount)%50000ull)==0) lxhb(); }
@@ -74,9 +78,9 @@ int64_t amni_linux_dispatch(uint64_t nr, uint64_t a0, uint64_t a1, uint64_t a2, 
         case 158: if(a0==0x1002ull){ g_lx_fsbase=a1; g_lx_setfs=1; } return 0;
         case 218: return 1;
         case 273: return 0;
-        case 228: if(a1){ uint64_t t=__builtin_ia32_rdtsc(); uint64_t* ts=(uint64_t*)(uintptr_t)a1; ts[0]=t/1000000000ull; ts[1]=t%1000000000ull; } return 0;
-        case 96: if(a0){ uint64_t t=__builtin_ia32_rdtsc(); uint64_t* tv=(uint64_t*)(uintptr_t)a0; tv[0]=t/1000000000ull; tv[1]=(t%1000000000ull)/1000ull; } return 0;
-        case 201: { uint64_t s=__builtin_ia32_rdtsc()/1000000000ull; if(a0)*(uint64_t*)(uintptr_t)a0=s; return (int64_t)s; }
+        case 228: if(a1){ uint64_t t=(a0==0)?lx_realtime_ns():__builtin_ia32_rdtsc(); uint64_t* ts=(uint64_t*)(uintptr_t)a1; ts[0]=t/1000000000ull; ts[1]=t%1000000000ull; } return 0;
+        case 96: if(a0){ uint64_t t=lx_realtime_ns(); uint64_t* tv=(uint64_t*)(uintptr_t)a0; tv[0]=t/1000000000ull; tv[1]=(t%1000000000ull)/1000ull; } return 0;
+        case 201: { uint64_t s=lx_realtime_ns()/1000000000ull; if(a0)*(uint64_t*)(uintptr_t)a0=s; return (int64_t)s; }
         case 186: return (g_lx_clone_cur&&g_lx_cur_idx>=0)?(int64_t)g_lx_pend[g_lx_cur_idx].tid:1;
         case 324: return 0;
         case 229: { if(a1){ uint64_t* t=(uint64_t*)(uintptr_t)a1; t[0]=0; t[1]=1000000; } return 0; }

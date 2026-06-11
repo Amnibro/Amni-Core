@@ -133,6 +133,14 @@ $CLANG -target x86_64-unknown-linux-elf \
     -mstackrealign -O2 -I. -o "$OUTDIR/forkexec8" \
     forkexec8.c
 if [ $? -eq 0 ]; then echo "Built: $OUTDIR/forkexec8"; else echo "forkexec8 build failed!"; fi
+echo "Building forkexec9 (ET_EXEC -- serial fork+execve of NODE with VERIFIED TLS: child execs node /thello_tls2.js, NODE_EXTRA_CA_CERTS via envp)..."
+$CLANG -target x86_64-unknown-linux-elf \
+    -nostdlib -static -no-pie -ffreestanding \
+    -fno-stack-protector -fno-unwind-tables -fno-asynchronous-unwind-tables \
+    -fuse-ld=lld -e _start -Wl,-Ttext=0x200000 \
+    -mstackrealign -O2 -I. -o "$OUTDIR/forkexec9" \
+    forkexec9.c
+if [ $? -eq 0 ]; then echo "Built: $OUTDIR/forkexec9"; else echo "forkexec9 build failed!"; fi
 echo "Building forkcow2 (ET_EXEC -- multi-child sequential COW-isolation probe)..."
 $CLANG -target x86_64-unknown-linux-elf \
     -nostdlib -static -no-pie -ffreestanding \

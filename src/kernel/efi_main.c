@@ -3062,6 +3062,20 @@ term_puts(t,"  stub G=1; parent runs G->2; copy parent->child; child runs G->3; 
 term_puts(t,"  firmware CR3 restored; boot services intact\n");
 term_puts(t,r==1?"pgfork-ok-17 -- isolated EXECUTION verified (child RAN its own copied program at the same vaddr; parent's copy untouched -- the heart of fork)\n":"  => FORK PROBE FAILED\n");
 }
+}else if(seq(low,"pgsched")){
+term_puts(t,"CR3-switching scheduler across a forked pair: parent+child run to DIFFERENT results from one fork snapshot\n");
+uint8_t* raw=(uint8_t*)efi_alloc(0x800000);
+if(!raw){term_puts(t,"  alloc failed\n");}
+else{
+uint64_t pp=((uint64_t)(uintptr_t)raw+0x1FFFFFull)&~0x1FFFFFull;
+uint64_t cp=pp+0x200000ull;
+uint64_t vaddr=0x100000000ull;
+term_puts(t,"  parent phys =");term_hex(t,pp);term_puts(t,"  child phys =");term_hex(t,cp);term_puts(t,"  vaddr =");term_hex(t,vaddr);term_putc(t,'\n');
+int r=amni_sub_sched_fork_probe(vaddr,pp,cp);
+term_puts(t,"  G=100; parent pre-fork run ->101; fork snapshot; scheduler interleaves parent x3 + child x7 (CR3 swap per quantum) =");term_puts(t,r==1?"parent G=104, child G=108 (independent, same fork point)":(r==-2?"align-err":"MISMATCH"));term_putc(t,'\n');
+term_puts(t,"  firmware CR3 restored; boot services intact\n");
+term_puts(t,r==1?"pgsched-ok-17 -- a CR3-switching scheduler ran a forked parent+child to divergent results (the scheduler mechanism fork(57) needs)\n":"  => SCHED PROBE FAILED\n");
+}
 }else if(seq(low,"compose")){
 term_puts(t,"Compositor: blit a client surface (shm-style pixel buffer) -> GOP framebuffer\n");
 if(!gG.fb){term_puts(t,"  no framebuffer\n");}

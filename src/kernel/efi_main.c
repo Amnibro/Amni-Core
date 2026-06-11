@@ -3160,6 +3160,21 @@ term_puts(t,"  interleave order = ");term_puts(t,order?order:"");term_puts(t,"  
 term_puts(t,"  firmware CR3 restored; boot services intact\n");
 term_puts(t,r==1?"coro-ok-17 -- two coroutines ran in their OWN address spaces, interleaved (ABAB) and memory-isolated (each global=4); full-context CR3 switch works\n":"  => CORO PROBE FAILED\n");
 }
+}else if(seq(low,"concurfork")){
+term_puts(t,"concurfork: a COW child + its parent INTERLEAVE (concurrent), each diverging in its OWN address space from one fork snapshot; child reaped\n");
+uint8_t* raw=(uint8_t*)efi_alloc(0x800000);
+if(!raw){term_puts(t,"  alloc failed\n");}
+else{
+uint64_t ppP=((uint64_t)(uintptr_t)raw+0x1FFFFFull)&~0x1FFFFFull;
+uint64_t ppC=ppP+0x200000ull;
+uint64_t vaddr=0x100000000ull;
+uint32_t gP=0,gC=0,reap=0; char* order=0; int olen=0;
+int r=amni_sub_concur_fork_probe(vaddr,ppP,ppC,&gP,&gC,&order,&olen,&reap);
+term_puts(t,"  parent phys =");term_hex(t,ppP);term_puts(t,"  child phys =");term_hex(t,ppC);term_puts(t,"  fork snapshot G=50\n");
+term_puts(t,"  interleave order = ");term_puts(t,order?order:"");term_puts(t," (parent +10/turn, child +1/turn); parent G =");term_dec(t,(int)gP);term_puts(t,"  child G =");term_dec(t,(int)gC);term_puts(t,"  wait4 reaped =");term_dec(t,(int)reap);term_putc(t,'\n');
+term_puts(t,"  firmware CR3 restored; boot services intact\n");
+term_puts(t,r==1?"concurfork-ok-17 -- COW child + parent ran CONCURRENTLY (PCPCPC), diverged from one snapshot (parent 80 / child 53) memory-isolated, child reaped via the process table\n":"  => CONCURFORK PROBE FAILED\n");
+}
 }else if(seq(low,"compose")){
 term_puts(t,"Compositor: blit a client surface (shm-style pixel buffer) -> GOP framebuffer\n");
 if(!gG.fb){term_puts(t,"  no framebuffer\n");}

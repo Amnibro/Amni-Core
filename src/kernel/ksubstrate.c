@@ -382,6 +382,30 @@ int amni_sub_coro_probe(uint64_t vaddr, uint64_t ppA, uint64_t ppB, uint32_t* gA
     for(int i=0;i<g_coro_oi;i++)alt=(g_coro_order[i]==((i&1)?'B':'A'))?alt:0;
     return (a==(uint32_t)CORO_N&&b==(uint32_t)CORO_N&&alt)?1:0;
 }
+static void concur_parent(void){ for(int i=0;i<3;i++){ *(volatile int*)(uintptr_t)(CORO_VADDR+0x100000ull)+=10; coro_log('P'); amni_sub_coro_switch(&g_coro_rsp[1],g_coro_rsp[2],g_coro_cr3[2]); } amni_sub_coro_switch(&g_coro_rsp[1],g_coro_rsp[0],g_coro_cr3[0]); }
+static void concur_child(void){ for(int i=0;i<3;i++){ *(volatile int*)(uintptr_t)(CORO_VADDR+0x100000ull)+=1; coro_log('C'); (i==2)?({g_proc[1].exit_status=(uint32_t)*(volatile int*)(uintptr_t)(CORO_VADDR+0x100000ull);g_proc[1].state=3;0;}):0; amni_sub_coro_switch(&g_coro_rsp[2],g_coro_rsp[1],g_coro_cr3[1]); } }
+int amni_sub_concur_fork_probe(uint64_t vaddr, uint64_t ppP, uint64_t ppC, uint32_t* gP, uint32_t* gC, char** order_out, int* order_len, uint32_t* reaped){
+    if((vaddr&0x1FFFFFull)||(ppP&0x1FFFFFull)||(ppC&0x1FFFFFull)||(vaddr>=(16ull<<30)))return -2;
+    cow_build(g_win2_pml4,g_win2_pdpt,g_win2_pd,vaddr,ppP);
+    *(volatile uint32_t*)(uintptr_t)(ppP+0x100000ull)=50;
+    uint64_t childcr3=dup_into(g_win3_pml4,g_win3_pdpt,g_win3_pd,vaddr,ppP,ppC);
+    for(int i=0;i<4;i++)g_proc[i].state=0;
+    g_proc[1].pid=2;g_proc[1].ppid=1;g_proc[1].state=1;g_proc[1].remaining=0;g_proc[1].exit_status=0;g_proc[1].cr3=childcr3;
+    g_coro_oi=0; g_coro_order[0]=0;
+    uint64_t saved=0; __asm__ volatile("mov %%cr3,%0":"=r"(saved));
+    g_coro_cr3[0]=saved; g_coro_cr3[1]=(uint64_t)(uintptr_t)g_win2_pml4; g_coro_cr3[2]=childcr3;
+    g_coro_rsp[1]=amni_sub_seed_stack(g_coro_stack_a,sizeof(g_coro_stack_a),concur_parent);
+    g_coro_rsp[2]=amni_sub_seed_stack(g_coro_stack_b,sizeof(g_coro_stack_b),concur_child);
+    __asm__ volatile("cli":::"memory");
+    amni_sub_coro_switch(&g_coro_rsp[0],g_coro_rsp[1],g_coro_cr3[1]);
+    __asm__ volatile("sti":::"memory");
+    uint32_t a=*(volatile uint32_t*)(uintptr_t)(ppP+0x100000ull), b=*(volatile uint32_t*)(uintptr_t)(ppC+0x100000ull);
+    uint32_t rp=(g_proc[1].state==3)?(g_proc[1].exit_status):0; (g_proc[1].state==3)?(g_proc[1].state=4):0;
+    gP?(*gP=a):0; gC?(*gC=b):0; order_out?(*order_out=g_coro_order):0; order_len?(*order_len=g_coro_oi):0; reaped?(*reaped=rp):0;
+    int pc=(g_coro_oi==6)?1:0;
+    for(int i=0;i<g_coro_oi;i++)pc=(g_coro_order[i]==((i&1)?'C':'P'))?pc:0;
+    return (a==80u&&b==53u&&rp==53u&&pc)?1:0;
+}
 int amni_sub_forkcow_run(uint64_t vaddr, uint64_t pp, uint64_t cp, int seed, uint32_t* child_out, uint32_t* parent_out){
     if((vaddr&0x1FFFFFull)||(pp&0x1FFFFFull)||(cp&0x1FFFFFull)||(vaddr>=(16ull<<30)))return -2;
     uint8_t* psrc=(uint8_t*)(uintptr_t)&amni_sub_forkkid;

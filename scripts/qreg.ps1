@@ -43,6 +43,7 @@ Send "pgexec"; Drain 5000
 Send "lxproc"; Drain 5000
 Send "forkcow"; Drain 5000
 Send "coro"; Drain 5000
+Send "concurfork"; Drain 5000
 Send "linux /forkcow"; Drain 8000
 Send "linux /forkcow2"; Drain 8000
 Send "linux /usr/bin/rg --version"; Drain 12000
@@ -78,6 +79,7 @@ $forkcow=($txt -match 'forkcow-ok-17')
 $forkcowrun=($txt -match 'forkcow-prog-17 isolated')
 $forkcow2=($txt -match 'forkcow2-prog-17 isolated')
 $coro=($txt -match 'coro-ok-17')
+$concurfork=($txt -match 'concurfork-ok-17')
 Write-Host "=== REGRESSION VERDICT ==="
 Write-Host ("exectest exec-win-17 : {0}" -f $exec)
 Write-Host ("selfexe self-exe-read: {0}" -f $selfexe)
@@ -107,5 +109,6 @@ Write-Host ("forkcow cow-lifecycle: {0}" -f $forkcow)
 Write-Host ("forkcowrun real-fork : {0}" -f $forkcowrun)
 Write-Host ("forkcow2 multi-child : {0}" -f $forkcow2)
 Write-Host ("coro full-ctx-switch : {0}" -f $coro)
-$all=$exec -and $selfexe -and $thello -and $nodever -and $busy -and $shexec -and $dyn -and $rgver -and $rgsearch -and $mmaploop -and $bbsort -and $bbwc -and $fork -and $sockpair -and $shm -and $fbtest -and $inputt -and $compose -and $pgcow -and $pgfork -and $pgsched -and $pgproc -and $pgexec -and $lxproc -and $forkcow -and $forkcowrun -and $forkcow2 -and $coro
+Write-Host ("concurfork model    : {0}" -f $concurfork)
+$all=$exec -and $selfexe -and $thello -and $nodever -and $busy -and $shexec -and $dyn -and $rgver -and $rgsearch -and $mmaploop -and $bbsort -and $bbwc -and $fork -and $sockpair -and $shm -and $fbtest -and $inputt -and $compose -and $pgcow -and $pgfork -and $pgsched -and $pgproc -and $pgexec -and $lxproc -and $forkcow -and $forkcowrun -and $forkcow2 -and $coro -and $concurfork
 Write-Host ("ALL-REG-PASS: {0}" -f $all)

@@ -18,6 +18,7 @@ int amni_sub_proc_probe(uint64_t vaddr, uint64_t pp, uint64_t cp, uint32_t* po, 
 int amni_sub_exec_probe(uint64_t vaddr, uint64_t pp, uint64_t cp, uint64_t cp2, uint32_t* e1, uint32_t* e2, uint32_t* e3, uint32_t* r2, uint32_t* r3);
 int amni_sub_forkcow_run(uint64_t vaddr, uint64_t pp, uint64_t cp, int seed, uint32_t* child_out, uint32_t* parent_out);
 int amni_sub_coro_probe(uint64_t vaddr, uint64_t ppA, uint64_t ppB, uint32_t* gA, uint32_t* gB, char** order_out, int* order_len);
+int amni_sub_concur_fork_probe(uint64_t vaddr, uint64_t ppP, uint64_t ppC, uint32_t* gP, uint32_t* gC, char** order_out, int* order_len, uint32_t* reaped);
 uint32_t amni_sub_pit_divisor(uint32_t hz);
 int amni_sub_timer_probe(uint32_t* ticks);
 uint32_t amni_sub_pack_pixel(uint8_t r, uint8_t g, uint8_t b, int bgr);

@@ -11,7 +11,7 @@ static void trc(const char*s){ if(g_trc&&g_syscall_ctx&&g_syscall_ctx->ser_putc)
 static void trcx(uint64_t v){ if(!g_trc)return; char b[20]; int i=0; if(!v){trc("0");return;} char t[20]; int n=0; while(v){t[n++]="0123456789abcdef"[v&15]; v>>=4;} while(n)b[i++]=t[--n]; b[i]=0; trc(b); }
 
 /* --- File descriptor table: file/dir/write + event-loop primitives (eventfd/pipe/epoll) --- */
-#define EFI_NFD 64
+#define EFI_NFD 128
 #define EFI_WCAP (256*1024)
 #define FK_FILE 0
 #define FK_EVENTFD 3
@@ -26,7 +26,7 @@ static void trcx(uint64_t v){ if(!g_trc)return; char b[20]; int i=0; if(!v){trc(
 #define FK_MEMFD 12
 #define FK_FBDEV 13
 #define FK_INPUT 14
-#define EFI_NPIPE 8
+#define EFI_NPIPE 32
 static uint8_t* g_fb_base=0; static uint32_t g_fb_w=0,g_fb_h=0,g_fb_stride=0; static int g_fb_bgr=0;
 void amni_efi_set_framebuffer(void* base, uint32_t stride_px, uint32_t w, uint32_t h, int bgr){ g_fb_base=(uint8_t*)base; g_fb_stride=stride_px; g_fb_w=w; g_fb_h=h; g_fb_bgr=bgr; }
 static struct { uint8_t buf[24*32]; int wr,rd; } g_inring={{0},0,0};

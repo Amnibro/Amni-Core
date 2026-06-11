@@ -1,0 +1,24 @@
+# Checklist — v3.102.0: ENVP passthrough + fd/pipe capacity (gated cow:)
+
+- [x] Scan node_plan.md (v3.101 node-TLS; goal = node child_process.spawn)
+- [x] Guardian council (docs/guardian_councils/guardian_council_native_claude_v3.102.md)
+- [x] Back up revert targets (backups/linuxabi.c.v3.102.bak, fetch_node.sh.v3.102.bak)
+- [x] thello3.js (fetch_node.sh heredoc): execFileSync(/bin/busybox echo spawn17) -> surfaced gap
+- [x] FOUND gap 1: amni-spawn-err:EMFILE -> node spawn exhausts the pipe pool (EFI_NPIPE 8)
+- [x] FIX gap 1: efi_syscalls.c EFI_NPIPE 8->32 + EFI_NFD 64->128 (pure capacity, no logic change)
+- [x] FOUND gap 2 (DEEP): after the EMFILE fix node spawn CRASHES -> libuv expects the child to run CONCURRENTLY (node continues + reaps later); serial vfork-COW can't (non-cow execve resets vfork state). Same concurrent-fork dependency as parked forkcow3. -> deferred, documented.
+- [x] PIVOT to a clean COMPLETE capability: ENVP passthrough
+- [x] linuxabi.c: execve callback typedef/setter +envp; case 59 reads g_lx_a2; cow_exec_jump gains xenv + envp[32] merge (defaults then parent vars)
+- [x] linuxabi.h: 2 decls updated
+- [x] efi_main.c: lx_execve_cb(+envp) snapshots envp into g_cowenvbuf BEFORE amni_elf_load; passes g_cowenvp to cow_exec_jump
+- [x] programs/forkexec8.c: fork -> child execve("/bin/busybox",{"busybox","env"},{"AMNIV=cowenv17"}) -> parent wait4 -> forkexec8-prog-17 launched
+- [x] programs/build.sh + scripts/build_all.sh: build + stage forkexec8
+- [x] scripts/qforkexec8.ps1: single-probe (port 55629)
+- [x] Build clean (signature changes compiled)
+- [x] VERIFIED qforkexec8.ps1: launched=True exec-ran=True -- busybox env prints AMNIV=cowenv17 (parent var) + the runtime defaults, exit 0, ENOSYS none
+- [x] boot_smoke PASS; node green; forkexec4 busybox-exec green; forkexec (static) green (execve signature change safe)
+- [x] qreg.ps1: add `linux cow:/forkexec8` + $forkexec8 check + ALL-REG-PASS aggregation (node LAST)
+- [x] full qreg ALL-REG-PASS
+- [x] CHANGELOG.md + node_plan.md + architecture-map.md updated
+- [x] VERSION bump 3.101.0 -> 3.102.0
+- [x] commit + push origin/master

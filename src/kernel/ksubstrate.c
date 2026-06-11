@@ -218,6 +218,31 @@ int amni_sub_cow_probe(uint64_t vaddr, uint64_t pp, uint64_t cp){
     __asm__ volatile("mov %0,%%cr3\n\tsti"::"r"(saved):"memory");
     return (childsaw==0xAAAAAAAAu&&parentafter==0xAAAAAAAAu)?1:0;
 }
+static uint64_t g_win3_pml4[512] __attribute__((aligned(4096)));
+static uint64_t g_win3_pdpt[512] __attribute__((aligned(4096)));
+static uint64_t g_win3_pd[16][512] __attribute__((aligned(4096)));
+int amni_sub_fork_probe(uint64_t vaddr, uint64_t pp, uint64_t cp){
+    if((vaddr&0x1FFFFFull)||(pp&0x1FFFFFull)||(cp&0x1FFFFFull)||(vaddr>=(16ull<<30)))return -2;
+    static const uint8_t stub[]={0x8B,0x01,0x83,0xC0,0x01,0x89,0x01,0xC3};
+    uint8_t* code=(uint8_t*)(uintptr_t)pp;
+    for(unsigned i=0;i<sizeof(stub);i++)code[i]=stub[i];
+    *(volatile uint32_t*)(uintptr_t)(pp+0x100000ull)=1u;
+    cow_build(g_win2_pml4,g_win2_pdpt,g_win2_pd,vaddr,pp);
+    cow_build(g_win3_pml4,g_win3_pdpt,g_win3_pd,vaddr,cp);
+    uint64_t parentcr3=(uint64_t)(uintptr_t)g_win2_pml4, childcr3=(uint64_t)(uintptr_t)g_win3_pml4, saved=0;
+    __asm__ volatile("mov %%cr3,%0":"=r"(saved));
+    __asm__ volatile("cli":::"memory");
+    __asm__ volatile("mov %0,%%cr3"::"r"(parentcr3):"memory");
+    int pr=((int(*)(int*))(uintptr_t)vaddr)((int*)(uintptr_t)(vaddr+0x100000ull));
+    __asm__ volatile("mov %0,%%cr3"::"r"(saved):"memory");
+    for(uint64_t o=0;o<0x200000ull;o+=4)*(volatile uint32_t*)(uintptr_t)(cp+o)=*(volatile uint32_t*)(uintptr_t)(pp+o);
+    __asm__ volatile("mov %0,%%cr3"::"r"(childcr3):"memory");
+    int cr=((int(*)(int*))(uintptr_t)vaddr)((int*)(uintptr_t)(vaddr+0x100000ull));
+    __asm__ volatile("mov %0,%%cr3"::"r"(parentcr3):"memory");
+    uint32_t pf=*(volatile uint32_t*)(uintptr_t)(vaddr+0x100000ull);
+    __asm__ volatile("mov %0,%%cr3\n\tsti"::"r"(saved):"memory");
+    return (pr==2&&cr==3&&pf==2u)?1:0;
+}
 int amni_sub_run_window_probe(uint64_t vaddr, uint64_t phys){
     if((vaddr&0x1FFFFFull)||(phys&0x1FFFFFull))return -2;
     static const uint8_t stub[]={0x8B,0x01,0x83,0xC0,0x01,0x89,0x01,0xC3};

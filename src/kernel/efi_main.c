@@ -3048,6 +3048,20 @@ term_puts(t,"  parent writes A; copy A->child; child reads A then writes B; pare
 term_puts(t,"  firmware CR3 restored; boot services intact\n");
 term_puts(t,r==1?"pgcow-ok-17 -- per-process address-space ISOLATION verified (child write to a shared vaddr did NOT touch the parent; the core of COW fork)\n":"  => COW PROBE FAILED\n");
 }
+}else if(seq(low,"pgfork")){
+term_puts(t,"COW/CR3 fork probe: a child program RUNS under its OWN copied address space (child CR3) and diverges\n");
+uint8_t* raw=(uint8_t*)efi_alloc(0x800000);
+if(!raw){term_puts(t,"  alloc failed\n");}
+else{
+uint64_t pp=((uint64_t)(uintptr_t)raw+0x1FFFFFull)&~0x1FFFFFull;
+uint64_t cp=pp+0x200000ull;
+uint64_t vaddr=0x100000000ull;
+term_puts(t,"  parent phys =");term_hex(t,pp);term_puts(t,"  child phys =");term_hex(t,cp);term_puts(t,"  vaddr =");term_hex(t,vaddr);term_putc(t,'\n');
+int r=amni_sub_fork_probe(vaddr,pp,cp);
+term_puts(t,"  stub G=1; parent runs G->2; copy parent->child; child runs G->3; parent re-reads G =");term_puts(t,r==1?"2 (child's run ISOLATED)":(r==-2?"align-err":"NOT-ISOLATED"));term_putc(t,'\n');
+term_puts(t,"  firmware CR3 restored; boot services intact\n");
+term_puts(t,r==1?"pgfork-ok-17 -- isolated EXECUTION verified (child RAN its own copied program at the same vaddr; parent's copy untouched -- the heart of fork)\n":"  => FORK PROBE FAILED\n");
+}
 }else if(seq(low,"compose")){
 term_puts(t,"Compositor: blit a client surface (shm-style pixel buffer) -> GOP framebuffer\n");
 if(!gG.fb){term_puts(t,"  no framebuffer\n");}

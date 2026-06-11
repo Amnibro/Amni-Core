@@ -70,7 +70,7 @@ int64_t amni_linux_dispatch(uint64_t nr, uint64_t a0, uint64_t a1, uint64_t a2, 
         case 102: case 104: case 107: case 108: return 0;
         case 39: case 111: case 112: case 121: case 124: return 1;
         case 110: case 109: return 0;
-        case 16: { uint64_t rq=a1; return (rq==0x5401||rq==0x5402||rq==0x5403||rq==0x5404||rq==0x5413||rq==0x540B||rq==0x540F||rq==0x5410)?-25:0; }
+        case 16: { if(g_lx_api&&g_lx_api->sys_fb_ioctl&&g_lx_api->sys_fb_ioctl((int)a0,a1,(void*)(uintptr_t)a2))return 0; uint64_t rq=a1; return (rq==0x5401||rq==0x5402||rq==0x5403||rq==0x5404||rq==0x5413||rq==0x540B||rq==0x540F||rq==0x5410)?-25:0; }
         case 79: if(a0){ char* b=(char*)(uintptr_t)a0; b[0]='/'; b[1]=0; } return 2;
         case 89: return lx_readlink((const char*)(uintptr_t)a0,(char*)(uintptr_t)a1,a2);
         case 267: return lx_readlink((const char*)(uintptr_t)a1,(char*)(uintptr_t)a2,a3);

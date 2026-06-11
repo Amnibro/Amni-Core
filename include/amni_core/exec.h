@@ -40,6 +40,8 @@ typedef struct {
     int64_t  (*sys_finode)(int fd);
     int64_t  (*sys_eventfd)(uint64_t initval);
     int64_t  (*sys_pipe)(int* fds);
+    int64_t  (*sys_dup2)(int oldfd, int newfd);
+    int64_t  (*sys_dup)(int oldfd);
     int64_t  (*sys_socketpair)(int domain, int type, int proto, int* sv);
     int64_t  (*sys_memfd_create)(const char* name, unsigned int flags);
     int64_t  (*sys_ftruncate)(int fd, uint64_t len);

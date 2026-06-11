@@ -45,6 +45,8 @@ printf 'const fs=require("fs");fs.writeSync(1,"amni-env:"+(process.env.AMNIENV||
 ' > "$P/thello7.js"
 printf 'const{execFileSync}=require("child_process");try{const o=execFileSync("/bin/busybox",["echo","spawn17"]).toString();console.log("amni-spawn:"+o.trim());}catch(e){console.log("amni-spawn-err:"+(e.code||e.message||"").toString().slice(0,40));}console.log("amni-node3-js:"+(1+16));
 ' > "$P/thello3.js"
+printf 'const{spawnSync}=require("child_process");const fs=require("fs");fs.writeSync(1,"sp-start\\n");try{const r=spawnSync("/bin/busybox",["echo","amni-spawn-42"],{timeout:5000});fs.writeSync(1,"sp-rc="+r.status+" sig="+r.signal+" err="+(r.error?(r.error.code||r.error.message):"none")+" out="+(r.stdout?JSON.stringify(r.stdout.toString()):"null")+"\\n");}catch(e){fs.writeSync(1,"sp-throw:"+(e.code||e.message)+"\\n");}
+' > "$P/thello_spawn.js"
 printf 'const http=require("http");console.log("amni-net-start");http.get("http://10.0.2.2:8099/",(res)=>{let d="";res.on("data",(c)=>{d+=c;});res.on("end",()=>{console.log("amni-http:"+res.statusCode+":len"+d.length);});}).on("error",(e)=>{console.log("amni-http-err:"+e.code);});
 ' > "$P/thello_net.js"
 printf 'const https=require("https");console.log("amni-tls-start");const req=https.get({host:"10.0.2.2",port:8443,path:"/",rejectUnauthorized:false},(res)=>{let d="";res.on("data",(c)=>{d+=c;});res.on("end",()=>{console.log("amni-tls:"+res.statusCode+":"+d.slice(0,40));});});req.on("error",(e)=>{console.log("amni-tls-err:"+e.code+":"+(e.message||"").slice(0,60));});req.setTimeout(20000,()=>{console.log("amni-tls-timeout");req.destroy();});

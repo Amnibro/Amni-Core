@@ -133,6 +133,8 @@ int64_t amni_linux_dispatch(uint64_t nr, uint64_t a0, uint64_t a1, uint64_t a2, 
         case 309: { if(a0)*(uint32_t*)(uintptr_t)a0=0; if(a1)*(uint32_t*)(uintptr_t)a1=0; return 0; }
         case 290: return (g_lx_api&&g_lx_api->sys_eventfd)?g_lx_api->sys_eventfd(a0):-38;
         case 293: case 22: return (g_lx_api&&g_lx_api->sys_pipe)?g_lx_api->sys_pipe((int*)(uintptr_t)a0):-38;
+        case 32: return (g_lx_api&&g_lx_api->sys_dup)?g_lx_api->sys_dup((int)a0):-38;
+        case 33: case 292: return (g_lx_api&&g_lx_api->sys_dup2)?g_lx_api->sys_dup2((int)a0,(int)a1):-38;
         case 291: case 213: return (g_lx_api&&g_lx_api->sys_epoll)?g_lx_api->sys_epoll():-38;
         case 233: { uint32_t ev=0; uint64_t dt=0; if(a3){ const uint8_t* e=(const uint8_t*)(uintptr_t)a3; ev=*(const uint32_t*)(const void*)e; for(int b=0;b<8;b++)dt|=((uint64_t)e[4+b])<<(b*8); } return (g_lx_api&&g_lx_api->sys_epoll_ctl)?g_lx_api->sys_epoll_ctl((int)a0,(int)a1,(int)a2,ev,dt):0; }
         case 232: case 281: { if(g_lx_systrace==1&&g_lx_ser){ int pc=0; for(int k=0;k<LX_NTH;k++)if(g_lx_pend[k].used)pc++; g_lx_ser('P'); lxtr((uint64_t)pc); g_lx_ser('R'); lxtr(g_lx_ret_rip); } if(!g_lx_api||!g_lx_api->sys_epoll_wait)return 0; if(!g_lx_clone_cur||(int)a3==0)return g_lx_api->sys_epoll_wait((int)a0,(void*)(uintptr_t)a1,(int)a2,(int)a3); { int to=(int)a3,iter=0; for(;;){ int64_t n=g_lx_api->sys_epoll_wait((int)a0,(void*)(uintptr_t)a1,(int)a2,0); if(n!=0)return n; if(to>0&&++iter>(to>>1)+1)return 0; lx_park(); } } }

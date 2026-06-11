@@ -514,7 +514,9 @@ static char g_cowargbuf[1024]; static char* g_cowargp[16]; static int g_cowargc=
 static char g_cowenvbuf[2048]; static char* g_cowenvp[24]; static int g_cowenvc=0;
 static int lx_execve_cb(const char* path, char** argv, char** envp){
 if(!gFiles.initialized||!path)return -2;
-int cowx=(amni_linux_cow_active()&&amni_linux_cow_child_phys())?1:0;
+uint64_t cow2phys=amni_linux_cow2_exec_phys();
+int cowx=((amni_linux_cow_active()&&amni_linux_cow_child_phys())||cow2phys)?1:0;
+uint64_t cowphys=cow2phys?cow2phys:amni_linux_cow_child_phys();
 cowx?({g_cowargc=0;int abi=0;argv?({while(argv[g_cowargc]&&g_cowargc<15){const char* s=argv[g_cowargc];g_cowargp[g_cowargc]=&g_cowargbuf[abi];int j=0;while(s[j]&&abi<1023)g_cowargbuf[abi++]=s[j++];g_cowargbuf[abi++]=0;g_cowargc++;}0;}):0;g_cowargp[g_cowargc]=0;0;}):0;
 cowx?({g_cowenvc=0;int ebi=0;envp?({while(envp[g_cowenvc]&&g_cowenvc<23){const char* s=envp[g_cowenvc];g_cowenvp[g_cowenvc]=&g_cowenvbuf[ebi];int j=0;while(s[j]&&ebi<2047)g_cowenvbuf[ebi++]=s[j++];g_cowenvbuf[ebi++]=0;g_cowenvc++;}0;}):0;g_cowenvp[g_cowenvc]=0;0;}):0;
 efi_char16_t wp[200];const char* pp=path;while(*pp=='/'||*pp=='.')pp++;
@@ -525,7 +527,7 @@ wp[wi]=0;
 uint8_t* ld=0;uint64_t lsz=0;
 if(!amni_efi_file_read(&gFiles,wp,&ld,&lsz))return -2;
 static amni_loaded_image_t eimg;
-cowx?({g_cow_exec_phys=amni_linux_cow_child_phys();amni_elf_set_window_alloc(cow_exec_alloc);0;}):0;
+cowx?({g_cow_exec_phys=cowphys;amni_elf_set_window_alloc(cow_exec_alloc);0;}):0;
 int eok=amni_elf_load(ld,(uint32_t)lsz,efi_alloc,&eimg);
 cowx?(amni_elf_set_window_alloc(lx_window_alloc),0):0;
 if(!eok)return -8;

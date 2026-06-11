@@ -61,6 +61,14 @@ $CLANG -target x86_64-unknown-linux-elf \
     -mstackrealign -O2 -I. -o "$OUTDIR/forkcow" \
     forkcow.c
 if [ $? -eq 0 ]; then echo "Built: $OUTDIR/forkcow"; else echo "forkcow build failed!"; fi
+echo "Building forkcow2 (ET_EXEC -- multi-child sequential COW-isolation probe)..."
+$CLANG -target x86_64-unknown-linux-elf \
+    -nostdlib -static -no-pie -ffreestanding \
+    -fno-stack-protector -fno-unwind-tables -fno-asynchronous-unwind-tables \
+    -fuse-ld=lld -e _start -Wl,-Ttext=0x200000 \
+    -mstackrealign -O2 -I. -o "$OUTDIR/forkcow2" \
+    forkcow2.c
+if [ $? -eq 0 ]; then echo "Built: $OUTDIR/forkcow2"; else echo "forkcow2 build failed!"; fi
 echo "Building sockpairtest (ET_EXEC -- AF_UNIX socketpair bidirectional probe)..."
 $CLANG -target x86_64-unknown-linux-elf \
     -nostdlib -static -no-pie -ffreestanding \

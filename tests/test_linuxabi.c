@@ -123,6 +123,10 @@ int main(void){
     int64_t exr=amni_linux_dispatch(60,9,0,0,0,0,0);
     int wst3=-1; int64_t wr3=amni_linux_dispatch(61,0,(uint64_t)(uintptr_t)&wst3,0,0,0,0); int cnta=amni_linux_proc_count();
     if(fkr!=0||cntf!=1||exr<=0||wr3!=exr||((wst3>>8)&0xff)!=9||cnta!=0){printf("FAIL fork-dispatch table (fkr=%lld cntf=%d exr=%lld wr3=%lld st=%x cnta=%d)\n",(long long)fkr,cntf,(long long)exr,(long long)wr3,wst3,cnta);ok=0;}else printf("PASS fork(57)/exit(60)/wait4(61) dispatch drives g_lx_proc (populate->zombie->reap); vfork return semantics unchanged\n");
+    amni_linux_proc_reset();
+    amni_linux_dispatch(57,0,0,0,0,0,0); int64_t e1=amni_linux_dispatch(60,3,0,0,0,0,0); int ms1=-1; int64_t r1=amni_linux_dispatch(61,0,(uint64_t)(uintptr_t)&ms1,0,0,0,0);
+    amni_linux_dispatch(57,0,0,0,0,0,0); int64_t e2=amni_linux_dispatch(60,5,0,0,0,0,0); int ms2=-1; int64_t r2=amni_linux_dispatch(61,0,(uint64_t)(uintptr_t)&ms2,0,0,0,0);
+    if(e1<=0||r1!=e1||((ms1>>8)&0xff)!=3||e2<=0||r2!=e2||((ms2>>8)&0xff)!=5||e2==e1||amni_linux_proc_count()!=0){printf("FAIL multi-fork dispatch (e1=%lld r1=%lld s1=%x e2=%lld r2=%lld s2=%x)\n",(long long)e1,(long long)r1,ms1,(long long)e2,(long long)r2,ms2);ok=0;}else printf("PASS multi-fork dispatch: two sequential children reaped by ppid (distinct pids, statuses 3 then 5, table empties)\n");
     printf(ok?"\nALL LINUXABI TESTS PASS (Linux syscall dispatch routing -- broadened)\n":"\nFAILED\n");
     return ok?0:1;
 }

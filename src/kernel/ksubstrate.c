@@ -193,6 +193,31 @@ uint64_t amni_sub_map_window(uint64_t vaddr_base, uint64_t size, uint64_t phys_b
     }
     return (uint64_t)(uintptr_t)g_win2_pml4;
 }
+static void cow_build(uint64_t* pml4, uint64_t* pdpt, uint64_t (*pd)[512], uint64_t vbase, uint64_t pbase){
+    const uint64_t P=1ull,RW=2ull,PS=0x80ull; uint64_t vend=vbase+0x200000ull;
+    for(int i=0;i<512;i++)pml4[i]=0; pml4[0]=amni_sub_pte((uint64_t)(uintptr_t)pdpt,P|RW);
+    for(int i=0;i<512;i++)pdpt[i]=0;
+    for(uint64_t i=0;i<16;i++){ pdpt[i]=amni_sub_pte((uint64_t)(uintptr_t)pd[i],P|RW); for(uint64_t j=0;j<512;j++){ uint64_t v=(i<<30)|(j<<21); uint64_t tgt=(v>=vbase&&v<vend)?(pbase+(v-vbase)):v; pd[i][j]=amni_sub_pte(tgt,P|RW|PS); } }
+}
+int amni_sub_cow_probe(uint64_t vaddr, uint64_t pp, uint64_t cp){
+    if((vaddr&0x1FFFFFull)||(pp&0x1FFFFFull)||(cp&0x1FFFFFull)||(vaddr>=(16ull<<30)))return -2;
+    cow_build(g_sub_pml4,g_sub_pdpt,g_sub_pd,vaddr,pp);
+    cow_build(g_win2_pml4,g_win2_pdpt,g_win2_pd,vaddr,cp);
+    uint64_t parentcr3=(uint64_t)(uintptr_t)g_sub_pml4, childcr3=(uint64_t)(uintptr_t)g_win2_pml4, saved=0;
+    __asm__ volatile("mov %%cr3,%0":"=r"(saved));
+    __asm__ volatile("cli":::"memory");
+    __asm__ volatile("mov %0,%%cr3"::"r"(parentcr3):"memory");
+    *(volatile uint32_t*)(uintptr_t)vaddr=0xAAAAAAAAu;
+    __asm__ volatile("mov %0,%%cr3"::"r"(saved):"memory");
+    for(uint64_t o=0;o<0x200000ull;o+=4)*(volatile uint32_t*)(uintptr_t)(cp+o)=*(volatile uint32_t*)(uintptr_t)(pp+o);
+    __asm__ volatile("mov %0,%%cr3"::"r"(childcr3):"memory");
+    uint32_t childsaw=*(volatile uint32_t*)(uintptr_t)vaddr;
+    *(volatile uint32_t*)(uintptr_t)vaddr=0xBBBBBBBBu;
+    __asm__ volatile("mov %0,%%cr3"::"r"(parentcr3):"memory");
+    uint32_t parentafter=*(volatile uint32_t*)(uintptr_t)vaddr;
+    __asm__ volatile("mov %0,%%cr3\n\tsti"::"r"(saved):"memory");
+    return (childsaw==0xAAAAAAAAu&&parentafter==0xAAAAAAAAu)?1:0;
+}
 int amni_sub_run_window_probe(uint64_t vaddr, uint64_t phys){
     if((vaddr&0x1FFFFFull)||(phys&0x1FFFFFull))return -2;
     static const uint8_t stub[]={0x8B,0x01,0x83,0xC0,0x01,0x89,0x01,0xC3};

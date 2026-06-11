@@ -3034,6 +3034,20 @@ term_puts(t,"  write@vaddr read@phys + write@phys read@vaddr alias =");term_puts
 term_puts(t,"  firmware CR3 restored; boot services intact\n");
 term_puts(t,r==1?"  => PAGING-WINDOW PRIMITIVE VERIFIED (non-identity vaddr->phys map works)\n":"  => PAGING-WINDOW FAILED\n");
 }
+}else if(seq(low,"pgcow")){
+term_puts(t,"COW/CR3 probe: 2 address spaces, same vaddr -> different phys, copy + isolation\n");
+uint8_t* raw=(uint8_t*)efi_alloc(0x800000);
+if(!raw){term_puts(t,"  alloc failed\n");}
+else{
+uint64_t pp=((uint64_t)(uintptr_t)raw+0x1FFFFFull)&~0x1FFFFFull;
+uint64_t cp=pp+0x200000ull;
+uint64_t vaddr=0x100000000ull;
+term_puts(t,"  parent phys =");term_hex(t,pp);term_puts(t,"  child phys =");term_hex(t,cp);term_puts(t,"  vaddr =");term_hex(t,vaddr);term_putc(t,'\n');
+int r=amni_sub_cow_probe(vaddr,pp,cp);
+term_puts(t,"  parent writes A; copy A->child; child reads A then writes B; parent re-reads =");term_puts(t,r==1?"A (ISOLATED)":(r==-2?"align-err":"NOT-ISOLATED"));term_putc(t,'\n');
+term_puts(t,"  firmware CR3 restored; boot services intact\n");
+term_puts(t,r==1?"pgcow-ok-17 -- per-process address-space ISOLATION verified (child write to a shared vaddr did NOT touch the parent; the core of COW fork)\n":"  => COW PROBE FAILED\n");
+}
 }else if(seq(low,"compose")){
 term_puts(t,"Compositor: blit a client surface (shm-style pixel buffer) -> GOP framebuffer\n");
 if(!gG.fb){term_puts(t,"  no framebuffer\n");}

@@ -276,6 +276,34 @@ int amni_sub_sched_fork_probe(uint64_t vaddr, uint64_t pp, uint64_t cp){
     __asm__ volatile("mov %0,%%cr3\n\tsti"::"r"(saved):"memory");
     return (pg==104u&&cg==108u)?1:0;
 }
+typedef struct{int pid,ppid,state,remaining;uint32_t exit_status;uint64_t cr3;}amni_proc_t;
+static amni_proc_t g_proc[4];
+int amni_sub_proc_probe(uint64_t vaddr, uint64_t pp, uint64_t cp, uint32_t* po, uint32_t* co, uint32_t* ro){
+    if((vaddr&0x1FFFFFull)||(pp&0x1FFFFFull)||(cp&0x1FFFFFull)||(vaddr>=(16ull<<30)))return -2;
+    static const uint8_t stub[]={0x8B,0x01,0x83,0xC0,0x01,0x89,0x01,0xC3};
+    uint8_t* code=(uint8_t*)(uintptr_t)pp;
+    for(unsigned i=0;i<sizeof(stub);i++)code[i]=stub[i];
+    *(volatile uint32_t*)(uintptr_t)(pp+0x100000ull)=100u;
+    cow_build(g_win2_pml4,g_win2_pdpt,g_win2_pd,vaddr,pp);
+    uint64_t pcr3=(uint64_t)(uintptr_t)g_win2_pml4, saved=0;
+    int(*runstub)(int*)=(int(*)(int*))(uintptr_t)vaddr;
+    int* g=(int*)(uintptr_t)(vaddr+0x100000ull);
+    __asm__ volatile("mov %%cr3,%0":"=r"(saved));
+    __asm__ volatile("cli":::"memory");
+    uint64_t ccr3=amni_sub_dup_window(vaddr,pp,cp);
+    for(int i=0;i<4;i++)g_proc[i].state=0;
+    g_proc[0].pid=1;g_proc[0].ppid=0;g_proc[0].state=1;g_proc[0].remaining=3;g_proc[0].exit_status=0;g_proc[0].cr3=pcr3;
+    g_proc[1].pid=2;g_proc[1].ppid=1;g_proc[1].state=1;g_proc[1].remaining=7;g_proc[1].exit_status=0;g_proc[1].cr3=ccr3;
+    int active=2;
+    while(active>0)for(int i=0;i<2;i++)g_proc[i].state==1?({__asm__ volatile("mov %0,%%cr3"::"r"(g_proc[i].cr3):"memory");runstub(g);g_proc[i].remaining--;g_proc[i].remaining==0?({g_proc[i].exit_status=*(volatile uint32_t*)(uintptr_t)(vaddr+0x100000ull);g_proc[i].state=3;active--;0;}):0;__asm__ volatile("mov %0,%%cr3"::"r"(saved):"memory");0;}):0;
+    uint32_t reaped=0;
+    for(int i=0;i<2;i++)(g_proc[i].state==3&&g_proc[i].ppid==1)?({reaped=g_proc[i].exit_status;g_proc[i].state=4;0;}):0;
+    __asm__ volatile("sti":::"memory");
+    po?(*po=g_proc[0].exit_status):0;
+    co?(*co=g_proc[1].exit_status):0;
+    ro?(*ro=reaped):0;
+    return (g_proc[0].exit_status==103u&&g_proc[1].exit_status==107u&&reaped==107u)?1:0;
+}
 int amni_sub_run_window_probe(uint64_t vaddr, uint64_t phys){
     if((vaddr&0x1FFFFFull)||(phys&0x1FFFFFull))return -2;
     static const uint8_t stub[]={0x8B,0x01,0x83,0xC0,0x01,0x89,0x01,0xC3};

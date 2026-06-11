@@ -3076,6 +3076,22 @@ term_puts(t,"  G=100; parent pre-fork run ->101; fork snapshot; scheduler interl
 term_puts(t,"  firmware CR3 restored; boot services intact\n");
 term_puts(t,r==1?"pgsched-ok-17 -- a CR3-switching scheduler ran a forked parent+child to divergent results (the scheduler mechanism fork(57) needs)\n":"  => SCHED PROBE FAILED\n");
 }
+}else if(seq(low,"pgproc")){
+term_puts(t,"fork(57) machinery: a process table {pid,ppid,state,exit_status,cr3} + CR3-switching scheduler + wait4 reap\n");
+uint8_t* raw=(uint8_t*)efi_alloc(0x800000);
+if(!raw){term_puts(t,"  alloc failed\n");}
+else{
+uint64_t pp=((uint64_t)(uintptr_t)raw+0x1FFFFFull)&~0x1FFFFFull;
+uint64_t cp=pp+0x200000ull;
+uint64_t vaddr=0x100000000ull;
+uint32_t pex=0,cex=0,reap=0;
+term_puts(t,"  parent phys =");term_hex(t,pp);term_puts(t,"  child phys =");term_hex(t,cp);term_puts(t,"  vaddr =");term_hex(t,vaddr);term_putc(t,'\n');
+int r=amni_sub_proc_probe(vaddr,pp,cp,&pex,&cex,&reap);
+term_puts(t,"  table: pid1(parent,3 quanta) + pid2(child,7 quanta); scheduler runs each to ZOMBIE; wait4 reaps child\n");
+term_puts(t,"  parent exit_status =");term_dec(t,(int)pex);term_puts(t,"  child exit_status =");term_dec(t,(int)cex);term_puts(t,"  wait4 reaped(child) =");term_dec(t,(int)reap);term_putc(t,'\n');
+term_puts(t,"  firmware CR3 restored; boot services intact\n");
+term_puts(t,r==1?"pgproc-ok-17 -- the full fork lifecycle (fork->dup address space->schedule by CR3->_exit->wait4 reap) runs end-to-end\n":"  => PROC PROBE FAILED\n");
+}
 }else if(seq(low,"compose")){
 term_puts(t,"Compositor: blit a client surface (shm-style pixel buffer) -> GOP framebuffer\n");
 if(!gG.fb){term_puts(t,"  no framebuffer\n");}

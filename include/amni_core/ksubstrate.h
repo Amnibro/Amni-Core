@@ -14,6 +14,7 @@ int amni_sub_cow_probe(uint64_t vaddr, uint64_t pp, uint64_t cp);
 int amni_sub_fork_probe(uint64_t vaddr, uint64_t pp, uint64_t cp);
 uint64_t amni_sub_dup_window(uint64_t vbase, uint64_t pp, uint64_t cp);
 int amni_sub_sched_fork_probe(uint64_t vaddr, uint64_t pp, uint64_t cp);
+int amni_sub_proc_probe(uint64_t vaddr, uint64_t pp, uint64_t cp, uint32_t* po, uint32_t* co, uint32_t* ro);
 uint32_t amni_sub_pit_divisor(uint32_t hz);
 int amni_sub_timer_probe(uint32_t* ticks);
 uint32_t amni_sub_pack_pixel(uint8_t r, uint8_t g, uint8_t b, int bgr);

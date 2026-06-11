@@ -141,6 +141,9 @@ $CLANG -target x86_64-unknown-linux-elf \
     -mstackrealign -O2 -I. -o "$OUTDIR/forkexec9" \
     forkexec9.c
 if [ $? -eq 0 ]; then echo "Built: $OUTDIR/forkexec9"; else echo "forkexec9 build failed!"; fi
+echo "Building accesstest (ET_EXEC -- access(2) syscall probe)..."
+$CLANG -target x86_64-unknown-linux-elf -nostdlib -static -no-pie -ffreestanding -fno-stack-protector -fno-unwind-tables -fno-asynchronous-unwind-tables -fuse-ld=lld -e _start -Wl,-Ttext=0x200000 -mstackrealign -O2 -I. -o "$OUTDIR/accesstest" accesstest.c
+if [ $? -eq 0 ]; then echo "Built: $OUTDIR/accesstest"; else echo "accesstest build failed!"; fi
 echo "Building forkcow2 (ET_EXEC -- multi-child sequential COW-isolation probe)..."
 $CLANG -target x86_64-unknown-linux-elf \
     -nostdlib -static -no-pie -ffreestanding \

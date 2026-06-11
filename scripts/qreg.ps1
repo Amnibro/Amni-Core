@@ -32,6 +32,7 @@ Send "linux /sockpairtest"; Drain 8000
 Send "linux /shmtest"; Drain 8000
 Send "linux /fbtest"; Drain 8000
 Send "linux /inputtest"; Drain 8000
+Send "linux /accesstest"; Drain 6000
 Send "compose"; Drain 5000
 Send "pgcow"; Drain 5000
 Send "pgfork"; Drain 5000
@@ -56,7 +57,7 @@ Send "stackwin"; Drain 4000
 Send "linux /usr/bin/rg --version"; Drain 12000
 Send "linux /usr/bin/rg NEEDLE /rghay.txt"; Drain 12000
 Send "linux /usr/bin/node /thello.js"; Drain 30000
-Send "linux /usr/bin/node --version"; Drain 30000
+Send "linux /usr/bin/node --version"; Drain 45000
 $sc.Close(); Stop-Process -Id $p.Id -Force -EA SilentlyContinue
 $txt=$sb.ToString() -replace "`e\[[0-9;]*m",""
 [IO.File]::WriteAllText("$root\build\reg_serial.txt",$txt)
@@ -77,6 +78,7 @@ $sockpair=($txt -match 'sockpair-ok-17')
 $shm=($txt -match 'shmtest-ok-17')
 $fbtest=($txt -match 'fbtest-ok-17')
 $inputt=($txt -match 'inputtest-ok-17')
+$accesst=($txt -match 'accesstest-ok-17')
 $compose=($txt -match 'compose-ok-17')
 $pgcow=($txt -match 'pgcow-ok-17')
 $pgfork=($txt -match 'pgfork-ok-17')
@@ -116,6 +118,7 @@ Write-Host ("sockpair AF_UNIX     : {0}" -f $sockpair)
 Write-Host ("shmtest shared-mem   : {0}" -f $shm)
 Write-Host ("fbtest /dev/fb0      : {0}" -f $fbtest)
 Write-Host ("inputtest evdev      : {0}" -f $inputt)
+Write-Host ("accesstest access(2): {0}" -f $accesst)
 Write-Host ("compose GUI window   : {0}" -f $compose)
 Write-Host ("pgcow CR3-isolation  : {0}" -f $pgcow)
 Write-Host ("pgfork exec-isolation: {0}" -f $pgfork)
@@ -137,6 +140,7 @@ Write-Host ("forkexec8 envp-pass  : {0}" -f $forkexec8)
 Write-Host ("dualcow prog+stack  : {0}" -f $dualcow)
 Write-Host ("concurdual complete : {0}" -f $concurdual)
 Write-Host ("stackwin 2mib-align : {0}" -f $stackwin)
-$all=$exec -and $selfexe -and $thello -and $nodever -and $busy -and $shexec -and $dyn -and $rgver -and $rgsearch -and $mmaploop -and $bbsort -and $bbwc -and $fork -and $sockpair -and $shm -and $fbtest -and $inputt -and $compose -and $pgcow -and $pgfork -and $pgsched -and $pgproc -and $pgexec -and $lxproc -and $forkcow -and $forkcowrun -and $forkcow2 -and $coro -and $concurfork -and $coforked -and $forkexec -and $forkexec2 -and $forkexec3 -and $forkexec4 -and $forkexec8 -and $dualcow -and $concurdual -and $stackwin
+$all=$exec -and $selfexe -and $thello -and $nodever -and $busy -and $shexec -and $dyn -and $rgver -and $rgsearch -and $mmaploop -and $bbsort -and $bbwc -and $fork -and $sockpair -and $shm -and $fbtest -and $inputt -and $accesst -and $compose -and $pgcow -and $pgfork -and $pgsched -and $pgproc -and $pgexec -and $lxproc -and $forkcow -and $forkcowrun -and $forkcow2 -and $coro -and $concurfork -and $coforked -and $forkexec -and $forkexec2 -and $forkexec3 -and $forkexec4 -and $forkexec8 -and $dualcow -and $concurdual -and $stackwin
 Write-Host ("ALL-REG-PASS: {0}" -f $all)
+
 

@@ -109,7 +109,7 @@ static int efi_sys_fb_ioctl(int fd, uint64_t req, void* arg){ if(fd<3||fd>=EFI_N
 /* --- sys_write: eventfd/pipe/file fds; fd 1/2 -> terminal+serial --- */
 static uint64_t efi_sys_write(int fd, const void* buf, uint64_t len) {
     if(g_trc){ trc("[w"); trcx((uint64_t)(uint32_t)fd); trc(","); trcx(len); trc("]"); }
-    if (fd >= 3 && fd < EFI_NFD && g_files[fd].used && buf) {
+    if (fd >= 1 && fd < EFI_NFD && g_files[fd].used && buf) {
         if (g_files[fd].kind == FK_EVENTFD) { if (len >= 8) { g_files[fd].evcount += *(const uint64_t*)buf; return 8; } return (uint64_t)-22; }
         if (g_files[fd].kind == FK_SOCKET) { if (g_syscall_ctx && g_syscall_ctx->tcp_send) { int s = g_syscall_ctx->tcp_send(g_files[fd].pipe_idx, (const uint8_t*)buf, (uint32_t)len); return s < 0 ? (uint64_t)-32 : (uint64_t)s; } return (uint64_t)-32; }
         if (g_files[fd].kind == FK_PIPE_W) { int pi = g_files[fd].pipe_idx; if (pi < 0 || !g_pipes[pi].used) return 0; uint64_t room = 4096 - g_pipes[pi].wpos, n = len < room ? len : room; for (uint64_t i = 0; i < n; i++) g_pipes[pi].buf[g_pipes[pi].wpos + i] = ((const uint8_t*)buf)[i]; g_pipes[pi].wpos += n; return n; }

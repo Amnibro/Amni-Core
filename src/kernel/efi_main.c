@@ -3211,6 +3211,8 @@ largv[largc++]=&largbuf[lb];
 while(qi<llen&&lfn[qi]!=' '&&lb<255){char qc=lfn[qi];if(qc=='\''||qc=='"'){qi++;while(qi<llen&&lfn[qi]!=qc&&lb<255)largbuf[lb++]=lfn[qi++];if(qi<llen)qi++;}else largbuf[lb++]=lfn[qi++];}
 largbuf[lb++]=0;
 }
+int lcowpref=(largv[0][0]=='c'&&largv[0][1]=='o'&&largv[0][2]=='w'&&largv[0][3]==':')?1:0;
+lcowpref?(largv[0]+=4):0;
 efi_char16_t lwp[128];
 const efi_char16_t lpfx[]={'\\','E','F','I','\\','a','m','n','i','\\','p','r','o','g','r','a','m','s','\\',0};
 int lwi=0;for(int pi=0;lpfx[pi]&&lwi<108;pi++)lwp[lwi++]=lpfx[pi];
@@ -3250,7 +3252,7 @@ else{term_puts(t,"[linux] interp not staged/loadable -- NOT RUN (safe).\n");do_r
 if(do_run){
 term_puts(t,"Running via Linux syscall ABI (SYSCALL/LSTAR)...\n");
 amni_linux_enosys_reset();
-int armcow=0;{const char* nm=largv[0];for(int ai=0;nm[ai]&&nm[ai+1]&&nm[ai+2]&&nm[ai+3]&&nm[ai+4]&&nm[ai+5]&&nm[ai+6];ai++)if(nm[ai]=='f'&&nm[ai+1]=='o'&&nm[ai+2]=='r'&&nm[ai+3]=='k'&&nm[ai+4]=='c'&&nm[ai+5]=='o'&&nm[ai+6]=='w'){armcow=1;break;}}
+int armcow=lcowpref;{const char* nm=largv[0];for(int ai=0;nm[ai]&&nm[ai+1]&&nm[ai+2]&&nm[ai+3]&&nm[ai+4]&&nm[ai+5]&&nm[ai+6];ai++)if(nm[ai]=='f'&&nm[ai+1]=='o'&&nm[ai+2]=='r'&&nm[ai+3]=='k'&&nm[ai+4]=='c'&&nm[ai+5]=='o'&&nm[ai+6]=='w'){armcow=1;break;}}
 if(armcow){uint8_t* cwbuf=(uint8_t*)efi_alloc(0x400000);if(cwbuf){uint64_t ccp=((uint64_t)(uintptr_t)cwbuf+0x1FFFFFull)&~0x1FFFFFull;amni_linux_set_cowfork(1,ccp);term_puts(t,"[linux] AMNI_COWFORK armed (real COW fork for this run; default fork stays vfork)\n");}}
 int lrc=amni_linux_run(jentry,limg.stack_base,limg.stack_size,&laux,largc,largv);
 amni_linux_set_cowfork(0,0);

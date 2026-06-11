@@ -1982,7 +1982,7 @@ return 0;
 static uint8_t g_kgo_mmap[32768];
 static void kgo_px(uint32_t* fb,uint32_t stride,uint32_t w,uint32_t h,int x,int y,uint32_t c){ if(x<0||y<0||(uint32_t)x>=w||(uint32_t)y>=h)return; fb[(uint32_t)y*stride+(uint32_t)x]=c; }
 static void kgo_fill(uint32_t* fb,uint32_t stride,uint32_t w,uint32_t h,int x0,int y0,int rw,int rh,uint32_t c){ for(int y=0;y<rh;y++)for(int x=0;x<rw;x++)kgo_px(fb,stride,w,h,x0+x,y0+y,c); }
-static void kgo_text(uint32_t* fb,uint32_t stride,uint32_t w,uint32_t h,int x0,int y0,const char* s,uint32_t fg,int scale){
+void kgo_text(uint32_t* fb,uint32_t stride,uint32_t w,uint32_t h,int x0,int y0,const char* s,uint32_t fg,int scale){
 int cx=x0;
 for(;*s;s++){ int ch=(unsigned char)*s; if(ch<32||ch>126){cx+=8*scale;continue;} const uint8_t* g=FONT8X8[ch-32];
 for(int row=0;row<8;row++){ uint8_t bits=g[row]; for(int col=0;col<8;col++){ if(bits&(0x80>>col)){ for(int sy=0;sy<scale;sy++)for(int sx=0;sx<scale;sx++)kgo_px(fb,stride,w,h,cx+col*scale+sx,y0+row*scale+sy,fg); } } }

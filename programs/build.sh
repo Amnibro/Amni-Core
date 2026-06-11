@@ -69,6 +69,22 @@ $CLANG -target x86_64-unknown-linux-elf \
     -mstackrealign -O2 -I. -o "$OUTDIR/forkexec" \
     forkexec.c
 if [ $? -eq 0 ]; then echo "Built: $OUTDIR/forkexec"; else echo "forkexec build failed!"; fi
+echo "Building exectest2 (ET_EXEC -- argv-echo target for the fork+exec launcher passthrough)..."
+$CLANG -target x86_64-unknown-linux-elf \
+    -nostdlib -static -no-pie -ffreestanding \
+    -fno-stack-protector -fno-unwind-tables -fno-asynchronous-unwind-tables \
+    -fuse-ld=lld -e _start -Wl,-Ttext=0x200000 \
+    -mstackrealign -O2 -I. -o "$OUTDIR/exectest2" \
+    exectest2.c
+if [ $? -eq 0 ]; then echo "Built: $OUTDIR/exectest2"; else echo "exectest2 build failed!"; fi
+echo "Building forkexec2 (ET_EXEC -- serial fork+execve with real argv passthrough)..."
+$CLANG -target x86_64-unknown-linux-elf \
+    -nostdlib -static -no-pie -ffreestanding \
+    -fno-stack-protector -fno-unwind-tables -fno-asynchronous-unwind-tables \
+    -fuse-ld=lld -e _start -Wl,-Ttext=0x200000 \
+    -mstackrealign -O2 -I. -o "$OUTDIR/forkexec2" \
+    forkexec2.c
+if [ $? -eq 0 ]; then echo "Built: $OUTDIR/forkexec2"; else echo "forkexec2 build failed!"; fi
 echo "Building forkcow2 (ET_EXEC -- multi-child sequential COW-isolation probe)..."
 $CLANG -target x86_64-unknown-linux-elf \
     -nostdlib -static -no-pie -ffreestanding \

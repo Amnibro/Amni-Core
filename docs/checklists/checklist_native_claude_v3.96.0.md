@@ -1,0 +1,21 @@
+# Checklist — v3.96.0: fork+exec launcher argv passthrough (gated cow:)
+
+- [x] Scan node_plan.md (v3.95 launcher shipped; build_stack stores argv pointers not strings)
+- [x] Guardian council (docs/guardian_councils/guardian_council_native_claude_v3.96.md)
+- [x] Back up revert targets (backups/linuxabi.c.v3.96.bak, efi_main.c.v3.96.bak)
+- [x] efi_main.c: static g_cowargbuf[1024]/g_cowargp[16]/g_cowargc; copy argv strings BEFORE amni_elf_load (cowx-gated); pass g_cowargc/g_cowargp to cow_exec_jump
+- [x] programs/exectest2.c: asm _start trampoline -> lstart2 reads argc/argv, echoes "exectest2-arg=" + argv[1]
+- [x] programs/forkexec2.c: fork -> child execve("/exectest2", {"/exectest2","argpass17",0}) -> parent wait4 -> forkexec2-prog-17 launched
+- [x] programs/build.sh + scripts/build_all.sh: build + stage exectest2, forkexec2
+- [x] scripts/qforkexec2.ps1: single-probe (port 55621) -> exectest2-arg=argpass17 + forkexec2-prog-17 launched
+- [x] Build clean
+- [x] VERIFIED qforkexec2.ps1: launched=True exec-ran=True (argv[1] echoed), exit 0, ENOSYS none
+- [x] boot_smoke PASS
+- [x] node green (qnode.ps1 True/True)
+- [x] v3.95 forkexec STILL green (argv=0 default path unaffected)
+- [x] serial cow-fork green (qforkcow.ps1)
+- [x] qreg.ps1: add `linux cow:/forkexec2` + $forkexec2 check + ALL-REG-PASS aggregation (node LAST)
+- [x] full qreg ALL-REG-PASS
+- [x] CHANGELOG.md + node_plan.md + architecture-map.md updated
+- [x] VERSION bump 3.95.0 -> 3.96.0
+- [x] commit + push origin/master

@@ -166,7 +166,8 @@ Claude Code is a Node.js CLI (distributed as JS, needs Node ≥18). To run it we
 - **v3.150 (the shell runs):** DONE. The real busybox `sh -c "<for-loop script>"` interprets a multi-statement script (sequencing + loop + $i expansion) and renders its output in a console window (wmsh-17). The terminal-emulator core: command line in, interpreter executes, output renders.
 - **v3.151 (terminal session):** DONE. Several busybox sh commands run in sequence, each `$ cmd` prompt + output scrolling into one console as a transcript (termsession-17, 3 commands, arithmetic $((6+11))=17). A recognizable terminal — command in, shell runs, result scrolls.
 - **v3.152 (live-keystroke shell):** DONE. Type a command (keystrokes injected into the real g_inring evdev ring via a tiny new AMNI_KEY_INJECT ioctl 0x4157000F, read from /dev/input/event0), echo it, Enter runs it via busybox sh, output renders (wmrepl-17). The interactive terminal: type -> Enter -> run -> render. A real keyboard driver feeding g_inring is the remaining hardware piece.
-- **Next rung:** a real keyboard DRIVER feeding g_inring (so physical keys work, not just injected); OR a true page-frame allocator for unbounded N; OR more busybox tools; OR the parked node-COW-fork frontier (Electron unlock).
+- **v3.153 (multi-command session):** DONE. Type+run several commands in one terminal (cmd1↵ cmd2↵ cmd3↵), building a scrolling transcript (wmrepl2-17, ran=3). A working shell session. (Capped at the cow2 8-children/run bound.)
+- **Next rung:** a real keyboard DRIVER feeding g_inring (so physical keys work, not just injected); OR lift the cow2 8-child cap for longer sessions (page-frame allocator); OR more busybox tools; OR the parked node-COW-fork frontier (Electron unlock).
 
 ## Honest status
 This is a multi-iteration climb with quiet substrate stretches before Node starts. Every rung reports exactly what it achieves; nothing is faked. Foundation is real, so it's a climb, not a wall.

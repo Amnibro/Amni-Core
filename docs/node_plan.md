@@ -164,6 +164,7 @@ Claude Code is a Node.js CLI (distributed as JS, needs Node ≥18). To run it we
 - **v3.148 (draggable windows):** DONE. Grab a launched app's title bar and drag it across the desktop (deskdrag-17, window moves (200,200)->(360,320) via injected evdev). With launch + coexist + raise + drag, the desktop has the full 2D window-management vocabulary.
 - **v3.149 (real tool on the desktop):** DONE. busybox `ls --color=always /` enumerates the real root (getdents works) and its colored listing renders in a console window (wmls-17). Same exec+pipe+render path a terminal uses for every command; bigger tools flow through the identical pipe.
 - **v3.150 (the shell runs):** DONE. The real busybox `sh -c "<for-loop script>"` interprets a multi-statement script (sequencing + loop + $i expansion) and renders its output in a console window (wmsh-17). The terminal-emulator core: command line in, interpreter executes, output renders.
+- **v3.151 (terminal session):** DONE. Several busybox sh commands run in sequence, each `$ cmd` prompt + output scrolling into one console as a transcript (termsession-17, 3 commands, arithmetic $((6+11))=17). A recognizable terminal — command in, shell runs, result scrolls.
 - **Next rung:** live-keystroke input -> feed sh's stdin from typed keys (a keyboard-driven REPL in a window) [note: ash blocks on a stdin PIPE expecting EOF/TTY -- needs a TTY-ish stdin or per-line feed]; OR a true page-frame allocator for unbounded N; OR the parked node-COW-fork frontier (Electron unlock).
 
 ## Honest status

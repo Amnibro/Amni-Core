@@ -1,0 +1,5 @@
+static long lsys3(long n,long a,long b,long c){long r;__asm__ volatile("syscall":"=a"(r):"a"(n),"D"(a),"S"(b),"d"(c):"rcx","r11","memory");return r;}
+static const char DEV[]="/dev/fb0";
+static const char BAD[]="noderegions-BAD\n";
+static unsigned char AB[24];
+void _start(void){long fd=lsys3(2,(long)DEV,2,0);if(fd<0){lsys3(1,2,(long)BAD,(long)sizeof(BAD)-1);lsys3(60,1,0,0);__builtin_unreachable();}for(int i=0;i<24;i++)AB[i]=0;lsys3(16,fd,0x41570014,(long)AB);int r=*(int*)(void*)(AB+0);unsigned int tv=*(unsigned int*)(void*)(AB+4);int nh=*(int*)(void*)(AB+8);int ok=(r==1)&&(tv==14)&&(nh==2);{const char* m=ok?"noderegions-17 node-layout-cow code=5shared heap=2cow guard=preserved n=":"noderegions-DBG n=";int mi=0;char b[96];while(m[mi]){b[mi]=m[mi];mi++;}b[mi++]='0'+(char)(nh%10);const char* m2=" vec=";int k=0;while(m2[k])b[mi++]=m2[k++];b[mi++]='0'+(char)(tv/10%10);b[mi++]='0'+(char)(tv%10);const char* m3=" r=";k=0;while(m3[k])b[mi++]=m3[k++];b[mi++]=(r<0)?'-':('0'+(char)(r%10));b[mi++]='\n';lsys3(1,2,(long)b,(long)mi);}lsys3(60,ok?0:1,0,0);__builtin_unreachable();}

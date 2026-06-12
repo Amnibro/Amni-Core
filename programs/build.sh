@@ -295,6 +295,9 @@ if [ $? -eq 0 ]; then echo "Built: $OUTDIR/cowfaultn"; else echo "cowfaultn buil
 echo "Building nodecow (ET_EXEC -- triggers the gated node-fork probe: a contiguous 4-page parent region mapped RO; child writes 2 -> private copies, reads 2 -> shared = lazy/selective COW)..."
 $CLANG -target x86_64-unknown-linux-elf -nostdlib -static -no-pie -ffreestanding -fno-stack-protector -fno-unwind-tables -fno-asynchronous-unwind-tables -fuse-ld=lld -e _start -Wl,-Ttext=0x200000 -mstackrealign -O2 -I. -o "$OUTDIR/nodecow" nodecow.c
 if [ $? -eq 0 ]; then echo "Built: $OUTDIR/nodecow"; else echo "nodecow build failed!"; fi
+echo "Building noderegions (ET_EXEC -- the node-fork region-list probe: large shareable RO code + RO->COW heap + preserved PROT_NONE guard, only heap writes copy)..."
+$CLANG -target x86_64-unknown-linux-elf -nostdlib -static -no-pie -ffreestanding -fno-stack-protector -fno-unwind-tables -fno-asynchronous-unwind-tables -fuse-ld=lld -e _start -Wl,-Ttext=0x200000 -mstackrealign -O2 -I. -o "$OUTDIR/noderegions" noderegions.c
+if [ $? -eq 0 ]; then echo "Built: $OUTDIR/noderegions"; else echo "noderegions build failed!"; fi
 echo "Building wmexec (ET_EXEC -- a REAL program's stdout (busybox seq) dup2'd to a pipe + rendered live in a console window)..."
 $CLANG -target x86_64-unknown-linux-elf \
     -nostdlib -static -no-pie -ffreestanding \

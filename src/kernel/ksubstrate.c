@@ -108,7 +108,7 @@ static uint64_t g_sub_pdpt[512] __attribute__((aligned(4096)));
 static uint64_t g_sub_pd[16][512] __attribute__((aligned(4096)));
 uint64_t amni_sub_pte(uint64_t addr, uint64_t flags){ return (addr&0x000FFFFFFFFFF000ull)|flags; }
 static uint8_t g_pf_buf[0x600000] __attribute__((aligned(4096)));
-static uint8_t g_pf_pool[0x1000000] __attribute__((aligned(4096)));
+static uint8_t g_pf_pool[0x2000000] __attribute__((aligned(4096)));
 static volatile uint64_t* g_pf_pd_ent=0; static volatile uint64_t g_pf_cr2=0; static volatile int g_pf_handled=0; static volatile uint64_t g_pf_newphys=0; static volatile int g_pf_mode=0; static volatile uint64_t g_pf_pool_base=0; static volatile int g_pf_next=0; static volatile int g_pf_copy_base=3;
 void amni_sub_pf_dispatch(void){ uint64_t cr2; __asm__ volatile("mov %%cr2,%0":"=r"(cr2)); g_sub_trap_vec=14; g_sub_trap_count++; g_pf_cr2=cr2; if(g_pf_mode==1){ uint64_t wi=(cr2>>30)&0x1FFull, wj=(cr2>>21)&0x1FFull; volatile uint64_t* ent=(volatile uint64_t*)&g_sub_pd[wi][wj]; uint64_t orig=(*ent)&0x000FFFFFFFE00000ull; uint64_t np=g_pf_pool_base+(uint64_t)(g_pf_copy_base+g_pf_next)*0x200000ull; g_pf_next++; for(uint64_t o=0;o<0x200000ull;o+=8)*(volatile uint64_t*)(uintptr_t)(np+o)=*(volatile uint64_t*)(uintptr_t)(orig+o); *ent=amni_sub_pte(np,1ull|2ull|0x80ull); __asm__ volatile("invlpg (%0)"::"r"(cr2):"memory"); g_pf_handled++; return; } if(g_pf_pd_ent){ *g_pf_pd_ent=amni_sub_pte(g_pf_newphys,1ull|2ull|0x80ull); __asm__ volatile("invlpg (%0)"::"r"(cr2):"memory"); g_pf_handled++; } }
 extern void amni_sub_isr_pf(void);
@@ -220,6 +220,50 @@ int amni_sub_nodecow_probe(uint32_t* trap_vec, int* nhandled){
     uint64_t rd[4]={rd0,rd1,rd2,rd3};
     int ok=(g_sub_trap_count==2u&&g_sub_trap_vec==14u&&g_pf_handled==2&&g_pf_next==2);
     for(int k=0;k<4;k++){ uint64_t entphys=g_sub_pd[(va[k]>>30)&0x1FF][(va[k]>>21)&0x1FF]&0x000FFFFFFFE00000ull; ok = wr[k] ? ok&&(rd[k]==sen[k])&&(*(volatile uint64_t*)(uintptr_t)orig[k]==pv[k])&&(entphys!=orig[k])&&(*(volatile uint64_t*)(uintptr_t)entphys==sen[k])&&(*(volatile uint64_t*)(uintptr_t)(entphys+8)==pv[k]) : ok&&(rd[k]==pv[k])&&(entphys==orig[k])&&(*(volatile uint64_t*)(uintptr_t)orig[k]==pv[k]); }
+    return ok?1:0;
+}
+int amni_sub_noderegions_probe(uint32_t* trap_vec, int* nhandled){
+    const uint64_t P=1ull,RW=2ull,PS=0x80ull;
+    uint64_t pbase=((uint64_t)(uintptr_t)g_pf_pool+0x1FFFFFull)&~0x1FFFFFull;
+    if(pbase&0x1FFFFFull)return -2;
+    uint64_t cva[5]={0x40000000ull,0x40200000ull,0x40400000ull,0x40600000ull,0x40800000ull};
+    uint64_t hva[3]={0x40A00000ull,0x40C00000ull,0x40E00000ull};
+    uint64_t gva=0x41000000ull;
+    uint64_t cphys[5]={pbase,pbase+0x200000ull,pbase+0x400000ull,pbase+0x600000ull,pbase+0x800000ull};
+    uint64_t hphys[3]={pbase+0xA00000ull,pbase+0xC00000ull,pbase+0xE00000ull};
+    uint64_t cv[5]={0xC0DE0000000000A1ull,0xC0DE0000000000A2ull,0xC0DE0000000000A3ull,0xC0DE0000000000A4ull,0xC0DE0000000000A5ull};
+    uint64_t hv[3]={0x4EA9000000000051ull,0x4EA9000000000052ull,0x4EA9000000000053ull};
+    int hwr[3]={1,0,1}; uint64_t hsen[3]={0x5EED000000000071ull,0,0x5EED000000000073ull};
+    for(int k=0;k<5;k++){ for(uint64_t o=0;o<0x200000ull;o+=8)*(volatile uint64_t*)(uintptr_t)(cphys[k]+o)=0; *(volatile uint64_t*)(uintptr_t)cphys[k]=cv[k]; *(volatile uint64_t*)(uintptr_t)(cphys[k]+8)=cv[k]; }
+    for(int k=0;k<3;k++){ for(uint64_t o=0;o<0x200000ull;o+=8)*(volatile uint64_t*)(uintptr_t)(hphys[k]+o)=0; *(volatile uint64_t*)(uintptr_t)hphys[k]=hv[k]; *(volatile uint64_t*)(uintptr_t)(hphys[k]+8)=hv[k]; }
+    for(int i=0;i<512;i++)g_sub_pml4[i]=0; g_sub_pml4[0]=amni_sub_pte((uint64_t)(uintptr_t)g_sub_pdpt,P|RW);
+    for(int i=0;i<512;i++)g_sub_pdpt[i]=0;
+    for(uint64_t i=0;i<16;i++){ g_sub_pdpt[i]=amni_sub_pte((uint64_t)(uintptr_t)g_sub_pd[i],P|RW); for(uint64_t j=0;j<512;j++){ uint64_t v=(i<<30)|(j<<21); g_sub_pd[i][j]=amni_sub_pte(v,P|RW|PS); } }
+    for(int k=0;k<5;k++)g_sub_pd[(cva[k]>>30)&0x1FF][(cva[k]>>21)&0x1FF]=amni_sub_pte(cphys[k],P|PS);
+    for(int k=0;k<3;k++)g_sub_pd[(hva[k]>>30)&0x1FF][(hva[k]>>21)&0x1FF]=amni_sub_pte(hphys[k],P|PS);
+    g_sub_pd[(gva>>30)&0x1FF][(gva>>21)&0x1FF]=0ull;
+    g_pf_mode=1; g_pf_pool_base=pbase; g_pf_next=0; g_pf_pd_ent=0; g_pf_copy_base=8;
+    uint16_t sel=0; __asm__ volatile("mov %%cs,%0":"=r"(sel));
+    for(int i=0;i<256;i++)amni_sub_make_idt_gate(g_sub_idt+i*16,(uint64_t)(uintptr_t)&amni_sub_isr_def,sel,0x8E);
+    amni_sub_make_idt_gate(g_sub_idt+3*16,(uint64_t)(uintptr_t)&amni_sub_isr_bp,sel,0x8E);
+    amni_sub_make_idt_gate(g_sub_idt+14*16,(uint64_t)(uintptr_t)&amni_sub_isr_pf,sel,0x8E);
+    __asm__ volatile("sidt %0":"=m"(g_sub_oldidtr));
+    uint16_t lim=256*16-1; uint64_t base=(uint64_t)(uintptr_t)g_sub_idt;
+    g_sub_newidtr[0]=(uint8_t)lim; g_sub_newidtr[1]=(uint8_t)(lim>>8);
+    for(int i=0;i<8;i++)g_sub_newidtr[2+i]=(uint8_t)(base>>(i*8));
+    g_sub_trap_count=0; g_sub_trap_vec=0; g_pf_handled=0; g_pf_cr2=0;
+    uint64_t saved=0,cr0=0; __asm__ volatile("mov %%cr3,%0":"=r"(saved)); __asm__ volatile("mov %%cr0,%0":"=r"(cr0));
+    uint64_t cr0wp=cr0|(1ull<<16), testcr3=(uint64_t)(uintptr_t)g_sub_pml4;
+    uint64_t crd[5],hrd[3];
+    __asm__ volatile("cli\n\t mov %1,%%cr0\n\t lidt g_sub_newidtr(%%rip)\n\t mov %0,%%cr3\n\t"::"r"(testcr3),"r"(cr0wp):"memory");
+    for(int k=0;k<5;k++)crd[k]=*(volatile uint64_t*)(uintptr_t)cva[k];
+    for(int k=0;k<3;k++){ if(hwr[k])*(volatile uint64_t*)(uintptr_t)hva[k]=hsen[k]; hrd[k]=*(volatile uint64_t*)(uintptr_t)hva[k]; }
+    __asm__ volatile("mov %0,%%cr3\n\t lidt g_sub_oldidtr(%%rip)\n\t mov %1,%%cr0\n\t sti\n\t"::"r"(saved),"r"(cr0):"memory");
+    if(trap_vec)*trap_vec=g_sub_trap_vec; if(nhandled)*nhandled=g_pf_handled;
+    int ok=(g_sub_trap_count==2u&&g_sub_trap_vec==14u&&g_pf_handled==2&&g_pf_next==2);
+    for(int k=0;k<5;k++){ uint64_t cep=g_sub_pd[(cva[k]>>30)&0x1FF][(cva[k]>>21)&0x1FF]&0x000FFFFFFFE00000ull; ok=ok&&(crd[k]==cv[k])&&(cep==cphys[k])&&(*(volatile uint64_t*)(uintptr_t)cphys[k]==cv[k]); }
+    for(int k=0;k<3;k++){ uint64_t hep=g_sub_pd[(hva[k]>>30)&0x1FF][(hva[k]>>21)&0x1FF]&0x000FFFFFFFE00000ull; ok = hwr[k] ? ok&&(hrd[k]==hsen[k])&&(*(volatile uint64_t*)(uintptr_t)hphys[k]==hv[k])&&(hep!=hphys[k])&&(*(volatile uint64_t*)(uintptr_t)hep==hsen[k])&&(*(volatile uint64_t*)(uintptr_t)(hep+8)==hv[k]) : ok&&(hrd[k]==hv[k])&&(hep==hphys[k])&&(*(volatile uint64_t*)(uintptr_t)hphys[k]==hv[k]); }
+    ok=ok&&(g_sub_pd[(gva>>30)&0x1FF][(gva>>21)&0x1FF]==0ull);
     return ok?1:0;
 }
 static int cpuid_has_1gib(void){

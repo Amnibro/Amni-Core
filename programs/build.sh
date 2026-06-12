@@ -250,6 +250,12 @@ if [ $? -eq 0 ]; then echo "Built: $OUTDIR/appwin"; else echo "appwin build fail
 echo "Building launcher (ET_EXEC -- a start-menu/app-launcher: a button window; a click fork+execs /appwin whose window appears)..."
 $CLANG -target x86_64-unknown-linux-elf -nostdlib -static -no-pie -ffreestanding -fno-stack-protector -fno-unwind-tables -fno-asynchronous-unwind-tables -fuse-ld=lld -e _start -Wl,-Ttext=0x200000 -mstackrealign -O2 -I. -o "$OUTDIR/launcher" launcher.c
 if [ $? -eq 0 ]; then echo "Built: $OUTDIR/launcher"; else echo "launcher build failed!"; fi
+echo "Building menuapp (ET_EXEC -- a launchable app selecting color+position from argv[1] (1=red 2=green 3=blue), stays open)..."
+$CLANG -target x86_64-unknown-linux-elf -nostdlib -static -no-pie -ffreestanding -fno-stack-protector -fno-unwind-tables -fno-asynchronous-unwind-tables -fuse-ld=lld -e _start -Wl,-Ttext=0x200000 -mstackrealign -O2 -I. -o "$OUTDIR/menuapp" menuapp.c
+if [ $? -eq 0 ]; then echo "Built: $OUTDIR/menuapp"; else echo "menuapp build failed!"; fi
+echo "Building desktop (ET_EXEC -- a start menu: 3 buttons, each click fork+execs /menuapp into its own window; 3 apps coexist)..."
+$CLANG -target x86_64-unknown-linux-elf -nostdlib -static -no-pie -ffreestanding -fno-stack-protector -fno-unwind-tables -fno-asynchronous-unwind-tables -fuse-ld=lld -e _start -Wl,-Ttext=0x200000 -mstackrealign -O2 -I. -o "$OUTDIR/desktop" desktop.c
+if [ $? -eq 0 ]; then echo "Built: $OUTDIR/desktop"; else echo "desktop build failed!"; fi
 echo "Building wmexec (ET_EXEC -- a REAL program's stdout (busybox seq) dup2'd to a pipe + rendered live in a console window)..."
 $CLANG -target x86_64-unknown-linux-elf \
     -nostdlib -static -no-pie -ffreestanding \

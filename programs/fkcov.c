@@ -1,0 +1,5 @@
+static long lsys3(long n,long a,long b,long c){long r;__asm__ volatile("syscall":"=a"(r):"a"(n),"D"(a),"S"(b),"d"(c):"rcx","r11","memory");return r;}
+static const char DEV[]="/dev/fb0";
+static const char BAD[]="fkcov-BAD\n";
+static unsigned char AB[24];
+void _start(void){long fd=lsys3(2,(long)DEV,2,0);if(fd<0){lsys3(1,2,(long)BAD,(long)sizeof(BAD)-1);lsys3(60,1,0,0);__builtin_unreachable();}for(int i=0;i<24;i++)AB[i]=0;lsys3(16,fd,0x4157001D,(long)AB);int r=*(int*)(void*)(AB+0);unsigned int mp=*(unsigned int*)(void*)(AB+4);unsigned int rw=*(unsigned int*)(void*)(AB+8);int ok=(r==1)&&(mp==3)&&(rw==3);char b[112];int mi=0;const char* m=ok?"fkcov-17 cow2-child-cr3-maps-COW-handler+BSS mapped=":"fkcov-DBG mapped=";while(m[mi]){b[mi]=m[mi];mi++;}b[mi++]=(char)('0'+(mp%10));const char* m2=" rw=";int k=0;while(m2[k])b[mi++]=m2[k++];b[mi++]=(char)('0'+(rw%10));const char* m3=" r=";k=0;while(m3[k])b[mi++]=m3[k++];b[mi++]=(char)('0'+(r&1));b[mi++]='\n';lsys3(1,2,(long)b,(long)mi);lsys3(60,ok?0:1,0,0);__builtin_unreachable();}

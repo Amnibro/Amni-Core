@@ -887,6 +887,16 @@ static void cow_build2(uint64_t* pml4, uint64_t* pdpt, uint64_t (*pd)[512], uint
     for(int i=0;i<512;i++)pdpt[i]=0;
     for(uint64_t i=0;i<16;i++){ pdpt[i]=amni_sub_pte((uint64_t)(uintptr_t)pd[i],P|RW); for(uint64_t j=0;j<512;j++){ uint64_t v=(i<<30)|(j<<21); uint64_t tgt=(v>=vb1&&v<v1e)?(pb1+(v-vb1)):((v>=vb2&&v<v2e)?(pb2+(v-vb2)):v); pd[i][j]=amni_sub_pte(tgt,P|RW|PS); } }
 }
+int amni_sub_fkcov_probe(uint32_t* mapped, uint32_t* rwc){
+    const uint64_t PM=0x000FFFFFFFFFF000ull;
+    uint64_t pbase=((uint64_t)(uintptr_t)g_pf_pool+0x1FFFFFull)&~0x1FFFFFull;
+    cow_build2(g_sub_pml4,g_sub_pdpt,g_sub_pd,0x40000000ull,pbase,0x60000000ull,pbase+0x200000ull);
+    uint64_t targets[3]={(uint64_t)(uintptr_t)g_pf_pool,(uint64_t)(uintptr_t)g_split_pt,(uint64_t)(uintptr_t)&amni_sub_isr_pf};
+    int present=0,rw=0;
+    for(int k=0;k<3;k++){ uint64_t va=targets[k]; uint64_t pml4e=g_sub_pml4[(va>>39)&0x1FF]; if(!(pml4e&1ull))continue; uint64_t* pdpt=(uint64_t*)(uintptr_t)(pml4e&PM); uint64_t pdpte=pdpt[(va>>30)&0x1FF]; if(!(pdpte&1ull))continue; if(pdpte&0x80ull){ present++; (pdpte&2ull)?rw++:0; continue; } uint64_t* pd=(uint64_t*)(uintptr_t)(pdpte&PM); uint64_t pde=pd[(va>>21)&0x1FF]; if(!(pde&1ull))continue; if(pde&0x80ull){ present++; (pde&2ull)?rw++:0; continue; } uint64_t* pt=(uint64_t*)(uintptr_t)(pde&PM); uint64_t pte=pt[(va>>12)&0x1FF]; if(!(pte&1ull))continue; present++; (pte&2ull)?rw++:0; }
+    if(mapped)*mapped=(uint32_t)present; if(rwc)*rwc=(uint32_t)rw;
+    return (present==3&&rw==3)?1:0;
+}
 int amni_sub_dual_cow_probe(uint64_t vb1, uint64_t vb2, uint64_t pp1, uint64_t pp2, uint64_t cp1, uint64_t cp2, int* o1, int* o2){
     if((vb1&0x1FFFFFull)||(vb2&0x1FFFFFull)||(pp1&0x1FFFFFull)||(pp2&0x1FFFFFull)||(cp1&0x1FFFFFull)||(cp2&0x1FFFFFull)||(vb1>=(16ull<<30))||(vb2>=(16ull<<30)))return -2;
     cow_build2(g_win2_pml4,g_win2_pdpt,g_win2_pd,vb1,pp1,vb2,pp2);

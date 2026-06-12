@@ -110,7 +110,8 @@ uint64_t amni_sub_pte(uint64_t addr, uint64_t flags){ return (addr&0x000FFFFFFFF
 static uint8_t g_pf_buf[0x600000] __attribute__((aligned(4096)));
 static uint8_t g_pf_pool[0x2000000] __attribute__((aligned(4096)));
 static volatile uint64_t* g_pf_pd_ent=0; static volatile uint64_t g_pf_cr2=0; static volatile int g_pf_handled=0; static volatile uint64_t g_pf_newphys=0; static volatile int g_pf_mode=0; static volatile uint64_t g_pf_pool_base=0; static volatile int g_pf_next=0; static volatile int g_pf_copy_base=3;
-void amni_sub_pf_dispatch(void){ uint64_t cr2; __asm__ volatile("mov %%cr2,%0":"=r"(cr2)); g_sub_trap_vec=14; g_sub_trap_count++; g_pf_cr2=cr2; if(g_pf_mode==1){ uint64_t wi=(cr2>>30)&0x1FFull, wj=(cr2>>21)&0x1FFull; volatile uint64_t* ent=(volatile uint64_t*)&g_sub_pd[wi][wj]; uint64_t orig=(*ent)&0x000FFFFFFFE00000ull; uint64_t np=g_pf_pool_base+(uint64_t)(g_pf_copy_base+g_pf_next)*0x200000ull; g_pf_next++; for(uint64_t o=0;o<0x200000ull;o+=8)*(volatile uint64_t*)(uintptr_t)(np+o)=*(volatile uint64_t*)(uintptr_t)(orig+o); *ent=amni_sub_pte(np,1ull|2ull|0x80ull); __asm__ volatile("invlpg (%0)"::"r"(cr2):"memory"); g_pf_handled++; return; } if(g_pf_pd_ent){ *g_pf_pd_ent=amni_sub_pte(g_pf_newphys,1ull|2ull|0x80ull); __asm__ volatile("invlpg (%0)"::"r"(cr2):"memory"); g_pf_handled++; } }
+static volatile uint64_t* g_pf_live_pte=0; static volatile uint64_t g_pf_live_copy=0; static uint64_t g_split_pt[512] __attribute__((aligned(4096)));
+void amni_sub_pf_dispatch(void){ uint64_t cr2; __asm__ volatile("mov %%cr2,%0":"=r"(cr2)); g_sub_trap_vec=14; g_sub_trap_count++; g_pf_cr2=cr2; if(g_pf_mode==2){ if(g_pf_live_pte){ uint64_t cur=(*g_pf_live_pte)&0x000FFFFFFFFFF000ull, nc=g_pf_live_copy; for(uint64_t o=0;o<0x1000ull;o+=8)*(volatile uint64_t*)(uintptr_t)(nc+o)=*(volatile uint64_t*)(uintptr_t)(cur+o); *g_pf_live_pte=amni_sub_pte(nc,1ull|2ull); __asm__ volatile("invlpg (%0)"::"r"(cr2):"memory"); g_pf_handled++; } return; } if(g_pf_mode==1){ uint64_t wi=(cr2>>30)&0x1FFull, wj=(cr2>>21)&0x1FFull; volatile uint64_t* ent=(volatile uint64_t*)&g_sub_pd[wi][wj]; uint64_t orig=(*ent)&0x000FFFFFFFE00000ull; uint64_t np=g_pf_pool_base+(uint64_t)(g_pf_copy_base+g_pf_next)*0x200000ull; g_pf_next++; for(uint64_t o=0;o<0x200000ull;o+=8)*(volatile uint64_t*)(uintptr_t)(np+o)=*(volatile uint64_t*)(uintptr_t)(orig+o); *ent=amni_sub_pte(np,1ull|2ull|0x80ull); __asm__ volatile("invlpg (%0)"::"r"(cr2):"memory"); g_pf_handled++; return; } if(g_pf_pd_ent){ *g_pf_pd_ent=amni_sub_pte(g_pf_newphys,1ull|2ull|0x80ull); __asm__ volatile("invlpg (%0)"::"r"(cr2):"memory"); g_pf_handled++; } }
 extern void amni_sub_isr_pf(void);
 __asm__(
 ".text\n"
@@ -298,6 +299,41 @@ int amni_sub_livecow_probe(uint32_t* trap_vec, int* nhandled){
     if(trap_vec)*trap_vec=g_sub_trap_vec; if(nhandled)*nhandled=g_pf_handled;
     int ok=(g_sub_trap_count==4u&&g_sub_trap_vec==14u&&g_pf_handled==4&&g_pf_next==4&&kdone==4);
     for(int k=0;k<4;k++){ uint64_t cpk=pbase+(uint64_t)(4+k)*0x200000ull; ok=ok&&(*(volatile uint64_t*)(uintptr_t)cpk==(0xC0FFEE00ull+(uint64_t)k))&&(*(volatile uint64_t*)(uintptr_t)(cpk+8)==pat[k])&&(*(volatile uint64_t*)(uintptr_t)orig[k]==0ull); }
+    return ok?1:0;
+}
+int amni_sub_livecow2_probe(uint32_t* trap_vec, int* leaf_out){
+    const uint64_t P=1ull,RW=2ull,PM=0x000FFFFFFFFFF000ull;
+    uint64_t pbase=((uint64_t)(uintptr_t)g_pf_pool+0x1FFFFFull)&~0x1FFFFFull;
+    if(pbase&0x1FFFFFull)return -2;
+    uint64_t blk=pbase, tva=blk+0x10000ull, tpidx=16ull, copy=pbase+0x800000ull;
+    for(uint64_t o=0;o<0x1000ull;o+=8)*(volatile uint64_t*)(uintptr_t)(tva+o)=0;
+    *(volatile uint64_t*)(uintptr_t)tva=0xABCD17ull; *(volatile uint64_t*)(uintptr_t)(tva+8)=0x1717171717171717ull;
+    uint64_t cr3v; __asm__ volatile("mov %%cr3,%0":"=r"(cr3v));
+    uint64_t* pml4=(uint64_t*)(uintptr_t)(cr3v&PM); uint64_t pml4e=pml4[(tva>>39)&0x1FF]; if(!(pml4e&1ull)){if(leaf_out)*leaf_out=0;return -4;}
+    uint64_t* pdpt=(uint64_t*)(uintptr_t)(pml4e&PM); uint64_t pdpte=pdpt[(tva>>30)&0x1FF]; if(!(pdpte&1ull)){if(leaf_out)*leaf_out=0;return -5;}
+    if(pdpte&0x80ull){if(leaf_out)*leaf_out=1;return -6;}
+    uint64_t* pd=(uint64_t*)(uintptr_t)(pdpte&PM); volatile uint64_t* pde=(volatile uint64_t*)&pd[(tva>>21)&0x1FF]; uint64_t old_pde=*pde;
+    if(!(old_pde&0x80ull)){if(leaf_out)*leaf_out=3;return -7;}
+    if(leaf_out)*leaf_out=2;
+    uint64_t base_flags=(old_pde&0xFFFull)&~0x80ull;
+    for(int i=0;i<512;i++)g_split_pt[i]=amni_sub_pte(blk+(uint64_t)i*0x1000ull, base_flags|P|RW);
+    g_split_pt[tpidx]=amni_sub_pte(blk+tpidx*0x1000ull, (base_flags|P)&~RW);
+    uint16_t sel=0; __asm__ volatile("mov %%cs,%0":"=r"(sel));
+    uint8_t idtr[10]; __asm__ volatile("sidt %0":"=m"(idtr)); uint64_t idtbase=*(uint64_t*)(void*)(idtr+2); uint8_t* e14=(uint8_t*)(uintptr_t)(idtbase+14ull*16ull); uint8_t old14[16];
+    g_pf_mode=2; g_pf_live_pte=&g_split_pt[tpidx]; g_pf_live_copy=copy; g_pf_handled=0; g_sub_trap_count=0; g_sub_trap_vec=0; g_pf_cr2=0;
+    uint64_t cr0; __asm__ volatile("mov %%cr0,%0":"=r"(cr0)); uint64_t cr0wp=cr0|(1ull<<16);
+    uint64_t splitpde=amni_sub_pte((uint64_t)(uintptr_t)g_split_pt, P|RW); uint64_t rb;
+    __asm__ volatile("cli":::"memory");
+    for(int i=0;i<16;i++)old14[i]=e14[i]; amni_sub_make_idt_gate(e14,(uint64_t)(uintptr_t)&amni_sub_isr_pf,sel,0x8E);
+    *pde=splitpde; __asm__ volatile("invlpg (%0)"::"r"(tva):"memory");
+    __asm__ volatile("mov %0,%%cr0"::"r"(cr0wp):"memory");
+    *(volatile uint64_t*)(uintptr_t)tva=0xC0FFEE17ull; rb=*(volatile uint64_t*)(uintptr_t)tva;
+    __asm__ volatile("mov %0,%%cr0"::"r"(cr0):"memory");
+    *pde=old_pde; __asm__ volatile("invlpg (%0)"::"r"(tva):"memory");
+    for(int i=0;i<16;i++)e14[i]=old14[i];
+    __asm__ volatile("sti":::"memory");
+    if(trap_vec)*trap_vec=g_sub_trap_vec;
+    int ok=(g_sub_trap_count==1u&&g_sub_trap_vec==14u&&g_pf_handled==1&&rb==0xC0FFEE17ull&&*(volatile uint64_t*)(uintptr_t)copy==0xC0FFEE17ull&&*(volatile uint64_t*)(uintptr_t)(copy+8)==0x1717171717171717ull&&*(volatile uint64_t*)(uintptr_t)(blk+tpidx*0x1000ull)==0xABCD17ull);
     return ok?1:0;
 }
 void amni_efi_get_sourced(uint64_t* ib, uint64_t* isz, uint64_t* stk, uint64_t* mlo, uint64_t* mhi);

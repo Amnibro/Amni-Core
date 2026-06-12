@@ -307,6 +307,9 @@ if [ $? -eq 0 ]; then echo "Built: $OUTDIR/noderealcow"; else echo "noderealcow 
 echo "Building livecow (ET_EXEC -- #PF-COW driven by a real loop through the LIVE guest IDT [only vec14 patched in-place], guest stays alive)..."
 $CLANG -target x86_64-unknown-linux-elf -nostdlib -static -no-pie -ffreestanding -fno-stack-protector -fno-unwind-tables -fno-asynchronous-unwind-tables -fuse-ld=lld -e _start -Wl,-Ttext=0x200000 -mstackrealign -O2 -I. -o "$OUTDIR/livecow" livecow.c
 if [ $? -eq 0 ]; then echo "Built: $OUTDIR/livecow"; else echo "livecow build failed!"; fi
+echo "Building livecow2 (ET_EXEC -- the final surgery: walk the LIVE CR3, split a 2MiB huge page, mark a 4KiB page RO, write it -> #PF-COW on the LIVE CR3 in-place)..."
+$CLANG -target x86_64-unknown-linux-elf -nostdlib -static -no-pie -ffreestanding -fno-stack-protector -fno-unwind-tables -fno-asynchronous-unwind-tables -fuse-ld=lld -e _start -Wl,-Ttext=0x200000 -mstackrealign -O2 -I. -o "$OUTDIR/livecow2" livecow2.c
+if [ $? -eq 0 ]; then echo "Built: $OUTDIR/livecow2"; else echo "livecow2 build failed!"; fi
 echo "Building wmexec (ET_EXEC -- a REAL program's stdout (busybox seq) dup2'd to a pipe + rendered live in a console window)..."
 $CLANG -target x86_64-unknown-linux-elf \
     -nostdlib -static -no-pie -ffreestanding \

@@ -64,6 +64,8 @@ typedef struct {
     int64_t  (*sys_timerfd_settime)(int fd, int flags, const void* newval, void* oldval);
     int64_t  (*sys_sendto)(int fd, const void* buf, uint64_t len, const void* addr);
     int64_t  (*sys_recvfrom)(int fd, void* buf, uint64_t len, void* addr);
+    void     (*wm_set_owner)(int owner);
+    int      (*wm_close_owner)(int owner);
 } amni_kernel_api_t;
 
 /* Execute a loaded ELF image. Returns exit code (0+ for success, -1 for failure). */

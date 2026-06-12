@@ -157,6 +157,14 @@ $CLANG -target x86_64-unknown-linux-elf \
     -mstackrealign -O2 -I. -o "$OUTDIR/wmclose" \
     wmclose.c
 if [ $? -eq 0 ]; then echo "Built: $OUTDIR/wmclose"; else echo "wmclose build failed!"; fi
+echo "Building wmown (ET_EXEC -- per-process window ownership: child window auto-closes on child exit, parent window stays)..."
+$CLANG -target x86_64-unknown-linux-elf \
+    -nostdlib -static -no-pie -ffreestanding \
+    -fno-stack-protector -fno-unwind-tables -fno-asynchronous-unwind-tables \
+    -fuse-ld=lld -e _start -Wl,-Ttext=0x200000 \
+    -mstackrealign -O2 -I. -o "$OUTDIR/wmown" \
+    wmown.c
+if [ $? -eq 0 ]; then echo "Built: $OUTDIR/wmown"; else echo "wmown build failed!"; fi
 echo "Building forkexec (ET_EXEC -- serial fork+execve launcher: child execs /exectest in its own COW window)..."
 $CLANG -target x86_64-unknown-linux-elf \
     -nostdlib -static -no-pie -ffreestanding \

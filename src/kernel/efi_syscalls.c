@@ -70,8 +70,9 @@ static uint32_t wm_pack(uint8_t r,uint8_t g,uint8_t b){ return g_fb_bgr?(0xFF000
 #define WM_MAXW 8
 #define WSURF_MAX (160*120)
 static uint32_t g_wbuf[WM_MAXW][WSURF_MAX];
-static struct { int used; uint32_t x,y,w,h,tb,bw,winw,winh,z; int cx,cy,btn,focused; } g_wins[WM_MAXW];
-static int g_wm_focus=-1;
+static struct { int used; uint32_t x,y,w,h,tb,bw,winw,winh,z; int cx,cy,btn,focused,owner; } g_wins[WM_MAXW];
+static int g_wm_focus=-1; static int g_wm_cur_owner=1;
+void amni_wm_set_owner(int o){ g_wm_cur_owner=o; }
 static void wm_draw_one(int i){
     if(i<0||i>=WM_MAXW||!g_wins[i].used||!g_fb_base)return;
     uint32_t* fb=(uint32_t*)(void*)g_fb_base; uint32_t x=g_wins[i].x,y=g_wins[i].y,w=g_wins[i].w,h=g_wins[i].h,tb=g_wins[i].tb,bw=g_wins[i].bw,winw=g_wins[i].winw,winh=g_wins[i].winh;
@@ -111,7 +112,7 @@ static void efi_wm_present(const uint32_t* surf, uint32_t w, uint32_t h, uint32_
     uint32_t winw=w+2*bw,winh=h+tb+2*bw;
     int id=-1; for(int i=0;i<WM_MAXW;i++)if(!g_wins[i].used){id=i;break;}
     if(id<0){ ox?(*ox=0):0; oy?(*oy=0):0; return; }
-    g_wins[id].used=1;g_wins[id].x=(uint32_t)x;g_wins[id].y=(uint32_t)y;g_wins[id].w=w;g_wins[id].h=h;g_wins[id].tb=tb;g_wins[id].bw=bw;g_wins[id].winw=winw;g_wins[id].winh=winh;g_wins[id].z=g_wz++;g_wins[id].cx=0;g_wins[id].cy=0;g_wins[id].btn=0;g_wins[id].focused=1;
+    g_wins[id].used=1;g_wins[id].x=(uint32_t)x;g_wins[id].y=(uint32_t)y;g_wins[id].w=w;g_wins[id].h=h;g_wins[id].tb=tb;g_wins[id].bw=bw;g_wins[id].winw=winw;g_wins[id].winh=winh;g_wins[id].z=g_wz++;g_wins[id].cx=0;g_wins[id].cy=0;g_wins[id].btn=0;g_wins[id].focused=1;g_wins[id].owner=g_wm_cur_owner;
     for(uint32_t ry=0;ry<h;ry++)for(uint32_t rx=0;rx<w;rx++){ uint32_t si=ry*w+rx; (si<WSURF_MAX)?(g_wbuf[id][si]=surf[si]):0; }
     int prevf=g_wm_focus; (prevf>=0&&prevf!=id&&g_wins[prevf].used)?(g_wins[prevf].focused=0):0; g_wm_focus=id;
     wm_composite();
@@ -129,6 +130,7 @@ static void efi_wm_fill(int id,int rx,int ry,int w,int h,uint32_t color){ if(id<
 static void wm_input(int type,int code,int value){ if(type==3&&code==0){ g_ptr_x=value; wm_drag_move(); return; } if(type==3&&code==1){ g_ptr_y=value; wm_drag_move(); return; } if(type==1&&code==0x110){ value?({ int hit=-1; uint32_t bz=0; for(int i=0;i<WM_MAXW;i++){ if(g_wins[i].used&&(uint32_t)g_ptr_x>=g_wins[i].x&&(uint32_t)g_ptr_x<g_wins[i].x+g_wins[i].winw&&(uint32_t)g_ptr_y>=g_wins[i].y&&(uint32_t)g_ptr_y<g_wins[i].y+g_wins[i].tb+g_wins[i].bw&&(hit<0||g_wins[i].z>bz)){hit=i;bz=g_wins[i].z;} } (hit>=0)?({ g_dragging=1; g_drag_win=hit; g_drag_dx=g_ptr_x-(int)g_wins[hit].x; g_drag_dy=g_ptr_y-(int)g_wins[hit].y; for(int i=0;i<WM_MAXW;i++)g_wins[i].focused=(i==hit)?1:0; g_wm_focus=hit; g_wins[hit].z=g_wz++; wm_composite(); 0; }):0; 0; }):({ g_dragging=0; g_drag_win=-1; 0; }); return; } }
 static int efi_wm_close(int id){ if(id<0||id>=WM_MAXW||!g_wins[id].used)return 0; g_wins[id].used=0; g_wins[id].focused=0; (g_wm_focus==id)?(g_wm_focus=-1):0; int top=-1; uint32_t tz=0; for(int i=0;i<WM_MAXW;i++)if(g_wins[i].used&&(top<0||g_wins[i].z>=tz)){top=i;tz=g_wins[i].z;} (top>=0)?(g_wins[top].focused=1,g_wm_focus=top):0; wm_composite(); return 1; }
 static int efi_wm_count(void){ int n=0; for(int i=0;i<WM_MAXW;i++)n+=g_wins[i].used?1:0; return n; }
+int amni_wm_close_owner(int o){ int n=0; for(int i=0;i<WM_MAXW;i++)if(g_wins[i].used&&g_wins[i].owner==o){ g_wins[i].used=0; g_wins[i].focused=0; (g_wm_focus==i)?(g_wm_focus=-1):0; n++; } if(n){ int top=-1; uint32_t tz=0; for(int i=0;i<WM_MAXW;i++)if(g_wins[i].used&&(top<0||g_wins[i].z>=tz)){top=i;tz=g_wins[i].z;} (top>=0)?(g_wins[top].focused=1,g_wm_focus=top):0; wm_composite(); } return n; }
 static int efi_sys_fb_ioctl(int fd, uint64_t req, void* arg){ if(fd<3||fd>=EFI_NFD||!g_files[fd].used||!arg)return 0; uint8_t* a=(uint8_t*)arg; if(g_files[fd].kind==FK_INPUT){ if(req==0x80044501){ *(int*)(void*)a=0x010001; return 1; } if((req&0xFFFFu)==0x4506){ const char* nm="amni-input"; int i=0; while(nm[i]&&i<31){a[i]=(uint8_t)nm[i];i++;} a[i]=0; return 1; } if((req&0xFF00u)==0x4500||(req&0xFFFFu)==0x4518){ uint64_t sz=(req>>16)&0x3FFF; for(uint64_t i=0;i<sz;i++)a[i]=0; return 1; } return 0; } if(g_files[fd].kind!=FK_FBDEV)return 0; if(req==0x4600){ for(int i=0;i<160;i++)a[i]=0; *(uint32_t*)(void*)(a+0)=g_fb_w; *(uint32_t*)(void*)(a+4)=g_fb_h; *(uint32_t*)(void*)(a+8)=g_fb_w; *(uint32_t*)(void*)(a+12)=g_fb_h; *(uint32_t*)(void*)(a+24)=32; return 1; } if(req==0x4602){ for(int i=0;i<80;i++)a[i]=0; *(uint32_t*)(void*)(a+24)=g_fb_stride*4u*g_fb_h; *(uint32_t*)(void*)(a+48)=g_fb_stride*4u; return 1; } if(req==0x41570001){ const uint32_t* surf=(const uint32_t*)(uintptr_t)*(uint64_t*)(void*)(a+0); uint32_t w=*(uint32_t*)(void*)(a+8),h=*(uint32_t*)(void*)(a+12),ox=0,oy=0; int id=-1; efi_wm_present(surf,w,h,&ox,&oy,&id); *(uint32_t*)(void*)(a+16)=ox; *(uint32_t*)(void*)(a+20)=oy; *(int32_t*)(void*)(a+24)=id; return 1; } if(req==0x41570002){ efi_wm_click(*(uint32_t*)(void*)(a+0),*(uint32_t*)(void*)(a+4),*(int32_t*)(void*)(a+8)); return 1; } if(req==0x41570003){ int id=*(int32_t*)(void*)(a+0); efi_wm_poll(id,a); return 1; } if(req==0x41570004){ efi_wm_move(*(int32_t*)(void*)(a+0),*(uint32_t*)(void*)(a+4),*(uint32_t*)(void*)(a+8)); return 1; } if(req==0x41570006){ wm_input(*(int32_t*)(void*)(a+0),*(int32_t*)(void*)(a+4),*(int32_t*)(void*)(a+8)); return 1; } if(req==0x41570007){ efi_wm_text(*(int32_t*)(void*)(a+0),*(int32_t*)(void*)(a+4),*(int32_t*)(void*)(a+8),*(uint32_t*)(void*)(a+12),(const char*)(uintptr_t)*(uint64_t*)(void*)(a+16)); return 1; } if(req==0x41570008){ efi_wm_fill(*(int32_t*)(void*)(a+0),*(int32_t*)(void*)(a+4),*(int32_t*)(void*)(a+8),*(int32_t*)(void*)(a+12),*(int32_t*)(void*)(a+16),*(uint32_t*)(void*)(a+20)); return 1; } if(req==0x41570009){ int id=*(int32_t*)(void*)(a+0); int cl=efi_wm_close(id); *(int32_t*)(void*)(a+4)=cl; *(int32_t*)(void*)(a+8)=efi_wm_count(); return 1; } return 0; }
 
 /* --- sys_write: eventfd/pipe/file fds; fd 1/2 -> terminal+serial --- */
@@ -481,6 +483,8 @@ void amni_efi_syscalls_init(amni_efi_syscall_ctx_t* ctx, amni_kernel_api_t* api)
     api->sys_rename = efi_sys_rename;
     api->load_env   = efi_load_env;
     api->sys_fb_ioctl = efi_sys_fb_ioctl;
+    api->wm_set_owner = amni_wm_set_owner;
+    api->wm_close_owner = amni_wm_close_owner;
     api->sys_epoll  = efi_sys_epoll;
     api->sys_epoll_ctl = efi_sys_epoll_ctl;
     api->sys_epoll_wait = efi_sys_epoll_wait;

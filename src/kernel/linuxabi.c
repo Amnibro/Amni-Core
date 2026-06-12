@@ -145,12 +145,14 @@ int64_t amni_linux_dispatch(uint64_t nr, uint64_t a0, uint64_t a1, uint64_t a2, 
         case 53: return (g_lx_api&&g_lx_api->sys_socketpair)?g_lx_api->sys_socketpair((int)a0,(int)a1,(int)a2,(int*)(uintptr_t)a3):-38;
         case 319: return (g_lx_api&&g_lx_api->sys_memfd_create)?g_lx_api->sys_memfd_create((const char*)(uintptr_t)a0,(unsigned int)a1):-38;
         case 77: return (g_lx_api&&g_lx_api->sys_ftruncate)?g_lx_api->sys_ftruncate((int)a0,a1):-38;
-        case 54: case 48: return 0;
+        case 54: case 48: case 49: return 0;
         case 55: { if(a3){ uint32_t n2=a4?*(uint32_t*)(uintptr_t)a4:4; if(n2>4)n2=4; for(uint32_t i=0;i<n2;i++)((uint8_t*)(uintptr_t)a3)[i]=0; if(a4)*(uint32_t*)(uintptr_t)a4=4; } return 0; }
         case 51: case 52: { if(a1){ uint8_t* sa=(uint8_t*)(uintptr_t)a1; for(int i=0;i<16;i++)sa[i]=0; sa[0]=2; if(a2)*(uint32_t*)(uintptr_t)a2=16; } return 0; }
         case 42: { if(a1&&g_lx_api&&g_lx_api->sys_connect){ uint16_t fam,port; uint32_t ip; amni_linux_parse_sockaddr((const uint8_t*)(uintptr_t)a1,&fam,&port,&ip); if(fam!=2)return -97; return g_lx_api->sys_connect((int)a0,ip,port); } return -101; }
         case 44: return (g_lx_api&&g_lx_api->sys_sendto)?g_lx_api->sys_sendto((int)a0,(const void*)(uintptr_t)a1,a2,(const void*)(uintptr_t)a4):-38;
         case 45: return (g_lx_api&&g_lx_api->sys_recvfrom)?g_lx_api->sys_recvfrom((int)a0,(void*)(uintptr_t)a1,a2,(void*)(uintptr_t)a4):-38;
+        case 47: { if(!a1||!g_lx_api||!g_lx_api->sys_recvfrom)return -38; uint8_t* m=(uint8_t*)(uintptr_t)a1; uint64_t iovp=*(uint64_t*)(void*)(m+16),iovn=*(uint64_t*)(void*)(m+24); if(!iovp||!iovn)return -14; uint8_t* iov=(uint8_t*)(uintptr_t)iovp; uint64_t base=*(uint64_t*)(void*)(iov+0),blen=*(uint64_t*)(void*)(iov+8),name=*(uint64_t*)(void*)(m+0); int64_t r=g_lx_api->sys_recvfrom((int)a0,(void*)(uintptr_t)base,blen,(void*)(uintptr_t)name); (r>=0&&name)?(*(uint32_t*)(void*)(m+8)=16,0):0; (r>=0)?(*(int32_t*)(void*)(m+48)=0,0):0; return r; }
+        case 46: { if(!a1||!g_lx_api||!g_lx_api->sys_sendto)return -38; uint8_t* m=(uint8_t*)(uintptr_t)a1; uint64_t iovp=*(uint64_t*)(void*)(m+16),iovn=*(uint64_t*)(void*)(m+24); if(!iovp||!iovn)return -14; uint8_t* iov=(uint8_t*)(uintptr_t)iovp; uint64_t base=*(uint64_t*)(void*)(iov+0),blen=*(uint64_t*)(void*)(iov+8),name=*(uint64_t*)(void*)(m+0); return g_lx_api->sys_sendto((int)a0,(const void*)(uintptr_t)base,blen,(const void*)(uintptr_t)name); }
         case 283: return (g_lx_api&&g_lx_api->sys_timerfd_create)?g_lx_api->sys_timerfd_create((int)a0,(int)a1):-38;
         case 286: return (g_lx_api&&g_lx_api->sys_timerfd_settime)?g_lx_api->sys_timerfd_settime((int)a0,(int)a1,(const void*)(uintptr_t)a2,(void*)(uintptr_t)a3):-38;
         case 289: return ((int64_t)a0>=0)?(int64_t)a0:((g_lx_api&&g_lx_api->sys_eventfd)?g_lx_api->sys_eventfd(0):-38);

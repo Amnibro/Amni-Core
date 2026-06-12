@@ -1,0 +1,43 @@
+# Design — node-context COW fork (the Electron / Claude Desktop unlock)
+
+## Why this is the gate
+The north star (the maintainer, 2026-06-11) is running a browser, Claude Desktop (Electron = Node + Chromium), and Steam — all multi-process. Electron's main process `fork()`s/`spawn()`s many children that must run in ISOLATED address spaces while sharing the parent's pages copy-on-write. Amni-Core's cow2 fork (v3.112-144) copies a fixed 2MiB program window + 2MiB stack window EAGERLY per child. Node's address space is far larger than 2MiB, so eager full-copy is impossible and the 2MiB window doesn't cover node's real mappings. The unlock is FAULT-DRIVEN copy-on-write over node's WHOLE address space: mark the parent's pages read-only in the child's page tables, and on a write fault copy just that one page. v3.120's vfork-share attempt crashed precisely because it shared (not COW-copied) node's address space.
+
+## What node's address space actually contains (to be COW'd)
+- **The node ET_DYN image (~52MiB):** code + data, loaded by the ELF loader at `g_lx_win_vbase` (NOT via mmap). Mostly read-only code (shareable) + a smaller writable data/BSS region (needs COW).
+- **V8's WebAssembly guard region (~10GiB, PROT_NONE, MAP_NORESERVE):** v3.106 found V8 reserves this; `efi_sys_mmap` caps `prot==0 && len>=4GiB` to 256MiB and returns the addr (V8 only touches a small committed slice). PROT_NONE pages never fault on write (never written) — no COW needed; just preserve the mapping in the child.
+- **The JS heap + V8 zones (mmap, RW):** the bulk of mutable state — the primary COW target.
+- **libuv thread stacks (mmap/clone, RW):** each worker thread's stack — COW per page.
+- **The main guest stack window (2MiB, RW):** already COW'd by cow2 today.
+
+So: code = share read-only; PROT_NONE guard = preserve; heap + stacks + data = fault-driven COW.
+
+## The COW-fault primitive (what to build)
+Amni-Core ALREADY has the two hard ingredients (discovered v3.156):
+1. **A proven IDT framework** — `src/kernel/ksubstrate.c`: `amni_sub_make_idt_gate` builds gates; `build_our_idt` installs ISR stubs; `amni_sub_idt_probe` does `cli; sidt(save); lidt(new); int3; lidt(restore); sti` and catches the trap (verified: trap_count==1, vec==3). The same install/restore discipline extends to a **#PF gate (vector 14)**.
+2. **A proven page-COW** — `amni_sub_cow_probe(vaddr,pp,cp)`: builds two page-table sets mapping `vaddr` to physical `pp` (parent) and `cp` (child), copies `pp→cp`, and verifies write-isolation across a CR3 switch (childsaw==parentafter==0xAAAAAAAA). This is EAGER COW; the fault handler makes it LAZY.
+
+### The handler
+A new `amni_sub_isr_pf` (vector 14 pushes an error code on the stack — the stub must `add $8,%rsp` before `iretq`). It calls a C dispatch that:
+1. reads `CR2` (the faulting linear address),
+2. walks the FAULTING task's page tables to the leaf entry for that page,
+3. allocates a fresh physical frame, copies the original page into it (the "copy" of copy-on-write),
+4. repoints the leaf entry at the new frame with `RW|P` (drop the read-only bit),
+5. `invlpg` the address,
+6. `iretq` → the faulting write instruction retries and now succeeds in the private copy.
+
+### Prerequisites / gotchas
+- **CR0.WP must be 1** for a supervisor (CPL 0) write to a read-only page to fault. UEFI may leave WP clear; the COW path must `mov %cr0` set bit 16 (WP) before running guest code and restore it after — gated, never on the normal boot path.
+- **Page size:** cow_build today uses 2MiB huge pages (PS=1). Per-page COW at 2MiB granularity is coarse but simplest first; 4KiB COW (split the huge page) is the finer follow-on.
+- **A page-frame allocator** is needed to hand out fresh frames for the copies (today the cow2 sets bump-allocate from a fixed BSS pool, cap 8). A real frame allocator over a large `efi_alloc` region lifts this.
+- **Re-entrancy:** the handler runs on a fault; it must not itself fault. Pre-touch its working pages; keep it allocation-light (pre-reserve a frame pool).
+
+## Staged, bootability-safe plan (each a gated probe, boot stays green)
+1. **(this doc) Capture + analysis** — DONE: the infra (IDT framework + page-COW) is identified; node's layout is enumerated above.
+2. **#PF gate probe** — add `amni_sub_isr_pf` + a gated `amni_sub_pf_probe()` modeled on `amni_sub_idt_probe`: install the #PF gate, set CR0.WP, touch a deliberately read-only test page, confirm the handler caught vector 14 with the right CR2, restore IDT/WP. Verify trap_vec==14. (Gated; boot untouched.)
+3. **COW-fault probe** — extend (2): the handler repoints the test page to a fresh frame + RW; the retried write lands in the copy; the original is unchanged. Marker e.g. `cowfault-17`.
+4. **Frame allocator** — a real frame pool so the handler can copy arbitrary pages; lift the cow2 child cap past 8.
+5. **node-fork integration** — on a node-context fork, build the child's page tables mapping node's regions read-only (code shareable, heap/stack/data RO→COW, PROT_NONE preserved); run the child under the #PF-COW handler so writes copy lazily. Verify a forked node child mutates its heap without touching the parent's.
+
+## Risk discipline
+Every step is a SEPARATE gated probe that installs/restores IDT + CR0 like the proven `amni_sub_idt_probe`, runs only when invoked, and never touches the normal boot / node / cow2 paths. A triple-fault in a probe is contained to that probe's marker; boot_smoke + node + qreg stay green throughout. This is the same incremental, revert-on-break discipline that carried v3.112→v3.155.

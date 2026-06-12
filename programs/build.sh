@@ -283,6 +283,9 @@ if [ $? -eq 0 ]; then echo "Built: $OUTDIR/wmkey"; else echo "wmkey build failed
 echo "Building wmkbsh (ET_EXEC -- a REAL-KEYBOARD terminal: maps set-1 scancodes to ASCII, physical typing runs the command via sh)..."
 $CLANG -target x86_64-unknown-linux-elf -nostdlib -static -no-pie -ffreestanding -fno-stack-protector -fno-unwind-tables -fno-asynchronous-unwind-tables -fuse-ld=lld -e _start -Wl,-Ttext=0x200000 -mstackrealign -O2 -I. -o "$OUTDIR/wmkbsh" wmkbsh.c
 if [ $? -eq 0 ]; then echo "Built: $OUTDIR/wmkbsh"; else echo "wmkbsh build failed!"; fi
+echo "Building wmcat (ET_EXEC -- busybox 'cat /hello.txt' fork+exec'd, a REAL file's contents rendered in a console window)..."
+$CLANG -target x86_64-unknown-linux-elf -nostdlib -static -no-pie -ffreestanding -fno-stack-protector -fno-unwind-tables -fno-asynchronous-unwind-tables -fuse-ld=lld -e _start -Wl,-Ttext=0x200000 -mstackrealign -O2 -I. -o "$OUTDIR/wmcat" wmcat.c
+if [ $? -eq 0 ]; then echo "Built: $OUTDIR/wmcat"; else echo "wmcat build failed!"; fi
 echo "Building wmexec (ET_EXEC -- a REAL program's stdout (busybox seq) dup2'd to a pipe + rendered live in a console window)..."
 $CLANG -target x86_64-unknown-linux-elf \
     -nostdlib -static -no-pie -ffreestanding \

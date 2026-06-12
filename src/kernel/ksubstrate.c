@@ -107,6 +107,51 @@ static uint64_t g_sub_pml4[512] __attribute__((aligned(4096)));
 static uint64_t g_sub_pdpt[512] __attribute__((aligned(4096)));
 static uint64_t g_sub_pd[16][512] __attribute__((aligned(4096)));
 uint64_t amni_sub_pte(uint64_t addr, uint64_t flags){ return (addr&0x000FFFFFFFFFF000ull)|flags; }
+static uint8_t g_pf_buf[0x600000] __attribute__((aligned(4096)));
+static volatile uint64_t* g_pf_pd_ent=0; static volatile uint64_t g_pf_cr2=0; static volatile int g_pf_handled=0; static volatile uint64_t g_pf_newphys=0;
+void amni_sub_pf_dispatch(void){ uint64_t cr2; __asm__ volatile("mov %%cr2,%0":"=r"(cr2)); g_sub_trap_vec=14; g_sub_trap_count++; g_pf_cr2=cr2; if(g_pf_pd_ent){ *g_pf_pd_ent=amni_sub_pte(g_pf_newphys,1ull|2ull|0x80ull); __asm__ volatile("invlpg (%0)"::"r"(cr2):"memory"); g_pf_handled++; } }
+extern void amni_sub_isr_pf(void);
+__asm__(
+".text\n"
+".globl amni_sub_isr_pf\n"
+"amni_sub_isr_pf:\n\t"
+"push %rbx\n\t push %rax\n\t push %rcx\n\t push %rdx\n\t push %r8\n\t push %r9\n\t push %r10\n\t push %r11\n\t"
+"mov %rsp, %rbx\n\t and $-16, %rsp\n\t sub $32, %rsp\n\t call amni_sub_pf_dispatch\n\t mov %rbx, %rsp\n\t"
+"pop %r11\n\t pop %r10\n\t pop %r9\n\t pop %r8\n\t pop %rdx\n\t pop %rcx\n\t pop %rax\n\t pop %rbx\n\t"
+"add $8, %rsp\n\t iretq\n"
+);
+int amni_sub_cowfault_probe(uint32_t* trap_vec, uint64_t* cr2out){
+    const uint64_t P=1ull,RW=2ull,PS=0x80ull;
+    uint64_t va=0x40000000ull;
+    uint64_t pp=((uint64_t)(uintptr_t)g_pf_buf+0x1FFFFFull)&~0x1FFFFFull, cp=pp+0x200000ull;
+    if((pp&0x1FFFFFull)||(cp&0x1FFFFFull))return -2;
+    for(uint64_t o=0;o<0x200000ull;o+=8){*(volatile uint64_t*)(uintptr_t)(pp+o)=0;*(volatile uint64_t*)(uintptr_t)(cp+o)=0;}
+    *(volatile uint64_t*)(uintptr_t)(pp+8)=0x1717171717171717ull;
+    uint64_t wi=(va>>30)&0x1FF, wj=(va>>21)&0x1FF;
+    for(int i=0;i<512;i++)g_sub_pml4[i]=0; g_sub_pml4[0]=amni_sub_pte((uint64_t)(uintptr_t)g_sub_pdpt,P|RW);
+    for(int i=0;i<512;i++)g_sub_pdpt[i]=0;
+    for(uint64_t i=0;i<16;i++){ g_sub_pdpt[i]=amni_sub_pte((uint64_t)(uintptr_t)g_sub_pd[i],P|RW); for(uint64_t j=0;j<512;j++){ uint64_t v=(i<<30)|(j<<21); uint64_t tgt=(i==wi&&j==wj)?pp:v; uint64_t fl=(i==wi&&j==wj)?(P|PS):(P|RW|PS); g_sub_pd[i][j]=amni_sub_pte(tgt,fl); } }
+    for(uint64_t o=0;o<0x200000ull;o+=8)*(volatile uint64_t*)(uintptr_t)(cp+o)=*(volatile uint64_t*)(uintptr_t)(pp+o);
+    g_pf_pd_ent=(volatile uint64_t*)&g_sub_pd[wi][wj]; g_pf_newphys=cp;
+    uint16_t sel=0; __asm__ volatile("mov %%cs,%0":"=r"(sel));
+    for(int i=0;i<256;i++)amni_sub_make_idt_gate(g_sub_idt+i*16,(uint64_t)(uintptr_t)&amni_sub_isr_def,sel,0x8E);
+    amni_sub_make_idt_gate(g_sub_idt+3*16,(uint64_t)(uintptr_t)&amni_sub_isr_bp,sel,0x8E);
+    amni_sub_make_idt_gate(g_sub_idt+14*16,(uint64_t)(uintptr_t)&amni_sub_isr_pf,sel,0x8E);
+    __asm__ volatile("sidt %0":"=m"(g_sub_oldidtr));
+    uint16_t lim=256*16-1; uint64_t base=(uint64_t)(uintptr_t)g_sub_idt;
+    g_sub_newidtr[0]=(uint8_t)lim; g_sub_newidtr[1]=(uint8_t)(lim>>8);
+    for(int i=0;i<8;i++)g_sub_newidtr[2+i]=(uint8_t)(base>>(i*8));
+    g_sub_trap_count=0; g_sub_trap_vec=0; g_pf_handled=0; g_pf_cr2=0;
+    uint64_t saved=0,cr0=0; __asm__ volatile("mov %%cr3,%0":"=r"(saved)); __asm__ volatile("mov %%cr0,%0":"=r"(cr0));
+    uint64_t cr0wp=cr0|(1ull<<16), testcr3=(uint64_t)(uintptr_t)g_sub_pml4;
+    volatile uint64_t* pv=(volatile uint64_t*)(uintptr_t)va;
+    __asm__ volatile("cli\n\t mov %1,%%cr0\n\t lidt g_sub_newidtr(%%rip)\n\t mov %0,%%cr3\n\t"::"r"(testcr3),"r"(cr0wp):"memory");
+    *pv=0xC0FFEE17ull;
+    uint64_t rb=*pv;
+    __asm__ volatile("mov %0,%%cr3\n\t lidt g_sub_oldidtr(%%rip)\n\t mov %1,%%cr0\n\t sti\n\t"::"r"(saved),"r"(cr0):"memory");
+    if(trap_vec)*trap_vec=g_sub_trap_vec; if(cr2out)*cr2out=g_pf_cr2;
+    return (g_sub_trap_count==1u&&g_sub_trap_vec==14u&&g_pf_handled==1&&rb==0xC0FFEE17ull&&*(volatile uint64_t*)(uintptr_t)cp==0xC0FFEE17ull&&*(volatile uint64_t*)(uintptr_t)(cp+8)==0x1717171717171717ull&&*(volatile uint64_t*)(uintptr_t)pp==0ull)?1:0;
+}
 static int cpuid_has_1gib(void){
     uint32_t a,b,c,d;
     __asm__ volatile("cpuid":"=a"(a),"=b"(b),"=c"(c),"=d"(d):"a"(0x80000001u),"c"(0u));

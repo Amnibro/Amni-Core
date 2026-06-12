@@ -33,9 +33,9 @@ A new `amni_sub_isr_pf` (vector 14 pushes an error code on the stack — the stu
 - **Re-entrancy:** the handler runs on a fault; it must not itself fault. Pre-touch its working pages; keep it allocation-light (pre-reserve a frame pool).
 
 ## Staged, bootability-safe plan (each a gated probe, boot stays green)
-1. **(this doc) Capture + analysis** — DONE: the infra (IDT framework + page-COW) is identified; node's layout is enumerated above.
-2. **#PF gate probe** — add `amni_sub_isr_pf` + a gated `amni_sub_pf_probe()` modeled on `amni_sub_idt_probe`: install the #PF gate, set CR0.WP, touch a deliberately read-only test page, confirm the handler caught vector 14 with the right CR2, restore IDT/WP. Verify trap_vec==14. (Gated; boot untouched.)
-3. **COW-fault probe** — extend (2): the handler repoints the test page to a fresh frame + RW; the retried write lands in the copy; the original is unchanged. Marker e.g. `cowfault-17`.
+1. **(this doc) Capture + analysis** — DONE (v3.156): the infra (IDT framework + page-COW) is identified; node's layout is enumerated above.
+2. **#PF gate probe** — DONE (v3.157): `amni_sub_isr_pf` (vec-14 ISR, pops the CPU error code) installed via the proven IDT framework; CR0.WP set; a read-only test page write caught vector 14 with the right CR2. Verified trap_vec==14.
+3. **COW-fault probe** — DONE (v3.157): `amni_sub_cowfault_probe` + `amni_sub_pf_dispatch` — the handler repoints the test page's PTE to a fresh frame + RW; the retried write lands in the copy; the original is unchanged. Marker `cowfault-17 vec=14`, six asserts (incl. original-unchanged). Gated behind ioctl 0x41570011; boot/node/cow2 untouched.
 4. **Frame allocator** — a real frame pool so the handler can copy arbitrary pages; lift the cow2 child cap past 8.
 5. **node-fork integration** — on a node-context fork, build the child's page tables mapping node's regions read-only (code shareable, heap/stack/data RO→COW, PROT_NONE preserved); run the child under the #PF-COW handler so writes copy lazily. Verify a forked node child mutates its heap without touching the parent's.
 

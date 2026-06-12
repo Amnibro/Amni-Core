@@ -33,7 +33,7 @@ int amni_linux_proc_state(int pid){int i=amni_linux_proc_find(pid);return i<0?-1
 int amni_linux_proc_count(void){int n=0;for(int i=0;i<16;i++)n+=(g_lx_proc[i].state&&g_lx_proc[i].state!=4)?1:0;return n;}
 static amni_jmpbuf_t* g_lx_clone_cur=0; static uint64_t g_lx_clone_ctid=0; static int g_lx_clone_clear=0;
 #define LX_NTH 16
-static struct { int used,started,parked,forkstyle; uint64_t child_stack,fn,tls,ctid,ret_rip,flags_reg,fs,s_rip,s_rsp,s_flg,fk_cr3,fk_progphys,fk_a0,fk_a1,fk_a2,fk_a3,fk_a4,fk_a5; long tid; amni_jmpbuf_t ctx; } g_lx_pend[LX_NTH];
+static struct { int used,started,parked,forkstyle; uint64_t child_stack,fn,tls,ctid,ret_rip,flags_reg,fs,s_rip,s_rsp,s_flg,s_a0,s_a1,s_a2,s_a3,s_a4,s_a5,s_nr,fk_cr3,fk_progphys,fk_a0,fk_a1,fk_a2,fk_a3,fk_a4,fk_a5; long tid; amni_jmpbuf_t ctx; } g_lx_pend[LX_NTH];
 static int g_lx_cur_idx=-1; static int g_lx_rr=0;
 static void wrmsr(uint32_t m, uint64_t v);
 static uint64_t rdmsr(uint32_t m);
@@ -258,9 +258,11 @@ static void lx_park(void){
     int idx=g_lx_cur_idx;
     if(idx<0||!g_lx_clone_cur){ g_lx_result=0; return; }
     g_lx_pend[idx].s_rip=g_lx_ret_rip; g_lx_pend[idx].s_rsp=g_lx_guest_rsp; g_lx_pend[idx].s_flg=g_lx_flags; g_lx_pend[idx].fs=rdmsr(0xC0000100u);
+    g_lx_pend[idx].s_a0=g_lx_a0; g_lx_pend[idx].s_a1=g_lx_a1; g_lx_pend[idx].s_a2=g_lx_a2; g_lx_pend[idx].s_a3=g_lx_a3; g_lx_pend[idx].s_a4=g_lx_a4; g_lx_pend[idx].s_a5=g_lx_a5; g_lx_pend[idx].s_nr=g_lx_nr;
     if(g_lx_systrace==1&&g_lx_ser){ g_lx_ser('Y'); lxtr((uint64_t)idx); }
     if(amni_setjmp(&g_lx_pend[idx].ctx)==0){ g_lx_pend[idx].parked=1; g_lx_pend[idx].forkstyle?amni_longjmp_cr3(g_lx_clone_cur,2,g_lx_cow2_pcr3):amni_longjmp(g_lx_clone_cur,2); }
     g_lx_ret_rip=g_lx_pend[idx].s_rip; g_lx_guest_rsp=g_lx_pend[idx].s_rsp; g_lx_flags=g_lx_pend[idx].s_flg;
+    g_lx_a0=g_lx_pend[idx].s_a0; g_lx_a1=g_lx_pend[idx].s_a1; g_lx_a2=g_lx_pend[idx].s_a2; g_lx_a3=g_lx_pend[idx].s_a3; g_lx_a4=g_lx_pend[idx].s_a4; g_lx_a5=g_lx_pend[idx].s_a5; g_lx_nr=g_lx_pend[idx].s_nr;
     if(g_lx_systrace==1&&g_lx_ser){ g_lx_ser('Z'); lxtr((uint64_t)idx); }
     g_lx_result=0;
 }

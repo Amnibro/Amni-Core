@@ -1,0 +1,22 @@
+# Checklist — v3.133.0: the live streaming console (cow2 multi-yield + pipe bug CRACKED)
+
+- [x] Add a temporary pipe wpos/rpos serial trace to efi_sys_write/read FK_PIPE (diagnostic)
+- [x] Run wmpt (cow2 child writes 3 lines to a pipe across yields): trace shows write#1 n3 w03 (correct) but write#2 n6 w09 -> the child's syscall LEN arg is corrupted (3->6) after a yield
+- [x] ROOT CAUSE: the LSTAR handler saves/restores guest arg regs (rdi/rsi/rdx/r10/r8/r9) via GLOBALS g_lx_a0..a5; the parent's syscalls between the child's yields overwrite them; on resume the child's rdx is restored from the parent's stale value. Linux ABI requires the kernel preserve these regs -> real kernel bug
+- [x] REVERT the diagnostic pipe trace (restore efi_syscalls.c from backup)
+- [x] Guardian council (docs/guardian_councils/guardian_council_live_console_v3.133.md)
+- [x] Back up revert target (backups/linuxabi.c.v3.133.bak)
+- [x] linuxabi.c FIX: g_lx_pend struct += s_a0..s_a5,s_nr; lx_park saves g_lx_a0..a5/g_lx_nr at park (with s_rip/s_rsp/s_flg) + restores them on resume -> the guest's arg registers are preserved PER-TASK across a cooperative yield
+- [x] Build clean (kernel build_efi.sh); wmpt now shows R0=3,R1=3,R2=3 (was 3,6,6) -> arg-len fixed
+- [x] VERIFY NO crown-jewel regression: qforkcow3 True, qforkcow3b True, qforkcow3exec True, qforkcow3fb True, qforkcow3win True, qwmlive True, qwmyield True, qnode True/True
+- [x] wmstream.c (cow2: present console; child unrolled-streams ln0..ln5 to a pipe across yields; parent yields+reads each + AMNI_WM_WRITE into the console; assert got==6 && rows==6 && status 7) + build.sh recipe + build_all.sh staging
+- [x] qwmstream.ps1 (serial cow2:/wmstream, port 55708) + qwmstream_shot.ps1 (screendump, ports 55709/55710)
+- [x] VERIFIED `linux cow2:/wmstream`: wmstream-17 live-6-lines-streamed-to-console got=6 rows=6 + exit 0
+- [x] SCREENSHOT delivered: a console window showing 6 live-streamed lines ln0 a..ln5 f + cursor
+- [x] Removed the diagnostic wmpt.c + qwmpt.ps1 (throwaway)
+- [x] NO regression (single-probes): boot PASS; wmterm-17, wmpipe-17, wmwrap-17, dupwrite-ok-17
+- [x] full qreg ALL-REG-PASS (True, clean 1132B re-run; earlier runs ballooned from parallel-qemu contention / a node --version cold-compile flake -> qnode standalone True/True confirms node fine) + suite 5399/0 ALL GREEN + claude 2.1.112 + verified TLS amni-tls2:200
+- [x] CHANGELOG + node_plan + arch-map updated
+- [x] VERSION bump 3.132.0 -> 3.133.0
+- [ ] commit (NO coauthor trailer) + push origin/master
+- [x] memory file updated (the arg-register fix + live console unlock)

@@ -181,6 +181,14 @@ $CLANG -target x86_64-unknown-linux-elf \
     -mstackrealign -O2 -I. -o "$OUTDIR/wmpipe" \
     wmpipe.c
 if [ $? -eq 0 ]; then echo "Built: $OUTDIR/wmpipe"; else echo "wmpipe build failed!"; fi
+echo "Building wmlive (ET_EXEC -- live cross-process console: forked child streams lines into the parent's console window over time)..."
+$CLANG -target x86_64-unknown-linux-elf \
+    -nostdlib -static -no-pie -ffreestanding \
+    -fno-stack-protector -fno-unwind-tables -fno-asynchronous-unwind-tables \
+    -fuse-ld=lld -e _start -Wl,-Ttext=0x200000 \
+    -mstackrealign -O2 -I. -o "$OUTDIR/wmlive" \
+    wmlive.c
+if [ $? -eq 0 ]; then echo "Built: $OUTDIR/wmlive"; else echo "wmlive build failed!"; fi
 echo "Building forkexec (ET_EXEC -- serial fork+execve launcher: child execs /exectest in its own COW window)..."
 $CLANG -target x86_64-unknown-linux-elf \
     -nostdlib -static -no-pie -ffreestanding \

@@ -289,6 +289,9 @@ if [ $? -eq 0 ]; then echo "Built: $OUTDIR/wmcat"; else echo "wmcat build failed
 echo "Building cowfault (ET_EXEC -- triggers the gated kernel #PF-driven COW-page probe and reports the result)..."
 $CLANG -target x86_64-unknown-linux-elf -nostdlib -static -no-pie -ffreestanding -fno-stack-protector -fno-unwind-tables -fno-asynchronous-unwind-tables -fuse-ld=lld -e _start -Wl,-Ttext=0x200000 -mstackrealign -O2 -I. -o "$OUTDIR/cowfault" cowfault.c
 if [ $? -eq 0 ]; then echo "Built: $OUTDIR/cowfault"; else echo "cowfault build failed!"; fi
+echo "Building cowfaultn (ET_EXEC -- triggers the gated multi-page #PF-COW probe w/ a frame allocator (3 pages each get a private copy))..."
+$CLANG -target x86_64-unknown-linux-elf -nostdlib -static -no-pie -ffreestanding -fno-stack-protector -fno-unwind-tables -fno-asynchronous-unwind-tables -fuse-ld=lld -e _start -Wl,-Ttext=0x200000 -mstackrealign -O2 -I. -o "$OUTDIR/cowfaultn" cowfaultn.c
+if [ $? -eq 0 ]; then echo "Built: $OUTDIR/cowfaultn"; else echo "cowfaultn build failed!"; fi
 echo "Building wmexec (ET_EXEC -- a REAL program's stdout (busybox seq) dup2'd to a pipe + rendered live in a console window)..."
 $CLANG -target x86_64-unknown-linux-elf \
     -nostdlib -static -no-pie -ffreestanding \

@@ -12,6 +12,7 @@ int amni_sub_noderegions_probe(uint32_t* trap_vec, int* nhandled);
 int amni_sub_noderealcow_probe(uint32_t* trap_vec, int* nhandled);
 int amni_sub_livecow_probe(uint32_t* trap_vec, int* nhandled);
 int amni_sub_livecow2_probe(uint32_t* trap_vec, int* leaf_out);
+int amni_sub_forkcowlazy_probe(uint32_t* trap_vec, int* nhandled);
 uint64_t amni_sub_pte(uint64_t addr, uint64_t flags);
 int amni_sub_paging_probe(uint64_t* our_cr3, int* using_1gib, uint64_t fb_base);
 int amni_sub_map_window_probe(uint64_t vaddr, uint64_t phys);

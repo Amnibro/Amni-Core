@@ -1,0 +1,19 @@
+static long lsys3(long n,long a,long b,long c){long r;__asm__ volatile("syscall":"=a"(r):"a"(n),"D"(a),"S"(b),"d"(c):"rcx","r11","memory");return r;}
+static long lsys6(long n,long a,long b,long c,long d,long e,long f){long r;register long r10 __asm__("r10")=d;register long r8 __asm__("r8")=e;register long r9 __asm__("r9")=f;__asm__ volatile("syscall":"=a"(r):"a"(n),"D"(a),"S"(b),"d"(c),"r"(r10),"r"(r8),"r"(r9):"rcx","r11","memory");return r;}
+static const char DEV[]="/dev/fb0";
+static const char BAD[]="wmdragsnap-BAD\n";
+static unsigned int g_surf[100*70];
+static unsigned char AR[32],EV[16],TI[16];
+static unsigned char* g_fb;static unsigned int g_ll,g_W;static long g_fd;
+static unsigned int px(unsigned int col,unsigned int row){return *(unsigned int*)(void*)(g_fb+(unsigned long)row*g_ll+(unsigned long)col*4);}
+static int present(unsigned int color,unsigned int* ox,unsigned int* oy){for(int i=0;i<100*70;i++)g_surf[i]=color;for(int i=0;i<32;i++)AR[i]=0;*(unsigned long*)(void*)(AR+0)=(unsigned long)(void*)g_surf;*(unsigned int*)(void*)(AR+8)=100;*(unsigned int*)(void*)(AR+12)=70;lsys3(16,g_fd,0x41570001,(long)AR);*ox=*(unsigned int*)(void*)(AR+16);*oy=*(unsigned int*)(void*)(AR+20);return *(int*)(void*)(AR+24);}
+static void inj(int type,int code,int value){for(int i=0;i<16;i++)EV[i]=0;*(int*)(void*)(EV+0)=type;*(int*)(void*)(EV+4)=code;*(int*)(void*)(EV+8)=value;lsys3(16,g_fd,0x41570006,(long)EV);}
+static void dragto(unsigned int gx,unsigned int gy,unsigned int tx){inj(3,0,(int)gx);inj(3,1,(int)gy);inj(1,0x110,1);inj(3,0,(int)tx);inj(1,0x110,0);}
+static void title(int id,const char* s){for(int i=0;i<16;i++)TI[i]=0;*(int*)(void*)(TI+0)=id;*(unsigned long*)(void*)(TI+8)=(unsigned long)(void*)s;lsys3(16,g_fd,0x4157000D,(long)TI);}
+void _start(void){g_fd=lsys3(2,(long)DEV,2,0);if(g_fd<0){lsys3(1,1,(long)BAD,(long)sizeof(BAD)-1);lsys3(60,1,0,0);__builtin_unreachable();}unsigned char fix[80]={0};lsys3(16,g_fd,0x4602,(long)fix);unsigned char var[160]={0};lsys3(16,g_fd,0x4600,(long)var);unsigned int smem=*(unsigned int*)(void*)(fix+24);g_ll=*(unsigned int*)(void*)(fix+48);g_W=*(unsigned int*)(void*)(var+0);g_fb=(unsigned char*)lsys6(9,0,smem,3,1,g_fd,0);
+unsigned int ax,ay;int ida=present(0xFF229944u,&ax,&ay);unsigned int rc=g_W*3u/4u,ry=400,bg0=px(rc,ry);
+dragto(ax+30,ay+10,5);unsigned int lL=px(100,ry),lR=px(rc,ry);int leftok=(lL!=bg0)&&(lR==bg0);
+int ok=(ida>=0)&&leftok;
+if(ok){const char* m="wmdragsnap-17 drag-title-to-screen-edge auto-snaps-left (mouse-driven snap)\n";int mi=0;while(m[mi])mi++;lsys3(1,1,(long)m,(long)mi);}else{lsys3(1,1,(long)BAD,(long)sizeof(BAD)-1);}
+title(ida,"Left");unsigned int bx,by;int idb=present(0xFF2266CCu,&bx,&by);title(idb,"Right");dragto(bx+30,by+10,g_W-5);
+while(1)lsys3(35,0,0,0);}

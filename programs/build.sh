@@ -301,6 +301,9 @@ if [ $? -eq 0 ]; then echo "Built: $OUTDIR/noderegions"; else echo "noderegions 
 echo "Building noderealmap (ET_EXEC -- reports the kernel's snapshot of node's REAL loaded layout: image extent + heap mmap extent + stack vbase)..."
 $CLANG -target x86_64-unknown-linux-elf -nostdlib -static -no-pie -ffreestanding -fno-stack-protector -fno-unwind-tables -fno-asynchronous-unwind-tables -fuse-ld=lld -e _start -Wl,-Ttext=0x200000 -mstackrealign -O2 -I. -o "$OUTDIR/noderealmap" noderealmap.c
 if [ $? -eq 0 ]; then echo "Built: $OUTDIR/noderealmap"; else echo "noderealmap build failed!"; fi
+echo "Building noderealcow (ET_EXEC -- the keystone: build a child page-table set from node's REAL sourced extents [image RO-shared + heap RO->COW] + run it under the #PF-COW handler)..."
+$CLANG -target x86_64-unknown-linux-elf -nostdlib -static -no-pie -ffreestanding -fno-stack-protector -fno-unwind-tables -fno-asynchronous-unwind-tables -fuse-ld=lld -e _start -Wl,-Ttext=0x200000 -mstackrealign -O2 -I. -o "$OUTDIR/noderealcow" noderealcow.c
+if [ $? -eq 0 ]; then echo "Built: $OUTDIR/noderealcow"; else echo "noderealcow build failed!"; fi
 echo "Building wmexec (ET_EXEC -- a REAL program's stdout (busybox seq) dup2'd to a pipe + rendered live in a console window)..."
 $CLANG -target x86_64-unknown-linux-elf \
     -nostdlib -static -no-pie -ffreestanding \

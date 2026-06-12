@@ -266,6 +266,53 @@ int amni_sub_noderegions_probe(uint32_t* trap_vec, int* nhandled){
     ok=ok&&(g_sub_pd[(gva>>30)&0x1FF][(gva>>21)&0x1FF]==0ull);
     return ok?1:0;
 }
+void amni_efi_get_sourced(uint64_t* ib, uint64_t* isz, uint64_t* stk, uint64_t* mlo, uint64_t* mhi);
+int amni_sub_noderealcow_probe(uint32_t* trap_vec, int* nhandled){
+    const uint64_t P=1ull,RW=2ull,PS=0x80ull;
+    uint64_t ib=0,isz=0,stk=0,mlo=0,mhi=0; amni_efi_get_sourced(&ib,&isz,&stk,&mlo,&mhi);
+    if(!ib||!isz)return -3;
+    uint64_t base_al=ib&~0x1FFFFFull, off=ib&0x1FFFFFull;
+    uint64_t kref=*(volatile uint64_t*)(uintptr_t)ib;
+    uint64_t pbase=((uint64_t)(uintptr_t)g_pf_pool+0x1FFFFFull)&~0x1FFFFFull;
+    if(pbase&0x1FFFFFull)return -2;
+    uint64_t iva=0x40000000ull;
+    uint64_t hva[2]={0x80000000ull,0x80200000ull};
+    uint64_t hphys[2]={pbase,pbase+0x200000ull};
+    uint64_t hv[2]={0x4EA9000000000061ull,0x4EA9000000000062ull};
+    uint64_t hsen[2]={0x5EED000000000091ull,0x5EED000000000092ull};
+    for(int k=0;k<2;k++){ for(uint64_t o=0;o<0x200000ull;o+=8)*(volatile uint64_t*)(uintptr_t)(hphys[k]+o)=0; *(volatile uint64_t*)(uintptr_t)hphys[k]=hv[k]; *(volatile uint64_t*)(uintptr_t)(hphys[k]+8)=hv[k]; }
+    for(int i=0;i<512;i++)g_sub_pml4[i]=0; g_sub_pml4[0]=amni_sub_pte((uint64_t)(uintptr_t)g_sub_pdpt,P|RW);
+    for(int i=0;i<512;i++)g_sub_pdpt[i]=0;
+    for(uint64_t i=0;i<16;i++){ g_sub_pdpt[i]=amni_sub_pte((uint64_t)(uintptr_t)g_sub_pd[i],P|RW); for(uint64_t j=0;j<512;j++){ uint64_t v=(i<<30)|(j<<21); g_sub_pd[i][j]=amni_sub_pte(v,P|RW|PS); } }
+    g_sub_pd[(iva>>30)&0x1FF][(iva>>21)&0x1FF]=amni_sub_pte(base_al,P|PS);
+    for(int k=0;k<2;k++)g_sub_pd[(hva[k]>>30)&0x1FF][(hva[k]>>21)&0x1FF]=amni_sub_pte(hphys[k],P|PS);
+    g_pf_mode=1; g_pf_pool_base=pbase; g_pf_next=0; g_pf_pd_ent=0; g_pf_copy_base=2;
+    uint16_t sel=0; __asm__ volatile("mov %%cs,%0":"=r"(sel));
+    for(int i=0;i<256;i++)amni_sub_make_idt_gate(g_sub_idt+i*16,(uint64_t)(uintptr_t)&amni_sub_isr_def,sel,0x8E);
+    amni_sub_make_idt_gate(g_sub_idt+3*16,(uint64_t)(uintptr_t)&amni_sub_isr_bp,sel,0x8E);
+    amni_sub_make_idt_gate(g_sub_idt+14*16,(uint64_t)(uintptr_t)&amni_sub_isr_pf,sel,0x8E);
+    __asm__ volatile("sidt %0":"=m"(g_sub_oldidtr));
+    uint16_t lim=256*16-1; uint64_t base=(uint64_t)(uintptr_t)g_sub_idt;
+    g_sub_newidtr[0]=(uint8_t)lim; g_sub_newidtr[1]=(uint8_t)(lim>>8);
+    for(int i=0;i<8;i++)g_sub_newidtr[2+i]=(uint8_t)(base>>(i*8));
+    g_sub_trap_count=0; g_sub_trap_vec=0; g_pf_handled=0; g_pf_cr2=0;
+    uint64_t saved=0,cr0=0; __asm__ volatile("mov %%cr3,%0":"=r"(saved)); __asm__ volatile("mov %%cr0,%0":"=r"(cr0));
+    uint64_t cr0wp=cr0|(1ull<<16), testcr3=(uint64_t)(uintptr_t)g_sub_pml4;
+    uint64_t ciref,hr0,hr1;
+    __asm__ volatile("cli\n\t mov %1,%%cr0\n\t lidt g_sub_newidtr(%%rip)\n\t mov %0,%%cr3\n\t"::"r"(testcr3),"r"(cr0wp):"memory");
+    ciref=*(volatile uint64_t*)(uintptr_t)(iva+off);
+    *(volatile uint64_t*)(uintptr_t)hva[0]=hsen[0]; hr0=*(volatile uint64_t*)(uintptr_t)hva[0];
+    *(volatile uint64_t*)(uintptr_t)hva[1]=hsen[1]; hr1=*(volatile uint64_t*)(uintptr_t)hva[1];
+    __asm__ volatile("mov %0,%%cr3\n\t lidt g_sub_oldidtr(%%rip)\n\t mov %1,%%cr0\n\t sti\n\t"::"r"(saved),"r"(cr0):"memory");
+    if(trap_vec)*trap_vec=g_sub_trap_vec; if(nhandled)*nhandled=g_pf_handled;
+    int ok=(g_sub_trap_count==2u&&g_sub_trap_vec==14u&&g_pf_handled==2&&g_pf_next==2);
+    ok=ok&&(ciref==kref);
+    uint64_t iep=g_sub_pd[(iva>>30)&0x1FF][(iva>>21)&0x1FF]&0x000FFFFFFFE00000ull;
+    ok=ok&&(iep==base_al);
+    uint64_t hr[2]={hr0,hr1};
+    for(int k=0;k<2;k++){ uint64_t hep=g_sub_pd[(hva[k]>>30)&0x1FF][(hva[k]>>21)&0x1FF]&0x000FFFFFFFE00000ull; ok=ok&&(hr[k]==hsen[k])&&(*(volatile uint64_t*)(uintptr_t)hphys[k]==hv[k])&&(hep!=hphys[k])&&(*(volatile uint64_t*)(uintptr_t)hep==hsen[k]); }
+    return ok?1:0;
+}
 static int cpuid_has_1gib(void){
     uint32_t a,b,c,d;
     __asm__ volatile("cpuid":"=a"(a),"=b"(b),"=c"(c),"=d"(d):"a"(0x80000001u),"c"(0u));

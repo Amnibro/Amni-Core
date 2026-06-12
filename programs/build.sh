@@ -259,6 +259,9 @@ if [ $? -eq 0 ]; then echo "Built: $OUTDIR/desktop"; else echo "desktop build fa
 echo "Building deskfocus (ET_EXEC -- launch 2 overlapping apps, click the back one -> it raises to front (z-order focus))..."
 $CLANG -target x86_64-unknown-linux-elf -nostdlib -static -no-pie -ffreestanding -fno-stack-protector -fno-unwind-tables -fno-asynchronous-unwind-tables -fuse-ld=lld -e _start -Wl,-Ttext=0x200000 -mstackrealign -O2 -I. -o "$OUTDIR/deskfocus" deskfocus.c
 if [ $? -eq 0 ]; then echo "Built: $OUTDIR/deskfocus"; else echo "deskfocus build failed!"; fi
+echo "Building deskdrag (ET_EXEC -- launch an app, drag its title bar via injected evdev -> the window moves old->new)..."
+$CLANG -target x86_64-unknown-linux-elf -nostdlib -static -no-pie -ffreestanding -fno-stack-protector -fno-unwind-tables -fno-asynchronous-unwind-tables -fuse-ld=lld -e _start -Wl,-Ttext=0x200000 -mstackrealign -O2 -I. -o "$OUTDIR/deskdrag" deskdrag.c
+if [ $? -eq 0 ]; then echo "Built: $OUTDIR/deskdrag"; else echo "deskdrag build failed!"; fi
 echo "Building wmexec (ET_EXEC -- a REAL program's stdout (busybox seq) dup2'd to a pipe + rendered live in a console window)..."
 $CLANG -target x86_64-unknown-linux-elf \
     -nostdlib -static -no-pie -ffreestanding \

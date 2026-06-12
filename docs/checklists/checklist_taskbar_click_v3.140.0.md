@@ -13,5 +13,5 @@
 - [x] full qreg ALL-REG-PASS (running) + suite 5399/0 ALL GREEN
 - [x] CHANGELOG + node_plan + arch-map updated
 - [x] VERSION bump 3.139.0 -> 3.140.0
-- [ ] commit (NO coauthor trailer) + push origin/master
+- [x] commit a2fe532 (NO coauthor trailer) + pushed origin/master
 - [x] memory file updated (taskbar click-to-restore)

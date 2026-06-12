@@ -237,6 +237,14 @@ $CLANG -target x86_64-unknown-linux-elf \
     -mstackrealign -O2 -I. -o "$OUTDIR/wmexec" \
     wmexec.c
 if [ $? -eq 0 ]; then echo "Built: $OUTDIR/wmexec"; else echo "wmexec build failed!"; fi
+echo "Building wmtwo (ET_EXEC -- multi-process desktop: TWO console windows, each showing a different fork+exec'd program's output)..."
+$CLANG -target x86_64-unknown-linux-elf \
+    -nostdlib -static -no-pie -ffreestanding \
+    -fno-stack-protector -fno-unwind-tables -fno-asynchronous-unwind-tables \
+    -fuse-ld=lld -e _start -Wl,-Ttext=0x200000 \
+    -mstackrealign -O2 -I. -o "$OUTDIR/wmtwo" \
+    wmtwo.c
+if [ $? -eq 0 ]; then echo "Built: $OUTDIR/wmtwo"; else echo "wmtwo build failed!"; fi
 echo "Building forkexec (ET_EXEC -- serial fork+execve launcher: child execs /exectest in its own COW window)..."
 $CLANG -target x86_64-unknown-linux-elf \
     -nostdlib -static -no-pie -ffreestanding \

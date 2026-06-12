@@ -334,6 +334,9 @@ if [ $? -eq 0 ]; then echo "Built: $OUTDIR/dockclick"; else echo "dockclick buil
 echo "Building docktray (ET_EXEC -- a LIVE clock HH:MM:SS in the dock tray (right edge), read from the RTC + redrawn each compositor frame)..."
 $CLANG -target x86_64-unknown-linux-elf -nostdlib -static -no-pie -ffreestanding -fno-stack-protector -fno-unwind-tables -fno-asynchronous-unwind-tables -fuse-ld=lld -e _start -Wl,-Ttext=0x200000 -mstackrealign -O2 -I. -o "$OUTDIR/docktray" docktray.c
 if [ $? -eq 0 ]; then echo "Built: $OUTDIR/docktray"; else echo "docktray build failed!"; fi
+echo "Building dockmax (ET_EXEC -- WINDOW MAXIMIZE/RESTORE: a window fills the desktop above the dock then restores its prior geometry)..."
+$CLANG -target x86_64-unknown-linux-elf -nostdlib -static -no-pie -ffreestanding -fno-stack-protector -fno-unwind-tables -fno-asynchronous-unwind-tables -fuse-ld=lld -e _start -Wl,-Ttext=0x200000 -mstackrealign -O2 -I. -o "$OUTDIR/dockmax" dockmax.c
+if [ $? -eq 0 ]; then echo "Built: $OUTDIR/dockmax"; else echo "dockmax build failed!"; fi
 echo "Building wmexec (ET_EXEC -- a REAL program's stdout (busybox seq) dup2'd to a pipe + rendered live in a console window)..."
 $CLANG -target x86_64-unknown-linux-elf \
     -nostdlib -static -no-pie -ffreestanding \

@@ -244,6 +244,12 @@ if [ $? -eq 0 ]; then echo "Built: $OUTDIR/wmcc3"; else echo "wmcc3 build failed
 echo "Building wmcc5 (ET_EXEC -- FIVE concurrent cow2 children via the dynamic page-table pool, all isolated + all reaped, proving past the old static cap of 4)..."
 $CLANG -target x86_64-unknown-linux-elf -nostdlib -static -no-pie -ffreestanding -fno-stack-protector -fno-unwind-tables -fno-asynchronous-unwind-tables -fuse-ld=lld -e _start -Wl,-Ttext=0x200000 -mstackrealign -O2 -I. -o "$OUTDIR/wmcc5" wmcc5.c
 if [ $? -eq 0 ]; then echo "Built: $OUTDIR/wmcc5"; else echo "wmcc5 build failed!"; fi
+echo "Building appwin (ET_EXEC -- a launchable 'app': presents a green window titled App, moves it, yields)..."
+$CLANG -target x86_64-unknown-linux-elf -nostdlib -static -no-pie -ffreestanding -fno-stack-protector -fno-unwind-tables -fno-asynchronous-unwind-tables -fuse-ld=lld -e _start -Wl,-Ttext=0x200000 -mstackrealign -O2 -I. -o "$OUTDIR/appwin" appwin.c
+if [ $? -eq 0 ]; then echo "Built: $OUTDIR/appwin"; else echo "appwin build failed!"; fi
+echo "Building launcher (ET_EXEC -- a start-menu/app-launcher: a button window; a click fork+execs /appwin whose window appears)..."
+$CLANG -target x86_64-unknown-linux-elf -nostdlib -static -no-pie -ffreestanding -fno-stack-protector -fno-unwind-tables -fno-asynchronous-unwind-tables -fuse-ld=lld -e _start -Wl,-Ttext=0x200000 -mstackrealign -O2 -I. -o "$OUTDIR/launcher" launcher.c
+if [ $? -eq 0 ]; then echo "Built: $OUTDIR/launcher"; else echo "launcher build failed!"; fi
 echo "Building wmexec (ET_EXEC -- a REAL program's stdout (busybox seq) dup2'd to a pipe + rendered live in a console window)..."
 $CLANG -target x86_64-unknown-linux-elf \
     -nostdlib -static -no-pie -ffreestanding \

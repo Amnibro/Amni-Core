@@ -346,6 +346,9 @@ if [ $? -eq 0 ]; then echo "Built: $OUTDIR/wmsnap"; else echo "wmsnap build fail
 echo "Building wmdragsnap (ET_EXEC -- DRAG-TO-EDGE AUTO-SNAP: drag a window's title bar to the screen edge -> auto-snaps to that half)..."
 $CLANG -target x86_64-unknown-linux-elf -nostdlib -static -no-pie -ffreestanding -fno-stack-protector -fno-unwind-tables -fno-asynchronous-unwind-tables -fuse-ld=lld -e _start -Wl,-Ttext=0x200000 -mstackrealign -O2 -I. -o "$OUTDIR/wmdragsnap" wmdragsnap.c
 if [ $? -eq 0 ]; then echo "Built: $OUTDIR/wmdragsnap"; else echo "wmdragsnap build failed!"; fi
+echo "Building wmtiled (ET_EXEC -- CONCURRENT MULTI-PROGRAM TILED DESKTOP: 3 cow2 children stream DISTINCT live output into 3 tiled windows)..."
+$CLANG -target x86_64-unknown-linux-elf -nostdlib -static -no-pie -ffreestanding -fno-stack-protector -fno-unwind-tables -fno-asynchronous-unwind-tables -fuse-ld=lld -e _start -Wl,-Ttext=0x200000 -mstackrealign -O2 -I. -o "$OUTDIR/wmtiled" wmtiled.c
+if [ $? -eq 0 ]; then echo "Built: $OUTDIR/wmtiled"; else echo "wmtiled build failed!"; fi
 echo "Building wmexec (ET_EXEC -- a REAL program's stdout (busybox seq) dup2'd to a pipe + rendered live in a console window)..."
 $CLANG -target x86_64-unknown-linux-elf \
     -nostdlib -static -no-pie -ffreestanding \

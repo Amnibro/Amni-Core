@@ -402,6 +402,46 @@ int amni_sub_forkcowlazy_probe(uint32_t* trap_vec, int* nhandled){
     return ok?1:0;
 }
 void amni_efi_get_sourced(uint64_t* ib, uint64_t* isz, uint64_t* stk, uint64_t* mlo, uint64_t* mhi);
+int amni_sub_noderealfork_probe(uint32_t* trap_vec, int* nhandled){
+    const uint64_t P=1ull,RW=2ull,PS=0x80ull;
+    uint64_t ib=0,isz=0,stk=0,mlo=0,mhi=0; amni_efi_get_sourced(&ib,&isz,&stk,&mlo,&mhi);
+    if(!ib||!isz)return -3;
+    uint64_t base_al=ib&~0x1FFFFFull;
+    uint64_t img[3]={base_al,base_al+0x200000ull,base_al+0x400000ull};
+    uint64_t kref[3]={*(volatile uint64_t*)(uintptr_t)img[0],*(volatile uint64_t*)(uintptr_t)img[1],*(volatile uint64_t*)(uintptr_t)img[2]};
+    uint64_t pbase=((uint64_t)(uintptr_t)g_pf_pool+0x1FFFFFull)&~0x1FFFFFull;
+    if(pbase&0x1FFFFFull)return -2;
+    uint64_t hva[2]={0x80000000ull,0x80200000ull}, horig[2]={pbase,pbase+0x200000ull}, hv0[2]={0x9A9E000000000081ull,0x9A9E000000000082ull}, hvc[2]={0xC0FFEE0000000091ull,0xC0FFEE0000000092ull};
+    uint64_t iva[3]={0x40000000ull,0x40200000ull,0x40400000ull};
+    for(int k=0;k<2;k++){ for(uint64_t o=0;o<0x200000ull;o+=8)*(volatile uint64_t*)(uintptr_t)(horig[k]+o)=0; *(volatile uint64_t*)(uintptr_t)horig[k]=hv0[k]; *(volatile uint64_t*)(uintptr_t)(horig[k]+8)=hv0[k]; }
+    for(int i=0;i<512;i++)g_sub_pml4[i]=0; g_sub_pml4[0]=amni_sub_pte((uint64_t)(uintptr_t)g_sub_pdpt,P|RW);
+    for(int i=0;i<512;i++)g_sub_pdpt[i]=0;
+    for(uint64_t i=0;i<16;i++){ g_sub_pdpt[i]=amni_sub_pte((uint64_t)(uintptr_t)g_sub_pd[i],P|RW); for(uint64_t j=0;j<512;j++){ uint64_t v=(i<<30)|(j<<21); g_sub_pd[i][j]=amni_sub_pte(v,P|RW|PS); } }
+    for(int k=0;k<3;k++)g_sub_pd[(iva[k]>>30)&0x1FF][(iva[k]>>21)&0x1FF]=amni_sub_pte(img[k],P|PS);
+    for(int k=0;k<2;k++)g_sub_pd[(hva[k]>>30)&0x1FF][(hva[k]>>21)&0x1FF]=amni_sub_pte(horig[k],P|PS);
+    g_pf_mode=1; g_pf_pool_base=pbase; g_pf_next=0; g_pf_pd_ent=0; g_pf_copy_base=2;
+    uint16_t sel=0; __asm__ volatile("mov %%cs,%0":"=r"(sel));
+    for(int i=0;i<256;i++)amni_sub_make_idt_gate(g_sub_idt+i*16,(uint64_t)(uintptr_t)&amni_sub_isr_def,sel,0x8E);
+    amni_sub_make_idt_gate(g_sub_idt+3*16,(uint64_t)(uintptr_t)&amni_sub_isr_bp,sel,0x8E);
+    amni_sub_make_idt_gate(g_sub_idt+14*16,(uint64_t)(uintptr_t)&amni_sub_isr_pf,sel,0x8E);
+    __asm__ volatile("sidt %0":"=m"(g_sub_oldidtr));
+    uint16_t lim=256*16-1; uint64_t base=(uint64_t)(uintptr_t)g_sub_idt;
+    g_sub_newidtr[0]=(uint8_t)lim; g_sub_newidtr[1]=(uint8_t)(lim>>8);
+    for(int i=0;i<8;i++)g_sub_newidtr[2+i]=(uint8_t)(base>>(i*8));
+    g_sub_trap_count=0; g_sub_trap_vec=0; g_pf_handled=0; g_pf_cr2=0;
+    uint64_t saved=0,cr0=0; __asm__ volatile("mov %%cr3,%0":"=r"(saved)); __asm__ volatile("mov %%cr0,%0":"=r"(cr0));
+    uint64_t cr0wp=cr0|(1ull<<16), childcr3=(uint64_t)(uintptr_t)g_sub_pml4; uint64_t ci[3],hr[2];
+    __asm__ volatile("cli\n\t mov %1,%%cr0\n\t lidt g_sub_newidtr(%%rip)\n\t mov %0,%%cr3\n\t"::"r"(childcr3),"r"(cr0wp):"memory");
+    for(int k=0;k<3;k++)ci[k]=*(volatile uint64_t*)(uintptr_t)iva[k];
+    for(int k=0;k<2;k++){ *(volatile uint64_t*)(uintptr_t)hva[k]=hvc[k]; hr[k]=*(volatile uint64_t*)(uintptr_t)hva[k]; }
+    __asm__ volatile("mov %0,%%cr3\n\t lidt g_sub_oldidtr(%%rip)\n\t mov %1,%%cr0\n\t sti\n\t"::"r"(saved),"r"(cr0):"memory");
+    uint64_t pimg[3],porig[2]; for(int k=0;k<3;k++)pimg[k]=*(volatile uint64_t*)(uintptr_t)img[k]; for(int k=0;k<2;k++)porig[k]=*(volatile uint64_t*)(uintptr_t)horig[k];
+    if(trap_vec)*trap_vec=g_sub_trap_vec; if(nhandled)*nhandled=g_pf_handled;
+    int ok=(g_sub_trap_count==2u&&g_sub_trap_vec==14u&&g_pf_handled==2&&g_pf_next==2);
+    for(int k=0;k<3;k++){ uint64_t iep=g_sub_pd[(iva[k]>>30)&0x1FF][(iva[k]>>21)&0x1FF]&0x000FFFFFFFE00000ull; ok=ok&&(ci[k]==kref[k])&&(iep==img[k])&&(pimg[k]==kref[k]); }
+    for(int k=0;k<2;k++){ uint64_t hep=g_sub_pd[(hva[k]>>30)&0x1FF][(hva[k]>>21)&0x1FF]&0x000FFFFFFFE00000ull; ok=ok&&(hr[k]==hvc[k])&&(hep!=horig[k])&&(*(volatile uint64_t*)(uintptr_t)hep==hvc[k])&&(porig[k]==hv0[k]); }
+    return ok?1:0;
+}
 int amni_sub_noderealcow_probe(uint32_t* trap_vec, int* nhandled){
     const uint64_t P=1ull,RW=2ull,PS=0x80ull;
     uint64_t ib=0,isz=0,stk=0,mlo=0,mhi=0; amni_efi_get_sourced(&ib,&isz,&stk,&mlo,&mhi);

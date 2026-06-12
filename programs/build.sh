@@ -328,6 +328,9 @@ if [ $? -eq 0 ]; then echo "Built: $OUTDIR/fkcov"; else echo "fkcov build failed
 echo "Building wmdock (ET_EXEC -- a bottom TASKBAR/DOCK showing all open windows: present 3 titled windows -> dock strip with a cell per window, focused highlighted)..."
 $CLANG -target x86_64-unknown-linux-elf -nostdlib -static -no-pie -ffreestanding -fno-stack-protector -fno-unwind-tables -fno-asynchronous-unwind-tables -fuse-ld=lld -e _start -Wl,-Ttext=0x200000 -mstackrealign -O2 -I. -o "$OUTDIR/wmdock" wmdock.c
 if [ $? -eq 0 ]; then echo "Built: $OUTDIR/wmdock"; else echo "wmdock build failed!"; fi
+echo "Building dockclick (ET_EXEC -- the dock is INTERACTIVE: click a dock cell -> that window raises+focuses; present A+B overlapping, click A's dock cell -> A comes to front)..."
+$CLANG -target x86_64-unknown-linux-elf -nostdlib -static -no-pie -ffreestanding -fno-stack-protector -fno-unwind-tables -fno-asynchronous-unwind-tables -fuse-ld=lld -e _start -Wl,-Ttext=0x200000 -mstackrealign -O2 -I. -o "$OUTDIR/dockclick" dockclick.c
+if [ $? -eq 0 ]; then echo "Built: $OUTDIR/dockclick"; else echo "dockclick build failed!"; fi
 echo "Building wmexec (ET_EXEC -- a REAL program's stdout (busybox seq) dup2'd to a pipe + rendered live in a console window)..."
 $CLANG -target x86_64-unknown-linux-elf \
     -nostdlib -static -no-pie -ffreestanding \

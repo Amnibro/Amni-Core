@@ -155,7 +155,8 @@ Claude Code is a Node.js CLI (distributed as JS, needs Node ≥18). To run it we
 
 ## Multi-process GUI substrate (the browser + Claude Desktop + Steam goal)
 - **v3.141 (concurrency proof):** TWO programs run concurrently, each streaming live into its own window. `cow2:/wmcc` forks two cow2 children (separate cr3), each writes 3 lines to its own pipe across yields; the parent drains both pipes interleaved + renders into two windows. Proves the v3.133 multi-yield fix powers REAL concurrency — the foundation for multiple GUI processes side-by-side.
-- **Next rung:** a multi-zombie reaper (cow2 wait4 currently tracks one zombie via g_lx_zpid; a second concurrent child's wait4 returns -10). Then scale cow2 past 2 children + the parked node-COW-fork frontier (IDT #PF + COW-copy of node's 52MB ET_DYN) for real Electron multi-process.
+- **v3.142 (multi-zombie reaper):** DONE. cow2 wait4 now reaps BOTH concurrent children cleanly via a pid-keyed zombie table (g_lx_zt[8]) instead of the single g_lx_zpid slot — `wmcc2` asserts w1==pid1 AND w2==pid2 AND recovered exit codes (5,6). N-ready (bound stays 2 = spare page-tables). A shell/compositor can now reap each windowed program as it exits.
+- **Next rung:** scale cow2 past 2 children (dynamic page-table allocation for >2 concurrent procs) + the parked node-COW-fork frontier (IDT #PF + COW-copy of node's 52MB ET_DYN) for real Electron multi-process.
 
 ## Honest status
 This is a multi-iteration climb with quiet substrate stretches before Node starts. Every rung reports exactly what it achieves; nothing is faked. Foundation is real, so it's a climb, not a wall.

@@ -235,6 +235,9 @@ if [ $? -eq 0 ]; then echo "Built: $OUTDIR/wmstream"; else echo "wmstream build 
 echo "Building wmcc (ET_EXEC -- TWO concurrent cow2 programs streaming live into two windows simultaneously via the multi-yield fix)..."
 $CLANG -target x86_64-unknown-linux-elf -nostdlib -static -no-pie -ffreestanding -fno-stack-protector -fno-unwind-tables -fno-asynchronous-unwind-tables -fuse-ld=lld -e _start -Wl,-Ttext=0x200000 -mstackrealign -O2 -I. -o "$OUTDIR/wmcc" wmcc.c
 if [ $? -eq 0 ]; then echo "Built: $OUTDIR/wmcc"; else echo "wmcc build failed!"; fi
+echo "Building wmcc2 (ET_EXEC -- TWO concurrent cow2 children BOTH reaped cleanly via the multi-zombie reaper)..."
+$CLANG -target x86_64-unknown-linux-elf -nostdlib -static -no-pie -ffreestanding -fno-stack-protector -fno-unwind-tables -fno-asynchronous-unwind-tables -fuse-ld=lld -e _start -Wl,-Ttext=0x200000 -mstackrealign -O2 -I. -o "$OUTDIR/wmcc2" wmcc2.c
+if [ $? -eq 0 ]; then echo "Built: $OUTDIR/wmcc2"; else echo "wmcc2 build failed!"; fi
 echo "Building wmexec (ET_EXEC -- a REAL program's stdout (busybox seq) dup2'd to a pipe + rendered live in a console window)..."
 $CLANG -target x86_64-unknown-linux-elf \
     -nostdlib -static -no-pie -ffreestanding \

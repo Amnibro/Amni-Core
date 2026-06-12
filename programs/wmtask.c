@@ -1,0 +1,11 @@
+static long lsys3(long n,long a,long b,long c){long r;__asm__ volatile("syscall":"=a"(r):"a"(n),"D"(a),"S"(b),"d"(c):"rcx","r11","memory");return r;}
+static long lsys6(long n,long a,long b,long c,long d,long e,long f){long r;register long r10 __asm__("r10")=d;register long r8 __asm__("r8")=e;register long r9 __asm__("r9")=f;__asm__ volatile("syscall":"=a"(r):"a"(n),"D"(a),"S"(b),"d"(c),"r"(r10),"r"(r8),"r"(r9):"rcx","r11","memory");return r;}
+static const char DEV[]="/dev/fb0";
+static const char TITLE[]="Min1";
+static const char BAD[]="wmtask-BAD\n";
+static unsigned int g_surf[120*70];
+static unsigned char AR[32],TI[16],MN[24];
+static unsigned char* g_fb;static unsigned int g_ll;static long g_fd;
+static unsigned int px(unsigned int col,unsigned int row){return *(unsigned int*)(void*)(g_fb+(unsigned long)row*g_ll+(unsigned long)col*4);}
+static int barwhite(void){int n=0;for(unsigned int y=8;y<30;y++)for(unsigned int x=8;x<96;x++)if(px(x,y)==0xFFFFFFFFu)n++;return n;}
+void _start(void){g_fd=lsys3(2,(long)DEV,2,0);if(g_fd<0){lsys3(1,1,(long)BAD,(long)sizeof(BAD)-1);lsys3(60,1,0,0);__builtin_unreachable();}unsigned char fix[80]={0};lsys3(16,g_fd,0x4602,(long)fix);unsigned int smem=*(unsigned int*)(void*)(fix+24);g_ll=*(unsigned int*)(void*)(fix+48);g_fb=(unsigned char*)lsys6(9,0,smem,3,1,g_fd,0);for(int i=0;i<120*70;i++)g_surf[i]=0xFF334455u;for(int i=0;i<32;i++)AR[i]=0;*(unsigned long*)(void*)(AR+0)=(unsigned long)(void*)g_surf;*(unsigned int*)(void*)(AR+8)=120;*(unsigned int*)(void*)(AR+12)=70;lsys3(16,g_fd,0x41570001,(long)AR);int id=*(int*)(void*)(AR+24);for(int i=0;i<16;i++)TI[i]=0;*(int*)(void*)(TI+0)=id;*(unsigned long*)(void*)(TI+8)=(unsigned long)(void*)TITLE;lsys3(16,g_fd,0x4157000D,(long)TI);int before=barwhite();for(int i=0;i<24;i++)MN[i]=0;*(int*)(void*)(MN+0)=id;*(int*)(void*)(MN+4)=1;lsys3(16,g_fd,0x4157000E,(long)MN);int after=barwhite();int ok=(id>=0)&&(before==0)&&(after>=20);if(ok){const char* m="wmtask-17 minimized-window-in-taskbar after=";int mi=0;char b[64];while(m[mi]){b[mi]=m[mi];mi++;}b[mi++]='0'+(after/100)%10;b[mi++]='0'+(after/10)%10;b[mi++]='0'+after%10;b[mi++]='\n';lsys3(1,1,(long)b,(long)mi);}else{lsys3(1,1,(long)BAD,(long)sizeof(BAD)-1);}lsys3(60,ok?0:1,0,0);__builtin_unreachable();}

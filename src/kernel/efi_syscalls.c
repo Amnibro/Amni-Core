@@ -90,12 +90,14 @@ static void wm_draw_one(int i){
     for(uint32_t rx=0;rx<winw;rx++){ if(x+rx>=g_fb_w)break; (y<g_fb_h)?(fb[y*g_fb_stride+(x+rx)]=bord):0; (y+winh-1<g_fb_h)?(fb[(y+winh-1)*g_fb_stride+(x+rx)]=bord):0; }
     for(uint32_t ry=0;ry<winh;ry++){ if(y+ry>=g_fb_h)break; (x<g_fb_w)?(fb[(y+ry)*g_fb_stride+x]=bord):0; (x+winw-1<g_fb_w)?(fb[(y+ry)*g_fb_stride+(x+winw-1)]=bord):0; }
 }
+static void wm_taskbar(uint32_t* fb,uint32_t stride,uint32_t W,uint32_t H){ if(!fb)return; int n=0; for(int i=0;i<WM_MAXW;i++)if(g_wins[i].used&&g_wins[i].hidden){ int bx=8+n*92,by=8,bw=88,bh=22; uint32_t bgc=wm_pack(60,64,80); for(int y=0;y<bh;y++)for(int x=0;x<bw;x++){ int xp=bx+x,yp=by+y; ((uint32_t)xp<W&&(uint32_t)yp<H)?(fb[(uint32_t)yp*stride+(uint32_t)xp]=bgc):0; } kgo_text(fb,stride,W,H,bx+4,by+3,g_wtitle[i][0]?g_wtitle[i]:"win",wm_pack(255,255,255),2); n++; } }
 static void wm_composite(void){
     if(!g_fb_base)return;
     uint32_t* fb=(uint32_t*)(void*)g_fb_base; uint32_t bg=wm_pack(20,22,30);
     for(uint32_t y=0;y<g_fb_h;y++)for(uint32_t x=0;x<g_fb_w;x++)fb[y*g_fb_stride+x]=bg;
     int drawn[WM_MAXW]; for(int i=0;i<WM_MAXW;i++)drawn[i]=0;
     for(int k=0;k<WM_MAXW;k++){ int best=-1; uint32_t bz=0; for(int i=0;i<WM_MAXW;i++){ if(g_wins[i].used&&!drawn[i]&&(best<0||g_wins[i].z<bz)){best=i;bz=g_wins[i].z;} } if(best<0)break; drawn[best]=1; wm_draw_one(best); }
+    wm_taskbar(fb,g_fb_stride,g_fb_w,g_fb_h);
 }
 static void wm_draw_one_to(int i,uint32_t* fb,uint32_t stride,uint32_t W,uint32_t H){
     if(i<0||i>=WM_MAXW||!g_wins[i].used||g_wins[i].hidden||!fb)return;
@@ -113,6 +115,7 @@ void amni_wm_blit(uint32_t* dst,uint32_t stride,uint32_t W,uint32_t H){
     if(!any)return;
     int drawn[WM_MAXW]; for(int i=0;i<WM_MAXW;i++)drawn[i]=0;
     for(int k=0;k<WM_MAXW;k++){ int best=-1; uint32_t bz=0; for(int i=0;i<WM_MAXW;i++){ if(g_wins[i].used&&!drawn[i]&&(best<0||g_wins[i].z<bz)){best=i;bz=g_wins[i].z;} } if(best<0)break; drawn[best]=1; wm_draw_one_to(best,dst,stride,W,H); }
+    wm_taskbar(dst,stride,W,H);
 }
 static void efi_wm_present(const uint32_t* surf, uint32_t w, uint32_t h, uint32_t* ox, uint32_t* oy, int* oid){
     oid?(*oid=-1):0;

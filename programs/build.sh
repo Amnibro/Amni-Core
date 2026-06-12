@@ -197,6 +197,14 @@ $CLANG -target x86_64-unknown-linux-elf \
     -mstackrealign -O2 -I. -o "$OUTDIR/wmwrap" \
     wmwrap.c
 if [ $? -eq 0 ]; then echo "Built: $OUTDIR/wmwrap"; else echo "wmwrap build failed!"; fi
+echo "Building wmresize (ET_EXEC -- WM window resize: grow a window so it covers a previously-outside point)..."
+$CLANG -target x86_64-unknown-linux-elf \
+    -nostdlib -static -no-pie -ffreestanding \
+    -fno-stack-protector -fno-unwind-tables -fno-asynchronous-unwind-tables \
+    -fuse-ld=lld -e _start -Wl,-Ttext=0x200000 \
+    -mstackrealign -O2 -I. -o "$OUTDIR/wmresize" \
+    wmresize.c
+if [ $? -eq 0 ]; then echo "Built: $OUTDIR/wmresize"; else echo "wmresize build failed!"; fi
 echo "Building forkexec (ET_EXEC -- serial fork+execve launcher: child execs /exectest in its own COW window)..."
 $CLANG -target x86_64-unknown-linux-elf \
     -nostdlib -static -no-pie -ffreestanding \

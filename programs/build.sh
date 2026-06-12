@@ -141,6 +141,14 @@ $CLANG -target x86_64-unknown-linux-elf \
     -mstackrealign -O2 -I. -o "$OUTDIR/wmtext" \
     wmtext.c
 if [ $? -eq 0 ]; then echo "Built: $OUTDIR/wmtext"; else echo "wmtext build failed!"; fi
+echo "Building clockwin (ET_EXEC -- live clock window: redraws wall-clock HH:MM:SS each frame via AMNI_WM_FILL+TEXT)..."
+$CLANG -target x86_64-unknown-linux-elf \
+    -nostdlib -static -no-pie -ffreestanding \
+    -fno-stack-protector -fno-unwind-tables -fno-asynchronous-unwind-tables \
+    -fuse-ld=lld -e _start -Wl,-Ttext=0x200000 \
+    -mstackrealign -O2 -I. -o "$OUTDIR/clockwin" \
+    clockwin.c
+if [ $? -eq 0 ]; then echo "Built: $OUTDIR/clockwin"; else echo "clockwin build failed!"; fi
 echo "Building forkexec (ET_EXEC -- serial fork+execve launcher: child execs /exectest in its own COW window)..."
 $CLANG -target x86_64-unknown-linux-elf \
     -nostdlib -static -no-pie -ffreestanding \

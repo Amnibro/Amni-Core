@@ -6581,6 +6581,7 @@ gfx_str(c,4,14,db,COL_YEL,COL_BLK,1);
 #undef DA
 #undef DH
 }
+amni_wm_blit(c->bb,c->stride,c->w,c->h);
 gfx_flip(c);
 c->frame_cnt++;
 }

@@ -271,6 +271,9 @@ if [ $? -eq 0 ]; then echo "Built: $OUTDIR/wmsh"; else echo "wmsh build failed!"
 echo "Building termsession (ET_EXEC -- a terminal SESSION: 3 busybox sh commands run sequentially, each prompt+output rendered into one scrolling console)..."
 $CLANG -target x86_64-unknown-linux-elf -nostdlib -static -no-pie -ffreestanding -fno-stack-protector -fno-unwind-tables -fno-asynchronous-unwind-tables -fuse-ld=lld -e _start -Wl,-Ttext=0x200000 -mstackrealign -O2 -I. -o "$OUTDIR/termsession" termsession.c
 if [ $? -eq 0 ]; then echo "Built: $OUTDIR/termsession"; else echo "termsession build failed!"; fi
+echo "Building wmrepl (ET_EXEC -- a LIVE-KEYSTROKE shell: types a command via injected key events read from /dev/input, echoes it, runs it via sh, renders output)..."
+$CLANG -target x86_64-unknown-linux-elf -nostdlib -static -no-pie -ffreestanding -fno-stack-protector -fno-unwind-tables -fno-asynchronous-unwind-tables -fuse-ld=lld -e _start -Wl,-Ttext=0x200000 -mstackrealign -O2 -I. -o "$OUTDIR/wmrepl" wmrepl.c
+if [ $? -eq 0 ]; then echo "Built: $OUTDIR/wmrepl"; else echo "wmrepl build failed!"; fi
 echo "Building wmexec (ET_EXEC -- a REAL program's stdout (busybox seq) dup2'd to a pipe + rendered live in a console window)..."
 $CLANG -target x86_64-unknown-linux-elf \
     -nostdlib -static -no-pie -ffreestanding \

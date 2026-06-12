@@ -1,0 +1,21 @@
+# Checklist — v3.144.0: dynamic page-table pool + cow2 register-correct fork (5 children)
+
+- [x] Scan: v3.143 bound = 4 static window sets; want allocator-driven N. During work found cow2 children's STACK-LOCAL vars corrupted for some children
+- [x] Guardian council (docs/guardian_councils/guardian_council_dyn_pagetable_v3.144.md) — unanimous: bump allocator + restore callee-saved regs on cow2 first-start
+- [x] Back up ksubstrate.c + linuxabi.c + efi_main.c -> backups/<f>.v3.144.bak BEFORE editing
+- [x] ksubstrate.c: g_cow2x[2] -> bump-allocated g_cow2pool[6] + g_cow2pool_n + amni_sub_cow2_pt_reset(); amni_sub_fork2_cr3n hands out g_win3(idx0)/g_win4(idx1)/next pool slot(idx>=2), returns 0 when exhausted (children 0/1 still byte-identical)
+- [x] ksubstrate.h: declare amni_sub_cow2_pt_reset
+- [x] linuxabi.c: case-57 cow2 bound g_lx_cow2_n<4 -> <8; **forkstyle first-start asm RESTORES rbx/rbp/r12/r13/r14/r15 from [rsp-64..-24]** (the child's stack copy holds the LSTAR-saved callee regs; replaced `xor rbp`) -> cow2 children resume register-correct (fork semantics); amni_sub_cow2_pt_reset() called on arm (set_cowfork2) + both reset paths
+- [x] efi_main.c: cow2 pool 0x1200000 -> 0x2200000 (fits 8x[prog|stack]) + banner "up to 8 children: dyn page-table pool"
+- [x] DIAGNOSED the stack-local corruption: with -O2 the compiler cached fd values in callee-saved registers across fork(); the old first-start left rbx/r12-r15 garbage -> children whose fds lived there wrote to the wrong fd (per-child serial trace: children 1,2 wrote fd ≡0 mod10, write=0). The register restore fixes it at the root (same class as v3.112/v3.133).
+- [x] wmcc5.c (present 5 consoles, move to 5 rows; fork 5 cow2 children each streaming 3 lines via own pipe; parent drains all 5 + AMNI_WM_WRITE; wait4 all 5 -> w==pid + exit codes 1..5) using STACK-LOCAL arrays (proves the register fix, NOT a BSS workaround) + build.sh recipe + build_all.sh staging
+- [x] qwmcc5.ps1 (serial, port 55758) + qwmcc5_shot.ps1 (screendump, ports 55762/55764)
+- [x] Build clean: build_efi.sh (BOOTX64.EFI 764928 bytes) + build_all.sh + fetch_node.sh
+- [x] VERIFIED `linux cow2:/wmcc5`: FIVE children, FIVE isolated cr3 (pid2-6), all streamed 3 rows, ALL FIVE reaped -> `wmcc5-17 five-children-all-reaped e=12345 r=33333 g=33333 w=11111` + exit 0 (stack-local arrays work now)
+- [x] SCREENSHOT delivered: five windows streaming (A/B/C/D/E)
+- [x] NO regression (kernel change touches the hot cow2 first-start; verified broad): qwmcc/qwmcc2/qwmcc3, qforkcow3b/3exec/3win/3fb/3, qforkcow, qnode True/True, qclaudecli 2.1.112, qwmstream, qwmexec
+- [x] full qreg ALL-REG-PASS + suite 5399/0 ALL GREEN
+- [x] CHANGELOG + node_plan + arch-map updated
+- [x] VERSION bump 3.143.0 -> 3.144.0 (changelog header; OS banner stays v0.17.0)
+- [x] commit (NO coauthor trailer; honest note = pool backing store still fixed BSS cap 8, true page-frame alloc for unbounded N is next) + pushed origin/master
+- [x] memory file updated

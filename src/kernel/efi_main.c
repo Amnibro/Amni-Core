@@ -3305,7 +3305,7 @@ term_puts(t,"Running via Linux syscall ABI (SYSCALL/LSTAR)...\n");
 amni_linux_enosys_reset();
 limg.win_exec?amni_linux_set_stack_win((uint64_t)(uintptr_t)limg.stack_base,(uint64_t)(uintptr_t)limg.stack_base):(void)0;
 int armcow=lcowpref;{const char* nm=largv[0];lcow2pref?0:({for(int ai=0;nm[ai]&&nm[ai+1]&&nm[ai+2]&&nm[ai+3]&&nm[ai+4]&&nm[ai+5]&&nm[ai+6];ai++)if(nm[ai]=='f'&&nm[ai+1]=='o'&&nm[ai+2]=='r'&&nm[ai+3]=='k'&&nm[ai+4]=='c'&&nm[ai+5]=='o'&&nm[ai+6]=='w'){armcow=1;break;}0;});}
-if(lcow2pref){uint8_t* c2=(uint8_t*)efi_alloc(0x1200000);if(c2){uint64_t pcp=((uint64_t)(uintptr_t)c2+0x1FFFFFull)&~0x1FFFFFull;uint64_t scp=pcp+0x200000ull;amni_linux_set_cowfork2(pcp,scp);term_puts(t,"[linux] AMNI_COWFORK2 armed (concurrent fork, up to 4 children: pool 4x[prog|stack])\n");}}
+if(lcow2pref){uint8_t* c2=(uint8_t*)efi_alloc(0x2200000);if(c2){uint64_t pcp=((uint64_t)(uintptr_t)c2+0x1FFFFFull)&~0x1FFFFFull;uint64_t scp=pcp+0x200000ull;amni_linux_set_cowfork2(pcp,scp);term_puts(t,"[linux] AMNI_COWFORK2 armed (concurrent fork, up to 8 children: dyn page-table pool)\n");}}
 else if(armcow){uint8_t* cwbuf=(uint8_t*)efi_alloc(0x400000);if(cwbuf){uint64_t ccp=((uint64_t)(uintptr_t)cwbuf+0x1FFFFFull)&~0x1FFFFFull;amni_linux_set_cowfork(1,ccp);term_puts(t,"[linux] AMNI_COWFORK armed (real COW fork for this run; default fork stays vfork)\n");}}
 int lrc=amni_linux_run(jentry,limg.stack_base,limg.stack_size,&laux,largc,largv);
 amni_linux_set_cowfork(0,0);

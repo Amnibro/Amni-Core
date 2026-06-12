@@ -225,6 +225,8 @@ static uint64_t g_win3_pd[16][512] __attribute__((aligned(4096)));
 static uint64_t g_win4_pml4[512] __attribute__((aligned(4096)));
 static uint64_t g_win4_pdpt[512] __attribute__((aligned(4096)));
 static uint64_t g_win4_pd[16][512] __attribute__((aligned(4096)));
+typedef struct { uint64_t pml4[512]; uint64_t pdpt[512]; uint64_t pd[16][512]; } cow2pt_t;
+static cow2pt_t g_cow2x[2] __attribute__((aligned(4096)));
 static uint64_t dup_into(uint64_t* pml4, uint64_t* pdpt, uint64_t (*pd)[512], uint64_t vbase, uint64_t pp, uint64_t cp){
     if((vbase&0x1FFFFFull)||(pp&0x1FFFFFull)||(cp&0x1FFFFFull)||(vbase>=(16ull<<30)))return 0;
     for(uint64_t o=0;o<0x200000ull;o+=4)*(volatile uint32_t*)(uintptr_t)(cp+o)=*(volatile uint32_t*)(uintptr_t)(pp+o);
@@ -232,7 +234,7 @@ static uint64_t dup_into(uint64_t* pml4, uint64_t* pdpt, uint64_t (*pd)[512], ui
     return (uint64_t)(uintptr_t)pml4;
 }
 uint64_t amni_sub_dup_window(uint64_t vbase, uint64_t pp, uint64_t cp){ return dup_into(g_win3_pml4,g_win3_pdpt,g_win3_pd,vbase,pp,cp); }
-uint64_t amni_sub_fork2_cr3n(int idx, uint64_t vb1, uint64_t pp1, uint64_t cp1, uint64_t vb2, uint64_t pp2, uint64_t cp2){ if((vb1&0x1FFFFFull)||(vb2&0x1FFFFFull)||(pp1&0x1FFFFFull)||(pp2&0x1FFFFFull)||(cp1&0x1FFFFFull)||(cp2&0x1FFFFFull)||(vb1>=(16ull<<30))||(vb2>=(16ull<<30)))return 0; for(uint64_t o=0;o<0x200000ull;o+=8){*(volatile uint64_t*)(uintptr_t)(cp1+o)=*(volatile uint64_t*)(uintptr_t)(pp1+o);*(volatile uint64_t*)(uintptr_t)(cp2+o)=*(volatile uint64_t*)(uintptr_t)(pp2+o);} uint64_t* pml4=idx?g_win4_pml4:g_win3_pml4; uint64_t* pdpt=idx?g_win4_pdpt:g_win3_pdpt; uint64_t (*pd)[512]=idx?g_win4_pd:g_win3_pd; cow_build2(pml4,pdpt,pd,vb1,cp1,vb2,cp2); return (uint64_t)(uintptr_t)pml4; }
+uint64_t amni_sub_fork2_cr3n(int idx, uint64_t vb1, uint64_t pp1, uint64_t cp1, uint64_t vb2, uint64_t pp2, uint64_t cp2){ if((vb1&0x1FFFFFull)||(vb2&0x1FFFFFull)||(pp1&0x1FFFFFull)||(pp2&0x1FFFFFull)||(cp1&0x1FFFFFull)||(cp2&0x1FFFFFull)||(vb1>=(16ull<<30))||(vb2>=(16ull<<30)))return 0; for(uint64_t o=0;o<0x200000ull;o+=8){*(volatile uint64_t*)(uintptr_t)(cp1+o)=*(volatile uint64_t*)(uintptr_t)(pp1+o);*(volatile uint64_t*)(uintptr_t)(cp2+o)=*(volatile uint64_t*)(uintptr_t)(pp2+o);} if(idx<0||idx>=4)return 0; uint64_t* pml4=(idx==0)?g_win3_pml4:(idx==1)?g_win4_pml4:g_cow2x[idx-2].pml4; uint64_t* pdpt=(idx==0)?g_win3_pdpt:(idx==1)?g_win4_pdpt:g_cow2x[idx-2].pdpt; uint64_t (*pd)[512]=(idx==0)?g_win3_pd:(idx==1)?g_win4_pd:g_cow2x[idx-2].pd; cow_build2(pml4,pdpt,pd,vb1,cp1,vb2,cp2); return (uint64_t)(uintptr_t)pml4; }
 uint64_t amni_sub_fork2_cr3(uint64_t vb1, uint64_t pp1, uint64_t cp1, uint64_t vb2, uint64_t pp2, uint64_t cp2){ return amni_sub_fork2_cr3n(0,vb1,pp1,cp1,vb2,pp2,cp2); }
 int amni_sub_fork_probe(uint64_t vaddr, uint64_t pp, uint64_t cp){
     if((vaddr&0x1FFFFFull)||(pp&0x1FFFFFull)||(cp&0x1FFFFFull)||(vaddr>=(16ull<<30)))return -2;

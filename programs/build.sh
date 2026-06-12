@@ -213,6 +213,14 @@ $CLANG -target x86_64-unknown-linux-elf \
     -mstackrealign -O2 -I. -o "$OUTDIR/wmtitle" \
     wmtitle.c
 if [ $? -eq 0 ]; then echo "Built: $OUTDIR/wmtitle"; else echo "wmtitle build failed!"; fi
+echo "Building wmyield (ET_EXEC -- cow2 cooperative MULTI-yield interleave proof: parent<->child ping-pong across 3 yields)..."
+$CLANG -target x86_64-unknown-linux-elf \
+    -nostdlib -static -no-pie -ffreestanding \
+    -fno-stack-protector -fno-unwind-tables -fno-asynchronous-unwind-tables \
+    -fuse-ld=lld -e _start -Wl,-Ttext=0x200000 \
+    -mstackrealign -O2 -I. -o "$OUTDIR/wmyield" \
+    wmyield.c
+if [ $? -eq 0 ]; then echo "Built: $OUTDIR/wmyield"; else echo "wmyield build failed!"; fi
 echo "Building forkexec (ET_EXEC -- serial fork+execve launcher: child execs /exectest in its own COW window)..."
 $CLANG -target x86_64-unknown-linux-elf \
     -nostdlib -static -no-pie -ffreestanding \

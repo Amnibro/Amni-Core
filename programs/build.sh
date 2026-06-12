@@ -325,6 +325,9 @@ if [ $? -eq 0 ]; then echo "Built: $OUTDIR/forkcow4k"; else echo "forkcow4k buil
 echo "Building fkcov (ET_EXEC -- the cowgate prereq: read-only walk a cow2-identical child CR3, confirm it maps the #PF handler + COW BSS [g_pf_pool/g_split_pt] present+RW)..."
 $CLANG -target x86_64-unknown-linux-elf -nostdlib -static -no-pie -ffreestanding -fno-stack-protector -fno-unwind-tables -fno-asynchronous-unwind-tables -fuse-ld=lld -e _start -Wl,-Ttext=0x200000 -mstackrealign -O2 -I. -o "$OUTDIR/fkcov" fkcov.c
 if [ $? -eq 0 ]; then echo "Built: $OUTDIR/fkcov"; else echo "fkcov build failed!"; fi
+echo "Building wmdock (ET_EXEC -- a bottom TASKBAR/DOCK showing all open windows: present 3 titled windows -> dock strip with a cell per window, focused highlighted)..."
+$CLANG -target x86_64-unknown-linux-elf -nostdlib -static -no-pie -ffreestanding -fno-stack-protector -fno-unwind-tables -fno-asynchronous-unwind-tables -fuse-ld=lld -e _start -Wl,-Ttext=0x200000 -mstackrealign -O2 -I. -o "$OUTDIR/wmdock" wmdock.c
+if [ $? -eq 0 ]; then echo "Built: $OUTDIR/wmdock"; else echo "wmdock build failed!"; fi
 echo "Building wmexec (ET_EXEC -- a REAL program's stdout (busybox seq) dup2'd to a pipe + rendered live in a console window)..."
 $CLANG -target x86_64-unknown-linux-elf \
     -nostdlib -static -no-pie -ffreestanding \

@@ -45,6 +45,7 @@ typedef struct {
 void amni_efi_syscalls_init(amni_efi_syscall_ctx_t* ctx, amni_kernel_api_t* api);
 void amni_efi_syscalls_set_pump(void(*p)(void));
 void amni_efi_syscalls_set_window(uint64_t lo, uint64_t hi);
+void amni_efi_record_image(uint64_t base, uint64_t size, uint64_t stk, uint64_t stksz);
 void amni_efi_set_framebuffer(void* base, uint32_t stride_px, uint32_t w, uint32_t h, int bgr);
 void amni_wm_blit(uint32_t* dst, uint32_t stride, uint32_t w, uint32_t h);
 void amni_wm_set_owner(int owner);

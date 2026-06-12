@@ -319,6 +319,9 @@ if [ $? -eq 0 ]; then echo "Built: $OUTDIR/forkcowlazyn"; else echo "forkcowlazy
 echo "Building noderealfork (ET_EXEC -- CAPSTONE: selective fork isolation over node's REAL image [share 3pg, 0 copies] + heap [COW 2pg], parent image+heap unchanged)..."
 $CLANG -target x86_64-unknown-linux-elf -nostdlib -static -no-pie -ffreestanding -fno-stack-protector -fno-unwind-tables -fno-asynchronous-unwind-tables -fuse-ld=lld -e _start -Wl,-Ttext=0x200000 -mstackrealign -O2 -I. -o "$OUTDIR/noderealfork" noderealfork.c
 if [ $? -eq 0 ]; then echo "Built: $OUTDIR/noderealfork"; else echo "noderealfork build failed!"; fi
+echo "Building forkcow4k (ET_EXEC -- 4KiB-granular fork COW isolation: split 2MiB->4KiB, mark one 4KiB page RO, child writes it -> 4KiB private copy, parent's 4KiB page unchanged)..."
+$CLANG -target x86_64-unknown-linux-elf -nostdlib -static -no-pie -ffreestanding -fno-stack-protector -fno-unwind-tables -fno-asynchronous-unwind-tables -fuse-ld=lld -e _start -Wl,-Ttext=0x200000 -mstackrealign -O2 -I. -o "$OUTDIR/forkcow4k" forkcow4k.c
+if [ $? -eq 0 ]; then echo "Built: $OUTDIR/forkcow4k"; else echo "forkcow4k build failed!"; fi
 echo "Building wmexec (ET_EXEC -- a REAL program's stdout (busybox seq) dup2'd to a pipe + rendered live in a console window)..."
 $CLANG -target x86_64-unknown-linux-elf \
     -nostdlib -static -no-pie -ffreestanding \

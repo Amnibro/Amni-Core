@@ -24,7 +24,7 @@
 ## LAYER 2 — Userland libraries (the .so ecosystem)
 - [ ] **Core C++ runtime.** libstdc++, libgcc_s, libm, libpthread (folded into glibc) present + loadable. (glibc + ld-linux proven; add the rest.)
 - [ ] **A real rootfs of vendored libs** (gitignored), staged like programs/rootfs. Real GUI apps load 50–150 shared objects; our ld-linux must resolve+relocate+run them all (multi-lib proven at 4; scale up).
-- [ ] **Windowing client libs.** X11 path: libX11, libxcb, libXext, libXrender, libxkbcommon. Wayland path: libwayland-client, libxkbcommon, libdecor.
+- [~] **Windowing client libs.** X11 path: libX11, libxcb, libXext, libXrender, libxkbcommon. Wayland path: libwayland-client, libxkbcommon, libdecor. ✅ real `libxcb.so.1`+`libXau.so.6`+`libXdmcp.so.6` vendored + LOAD+RUN verified via ld-linux (v3.194.0, `xcbprobe`); libxcb reaches a no-error X11 connection (`xcb_connect_to_fd` error=0). ⏳ add libX11/libXext/libxkbcommon; finish the `xcb_connect` setup-roots parse.
 - [ ] **Graphics libs.** libGL/libEGL/libgbm/libdrm (+ Mesa software driver) OR the app's bundled GL (Chromium SwiftShader).
 - [ ] **Text/font libs.** fontconfig, freetype, harfbuzz + actual font files under /usr/share/fonts (apps render boxes/abort without fonts).
 - [ ] **Image/codec libs.** zlib, libpng, libjpeg, libwebp, etc. (usually bundled, but some dlopen system copies).
@@ -59,7 +59,7 @@
 ---
 
 ## BRING-UP LADDER (ordered milestones — work top-down)
-1. [ ] **Real X11 hello.** A raw xcb/Xlib client (or `xclock`/`xeyes`) connects to our X server and shows a window + receives input. **No threading needed** — a genuine "running a real binary" win that retires the theater. *This is the immediate next real rung.*
+1. [~] **Real X11 hello.** A raw xcb/Xlib client (or `xclock`/`xeyes`) connects to our X server and shows a window + receives input. ✅ real libxcb loads+runs + reaches `xcb_connect_to_fd` error=0 against a pthread X11 server (v3.194.0). ⏳ remaining: libxcb `read_setup` roots-parse alignment, then CreateWindow/MapWindow/PutImage → a window on the framebuffer. *Immediate next real rung.*
 2. [ ] **Real toolkit app over X11.** An SDL2 or GTK app (many more libs, real widget toolkit) renders + responds.
 3. [~] **Threading crown jewel.** ✅ Cooperative threads land (v3.192.0) — real musl pthreads+mutex+join verified. ⏳ Preemption rung remains for Chromium-class truly-parallel threads.
 4. [ ] **Multiprocess + shm IPC.** Real fork+exec children + shared-memory buffers (Chromium process model).

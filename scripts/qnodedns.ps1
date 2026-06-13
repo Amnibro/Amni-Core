@@ -28,7 +28,7 @@ $txt=$sb.ToString() -replace "`e\[[0-9;]*m",""
 [IO.File]::WriteAllText("$root\build\nodenet_serial.txt",$txt)
 Write-Host "--- serial tail ---"
 ($txt -split "`n" | ForEach-Object { $_.TrimEnd("`r") } | Select-Object -Last 20) | ForEach-Object { Write-Host $_ }
-$mh=[regex]::Match($txt,'nodedns-17 dns-resolved-named-https status=([0-9]+) host=([a-z.]+) bytes=([0-9]+) ok=17')
+$mh=[regex]::Match($txt,'nodecahttps-17 ca-validated-named-https status=([0-9]+) host=([a-z.]+) bytes=([0-9]+) ok=17')
 $err=[regex]::Match($txt,'amni-ca-(err|timeout):?([^\r\n]*)')
 $ok=$mh.Success
 $col='Yellow'; if($ok){ $col='Green' }

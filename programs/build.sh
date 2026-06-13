@@ -358,6 +358,11 @@ if [ $? -eq 0 ]; then echo "Built: $OUTDIR/wmbig"; else echo "wmbig build failed
 echo "Building guirender (ET_EXEC -- SOFTWARE 2D RENDER: gradient + alpha-composite + shapes into a window = the render layer a GUI needs)..."
 $CLANG -target x86_64-unknown-linux-elf -nostdlib -static -no-pie -ffreestanding -fno-stack-protector -fno-unwind-tables -fno-asynchronous-unwind-tables -fuse-ld=lld -e _start -Wl,-Ttext=0x200000 -mstackrealign -O2 -I. -o "$OUTDIR/guirender" guirender.c
 if [ $? -eq 0 ]; then echo "Built: $OUTDIR/guirender"; else echo "guirender build failed!"; fi
+if [ -f glibclink/Scrt1.o ]; then
+echo "Building glibcgui (glibc-DYNAMIC GUI: a binary linked against REAL glibc renders a window via the WM)..."
+MSYS2_ARG_CONV_EXCL='*' MSYS_NO_PATHCONV=1 $CLANG -target x86_64-unknown-linux-gnu -fuse-ld=lld -fPIE -O2 -nostdlib glibclink/Scrt1.o glibclink/crti.o glibcgui.c glibclink/crtn.o glibclink/libc.so.6 glibclink/libc_nonshared.a "-Wl,--dynamic-linker,/lib64/ld-linux-x86-64.so.2" -Wl,-pie -o "$OUTDIR/glibcgui"
+if [ $? -eq 0 ]; then echo "Built: $OUTDIR/glibcgui"; else echo "glibcgui build failed!"; fi
+fi
 echo "Building wmexec (ET_EXEC -- a REAL program's stdout (busybox seq) dup2'd to a pipe + rendered live in a console window)..."
 $CLANG -target x86_64-unknown-linux-elf \
     -nostdlib -static -no-pie -ffreestanding \

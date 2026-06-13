@@ -12,7 +12,7 @@
 ---
 
 ## LAYER 1 — Process/runtime substrate (the kernel-side ABI)
-- [ ] **THREADING (THE gate).** `pthread_create`/`join` deadlocks today (cooperative clone/futex scheduler doesn't service the thread-startup/join futex handshake). Real GUI apps are massively threaded (Chromium = dozens of threads). Need real `clone(CLONE_VM|CLONE_THREAD|CLONE_SETTLS|...)` same-address-space threads + working `futex` (WAIT/WAKE, robust list) + concurrent execution that doesn't break cow2/node/boot. CROWN-JEWEL-class, human-overseen, gated, save/restore all state.
+- [~] **THREADING (THE gate).** ✅ COOPERATIVE done (v3.192.0): correct futex (WAIT value-check + uaddr-keyed WAKE on the green-thread scheduler) — real musl `pthread_create`+mutex+`join` VERIFIED (`muslthread` g_val=153; `muslthreads` 3 threads+mutex counter=102), cow2/boot still green. This serviced the thread-startup/join handshake that deadlocked. ⏳ REMAINING: true timer **preemption** for spin-heavy / genuinely-parallel threads — adapt the proven substrate PIT-IRQ0 scheduler (`amni_sub_start_preempt`) to preempt Linux green-threads. Plus glibc-pthread parity (cond requeue) + robust list. Chromium-class (dozens of truly-parallel threads) needs the preemption rung.
 - [ ] **Multiprocess fork+exec of real children.** Chromium is multi-process (zygote → renderer/GPU/utility); Electron spawns renderers; Steam spawns helpers. Need real separate-address-space `fork`+`execve` (cow2 is the crown jewel here) where children survive, run concurrently, and IPC back to the parent. Today: vfork-default + cow2 partial.
 - [ ] **Signals (real delivery).** SIGCHLD (reap children), SIGSEGV/SIGBUS handlers (apps install them — JITs, crash handlers), SIGPIPE, SIGTERM, sigaction/sigprocmask/sigaltstack/rt_sigreturn. Partial today.
 - [ ] **Poll/epoll at scale.** Event loops (libuv, GLib, Chromium MessagePump) poll many fds with edge/level + timeouts. epoll_create/ctl/wait, eventfd, timerfd, pipe2. Partial.
@@ -61,7 +61,7 @@
 ## BRING-UP LADDER (ordered milestones — work top-down)
 1. [ ] **Real X11 hello.** A raw xcb/Xlib client (or `xclock`/`xeyes`) connects to our X server and shows a window + receives input. **No threading needed** — a genuine "running a real binary" win that retires the theater. *This is the immediate next real rung.*
 2. [ ] **Real toolkit app over X11.** An SDL2 or GTK app (many more libs, real widget toolkit) renders + responds.
-3. [ ] **Threading crown jewel.** Land real threads (Layer 1) — required before anything Chromium-class. Human-overseen.
+3. [~] **Threading crown jewel.** ✅ Cooperative threads land (v3.192.0) — real musl pthreads+mutex+join verified. ⏳ Preemption rung remains for Chromium-class truly-parallel threads.
 4. [ ] **Multiprocess + shm IPC.** Real fork+exec children + shared-memory buffers (Chromium process model).
 5. [ ] **Software GL.** llvmpipe or SwiftShader wired to EGL → framebuffer; a GL app (e.g. glxgears-class) renders.
 6. [ ] **A real browser renders a page** (single-process or with 3–5 above).

@@ -32,7 +32,7 @@
 
 ## LAYER 3 — Display protocol (retire the theater; speak a REAL one)
 - [ ] **DECISION: X11 vs Wayland** (see Decisions below). Recommendation: **X11 first** (broadest compat, software-friendly via MIT-SHM PutImage; Steam needs it; Chromium/Electron support it via Ozone-X11), Wayland later.
-- [ ] **Implement a real server speaking the wire protocol over the standard socket** (X11: `/tmp/.X11-unix/X0`, `DISPLAY=:0`; Wayland: `$XDG_RUNTIME_DIR/wayland-0`, `WAYLAND_DISPLAY`). This is where `guiproto` graduates: same WM/compositor back end, but the *front* talks the protocol real clients already speak.
+- [~] **Implement a real server speaking the wire protocol over the standard socket** (X11: `/tmp/.X11-unix/X0`, `DISPLAY=:0`; Wayland: `$XDG_RUNTIME_DIR/wayland-0`, `WAYLAND_DISPLAY`). This is where `guiproto` graduates: same WM/compositor back end, but the *front* talks the protocol real clients already speak. ✅ TRANSPORT done (v3.193.0): named AF_UNIX `socket`/`bind`/`listen`/`connect`/`accept` by pathname VERIFIED (`unixsock` loopback + `unixsockc` two-procs-by-name) — a client can now rendezvous with a server by socket path. ⏳ REMAINING: the X11 wire handshake (connection setup reply) + core requests on top of this transport.
 - [ ] **X11 minimum viable core:** connection setup/auth (can be cookieless), CreateWindow/MapWindow/ConfigureWindow, CreateGC, PutImage + ShmPutImage (MIT-SHM) for fast pixel upload, CopyArea, Expose events, atoms/properties (WM_NAME, WM_PROTOCOLS, WM_DELETE_WINDOW), basic selections/clipboard, and the input events (KeyPress/Release, ButtonPress/Release, MotionNotify, Enter/Leave, FocusIn/Out). Map each top-level client window → a WM window → GOP framebuffer.
 - [ ] **Wayland minimum (if chosen):** wl_display/registry, wl_compositor + wl_surface, wl_shm + wl_shm_pool (shared-memory buffers), xdg_wm_base/xdg_surface/xdg_toplevel (window roles), wl_seat + wl_keyboard/wl_pointer, frame callbacks. (Clients beyond shm need EGL/GL → Layer 4.)
 - [ ] **Compositor integration.** Reuse efi_wm_present/compositing/dock/snap/focus; surfaces become real windows; damage/repaint loop; multiple clients.
@@ -48,7 +48,7 @@
 
 ## LAYER 6 — System services & environment apps expect
 - [ ] **/dev, /proc, /sys coverage:** /dev/null, /dev/zero, /dev/urandom, /dev/shm, /dev/dri/card0 (DRM, if GL), /dev/input/*, /proc/self/*, /proc/cpuinfo, /proc/meminfo. Partial — extend as apps probe.
-- [ ] **D-Bus.** Electron/Chromium/GTK/Steam probe a session bus. Either run a minimal D-Bus daemon or set env to skip; verify the app tolerates absence.
+- [ ] **D-Bus.** Electron/Chromium/GTK/Steam probe a session bus. Either run a minimal D-Bus daemon or set env to skip; verify the app tolerates absence. (Named-socket transport for the bus path now exists — v3.193.0.)
 - [ ] **Environment + XDG dirs.** DISPLAY/WAYLAND_DISPLAY, XDG_RUNTIME_DIR, HOME, XDG_CONFIG/CACHE/DATA, TMPDIR, fontconfig cache dir; create the dirs writable.
 - [ ] **Audio (optional for first render).** ALSA/Pulse libs + a null sink or /dev/snd stub so the app doesn't hard-fail; real audio later.
 - [ ] **Writable filesystem paths.** Profile/cache/config dirs the app writes (openat O_CREAT, mkdir, rename, unlink, getdents64, file mmap). FS layer partial — audit.

@@ -493,6 +493,12 @@ $CLANG -target x86_64-unknown-linux-elf \
     -mstackrealign -O2 -I. -o "$OUTDIR/coforked" \
     coforked.c
 if [ $? -eq 0 ]; then echo "Built: $OUTDIR/coforked"; else echo "coforked build failed!"; fi
+echo "Building unixsock (ET_EXEC -- NAMED AF_UNIX socket: bind/listen/connect/accept by pathname)..."
+$CLANG -target x86_64-unknown-linux-elf -nostdlib -static -no-pie -ffreestanding -fno-stack-protector -fno-unwind-tables -fno-asynchronous-unwind-tables -fuse-ld=lld -e _start -Wl,-Ttext=0x200000 -mstackrealign -O2 -I. -o "$OUTDIR/unixsock" unixsock.c
+if [ $? -eq 0 ]; then echo "Built: $OUTDIR/unixsock"; else echo "unixsock build failed!"; fi
+echo "Building unixsockc (ET_EXEC -- NAMED AF_UNIX cross-process: child connects to parent's listener by pathname, vfork)..."
+$CLANG -target x86_64-unknown-linux-elf -nostdlib -static -no-pie -ffreestanding -fno-stack-protector -fno-unwind-tables -fno-asynchronous-unwind-tables -fuse-ld=lld -e _start -Wl,-Ttext=0x200000 -mstackrealign -O2 -I. -o "$OUTDIR/unixsockc" unixsockc.c
+if [ $? -eq 0 ]; then echo "Built: $OUTDIR/unixsockc"; else echo "unixsockc build failed!"; fi
 echo "Building sockpairtest (ET_EXEC -- AF_UNIX socketpair bidirectional probe)..."
 $CLANG -target x86_64-unknown-linux-elf \
     -nostdlib -static -no-pie -ffreestanding \

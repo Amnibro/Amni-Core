@@ -57,6 +57,10 @@ typedef struct {
     int64_t  (*sys_poll)(void* fds, uint64_t nfds, int timeout);
     int64_t  (*sys_socket)(int domain, int type, int proto);
     int64_t  (*sys_connect)(int fd, uint32_t ip, uint16_t port);
+    int64_t  (*sys_bind)(int fd, const void* addr, int addrlen);
+    int64_t  (*sys_listen)(int fd, int backlog);
+    int64_t  (*sys_accept)(int fd);
+    int64_t  (*sys_connect_unix)(int fd, const char* path);
     int64_t  (*sys_send)(int fd, const void* buf, uint64_t len);
     int64_t  (*sys_recv)(int fd, void* buf, uint64_t len);
     int64_t  (*sys_fcntl)(int fd, int cmd, int arg);

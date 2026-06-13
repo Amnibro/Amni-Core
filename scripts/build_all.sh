@@ -42,7 +42,10 @@ if [ -f programs/rootfs/lib64/ld-linux-x86-64.so.2 ]; then
   cp -f programs/rootfs/lib64/ld-linux-x86-64.so.2 build/efi_boot/EFI/amni/programs/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2
   cp -f programs/rootfs/lib/x86_64-linux-gnu/libc.so.6 build/efi_boot/EFI/amni/programs/lib64/libc.so.6
   [ -f programs/rootfs/bin/gecho ] && cp -f programs/rootfs/bin/gecho build/efi_boot/EFI/amni/programs/gecho
-  echo "  staged glibc: lib64/ld-linux-x86-64.so.2 + lib/x86_64-linux-gnu/libc.so.6 + gecho (real glibc-dynamic ELF)"
+  [ -f programs/rootfs/bin/gcat ] && cp -f programs/rootfs/bin/gcat build/efi_boot/EFI/amni/programs/gcat
+  [ -f programs/rootfs/bin/gls ] && cp -f programs/rootfs/bin/gls build/efi_boot/EFI/amni/programs/gls
+  for L in libcap.so.2 libselinux.so.1 libpcre2-8.so.0; do [ -f programs/rootfs/lib/x86_64-linux-gnu/$L ] && cp -f programs/rootfs/lib/x86_64-linux-gnu/$L build/efi_boot/EFI/amni/programs/lib/x86_64-linux-gnu/$L; done
+  echo "  staged glibc: lib64/ld-linux-x86-64.so.2 + lib/x86_64-linux-gnu/libc.so.6 + gecho/gcat/gls (real glibc-dynamic ELFs)"
 fi
 # default first-boot demo: run one program of each family (edit/delete on the USB to taste)
 printf '# Amni-Core startup script: run/wine/mac <file> from \\EFI\\amni\\programs\\\nrun hello.elf\nwine hellowin.exe\nmac hellomac\n' > build/efi_boot/EFI/amni/autorun.txt

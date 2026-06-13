@@ -362,6 +362,12 @@ if [ -f glibclink/Scrt1.o ]; then
 echo "Building glibcgui (glibc-DYNAMIC GUI: a binary linked against REAL glibc renders a window via the WM)..."
 MSYS2_ARG_CONV_EXCL='*' MSYS_NO_PATHCONV=1 $CLANG -target x86_64-unknown-linux-gnu -fuse-ld=lld -fPIE -O2 -nostdlib glibclink/Scrt1.o glibclink/crti.o glibcgui.c glibclink/crtn.o glibclink/libc.so.6 glibclink/libc_nonshared.a "-Wl,--dynamic-linker,/lib64/ld-linux-x86-64.so.2" -Wl,-pie -o "$OUTDIR/glibcgui"
 if [ $? -eq 0 ]; then echo "Built: $OUTDIR/glibcgui"; else echo "glibcgui build failed!"; fi
+echo "Building glibcchat (glibc-DYNAMIC: renders a Claude-Desktop-shaped chat UI -- header/logo/bubbles/input-bar -- software-rendered)..."
+MSYS2_ARG_CONV_EXCL='*' MSYS_NO_PATHCONV=1 $CLANG -target x86_64-unknown-linux-gnu -fuse-ld=lld -fPIE -O2 -nostdlib glibclink/Scrt1.o glibclink/crti.o glibcchat.c glibclink/crtn.o glibclink/libc.so.6 glibclink/libc_nonshared.a "-Wl,--dynamic-linker,/lib64/ld-linux-x86-64.so.2" -Wl,-pie -o "$OUTDIR/glibcchat"
+if [ $? -eq 0 ]; then echo "Built: $OUTDIR/glibcchat"; else echo "glibcchat build failed!"; fi
+echo "Building glibcthread (glibc-DYNAMIC diagnostic: pthread_create+join -- DEADLOCKS in the cooperative clone/futex scheduler, NOT in qreg)..."
+MSYS2_ARG_CONV_EXCL='*' MSYS_NO_PATHCONV=1 $CLANG -target x86_64-unknown-linux-gnu -fuse-ld=lld -fPIE -O2 -nostdlib glibclink/Scrt1.o glibclink/crti.o glibcthread.c glibclink/crtn.o glibclink/libc.so.6 glibclink/libc_nonshared.a "-Wl,--dynamic-linker,/lib64/ld-linux-x86-64.so.2" -Wl,-pie -o "$OUTDIR/glibcthread"
+if [ $? -eq 0 ]; then echo "Built: $OUTDIR/glibcthread"; else echo "glibcthread build failed!"; fi
 fi
 echo "Building wmexec (ET_EXEC -- a REAL program's stdout (busybox seq) dup2'd to a pipe + rendered live in a console window)..."
 $CLANG -target x86_64-unknown-linux-elf \

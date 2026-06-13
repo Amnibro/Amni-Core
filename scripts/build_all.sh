@@ -35,6 +35,15 @@ if [ -f programs/rootfs/bin/busybox ]; then
   cp -f programs/rootfs/bin/busybox build/efi_boot/EFI/amni/programs/bin/busybox
   echo "  staged bin/busybox (real stock Alpine busybox, dynamic musl ELF)"
 fi
+if [ -f programs/rootfs/lib64/ld-linux-x86-64.so.2 ]; then
+  mkdir -p build/efi_boot/EFI/amni/programs/lib64 build/efi_boot/EFI/amni/programs/lib/x86_64-linux-gnu build/efi_boot/EFI/amni/programs/bin
+  cp -f programs/rootfs/lib64/ld-linux-x86-64.so.2 build/efi_boot/EFI/amni/programs/lib64/ld-linux-x86-64.so.2
+  cp -f programs/rootfs/lib/x86_64-linux-gnu/libc.so.6 build/efi_boot/EFI/amni/programs/lib/x86_64-linux-gnu/libc.so.6
+  cp -f programs/rootfs/lib64/ld-linux-x86-64.so.2 build/efi_boot/EFI/amni/programs/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2
+  cp -f programs/rootfs/lib/x86_64-linux-gnu/libc.so.6 build/efi_boot/EFI/amni/programs/lib64/libc.so.6
+  [ -f programs/rootfs/bin/gecho ] && cp -f programs/rootfs/bin/gecho build/efi_boot/EFI/amni/programs/gecho
+  echo "  staged glibc: lib64/ld-linux-x86-64.so.2 + lib/x86_64-linux-gnu/libc.so.6 + gecho (real glibc-dynamic ELF)"
+fi
 # default first-boot demo: run one program of each family (edit/delete on the USB to taste)
 printf '# Amni-Core startup script: run/wine/mac <file> from \\EFI\\amni\\programs\\\nrun hello.elf\nwine hellowin.exe\nmac hellomac\n' > build/efi_boot/EFI/amni/autorun.txt
 echo "  staged autorun.txt (first-boot demo)"

@@ -26,3 +26,6 @@ Thumbs.db
 *.exe
 *.dll
 *.so
+programs/rootfs/lib64/
+programs/rootfs/lib/x86_64-linux-gnu/
+programs/rootfs/bin/gecho

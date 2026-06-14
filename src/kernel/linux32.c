@@ -55,8 +55,31 @@ static int64_t l32_xlat(uint32_t nr) {
         case 254: return 213; case 329: return 291; case 255: return 233; case 256: return 232;
         case 319: return 281; case 323: return 290; case 328: return 290; case 331: return 293;
         case 42: return 22; case 168: return 7; case 309: return 271;
+        case 10: return 87; case 38: return 82; case 39: return 83;
         default: return -1;
     }
+}
+static struct { int used; int key; int n; int val[16]; } g_l32_sem[32];
+static int64_t l32_sem_get(int key, int nsems, int flg) {
+    if (key != 0) { for (int i = 0; i < 32; i++) if (g_l32_sem[i].used && g_l32_sem[i].key == key) return i + 1; if (!(flg & 0x200)) return -2; }
+    for (int i = 0; i < 32; i++) if (!g_l32_sem[i].used) { g_l32_sem[i].used = 1; g_l32_sem[i].key = key; g_l32_sem[i].n = (nsems > 16) ? 16 : (nsems < 1 ? 1 : nsems); for (int j = 0; j < 16; j++) g_l32_sem[i].val[j] = 0; return i + 1; }
+    return -28;
+}
+static int64_t l32_sem_ctl(int semid, int semnum, int cmd, uint32_t ptr) {
+    int i = semid - 1; if (i < 0 || i >= 32 || !g_l32_sem[i].used) return -22;
+    switch (cmd & 0xFF) {
+        case 0: g_l32_sem[i].used = 0; return 0;
+        case 16: if (semnum >= 0 && semnum < 16) g_l32_sem[i].val[semnum] = ptr ? *(int*)(uintptr_t)ptr : 0; return 0;
+        case 12: return (semnum >= 0 && semnum < 16) ? g_l32_sem[i].val[semnum] : 0;
+        case 17: if (ptr) { const uint16_t* a = (const uint16_t*)(uintptr_t)ptr; for (int j = 0; j < g_l32_sem[i].n; j++) g_l32_sem[i].val[j] = a[j]; } return 0;
+        case 13: if (ptr) { uint16_t* a = (uint16_t*)(uintptr_t)ptr; for (int j = 0; j < g_l32_sem[i].n; j++) a[j] = (uint16_t)g_l32_sem[i].val[j]; } return 0;
+        default: return 0;
+    }
+}
+static int64_t l32_sem_op(int semid, uint32_t sops, uint32_t nsops) {
+    int i = semid - 1; if (i < 0 || i >= 32 || !g_l32_sem[i].used) return -22; const uint8_t* s = (const uint8_t*)(uintptr_t)sops; if (!s) return -14;
+    for (uint32_t k = 0; k < nsops; k++) { uint16_t num = *(const uint16_t*)(const void*)(s + k * 6); int16_t op = *(const int16_t*)(const void*)(s + k * 6 + 2); if (num >= 16) continue; int v = g_l32_sem[i].val[num]; if (op < 0) { if (v + op >= 0) g_l32_sem[i].val[num] = v + op; else return -11; } else if (op > 0) g_l32_sem[i].val[num] = v + op; else if (v != 0) return -11; }
+    return 0;
 }
 AMNI_SYSV int64_t l32_dispatch(uint32_t nr, uint32_t a1, uint32_t a2, uint32_t a3, uint32_t a4, uint32_t a5);
 AMNI_SYSV int64_t l32_dispatch(uint32_t nr, uint32_t a1, uint32_t a2, uint32_t a3, uint32_t a4, uint32_t a5) {
@@ -67,6 +90,8 @@ AMNI_SYSV int64_t l32_dispatch(uint32_t nr, uint32_t a1, uint32_t a2, uint32_t a
     if (nr == 243 || nr == 244) { uint8_t* u = (uint8_t*)(uintptr_t)a1; if (!u) return -14; int32_t ent = (int32_t)rd32le(u); uint32_t base = rd32le(u + 4), limit = rd32le(u + 8); int slot = (ent == -1) ? ((g_l32_tlsn < L32_TLS_SLOTS) ? (int)g_l32_tlsn++ : -1) : (((uint32_t)ent * 8u >= g_l32_tlsbase) ? (int)(((uint32_t)ent * 8u - g_l32_tlsbase) / 8u) : -1); if (slot < 0 || slot >= L32_TLS_SLOTS) return -14; uint32_t descoff = g_l32_tlsbase + (uint32_t)slot * 8u; seg32_make_desc(g_l32_gdt + descoff, base, limit ? limit : 0xFFFFF, 0xF2, 0xC0); wr32le(u, descoff / 8u); return 0; }
     if (nr == 174 || nr == 175 || nr == 172) return 0;
     if (nr == 146 || nr == 145) { const uint8_t* iov = (const uint8_t*)(uintptr_t)a2; int64_t tot = 0; for (uint32_t i = 0; i < a3; i++) { uint32_t base = rd32le(iov + i * 8), len = rd32le(iov + i * 8 + 4); if (!len) continue; int64_t r = amni_linux_dispatch((nr == 146) ? 1 : 0, a1, base, len, 0, 0, 0); if (r < 0) { tot = tot ? tot : r; break; } tot += r; if ((uint32_t)r < len) break; } return tot; }
+    if (nr == 118 || nr == 148 || nr == 40 || nr == 83) return 0;
+    if (nr == 117) { return (a1 == 1) ? l32_sem_op((int)a2, a5, a3) : (a1 == 2) ? l32_sem_get((int)a2, (int)a3, (int)a4) : (a1 == 3) ? l32_sem_ctl((int)a2, (int)a3, (int)a4, a5) : -38; }
     if (nr == 102) { const uint8_t* ar = (const uint8_t*)(uintptr_t)a2; if (!ar || a1 < 1 || a1 > 18) return -38; uint32_t p[6]; for (int i = 0; i < 6; i++) p[i] = rd32le(ar + i * 4); static const int16_t mp[19] = { -1, 41, 49, 42, 50, 43, 51, 52, 53, 44, 45, 44, 45, 48, 54, 55, -1, -1, 288 }; int16_t x = mp[a1]; if (x < 0) return -38; return (a1 == 9 || a1 == 10) ? amni_linux_dispatch((uint64_t)x, p[0], p[1], p[2], p[3], 0, 0) : amni_linux_dispatch((uint64_t)x, p[0], p[1], p[2], p[3], p[4], p[5]); }
     int64_t x = l32_xlat(nr);
     return (x < 0) ? -38 : amni_linux_dispatch((uint64_t)x, a1, a2, a3, a4, a5, a6);

@@ -1,5 +1,11 @@
 # Changelog
 
+## Version 3.207.0 - Steam arc rung 7: SysV semaphores -> Steam clears threadtools, reaches install-path setup (2026-06-14)
+- Implemented SysV semaphores from scratch (in-kernel sem table in linux32.c) behind the i386 ipc(117) multiplexer: semget(2)/semctl(3: IPC_RMID/SETVAL/GETVAL/SETALL/GETALL)/semop(1: non-blocking P/V). Cleared Steam's threadtools "semaphore creation failed"/"Function not implemented" -> Steam's thread-sync init now succeeds.
+- Steam advanced from threadtools all the way to main.cpp(1250) "Couldn't chdir into the install path" + registry.vdf write -> i.e. into its install/runtime setup. (Was: infinite futex/getdents spin at 1.7MB serial; now a clean 7KB run that sets up and exits.)
+- Added i386 mkdir(39->83)/unlink(10->87)/rename(38->82); fsync/fdatasync/rmdir/symlink as no-op success. boot_smoke PASS.
+- NEXT (environmental, not just syscalls): pass HOME env + stage Steam's install dir so chdir works (paths currently /(null)/.steam); then its bootstrap file tree; clone threads (i386 120); network.
+
 ## Version 3.206.0 - Steam arc rung 6: i386 epoll/eventfd/pipe/poll/socketcall -> Steam clears completionportmanager (2026-06-14)
 - Steam's bootstrap now advances past its epoll/completionportmanager init into threadtools. Added i386->x86-64 translations: epoll_create(254->213)/epoll_create1(329->291)/epoll_ctl(255->233)/epoll_wait(256->232)/epoll_pwait(319->281), eventfd(323/328->290), pipe2(331->293)/pipe(42->22), poll(168->7)/ppoll(309->271). epoll_event struct is packed-identical across arches so it forwards cleanly. (kernel already implemented x64 epoll/eventfd/pipe.)
 - Added i386 socketcall(102) multiplexer demux -> x86-64 socket syscalls (socket 41, bind 49, connect 42, listen 50, accept 43/288, getsockname 51, setsockopt 54, socketpair 53, sendto/recvfrom; send/recv map to sendto/recvfrom with null addr; sendmsg/recvmsg deferred - 32-bit msghdr).

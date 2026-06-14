@@ -74,6 +74,11 @@
 - [ ] **First real target app for the ladder rung 1** (xeyes vs xclock vs a hand-written xcb client we compile — smallest real X11 client).
 - [ ] **Vendoring strategy** for the large lib/rootfs set (keep gitignored, staged by build_all.sh; document sources like the glibc recipe).
 
+## METHOD (the maintainer, 2026-06-14): RUN REAL BINARIES, LOG THE GAPS
+- Drive every rung with a REAL prebuilt unmodified binary; run it, read the missing-.so / ENOSYS log, fill the gap, repeat (node-arc). NEVER test by writing both the client AND the server (that's grading our own homework — the xcbhand/xcbwin trap).
+- ✅ PROVEN (v3.197.0): real Debian `xeyes` (~20-lib X11 GUI binary) executes on Amni-Core — loads its full closure, runs real libX11 to XOpenDisplay, attempts the real X-socket connect (fails only: no server listening, exactly like real Linux w/o X). Vendor closures via scripts/fetch_xlibs.sh.
+- Remaining for a real GUI app on screen: a REAL X server (concurrent process) that real clients connect to. Our own server is only legit as the thing real clients talk to.
+
 ## ANTI-DRIFT RULES (so I don't redraw the GUI again)
 - A rung only counts if a **real, unmodified third-party binary** does something, OR it closes a **real syscall/protocol/lib gap** that such a binary needs. Drawing our own UI is NOT a rung.
 - `guiproto`'s invented protocol is a dead end unless it becomes a real X11/Wayland server — prioritize that graduation over more bespoke-protocol features.

@@ -21,6 +21,7 @@ done
 mkdir -p build/efi_boot/EFI/amni/programs/etc
 printf 'nameserver 10.0.2.3\n' > build/efi_boot/EFI/amni/programs/etc/resolv.conf
 printf '127.0.0.1 localhost\n10.0.2.15 amni-core\n' > build/efi_boot/EFI/amni/programs/etc/hosts
+grep -q '^DISPLAY=' build/efi_boot/EFI/amni/programs/etc/amni_env 2>/dev/null || printf 'DISPLAY=:0\n' >> build/efi_boot/EFI/amni/programs/etc/amni_env
 echo "  staged etc/resolv.conf + etc/hosts (guest /etc for getaddrinfo)"
 printf 'MMAP-FILE-OK-17\n' > build/efi_boot/EFI/amni/programs/mmaptest.txt
 echo "  staged mmaptest.txt (file-backed mmap probe fixture)"
@@ -44,7 +45,8 @@ if [ -f programs/rootfs/lib64/ld-linux-x86-64.so.2 ]; then
   [ -f programs/rootfs/bin/gecho ] && cp -f programs/rootfs/bin/gecho build/efi_boot/EFI/amni/programs/gecho
   [ -f programs/rootfs/bin/gcat ] && cp -f programs/rootfs/bin/gcat build/efi_boot/EFI/amni/programs/gcat
   [ -f programs/rootfs/bin/gls ] && cp -f programs/rootfs/bin/gls build/efi_boot/EFI/amni/programs/gls
-  for L in libcap.so.2 libselinux.so.1 libpcre2-8.so.0 libxcb.so.1 libXau.so.6 libXdmcp.so.6; do [ -f programs/rootfs/lib/x86_64-linux-gnu/$L ] && cp -f programs/rootfs/lib/x86_64-linux-gnu/$L build/efi_boot/EFI/amni/programs/lib/x86_64-linux-gnu/$L; done
+  for L in libcap.so.2 libselinux.so.1 libpcre2-8.so.0 libxcb.so.1 libXau.so.6 libXdmcp.so.6 libX11.so.6 libX11-xcb.so.1 libXext.so.6 libXi.so.6 libXmu.so.6 libXrender.so.1 libXt.so.6 libSM.so.6 libICE.so.6 libxcb-damage.so.0 libxcb-xfixes.so.0 libxcb-present.so.0 libxcb-shape.so.0 libbsd.so.0 libmd.so.0 libuuid.so.1 libm.so.6 libdl.so.2 libpthread.so.0 librt.so.1; do [ -f programs/rootfs/lib/x86_64-linux-gnu/$L ] && cp -f programs/rootfs/lib/x86_64-linux-gnu/$L build/efi_boot/EFI/amni/programs/lib/x86_64-linux-gnu/$L; done
+  [ -f programs/rootfs/bin/xeyes ] && cp -f programs/rootfs/bin/xeyes build/efi_boot/EFI/amni/programs/xeyes && echo "  staged real xeyes (Debian X11 GUI binary)"
   echo "  staged glibc: lib64/ld-linux-x86-64.so.2 + lib/x86_64-linux-gnu/libc.so.6 + gecho/gcat/gls (real glibc-dynamic ELFs)"
 fi
 # default first-boot demo: run one program of each family (edit/delete on the USB to taste)

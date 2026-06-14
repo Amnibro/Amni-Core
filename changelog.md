@@ -1,5 +1,11 @@
 # Changelog
 
+## Version 3.201.0 - Steam arc rung 1: real i386 ELF loads + maps (2026-06-14)
+- TARGET: run REAL Valve Steam. node-arc recon (real steam_latest.deb) -> the entry process is bootstrap ubuntu12_32/steam = ELF 32-bit i386 PIE, interp /lib/ld-linux.so.2, closure = 32-bit glibc only. First-light: linux /steam -> "ELF load failed" (machine != EM_X86_64) = the real wall.
+- LEVERAGE: Amni-Core ALREADY runs real i386 user code (win32gui.exe/win32hi.exe are PE32 Intel i386) via seg32.c compat-mode (GDT 32-bit CS + far-jump from long mode). The hardest primitive for Steam (run a real 32-bit binary) is proven.
+- RUNG 1 (this version): loader_elf.c amni_elf_load now branches to new load_elf32() for ELFCLASS32+EM_386 (alloc+copy PT_LOAD, apply R_386_RELATIVE from DT_REL). 32-bit parse path now records PT_INTERP + PT_GNU_STACK (was 64-bit-only). efi_main guards the run path on !is_64bit. Result: real Steam i386 bootstrap LOADS+MAPS -> "Loaded REAL Linux ELF entry=0x781D3000; i386 loaded+mapped; interp=/lib/ld-linux.so.2 -- NOT RUN (safe)". boot_smoke PASS.
+- NEXT RUNGS: low-4GB image alloc; seg32 compat-mode entry w/ i386 SysV stack (argc/argv/envp/auxv 32-bit); int 0x80 IDT gate + i386->amni syscall translation; vendor 32-bit ld-linux.so.2 + i386 glibc; first-light real steam.
+
 ## Version 3.200.0 - cheaper render (composite-per-batch) + glassy window chrome (2026-06-14)
 - RENDER COST: X drawing primitives (efi_wm_fill/efi_wm_text/wm_render) no longer trigger a full-screen wm_composite() each call; they set g_wm_dirty and xsrv_pump_fd composites ONCE per drained request batch. xeyes' eye fill went from ~180 full-screen composites (one per arc scanline) to 1 per batch. Verified: real xeyes still draws its two white scleras (build/xeyes_glass_fixed.png).
 - KEY BUG FOUND+FIXED: the desktop frame loop is PAUSED while a foreground Linux app runs, so removing the per-primitive composite (first attempt) made eye content vanish even though it was correctly written to g_wbuf[0] (proven via X-opcode serial log: M id=10 wmid=0, A id=11 wm=0 na=2 fg=white). The per-batch composite in xsrv_pump_fd keeps the real framebuffer current without the desktop loop.

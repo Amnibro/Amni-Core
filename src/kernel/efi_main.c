@@ -3294,7 +3294,8 @@ amni_linux_set_trace(ser_putc,(limg.info.has_interp&&lsz>=0x4000000ull)?2:0);
 amni_linux_auxv_t laux;amni_linux_auxv_from_elf(ld,limg.load_base,limg.entry_addr,&laux);
 if(limg.win_exec){uint64_t phoff=*(uint64_t*)(void*)(ld+0x20);uint16_t phnum=*(uint16_t*)(void*)(ld+0x38);uint16_t phent=*(uint16_t*)(void*)(ld+0x36);for(uint16_t pi=0;pi<phnum;pi++){const uint8_t* ph=ld+phoff+(uint64_t)pi*phent;if(*(uint32_t*)(void*)ph==6u){laux.phdr=*(uint64_t*)(void*)(ph+16);break;}}}
 uint64_t jentry=limg.entry_addr;int do_run=1;
-if(limg.info.has_interp){
+if(!limg.info.is_64bit){term_puts(t,"[linux] i386 (32-bit x86) ELF loaded+mapped, entry=");term_hex(t,limg.entry_addr);term_puts(t,"; interp=");term_puts(t,limg.info.has_interp?limg.info.interp:"(none)");term_puts(t,"\n[linux] 32-bit Linux ABI (compat-mode entry + int 0x80) not yet wired -- NOT RUN (safe).\n");do_run=0;}
+if(do_run&&limg.info.has_interp){
 term_puts(t,"[linux] DYNAMIC ELF, interp=");term_puts(t,limg.info.interp);term_putc(t,'\n');
 efi_char16_t iwp[200];{const char*pfx="\\EFI\\amni\\programs\\";const char*ip=limg.info.interp;while(*ip=='/'||*ip=='.')ip++;int wi=0;for(int k=0;pfx[k]&&wi<190;k++)iwp[wi++]=(efi_char16_t)(unsigned char)pfx[k];for(int k=0;ip[k]&&wi<198;k++)iwp[wi++]=(efi_char16_t)(ip[k]=='/'?'\\':(unsigned char)ip[k]);iwp[wi]=0;}
 uint8_t*idp=0;uint64_t isz=0;static amni_loaded_image_t iimg;

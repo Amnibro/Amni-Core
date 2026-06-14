@@ -176,6 +176,16 @@ int amni_loader_parse_elf(const uint8_t* data, uint32_t size, amni_loaded_binary
 
                 if (p_vaddr < min_vaddr) min_vaddr = p_vaddr;
                 if (p_vaddr + p_memsz > max_vaddr) max_vaddr = p_vaddr + p_memsz;
+            } else if (p_type == PT_GNU_STACK) {
+                out->stack_size = read32(ph + 20);
+            } else if (p_type == PT_INTERP) {
+                uint32_t p_offset = read32(ph + 4); uint32_t p_filesz = read32(ph + 16);
+                if (p_offset < size && p_filesz > 0 && p_filesz < sizeof(out->interp)) {
+                    uint32_t n = (p_offset + p_filesz <= size) ? p_filesz : (size - p_offset);
+                    for (uint32_t k = 0; k < n && k < sizeof(out->interp) - 1; k++) out->interp[k] = (char)data[p_offset + k];
+                    out->interp[(n < sizeof(out->interp) - 1) ? n : sizeof(out->interp) - 1] = '\0';
+                    out->has_interp = 1;
+                }
             }
         }
 
@@ -221,13 +231,34 @@ static void* (*g_fixed_alloc)(uint64_t addr, uint64_t size) = 0;
 void amni_elf_set_fixed_alloc(void* (*f)(uint64_t, uint64_t)) { g_fixed_alloc = f; }
 static uint64_t (*g_win_alloc)(uint64_t vstart, uint64_t span) = 0;
 void amni_elf_set_window_alloc(uint64_t (*f)(uint64_t, uint64_t)) { g_win_alloc = f; }
+#define DT_REL_386 17u
+#define DT_RELSZ_386 18u
+#define DT_RELENT_386 19u
+#define R_386_RELATIVE 8u
+static int load_elf32(const uint8_t* data, uint32_t size, amni_alloc_fn alloc, amni_loaded_image_t* out) {
+    uint32_t ph_off = read32(data + 28); uint16_t ph_size = read16(data + 42); uint16_t ph_num = read16(data + 44);
+    uint32_t min_vaddr = 0xFFFFFFFFu, max_vaddr = 0;
+    for (uint16_t i = 0; i < ph_num; i++) { uint32_t off = ph_off + (uint32_t)i * ph_size; if (off + PHDR32_SIZE > size) break; const uint8_t* ph = data + off; if (read32(ph + PHDR32_TYPE) != PT_LOAD) continue; uint32_t v = read32(ph + 8), m = read32(ph + 20); if (v < min_vaddr) min_vaddr = v; if (v + m > max_vaddr) max_vaddr = v + m; }
+    if (min_vaddr >= max_vaddr) return 0;
+    uint32_t total_size = ALIGN_UP(max_vaddr - min_vaddr, PAGE_SIZE);
+    uint8_t* mem = (uint8_t*)alloc(total_size); if (!mem) return 0; memset(mem, 0, total_size);
+    uint64_t load_base = (uint64_t)(uintptr_t)mem; uint32_t base_offset = min_vaddr;
+    for (uint16_t i = 0; i < ph_num; i++) { uint32_t off = ph_off + (uint32_t)i * ph_size; if (off + PHDR32_SIZE > size) break; const uint8_t* ph = data + off; if (read32(ph + PHDR32_TYPE) != PT_LOAD) continue; uint32_t p_offset = read32(ph + 4), p_vaddr = read32(ph + 8), p_filesz = read32(ph + 16); uint8_t* dest = mem + (p_vaddr - base_offset); (p_filesz > 0 && p_offset + p_filesz <= size) ? (memcpy(dest, data + p_offset, (size_t)p_filesz), 0) : 0; }
+    if (out->info.is_pie) {
+        for (uint16_t i = 0; i < ph_num; i++) { uint32_t off = ph_off + (uint32_t)i * ph_size; if (off + PHDR32_SIZE > size) break; const uint8_t* ph = data + off; if (read32(ph + PHDR32_TYPE) != PT_DYNAMIC) continue; uint32_t dyn_vaddr = read32(ph + 8), dyn_memsz = read32(ph + 20); uint8_t* dyn = mem + (dyn_vaddr - base_offset); uint32_t rel_off = 0, rel_sz = 0, rel_ent = 8; for (uint32_t d = 0; d + 8 <= dyn_memsz; d += 8) { uint32_t tag = read32(dyn + d), val = read32(dyn + d + 4); if (tag == DT_NULL) break; (tag == DT_REL_386) ? (rel_off = val) : ((tag == DT_RELSZ_386) ? (rel_sz = val) : ((tag == DT_RELENT_386) ? (rel_ent = val) : 0)); } if (rel_off && rel_sz && rel_ent >= 8) { uint8_t* rb = mem + (rel_off - base_offset); uint32_t delta = (uint32_t)(load_base - base_offset); for (uint32_t r = 0; r < rel_sz; r += rel_ent) { uint32_t r_offset = read32(rb + r), r_info = read32(rb + r + 4); if ((r_info & 0xFFu) == R_386_RELATIVE) { uint8_t* tgt = mem + (r_offset - base_offset); uint32_t cur = read32(tgt); uint32_t nv = cur + delta; tgt[0] = (uint8_t)nv; tgt[1] = (uint8_t)(nv >> 8); tgt[2] = (uint8_t)(nv >> 16); tgt[3] = (uint8_t)(nv >> 24); } } } break; }
+    }
+    uint64_t stack_sz = out->info.stack_size ? out->info.stack_size : DEFAULT_STACK_SIZE; stack_sz = ALIGN_UP(stack_sz, PAGE_SIZE);
+    uint8_t* stack = (uint8_t*)alloc(stack_sz); if (!stack) return 0; memset(stack, 0, stack_sz);
+    out->memory_base = mem; out->memory_size = total_size; out->load_base = load_base; out->entry_addr = load_base + (out->info.entry_point - base_offset); out->stack_base = stack; out->stack_size = stack_sz;
+    return 1;
+}
 int amni_elf_load(const uint8_t* data, uint32_t size, amni_alloc_fn alloc, amni_loaded_image_t* out) {
     if (!data || !out || !alloc || size < ELF_HDR_SIZE) return 0;
     memset(out, 0, sizeof(*out));
 
     /* Parse metadata first */
     if (!amni_loader_parse_elf(data, size, &out->info)) return 0;
-    if (!out->info.is_64bit) return 0;  /* only 64-bit for now */
+    if (!out->info.is_64bit) return (out->info.machine == EM_386) ? load_elf32(data, size, alloc, out) : 0;
     if (out->info.machine != EM_X86_64) return 0;
 
     uint64_t ph_off = read64(data + ELF_E_PHOFF);

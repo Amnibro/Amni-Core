@@ -238,7 +238,7 @@ static int lx_run_one(void){
             g_lx_pend[idx].started=1;
             g_lx_fk_cr3v=g_lx_pend[idx].fk_cr3; g_lx_fk_rip=g_lx_pend[idx].ret_rip; g_lx_fk_fl=g_lx_pend[idx].flags_reg; g_lx_fk_rsp=g_lx_pend[idx].child_stack;
             g_lx_fk_a0=g_lx_pend[idx].fk_a0; g_lx_fk_a1=g_lx_pend[idx].fk_a1; g_lx_fk_a2=g_lx_pend[idx].fk_a2; g_lx_fk_a3=g_lx_pend[idx].fk_a3; g_lx_fk_a4=g_lx_pend[idx].fk_a4; g_lx_fk_a5=g_lx_pend[idx].fk_a5;
-            __asm__ volatile("movq g_lx_fk_cr3v(%%rip),%%rax\n\t movq %%rax,%%cr3\n\t movq g_lx_fk_rsp(%%rip),%%rsp\n\t movq g_lx_fk_fl(%%rip),%%r11\n\t pushq %%r11\n\t popfq\n\t movq g_lx_fk_a0(%%rip),%%rdi\n\t movq g_lx_fk_a1(%%rip),%%rsi\n\t movq g_lx_fk_a2(%%rip),%%rdx\n\t movq g_lx_fk_a3(%%rip),%%r10\n\t movq g_lx_fk_a4(%%rip),%%r8\n\t movq g_lx_fk_a5(%%rip),%%r9\n\t movq -64(%%rsp),%%rbx\n\t movq -56(%%rsp),%%rbp\n\t movq -48(%%rsp),%%r12\n\t movq -40(%%rsp),%%r13\n\t movq -32(%%rsp),%%r14\n\t movq -24(%%rsp),%%r15\n\t xorq %%rax,%%rax\n\t jmpq *g_lx_fk_rip(%%rip)":::"memory");
+            __asm__ volatile("movq g_lx_fk_cr3v(%%rip),%%rax\n\t movq %%rax,%%cr3\n\t movq g_lx_fk_rsp(%%rip),%%rsp\n\t movq g_lx_fk_fl(%%rip),%%r11\n\t pushq %%r11\n\t popfq\n\t movq g_lx_fk_a0(%%rip),%%rdi\n\t movq g_lx_fk_a1(%%rip),%%rsi\n\t movq g_lx_fk_a2(%%rip),%%rdx\n\t movq g_lx_fk_a3(%%rip),%%r10\n\t movq g_lx_fk_a4(%%rip),%%r8\n\t movq g_lx_fk_a5(%%rip),%%r9\n\t movq -136(%%rsp),%%rbx\n\t movq -144(%%rsp),%%rbp\n\t movq -152(%%rsp),%%r12\n\t movq -160(%%rsp),%%r13\n\t movq -168(%%rsp),%%r14\n\t movq -176(%%rsp),%%r15\n\t xorq %%rax,%%rax\n\t jmpq *g_lx_fk_rip(%%rip)":::"memory");
             __builtin_unreachable();
         }
         if(g_lx_pend[idx].parked){ g_lx_pend[idx].parked=0; wrmsr(0xC0000100u,g_lx_pend[idx].fs); amni_longjmp(&g_lx_pend[idx].ctx,1); }
@@ -288,10 +288,10 @@ __asm__(
 "movq %r10, g_lx_a3(%rip)\n\t movq %r8, g_lx_a4(%rip)\n\t movq %r9, g_lx_a5(%rip)\n\t"
 "movw g_lx_ss(%rip), %cx\n\t movw %cx, %ss\n\t"
 "movq %rsp, g_lx_guest_rsp(%rip)\n\t"
-"movq %rbx, -64(%rsp)\n\t movq %rbp, -56(%rsp)\n\t movq %r12, -48(%rsp)\n\t movq %r13, -40(%rsp)\n\t movq %r14, -32(%rsp)\n\t movq %r15, -24(%rsp)\n\t"
-"subq $64, %rsp\n\t andq $-16, %rsp\n\t subq $32, %rsp\n\t call amni_linux_syscall0\n\t"
+"movq %rbx, -136(%rsp)\n\t movq %rbp, -144(%rsp)\n\t movq %r12, -152(%rsp)\n\t movq %r13, -160(%rsp)\n\t movq %r14, -168(%rsp)\n\t movq %r15, -176(%rsp)\n\t"
+"subq $192, %rsp\n\t andq $-16, %rsp\n\t subq $32, %rsp\n\t call amni_linux_syscall0\n\t"
 "movq g_lx_guest_rsp(%rip), %rsp\n\t"
-"movq -64(%rsp), %rbx\n\t movq -56(%rsp), %rbp\n\t movq -48(%rsp), %r12\n\t movq -40(%rsp), %r13\n\t movq -32(%rsp), %r14\n\t movq -24(%rsp), %r15\n\t"
+"movq -136(%rsp), %rbx\n\t movq -144(%rsp), %rbp\n\t movq -152(%rsp), %r12\n\t movq -160(%rsp), %r13\n\t movq -168(%rsp), %r14\n\t movq -176(%rsp), %r15\n\t"
 "movq g_lx_result(%rip), %rax\n\t"
 "movq g_lx_a0(%rip), %rdi\n\t movq g_lx_a1(%rip), %rsi\n\t movq g_lx_a2(%rip), %rdx\n\t"
 "movq g_lx_a3(%rip), %r10\n\t movq g_lx_a4(%rip), %r8\n\t movq g_lx_a5(%rip), %r9\n\t"

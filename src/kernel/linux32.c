@@ -90,7 +90,7 @@ AMNI_SYSV int64_t l32_dispatch(uint32_t nr, uint32_t a1, uint32_t a2, uint32_t a
     if (nr == 243 || nr == 244) { uint8_t* u = (uint8_t*)(uintptr_t)a1; if (!u) return -14; int32_t ent = (int32_t)rd32le(u); uint32_t base = rd32le(u + 4), limit = rd32le(u + 8); int slot = (ent == -1) ? ((g_l32_tlsn < L32_TLS_SLOTS) ? (int)g_l32_tlsn++ : -1) : (((uint32_t)ent * 8u >= g_l32_tlsbase) ? (int)(((uint32_t)ent * 8u - g_l32_tlsbase) / 8u) : -1); if (slot < 0 || slot >= L32_TLS_SLOTS) return -14; uint32_t descoff = g_l32_tlsbase + (uint32_t)slot * 8u; seg32_make_desc(g_l32_gdt + descoff, base, limit ? limit : 0xFFFFF, 0xF2, 0xC0); wr32le(u, descoff / 8u); return 0; }
     if (nr == 174 || nr == 175 || nr == 172) return 0;
     if (nr == 146 || nr == 145) { const uint8_t* iov = (const uint8_t*)(uintptr_t)a2; int64_t tot = 0; for (uint32_t i = 0; i < a3; i++) { uint32_t base = rd32le(iov + i * 8), len = rd32le(iov + i * 8 + 4); if (!len) continue; int64_t r = amni_linux_dispatch((nr == 146) ? 1 : 0, a1, base, len, 0, 0, 0); if (r < 0) { tot = tot ? tot : r; break; } tot += r; if ((uint32_t)r < len) break; } return tot; }
-    if (nr == 118 || nr == 148 || nr == 40 || nr == 83) return 0;
+    if (nr == 118 || nr == 148 || nr == 40 || nr == 83 || nr == 12 || nr == 133) return 0;
     if (nr == 117) { return (a1 == 1) ? l32_sem_op((int)a2, a5, a3) : (a1 == 2) ? l32_sem_get((int)a2, (int)a3, (int)a4) : (a1 == 3) ? l32_sem_ctl((int)a2, (int)a3, (int)a4, a5) : -38; }
     if (nr == 102) { const uint8_t* ar = (const uint8_t*)(uintptr_t)a2; if (!ar || a1 < 1 || a1 > 18) return -38; uint32_t p[6]; for (int i = 0; i < 6; i++) p[i] = rd32le(ar + i * 4); static const int16_t mp[19] = { -1, 41, 49, 42, 50, 43, 51, 52, 53, 44, 45, 44, 45, 48, 54, 55, -1, -1, 288 }; int16_t x = mp[a1]; if (x < 0) return -38; return (a1 == 9 || a1 == 10) ? amni_linux_dispatch((uint64_t)x, p[0], p[1], p[2], p[3], 0, 0) : amni_linux_dispatch((uint64_t)x, p[0], p[1], p[2], p[3], p[4], p[5]); }
     int64_t x = l32_xlat(nr);
@@ -144,18 +144,21 @@ int amni_linux32_run(uint64_t entry32, uint64_t image_base, uint32_t image_size,
     (void)image_base; (void)image_size;
     uint8_t* sbase = (uint8_t*)(uintptr_t)stack_base;
     uint32_t base32 = (uint32_t)(uintptr_t)stack_base;
-    uint32_t str32 = (base32 + stack_size - 512) & ~15u;
-    uint32_t so = str32 - base32; const char* a = arg0 ? arg0 : "app"; int i = 0;
-    for (; a[i] && i < 63; i++) sbase[so + i] = (uint8_t)a[i]; sbase[so + i] = 0;
-    uint32_t rnd32 = (str32 + 96) & ~15u;
-    for (int r = 0; r < 16; r++) sbase[rnd32 - base32 + r] = (uint8_t)(0x5A + r * 7 + i);
+    static const char* const ENVV[] = { "HOME=/home", "PATH=/usr/bin:/bin:/", "USER=user", "PWD=/", "LANG=C" };
+    uint32_t nenv = (uint32_t)(sizeof(ENVV) / sizeof(ENVV[0]));
+    uint32_t cur = (base32 + stack_size - 1024u) & ~15u;
+    uint32_t arg0p = cur; const char* a = arg0 ? arg0 : "app"; uint32_t li = 0;
+    for (; a[li] && li < 63; li++) sbase[cur - base32 + li] = (uint8_t)a[li]; sbase[cur - base32 + li] = 0; cur += li + 1;
+    uint32_t envp[8]; for (uint32_t e = 0; e < nenv; e++) { envp[e] = cur; const char* s = ENVV[e]; uint32_t j = 0; for (; s[j]; j++) sbase[cur - base32 + j] = (uint8_t)s[j]; sbase[cur - base32 + j] = 0; cur += j + 1; }
+    uint32_t rnd32 = (cur + 15u) & ~15u; for (int r = 0; r < 16; r++) sbase[rnd32 - base32 + r] = (uint8_t)(0x5A + r * 7 + li);
     static const uint32_t AT[] = { 3, 4, 5, 6, 7, 9, 25, 11, 12, 13, 14, 23, 8, 0 };
     uint32_t na = sizeof(AT) / sizeof(AT[0]);
-    uint32_t words = 1 + 1 + 1 + 1 + 2 * na;
-    uint32_t sp = (base32 + stack_size - 512u - words * 4u) & ~15u;
+    uint32_t words = 1 + 2 + (nenv + 1) + 2 * na;
+    uint32_t sp = (base32 + stack_size - 1024u - words * 4u - 32u) & ~15u;
     uint32_t o = sp - base32;
-    wr32le(sbase + o, 1); wr32le(sbase + o + 4, str32); wr32le(sbase + o + 8, 0); wr32le(sbase + o + 12, 0);
-    uint32_t ao = o + 16;
+    wr32le(sbase + o, 1); wr32le(sbase + o + 4, arg0p); wr32le(sbase + o + 8, 0);
+    uint32_t eo = o + 12; for (uint32_t e = 0; e < nenv; e++) wr32le(sbase + eo + e * 4, envp[e]); wr32le(sbase + eo + nenv * 4, 0);
+    uint32_t ao = eo + (nenv + 1) * 4;
     uint32_t pv[14]; pv[0] = aux ? aux->phdr : 0; pv[1] = 32; pv[2] = aux ? aux->phnum : 0; pv[3] = 4096; pv[4] = aux ? aux->base : 0; pv[5] = aux ? aux->entry : (uint32_t)entry32; pv[6] = rnd32; pv[7] = 0; pv[8] = 0; pv[9] = 0; pv[10] = 0; pv[11] = 0; pv[12] = 0; pv[13] = 0;
     for (uint32_t k = 0; k < na; k++) { wr32le(sbase + ao + k * 8, AT[k]); wr32le(sbase + ao + k * 8 + 4, pv[k]); }
     uint16_t glim = 0; uint64_t gbase = 0; seg32_read_gdtr(&glim, &gbase);

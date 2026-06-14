@@ -1,5 +1,11 @@
 # Changelog
 
+## Version 3.208.0 - Steam arc rung 8: i386 env + chdir -> Steam runs its directory/runtime setup (2026-06-14)
+- amni_linux32_run now builds a real environment on the i386 stack (HOME=/home, PATH, USER, PWD, LANG) instead of an empty envp; cleared Steam's "/(null)/.steam" bad paths.
+- Added chdir(i386 12)/fchdir(133) as no-op success -> cleared main.cpp(1250) "Couldn't chdir into the install path".
+- Result: Steam now runs ALIVE through its startup -- setting up its directory tree (mkdir/getdents64/stat64/lstat64/readlink), the m_NamedPipe assert is non-fatal (warns + continues), no crash/spin; still running when the capture window closed. It is now scanning for its runtime files.
+- NEXT: Steam needs its actual file tree (steamui/friends/etc., normally self-downloaded) and/or network self-update; AF_UNIX named-pipe IPC; clone threads (i386 120); then GUI/Vulkan/CEF. boot_smoke PASS.
+
 ## Version 3.207.0 - Steam arc rung 7: SysV semaphores -> Steam clears threadtools, reaches install-path setup (2026-06-14)
 - Implemented SysV semaphores from scratch (in-kernel sem table in linux32.c) behind the i386 ipc(117) multiplexer: semget(2)/semctl(3: IPC_RMID/SETVAL/GETVAL/SETALL/GETALL)/semop(1: non-blocking P/V). Cleared Steam's threadtools "semaphore creation failed"/"Function not implemented" -> Steam's thread-sync init now succeeds.
 - Steam advanced from threadtools all the way to main.cpp(1250) "Couldn't chdir into the install path" + registry.vdf write -> i.e. into its install/runtime setup. (Was: infinite futex/getdents spin at 1.7MB serial; now a clean 7KB run that sets up and exits.)

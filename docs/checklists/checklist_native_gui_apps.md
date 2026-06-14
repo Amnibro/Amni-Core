@@ -59,7 +59,7 @@
 ---
 
 ## BRING-UP LADDER (ordered milestones — work top-down)
-1. [~] **Real X11 hello.** A raw xcb/Xlib client (or `xclock`/`xeyes`) connects to our X server and shows a window + receives input. ✅ real libxcb COMPLETES the X11 connection handshake (roots_len=1, v3.195.0 — fixed the LSTAR red-zone clobber that corrupted the setup). ⏳ remaining: the X11 server request loop — CreateWindow/CreateGC/MapWindow/PolyFillRectangle/Expose → a window on the framebuffer (spec in hand). *Immediate next real rung.*
+1. [x] **Real X11 hello. DONE (v3.196.0).** A real unmodified libxcb client connects, CreateWindow/CreateGC/MapWindow/PolyFillRectangle, gets an Expose, and paints a window VISIBLE on the GOP framebuffer (build/xcbwin_client.png). Handshake (v3.195) + request loop + WM-ioctl rendering. ⏳ follow-ups: keyboard/mouse → X11 input events to the client; the post-map PolyFillRectangle round-trip composite (cooperative-scheduler timing refinement).
 2. [ ] **Real toolkit app over X11.** An SDL2 or GTK app (many more libs, real widget toolkit) renders + responds.
 3. [~] **Threading crown jewel.** ✅ Cooperative threads land (v3.192.0) — real musl pthreads+mutex+join verified. ⏳ Preemption rung remains for Chromium-class truly-parallel threads.
 4. [ ] **Multiprocess + shm IPC.** Real fork+exec children + shared-memory buffers (Chromium process model).

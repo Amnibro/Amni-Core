@@ -378,6 +378,9 @@ if [ $? -eq 0 ]; then echo "Built: $OUTDIR/xcbraw"; else echo "xcbraw build fail
 echo "Building xcbhand (glibc-DYNAMIC: real libxcb client + a pthread X11 server -> real X11 connection handshake)..."
 MSYS2_ARG_CONV_EXCL='*' MSYS_NO_PATHCONV=1 $CLANG -target x86_64-unknown-linux-gnu -fuse-ld=lld -fPIE -O2 -nostdlib glibclink/Scrt1.o glibclink/crti.o xcbhand.c glibclink/crtn.o $XL/libxcb.so.1 $XL/libXau.so.6 $XL/libXdmcp.so.6 glibclink/libc.so.6 glibclink/libc_nonshared.a "-Wl,--dynamic-linker,/lib64/ld-linux-x86-64.so.2" -Wl,-pie -Wl,--allow-shlib-undefined -o "$OUTDIR/xcbhand"
 if [ $? -eq 0 ]; then echo "Built: $OUTDIR/xcbhand"; else echo "xcbhand build failed!"; fi
+echo "Building xcbwin (glibc-DYNAMIC: real libxcb client paints a filled window onto our framebuffer via a pthread X11 server + WM ioctls)..."
+MSYS2_ARG_CONV_EXCL='*' MSYS_NO_PATHCONV=1 $CLANG -target x86_64-unknown-linux-gnu -fuse-ld=lld -fPIE -O2 -nostdlib glibclink/Scrt1.o glibclink/crti.o xcbwin.c glibclink/crtn.o $XL/libxcb.so.1 $XL/libXau.so.6 $XL/libXdmcp.so.6 glibclink/libc.so.6 glibclink/libc_nonshared.a "-Wl,--dynamic-linker,/lib64/ld-linux-x86-64.so.2" -Wl,-pie -Wl,--allow-shlib-undefined -o "$OUTDIR/xcbwin"
+if [ $? -eq 0 ]; then echo "Built: $OUTDIR/xcbwin"; else echo "xcbwin build failed!"; fi
 echo "Building glibcthread (glibc-DYNAMIC diagnostic: pthread_create+join -- DEADLOCKS in the cooperative clone/futex scheduler, NOT in qreg)..."
 MSYS2_ARG_CONV_EXCL='*' MSYS_NO_PATHCONV=1 $CLANG -target x86_64-unknown-linux-gnu -fuse-ld=lld -fPIE -O2 -nostdlib glibclink/Scrt1.o glibclink/crti.o glibcthread.c glibclink/crtn.o glibclink/libc.so.6 glibclink/libc_nonshared.a "-Wl,--dynamic-linker,/lib64/ld-linux-x86-64.so.2" -Wl,-pie -o "$OUTDIR/glibcthread"
 if [ $? -eq 0 ]; then echo "Built: $OUTDIR/glibcthread"; else echo "glibcthread build failed!"; fi

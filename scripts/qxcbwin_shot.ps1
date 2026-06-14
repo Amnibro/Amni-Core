@@ -1,4 +1,4 @@
-param([string]$Out='build/xcbwin_shot.png',[int]$Settle=12000)
+param([string]$Out='build/xcbwin_shot.png',[int]$Settle=12000,[string]$Prog='/xcbwin')
 $ErrorActionPreference='Continue'
 $root=(Resolve-Path "$PSScriptRoot\..").Path
 $qemu="C:\Program Files\qemu\qemu-system-x86_64.exe"
@@ -20,7 +20,7 @@ function Drain([int]$ms){ $e=(Get-Date).AddMilliseconds($ms); while((Get-Date) -
 function Send([string]$cmd){ foreach($ch in ($cmd+"`r").ToCharArray()){ $b=[Text.Encoding]::ASCII.GetBytes([string]$ch); $ss.Write($b,0,$b.Length); $ss.Flush(); Start-Sleep -Milliseconds 110 } }
 $bd=(Get-Date).AddSeconds(25); while((Get-Date) -lt $bd){ Drain 700; if($sb.ToString() -match 'AUTORUN: done'){break} }
 Start-Sleep -Milliseconds 600; Drain 400
-Send "linux /xcbwin"; Drain $Settle
+Send "linux $Prog"; Drain $Settle
 $qc=New-Object System.Net.Sockets.TcpClient('127.0.0.1',55601); $qs=$qc.GetStream(); $qw=New-Object IO.StreamWriter($qs); $qw.AutoFlush=$true; $qr=New-Object IO.StreamReader($qs)
 Start-Sleep -Milliseconds 300; $null=$qr.ReadLine(); $qw.WriteLine('{"execute":"qmp_capabilities"}'); Start-Sleep -Milliseconds 300; $null=$qr.ReadLine()
 $qw.WriteLine('{"execute":"screendump","arguments":{"filename":"'+($png -replace '\\','/')+'","format":"png"}}'); Start-Sleep -Seconds 2

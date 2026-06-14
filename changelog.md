@@ -1,5 +1,13 @@
 # Changelog
 
+## Version 3.202.0 - Steam arc rung 2: REAL i386 Linux binary EXECUTES (int 0x80) (2026-06-14)
+- MILESTONE: a real, unmodified static i386 Linux ELF now RUNS on Amni-Core. `linux /hi32` -> "hi32: i386 Linux" (its write(2) via int 0x80) -> "i386 exited, code=42" (its exit(42)), clean return, zero exceptions, boot stays alive. First 32-bit Linux userspace on the OS.
+- NEW src/kernel/linux32.c (the i386 Linux ABI engine): builds a GDT with 32-bit code/data descriptors (reusing seg32 primitives) + an IDT with an int 0x80 gate, sets up an i386 SysV stack (argc/argv/envp/auxv), emits a low-mem 32-bit entry stub (set ds/es/ss, esp, jmp entry), and ljmps from long mode into compat mode. int 0x80 ISR (sysv_abi) saves the i386 GPRs, dispatches (eax=nr, ebx/ecx/edx/esi/edi/ebp), returns in eax via iretq; exit/exit_group + faults bail out via amni_longjmp. Implemented syscalls so far: write(4), exit(1)/exit_group(252).
+- loader_elf.c: added amni_elf_set_low_alloc so i386 images+stack map sub-4GB (efi_alloc_low) for 32-bit addressability.
+- efi_main.c: i386 run path now executes static i386 via amni_linux32_run (dynamic i386 still gated pending 32-bit ld.so). Fixed a #GP-after-return bug by restoring kernel DS/ES/SS selectors and not clobbering FS/GS in the entry stub.
+- Test artifact: programs/hi32.c (real static i386 ELF, write+exit via int 0x80; built with clang -target i386 + ld.lld). boot_smoke PASS.
+- NEXT RUNGS: more i386 syscalls (brk/mmap2/set_thread_area/read/open/...); vendor 32-bit ld-linux.so.2 + i386 glibc to run DYNAMIC i386 (steam is dynamic); then real steam bootstrap first-light.
+
 ## Version 3.201.0 - Steam arc rung 1: real i386 ELF loads + maps (2026-06-14)
 - TARGET: run REAL Valve Steam. node-arc recon (real steam_latest.deb) -> the entry process is bootstrap ubuntu12_32/steam = ELF 32-bit i386 PIE, interp /lib/ld-linux.so.2, closure = 32-bit glibc only. First-light: linux /steam -> "ELF load failed" (machine != EM_X86_64) = the real wall.
 - LEVERAGE: Amni-Core ALREADY runs real i386 user code (win32gui.exe/win32hi.exe are PE32 Intel i386) via seg32.c compat-mode (GDT 32-bit CS + far-jump from long mode). The hardest primitive for Steam (run a real 32-bit binary) is proven.

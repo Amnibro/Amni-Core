@@ -9,7 +9,7 @@ OBJS=(
   kernel/string_efi kernel/gfx kernel/anim kernel/effects kernel/particles
   kernel/wallpaper kernel/compositor kernel/keccak kernel/reffelt kernel/qcrypto
   kernel/crypto kernel/efi_file kernel/loader kernel/loader_elf kernel/loader_pe
-  kernel/loader_macho kernel/compat_win32 kernel/win32_thunks kernel/seg32 kernel/exec
+  kernel/loader_macho kernel/compat_win32 kernel/win32_thunks kernel/seg32 kernel/linux32 kernel/exec
   kernel/efi_syscalls kernel/amniscript kernel/chacha20poly1305 kernel/x25519 kernel/x509 kernel/aesgcm kernel/rsa kernel/ec_p256 kernel/ec_p384 kernel/sha512 kernel/certverify kernel/ksubstrate kernel/linuxabi
   networking/tcp networking/ip networking/arp networking/http networking/tls networking/tls_selftest
   networking/dns networking/netstack kernel/efi_main

@@ -19,6 +19,7 @@
 #include"amni_core/win32_thunks.h"
 #include"amni_core/seg32.h"
 #include"amni_core/compat_win32.h"
+#include"amni_core/linux32.h"
 #define VER_MAJ 0
 #define VER_MIN 17
 #define VER_PAT 0
@@ -3272,6 +3273,7 @@ lwp[lwi]=0;
 term_puts(t,"Amni-Layer/Linux: loading ");term_puts(t,largv[0]);term_puts(t,"...\n");
 amni_elf_set_fixed_alloc(efi_alloc_at);
 amni_elf_set_window_alloc(lx_window_alloc);
+amni_elf_set_low_alloc(efi_alloc_low);
 amni_linux_set_win_cr3(0);
 amni_efi_syscalls_set_window(0,0);
 uint8_t*ld=0;uint64_t lsz=0;
@@ -3294,7 +3296,9 @@ amni_linux_set_trace(ser_putc,(limg.info.has_interp&&lsz>=0x4000000ull)?2:0);
 amni_linux_auxv_t laux;amni_linux_auxv_from_elf(ld,limg.load_base,limg.entry_addr,&laux);
 if(limg.win_exec){uint64_t phoff=*(uint64_t*)(void*)(ld+0x20);uint16_t phnum=*(uint16_t*)(void*)(ld+0x38);uint16_t phent=*(uint16_t*)(void*)(ld+0x36);for(uint16_t pi=0;pi<phnum;pi++){const uint8_t* ph=ld+phoff+(uint64_t)pi*phent;if(*(uint32_t*)(void*)ph==6u){laux.phdr=*(uint64_t*)(void*)(ph+16);break;}}}
 uint64_t jentry=limg.entry_addr;int do_run=1;
-if(!limg.info.is_64bit){term_puts(t,"[linux] i386 (32-bit x86) ELF loaded+mapped, entry=");term_hex(t,limg.entry_addr);term_puts(t,"; interp=");term_puts(t,limg.info.has_interp?limg.info.interp:"(none)");term_puts(t,"\n[linux] 32-bit Linux ABI (compat-mode entry + int 0x80) not yet wired -- NOT RUN (safe).\n");do_run=0;}
+if(!limg.info.is_64bit){do_run=0;term_puts(t,"[linux] i386 (32-bit x86) ELF, entry=");term_hex(t,limg.entry_addr);term_puts(t,"; interp=");term_puts(t,limg.info.has_interp?limg.info.interp:"(none)");term_putc(t,'\n');
+if(limg.info.has_interp){term_puts(t,"[linux] dynamic i386 needs 32-bit ld.so + glibc (next rung) -- NOT RUN.\n");}
+else{uint8_t*stub=(uint8_t*)efi_alloc_low(4096);if(!stub){term_puts(t,"[linux] i386: no low stub page -- NOT RUN.\n");}else{amni_linux32_set_write(gKernelApi.sys_write);term_puts(t,"[linux] entering i386 compat-mode (int 0x80 ABI)...\n");int rc=amni_linux32_run(limg.entry_addr,limg.load_base,(uint32_t)limg.memory_size,(uint64_t)(uintptr_t)limg.stack_base,(uint32_t)limg.stack_size,stub,(uint32_t)(uintptr_t)stub,largv[0]);(rc<=-100)?({term_puts(t,"[linux] i386 FAULTED (vec bail), rc=");term_dec(t,(uint64_t)(-rc));0;}):({term_puts(t,"[linux] i386 exited, code=");term_dec(t,(uint64_t)(rc<0?-rc:rc));0;});term_putc(t,'\n');}}}
 if(do_run&&limg.info.has_interp){
 term_puts(t,"[linux] DYNAMIC ELF, interp=");term_puts(t,limg.info.interp);term_putc(t,'\n');
 efi_char16_t iwp[200];{const char*pfx="\\EFI\\amni\\programs\\";const char*ip=limg.info.interp;while(*ip=='/'||*ip=='.')ip++;int wi=0;for(int k=0;pfx[k]&&wi<190;k++)iwp[wi++]=(efi_char16_t)(unsigned char)pfx[k];for(int k=0;ip[k]&&wi<198;k++)iwp[wi++]=(efi_char16_t)(ip[k]=='/'?'\\':(unsigned char)ip[k]);iwp[wi]=0;}

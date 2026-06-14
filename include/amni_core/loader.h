@@ -92,6 +92,7 @@ typedef void* (*amni_alloc_fn)(uint64_t size);
 int amni_elf_load(const uint8_t* data, uint32_t size, amni_alloc_fn alloc, amni_loaded_image_t* out);
 void amni_elf_set_fixed_alloc(void* (*f)(uint64_t, uint64_t));
 void amni_elf_set_window_alloc(uint64_t (*f)(uint64_t vstart, uint64_t span));
+void amni_elf_set_low_alloc(amni_alloc_fn f);
 int amni_pe_load(const uint8_t* data, uint32_t size, amni_alloc_fn alloc, amni_loaded_image_t* out);
 int amni_macho_load(const uint8_t* data, uint32_t size, amni_alloc_fn alloc, amni_loaded_image_t* out);
 

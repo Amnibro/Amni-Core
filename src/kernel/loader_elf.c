@@ -235,7 +235,10 @@ void amni_elf_set_window_alloc(uint64_t (*f)(uint64_t, uint64_t)) { g_win_alloc 
 #define DT_RELSZ_386 18u
 #define DT_RELENT_386 19u
 #define R_386_RELATIVE 8u
+static amni_alloc_fn g_low_alloc = 0;
+void amni_elf_set_low_alloc(amni_alloc_fn f) { g_low_alloc = f; }
 static int load_elf32(const uint8_t* data, uint32_t size, amni_alloc_fn alloc, amni_loaded_image_t* out) {
+    alloc = g_low_alloc ? g_low_alloc : alloc;
     uint32_t ph_off = read32(data + 28); uint16_t ph_size = read16(data + 42); uint16_t ph_num = read16(data + 44);
     uint32_t min_vaddr = 0xFFFFFFFFu, max_vaddr = 0;
     for (uint16_t i = 0; i < ph_num; i++) { uint32_t off = ph_off + (uint32_t)i * ph_size; if (off + PHDR32_SIZE > size) break; const uint8_t* ph = data + off; if (read32(ph + PHDR32_TYPE) != PT_LOAD) continue; uint32_t v = read32(ph + 8), m = read32(ph + 20); if (v < min_vaddr) min_vaddr = v; if (v + m > max_vaddr) max_vaddr = v + m; }

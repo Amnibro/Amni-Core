@@ -25,6 +25,9 @@ grep -q '^DISPLAY=' build/efi_boot/EFI/amni/programs/etc/amni_env 2>/dev/null ||
 echo "  staged etc/resolv.conf + etc/hosts (guest /etc for getaddrinfo)"
 printf 'MMAP-FILE-OK-17\n' > build/efi_boot/EFI/amni/programs/mmaptest.txt
 echo "  staged mmaptest.txt (file-backed mmap probe fixture)"
+# stage i386 Steam home tree (guest /home -> \EFI\amni\programs\home) so the real Steam bootstrap can set up + write its config/registry on the writable FAT FS
+mkdir -p build/efi_boot/EFI/amni/programs/home/.steam build/efi_boot/EFI/amni/programs/home/Steam build/efi_boot/EFI/amni/programs/home/steam/logs
+echo "  staged home/.steam + home/Steam (i386 Steam home tree)"
 # stage the real musl ld.so/libc (Alpine 1.2.5) at guest /lib/ for dynamic-linking (guest /lib/X -> \EFI\amni\programs\lib\X)
 if [ -f programs/rootfs/lib/ld-musl-x86_64.so.1 ]; then
   mkdir -p build/efi_boot/EFI/amni/programs/lib

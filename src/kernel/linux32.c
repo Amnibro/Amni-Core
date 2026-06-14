@@ -85,6 +85,7 @@ AMNI_SYSV int64_t l32_dispatch(uint32_t nr, uint32_t a1, uint32_t a2, uint32_t a
 AMNI_SYSV int64_t l32_dispatch(uint32_t nr, uint32_t a1, uint32_t a2, uint32_t a3, uint32_t a4, uint32_t a5) {
     uint32_t a6 = g_l32_arg6;
     l32_logn(nr);
+    if ((nr == 295 || nr == 5) && g_l32_ser) { const char* pp = (const char*)(uintptr_t)((nr == 295) ? a2 : a1); g_l32_ser('['); for (int q = 0; pp && pp[q] && q < 72; q++) g_l32_ser(pp[q]); g_l32_ser(']'); }
     if (nr == 1 || nr == 252) { g_l32_code = (int)a1; amni_longjmp(&g_l32_jmp, 1); return 0; }
     if (nr == 192) return amni_linux_dispatch(9, a1, a2, a3, a4, a5, (uint64_t)a6 * 4096ull);
     if (nr == 243 || nr == 244) { uint8_t* u = (uint8_t*)(uintptr_t)a1; if (!u) return -14; int32_t ent = (int32_t)rd32le(u); uint32_t base = rd32le(u + 4), limit = rd32le(u + 8); int slot = (ent == -1) ? ((g_l32_tlsn < L32_TLS_SLOTS) ? (int)g_l32_tlsn++ : -1) : (((uint32_t)ent * 8u >= g_l32_tlsbase) ? (int)(((uint32_t)ent * 8u - g_l32_tlsbase) / 8u) : -1); if (slot < 0 || slot >= L32_TLS_SLOTS) return -14; uint32_t descoff = g_l32_tlsbase + (uint32_t)slot * 8u; seg32_make_desc(g_l32_gdt + descoff, base, limit ? limit : 0xFFFFF, 0xF2, 0xC0); wr32le(u, descoff / 8u); return 0; }

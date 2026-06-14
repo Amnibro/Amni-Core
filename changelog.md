@@ -1,5 +1,11 @@
 # Changelog
 
+## Version 3.209.0 - Steam arc rung 9: Steam runs its FULL bootstrap; reaches the "client not installed" wall (2026-06-14)
+- Staged the i386 Steam home tree (/home/.steam, /home/Steam, /home/steam/logs) in build_all.sh; added openat/open path logging to the i386 engine (node-arc).
+- With its home tree present, the REAL Steam bootstrap now runs its ENTIRE startup and reaches its own designed hard stop: main.cpp(1303) "Steam data link does not exist, client is misconfigured, cannot continue: /home/.steam/steam" -- the EXACT message a real Linux box gives when the Steam client isn't installed. Path log shows Steam probing /home/.steam, crashhandler.so (many tls/sse2 search paths), /proc/1/status, locale files, then requiring /home/.steam/steam to be a data-link (symlink) to an installed client.
+- THE WALL (honest): from here "fully operational" needs the actual Steam CLIENT runtime (steamui/CEF/Chromium, normally ~hundreds of MB-GB downloaded from Valve over the network on first run), a working Steam network protocol + TLS for login, real preemptive threads (clone), and a GPU + Vulkan/GL + display server for the Chromium UI. Each is a major subsystem; collectively far beyond incremental syscall rungs, and the GB-download + GPU-GUI needs aren't satisfiable in this no-GPU/no-Valve-network QEMU environment.
+- MILESTONE SUMMARY: the unmodified Valve Steam i386 client EXECUTES on Amni-Core (from-scratch OS) through real glibc, initializing epoll, SysV semaphores, thread-sync, environment, and filesystem setup, running its complete bootstrap until it needs the network-delivered client. boot_smoke PASS.
+
 ## Version 3.208.0 - Steam arc rung 8: i386 env + chdir -> Steam runs its directory/runtime setup (2026-06-14)
 - amni_linux32_run now builds a real environment on the i386 stack (HOME=/home, PATH, USER, PWD, LANG) instead of an empty envp; cleared Steam's "/(null)/.steam" bad paths.
 - Added chdir(i386 12)/fchdir(133) as no-op success -> cleared main.cpp(1250) "Couldn't chdir into the install path".

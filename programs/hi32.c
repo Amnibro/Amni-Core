@@ -1,3 +1,3 @@
-static void sys_write(int fd,const char*b,int n){__asm__ volatile("int $0x80"::"a"(4),"b"(fd),"c"(b),"d"(n):"memory");}
-static void sys_exit(int c){__asm__ volatile("int $0x80"::"a"(1),"b"(c):"memory");}
-void _start(void){char m[18];m[0]='h';m[1]='i';m[2]='3';m[3]='2';m[4]=':';m[5]=' ';m[6]='i';m[7]='3';m[8]='8';m[9]='6';m[10]=' ';m[11]='L';m[12]='i';m[13]='n';m[14]='u';m[15]='x';m[16]='\n';m[17]=0;sys_write(1,m,17);sys_exit(42);}
+struct iov{const char*b;int n;};
+static long sys3(int nr,int a,int b,int c){long r;__asm__ volatile("int $0x80":"=a"(r):"a"(nr),"b"(a),"c"(b),"d"(c):"memory");return r;}
+void _start(void){char m1[7];m1[0]='h';m1[1]='i';m1[2]='3';m1[3]='2';m1[4]=':';m1[5]=' ';m1[6]=0;char m2[16];m2[0]='i';m2[1]='3';m2[2]='8';m2[3]='6';m2[4]=' ';m2[5]='s';m2[6]='y';m2[7]='s';m2[8]='c';m2[9]='a';m2[10]='l';m2[11]='l';m2[12]='s';m2[13]='\n';m2[14]=0;struct iov v[2];v[0].b=m1;v[0].n=6;v[1].b=m2;v[1].n=14;int pid=(int)sys3(20,0,0,0);(void)pid;sys3(146,1,(int)(long)v,2);sys3(1,pid?0:0,0,0);}

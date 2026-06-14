@@ -1,5 +1,11 @@
 # Changelog
 
+## Version 3.203.0 - Steam arc rung 3: i386 syscalls inherit the full kernel surface (2026-06-14)
+- linux32.c l32_dispatch now TRANSLATES i386 syscall numbers -> x86-64 numbers and forwards to amni_linux_dispatch, so i386 inherits the kernel's whole syscall surface (read/write/open/close/lseek/brk/mmap2/mprotect/munmap/access/uname/getpid/getuid.../openat/getdents64/fcntl64/...). exit/exit_group stay special (longjmp bail).
+- STRUCT-LAYOUT FIX: syscalls carrying structs that differ between i386 and x86-64 can't be naively forwarded. mmap2(192) offset is in PAGES -> x4096 before forwarding to x64 mmap(9). writev(146)/readv(145) iovecs are 8 bytes/entry on i386 (vs 16 on x64) -> parsed as 32-bit {base,len} and looped through write(1)/read(0). (Found via a flood-of-garbage repro when forwarding i386 iovecs to x64 writev.)
+- Verified: real static i386 ELF `linux /hi32` -> "hi32: i386 syscalls" (via writev, 2 iovecs) + getpid + exit(0), clean, zero exceptions, boot_smoke PASS.
+- NEXT: i386-specific struct syscalls (fstat64/stat64 struct stat64 layout, set_thread_area for TLS/GS); low-mem mmap/brk for i386; then vendor 32-bit ld-linux.so.2 + glibc for dynamic i386 (steam).
+
 ## Version 3.202.0 - Steam arc rung 2: REAL i386 Linux binary EXECUTES (int 0x80) (2026-06-14)
 - MILESTONE: a real, unmodified static i386 Linux ELF now RUNS on Amni-Core. `linux /hi32` -> "hi32: i386 Linux" (its write(2) via int 0x80) -> "i386 exited, code=42" (its exit(42)), clean return, zero exceptions, boot stays alive. First 32-bit Linux userspace on the OS.
 - NEW src/kernel/linux32.c (the i386 Linux ABI engine): builds a GDT with 32-bit code/data descriptors (reusing seg32 primitives) + an IDT with an int 0x80 gate, sets up an i386 SysV stack (argc/argv/envp/auxv), emits a low-mem 32-bit entry stub (set ds/es/ss, esp, jmp entry), and ljmps from long mode into compat mode. int 0x80 ISR (sysv_abi) saves the i386 GPRs, dispatches (eax=nr, ebx/ecx/edx/esi/edi/ebp), returns in eax via iretq; exit/exit_group + faults bail out via amni_longjmp. Implemented syscalls so far: write(4), exit(1)/exit_group(252).

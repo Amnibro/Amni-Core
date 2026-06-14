@@ -1,6 +1,7 @@
 #include "amni_core/linux32.h"
 #include "amni_core/seg32.h"
 #include "amni_core/exec.h"
+#include "amni_core/linuxabi.h"
 #include <stdint.h>
 extern void amni_sub_make_idt_gate(uint8_t* e, uint64_t handler, uint16_t sel, uint8_t type);
 extern void amni_l32_isr_int80(void);
@@ -13,16 +14,29 @@ uint8_t g_l32_oldgdtr[10], g_l32_oldidtr[10], g_l32_newgdtr[10], g_l32_newidtr[1
 uint16_t g_l32_savds, g_l32_saves, g_l32_savss;
 uint8_t g_l32_gdt[4096] __attribute__((aligned(16)));
 uint8_t g_l32_idt[4096] __attribute__((aligned(16)));
-static uint64_t (*g_l32_write)(int, const void*, uint64_t) = 0;
-void amni_linux32_set_write(uint64_t (*w)(int, const void*, uint64_t)) { g_l32_write = w; }
 int amni_linux32_last_fault(void) { return g_l32_fault; }
 static void wr32le(uint8_t* p, uint32_t v) { p[0] = (uint8_t)v; p[1] = (uint8_t)(v >> 8); p[2] = (uint8_t)(v >> 16); p[3] = (uint8_t)(v >> 24); }
+static uint32_t rd32le(const uint8_t* p) { return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24); }
+static int64_t l32_xlat(uint32_t nr) {
+    switch (nr) {
+        case 3: return 0; case 4: return 1; case 5: return 2; case 6: return 3;
+        case 19: return 8; case 20: return 39; case 33: return 21; case 45: return 12;
+        case 54: return 16; case 78: return 96; case 85: return 89; case 91: return 11;
+        case 122: return 63; case 125: return 10; case 145: return 19; case 146: return 20;
+        case 174: return 13; case 175: return 14; case 183: return 79; case 191: return 97;
+        case 199: return 102; case 200: return 104; case 201: return 107; case 202: return 108;
+        case 220: return 217; case 221: return 72; case 224: return 186; case 258: return 218;
+        case 295: return 257; default: return -1;
+    }
+}
 AMNI_SYSV int64_t l32_dispatch(uint32_t nr, uint32_t a1, uint32_t a2, uint32_t a3, uint32_t a4, uint32_t a5);
 AMNI_SYSV int64_t l32_dispatch(uint32_t nr, uint32_t a1, uint32_t a2, uint32_t a3, uint32_t a4, uint32_t a5) {
-    (void)a4; (void)a5;
-    return (nr == 1 || nr == 252) ? (g_l32_code = (int)a1, amni_longjmp(&g_l32_jmp, 1), 0)
-         : (nr == 4) ? (g_l32_write ? (int64_t)g_l32_write((int)a1, (const void*)(uintptr_t)a2, (uint64_t)a3) : -14)
-         : -38;
+    uint32_t a6 = g_l32_arg6;
+    if (nr == 1 || nr == 252) { g_l32_code = (int)a1; amni_longjmp(&g_l32_jmp, 1); return 0; }
+    if (nr == 192) return amni_linux_dispatch(9, a1, a2, a3, a4, a5, (uint64_t)a6 * 4096ull);
+    if (nr == 146 || nr == 145) { const uint8_t* iov = (const uint8_t*)(uintptr_t)a2; int64_t tot = 0; for (uint32_t i = 0; i < a3; i++) { uint32_t base = rd32le(iov + i * 8), len = rd32le(iov + i * 8 + 4); if (!len) continue; int64_t r = amni_linux_dispatch((nr == 146) ? 1 : 0, a1, base, len, 0, 0, 0); if (r < 0) { tot = tot ? tot : r; break; } tot += r; if ((uint32_t)r < len) break; } return tot; }
+    int64_t x = l32_xlat(nr);
+    return (x < 0) ? -38 : amni_linux_dispatch((uint64_t)x, a1, a2, a3, a4, a5, a6);
 }
 __asm__(
 ".text\n"

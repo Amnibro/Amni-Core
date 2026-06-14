@@ -1,6 +1,11 @@
 #ifndef AMNI_CORE_LINUX32_H
 #define AMNI_CORE_LINUX32_H
 #include <stdint.h>
-int amni_linux32_run(uint64_t entry32, uint64_t image_base, uint32_t image_size, uint64_t stack_base, uint32_t stack_size, uint8_t* low_stub_page, uint32_t low_stub_addr, const char* arg0);
+typedef struct { uint32_t phdr, phent, phnum, entry, base; } amni_l32_aux_t;
+int amni_linux32_run(uint64_t entry32, uint64_t image_base, uint32_t image_size, uint64_t stack_base, uint32_t stack_size, uint8_t* low_stub_page, uint32_t low_stub_addr, const char* arg0, const amni_l32_aux_t* aux);
 int amni_linux32_last_fault(void);
+uint64_t amni_linux32_last_cr2(void);
+int amni_linux32_last_faultvec(void);
+uint64_t amni_linux32_last_frame(int i);
+void amni_linux32_set_log(void (*s)(char));
 #endif

@@ -1,5 +1,14 @@
 # Changelog
 
+## Version 3.204.0 - Steam arc rung 4: DYNAMIC i386 linking works (real glibc ld.so) (2026-06-14)
+- MILESTONE: a real DYNAMIC i386 ELF runs through the real Debian glibc ld-linux.so.2 to completion on Amni-Core. Trace: brk, access, mmap2, set_thread_area (TLS), set_tid_address, set_robust_list, rseq, mprotect -> transfers to program -> getpid + writev ("hi32: i386 syscalls") + exit(0). boot_smoke PASS.
+- Vendored 32-bit ld-linux.so.2 + libc.so.6 (glibc 2.36 i386) into programs/lib/ + lib/i386-linux-gnu/.
+- linux32.c: full i386 SysV auxv on the stack (AT_PHDR/PHENT/PHNUM/PAGESZ/BASE/ENTRY/RANDOM/...); set_thread_area(243) implemented via per-thread GDT TLS descriptors (DPL3) with reserved GDT slots; signal-syscall stubs.
+- efi_main.c: i386 dynamic path loads the 32-bit interp (load_elf32) and enters ld.so's entry with aux referencing the program.
+- loader_elf.c: removed kernel-side i386 relocation (ld.so/crt relocates, not the kernel - double-reloc corrupted ld.so).
+- KEY FIX: while running i386 with our swapped GDT/IDT, syscalls that re-enter EFI firmware (file I/O) faulted firmware. The int 0x80 ISR now BRACKETS each syscall: restore firmware GDT/IDT + firmware DS/ES/SS for the duration of l32_dispatch, reinstall our tables + i386 segments before iretq. Also clear CR0.TS (SSE) before entry. Full exception-vector + faulting-RIP capture added for diagnosis (the RIP pointed into OVMF CpuDxe, which revealed the firmware-reentry bug).
+- NEXT: a dynamic i386 binary that actually NEEDS libc.so.6 (ld.so openat/mmaps libc) -> then the real steam bootstrap first-light.
+
 ## Version 3.203.0 - Steam arc rung 3: i386 syscalls inherit the full kernel surface (2026-06-14)
 - linux32.c l32_dispatch now TRANSLATES i386 syscall numbers -> x86-64 numbers and forwards to amni_linux_dispatch, so i386 inherits the kernel's whole syscall surface (read/write/open/close/lseek/brk/mmap2/mprotect/munmap/access/uname/getpid/getuid.../openat/getdents64/fcntl64/...). exit/exit_group stay special (longjmp bail).
 - STRUCT-LAYOUT FIX: syscalls carrying structs that differ between i386 and x86-64 can't be naively forwarded. mmap2(192) offset is in PAGES -> x4096 before forwarding to x64 mmap(9). writev(146)/readv(145) iovecs are 8 bytes/entry on i386 (vs 16 on x64) -> parsed as 32-bit {base,len} and looped through write(1)/read(0). (Found via a flood-of-garbage repro when forwarding i386 iovecs to x64 writev.)

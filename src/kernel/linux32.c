@@ -42,6 +42,12 @@ int amni_linux32_last_faultvec(void) { return g_l32_faultvec; }
 uint64_t amni_linux32_last_frame(int i) { return g_l32_frame[(i < 0 || i > 2) ? 0 : i]; }
 static void wr32le(uint8_t* p, uint32_t v) { p[0] = (uint8_t)v; p[1] = (uint8_t)(v >> 8); p[2] = (uint8_t)(v >> 16); p[3] = (uint8_t)(v >> 24); }
 static uint32_t rd32le(const uint8_t* p) { return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24); }
+static uint8_t g_l32_stx[256];
+static int l32_patheq(const char* p, const char* q) { if (!p) return 0; int i = 0; for (; p[i] && q[i]; i++) if (p[i] != q[i]) return 0; return p[i] == 0 && q[i] == 0; }
+static void l32_wr64(uint8_t* p, uint64_t v) { for (int i = 0; i < 8; i++) p[i] = (uint8_t)(v >> (i * 8)); }
+static void l32_fill_stat64(uint8_t* d, uint32_t mode, uint64_t size, uint64_t ino) { for (int i = 0; i < 96; i++) d[i] = 0; l32_wr64(d + 0, 1); wr32le(d + 16, mode); wr32le(d + 20, 1); l32_wr64(d + 44, size); wr32le(d + 52, 4096); l32_wr64(d + 88, ino ? ino : 1); }
+#define L32_DATALINK "/home/.steam/steam"
+#define L32_DATATGT "/home/Steam"
 static int64_t l32_xlat(uint32_t nr) {
     switch (nr) {
         case 3: return 0; case 4: return 1; case 5: return 2; case 6: return 3;
@@ -94,6 +100,8 @@ AMNI_SYSV int64_t l32_dispatch(uint32_t nr, uint32_t a1, uint32_t a2, uint32_t a
     if (nr == 118 || nr == 148 || nr == 40 || nr == 83 || nr == 12 || nr == 133) return 0;
     if (nr == 117) { return (a1 == 1) ? l32_sem_op((int)a2, a5, a3) : (a1 == 2) ? l32_sem_get((int)a2, (int)a3, (int)a4) : (a1 == 3) ? l32_sem_ctl((int)a2, (int)a3, (int)a4, a5) : -38; }
     if (nr == 102) { const uint8_t* ar = (const uint8_t*)(uintptr_t)a2; if (!ar || a1 < 1 || a1 > 18) return -38; uint32_t p[6]; for (int i = 0; i < 6; i++) p[i] = rd32le(ar + i * 4); static const int16_t mp[19] = { -1, 41, 49, 42, 50, 43, 51, 52, 53, 44, 45, 44, 45, 48, 54, 55, -1, -1, 288 }; int16_t x = mp[a1]; if (x < 0) return -38; return (a1 == 9 || a1 == 10) ? amni_linux_dispatch((uint64_t)x, p[0], p[1], p[2], p[3], 0, 0) : amni_linux_dispatch((uint64_t)x, p[0], p[1], p[2], p[3], p[4], p[5]); }
+    if (nr == 85) { const char* path = (const char*)(uintptr_t)a1; if (l32_patheq(path, L32_DATALINK)) { char* b = (char*)(uintptr_t)a2; const char* t = L32_DATATGT; uint32_t i = 0; for (; t[i] && i < a3; i++) b[i] = t[i]; return (int)i; } return amni_linux_dispatch(89, a1, a2, a3, 0, 0, 0); }
+    if (nr == 195 || nr == 196 || nr == 197) { uint8_t* d = (uint8_t*)(uintptr_t)a2; if (!d) return -14; const char* path = (nr == 197) ? 0 : (const char*)(uintptr_t)a1; if (nr == 196 && l32_patheq(path, L32_DATALINK)) { uint32_t tl = 0; const char* t = L32_DATATGT; while (t[tl]) tl++; l32_fill_stat64(d, 0xA1FFu, tl, 7); return 0; } for (int i = 0; i < 256; i++) g_l32_stx[i] = 0; int64_t r = (nr == 197) ? amni_linux_dispatch(332, a1, 0, 0x1000, 0, (uint64_t)(uintptr_t)g_l32_stx, 0) : amni_linux_dispatch(332, 0xFFFFFF9Cu, (uint64_t)(uintptr_t)path, 0, 0, (uint64_t)(uintptr_t)g_l32_stx, 0); if (r < 0) return r; uint32_t mode = (uint32_t)(g_l32_stx[28] | (g_l32_stx[29] << 8)); uint64_t size = 0; for (int i = 0; i < 8; i++) size |= ((uint64_t)g_l32_stx[40 + i]) << (i * 8); uint64_t ino = 0; for (int i = 0; i < 8; i++) ino |= ((uint64_t)g_l32_stx[32 + i]) << (i * 8); if (!mode) mode = 0x81A4u; l32_fill_stat64(d, mode, size, ino); return 0; }
     int64_t x = l32_xlat(nr);
     return (x < 0) ? -38 : amni_linux_dispatch((uint64_t)x, a1, a2, a3, a4, a5, a6);
 }
@@ -141,24 +149,26 @@ __asm__(
 ".globl amni_l32_isr_nm\n amni_l32_isr_nm:\n\t movl $7, g_l32_faultvec(%rip)\n\t jmp amni_l32_isr_common\n"
 ".globl amni_l32_isr_xf\n amni_l32_isr_xf:\n\t movl $19, g_l32_faultvec(%rip)\n\t jmp amni_l32_isr_common\n"
 );
-int amni_linux32_run(uint64_t entry32, uint64_t image_base, uint32_t image_size, uint64_t stack_base, uint32_t stack_size, uint8_t* low_stub_page, uint32_t low_stub_addr, const char* arg0, const amni_l32_aux_t* aux) {
+int amni_linux32_run(uint64_t entry32, uint64_t image_base, uint32_t image_size, uint64_t stack_base, uint32_t stack_size, uint8_t* low_stub_page, uint32_t low_stub_addr, int argc, char** argv, const amni_l32_aux_t* aux) {
     (void)image_base; (void)image_size;
     uint8_t* sbase = (uint8_t*)(uintptr_t)stack_base;
     uint32_t base32 = (uint32_t)(uintptr_t)stack_base;
     static const char* const ENVV[] = { "HOME=/home", "PATH=/usr/bin:/bin:/", "USER=user", "PWD=/", "LANG=C" };
     uint32_t nenv = (uint32_t)(sizeof(ENVV) / sizeof(ENVV[0]));
-    uint32_t cur = (base32 + stack_size - 1024u) & ~15u;
-    uint32_t arg0p = cur; const char* a = arg0 ? arg0 : "app"; uint32_t li = 0;
-    for (; a[li] && li < 63; li++) sbase[cur - base32 + li] = (uint8_t)a[li]; sbase[cur - base32 + li] = 0; cur += li + 1;
+    if (argc < 1) argc = 1; if (argc > 16) argc = 16;
+    uint32_t cur = (base32 + stack_size - 2048u) & ~15u;
+    uint32_t argp[16]; uint32_t li = 0;
+    for (int ai = 0; ai < argc; ai++) { argp[ai] = cur; const char* s = (argv && argv[ai]) ? argv[ai] : ""; uint32_t j = 0; for (; s[j] && j < 127; j++) sbase[cur - base32 + j] = (uint8_t)s[j]; sbase[cur - base32 + j] = 0; cur += j + 1; li += j; }
     uint32_t envp[8]; for (uint32_t e = 0; e < nenv; e++) { envp[e] = cur; const char* s = ENVV[e]; uint32_t j = 0; for (; s[j]; j++) sbase[cur - base32 + j] = (uint8_t)s[j]; sbase[cur - base32 + j] = 0; cur += j + 1; }
     uint32_t rnd32 = (cur + 15u) & ~15u; for (int r = 0; r < 16; r++) sbase[rnd32 - base32 + r] = (uint8_t)(0x5A + r * 7 + li);
     static const uint32_t AT[] = { 3, 4, 5, 6, 7, 9, 25, 11, 12, 13, 14, 23, 8, 0 };
     uint32_t na = sizeof(AT) / sizeof(AT[0]);
-    uint32_t words = 1 + 2 + (nenv + 1) + 2 * na;
-    uint32_t sp = (base32 + stack_size - 1024u - words * 4u - 32u) & ~15u;
+    uint32_t words = 1 + ((uint32_t)argc + 1) + (nenv + 1) + 2 * na;
+    uint32_t sp = (base32 + stack_size - 2048u - words * 4u - 32u) & ~15u;
     uint32_t o = sp - base32;
-    wr32le(sbase + o, 1); wr32le(sbase + o + 4, arg0p); wr32le(sbase + o + 8, 0);
-    uint32_t eo = o + 12; for (uint32_t e = 0; e < nenv; e++) wr32le(sbase + eo + e * 4, envp[e]); wr32le(sbase + eo + nenv * 4, 0);
+    wr32le(sbase + o, (uint32_t)argc);
+    uint32_t aof = o + 4; for (int ai = 0; ai < argc; ai++) wr32le(sbase + aof + (uint32_t)ai * 4, argp[ai]); wr32le(sbase + aof + (uint32_t)argc * 4, 0);
+    uint32_t eo = aof + ((uint32_t)argc + 1) * 4; for (uint32_t e = 0; e < nenv; e++) wr32le(sbase + eo + e * 4, envp[e]); wr32le(sbase + eo + nenv * 4, 0);
     uint32_t ao = eo + (nenv + 1) * 4;
     uint32_t pv[14]; pv[0] = aux ? aux->phdr : 0; pv[1] = 32; pv[2] = aux ? aux->phnum : 0; pv[3] = 4096; pv[4] = aux ? aux->base : 0; pv[5] = aux ? aux->entry : (uint32_t)entry32; pv[6] = rnd32; pv[7] = 0; pv[8] = 0; pv[9] = 0; pv[10] = 0; pv[11] = 0; pv[12] = 0; pv[13] = 0;
     for (uint32_t k = 0; k < na; k++) { wr32le(sbase + ao + k * 8, AT[k]); wr32le(sbase + ao + k * 8 + 4, pv[k]); }

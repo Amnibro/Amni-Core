@@ -51,7 +51,8 @@ static int64_t l32_xlat(uint32_t nr) {
         case 174: return 13; case 175: return 14; case 183: return 79; case 191: return 97;
         case 199: return 102; case 200: return 104; case 201: return 107; case 202: return 108;
         case 220: return 217; case 221: return 72; case 224: return 186; case 258: return 218;
-        case 295: return 257; default: return -1;
+        case 295: return 257; case 383: return 332; case 240: return 202; case 311: return 273;
+        default: return -1;
     }
 }
 AMNI_SYSV int64_t l32_dispatch(uint32_t nr, uint32_t a1, uint32_t a2, uint32_t a3, uint32_t a4, uint32_t a5);

@@ -1,5 +1,11 @@
 # Changelog
 
+## Version 3.205.0 - Steam arc rung 5: real glibc libc.so.6 loads + runs (2026-06-14)
+- MILESTONE: a dynamic i386 ELF that DEPENDS ON libc.so.6 now runs to completion. ld.so found libc via search paths, openat+read+statx'd it, mmap2'd its 6 segments, relocated it, set up TLS, resolved a libc symbol (_exit) via the PLT, and the program called real glibc _exit(42) -> exit code 42. boot_smoke PASS.
+- THE FIX (node-arc): ld.so opened libc.so.6 but statx(383)/fstat64 returned ENOSYS -> "cannot stat shared object: Error 38". Added i386 statx(383)->x86-64 statx(332) translation (statx struct is arch-identical); the kernel's statx already fills st_size. Also added futex(240->202), set_robust_list(311->273).
+- Test artifact: programs/hipc.c (PIE dynamic i386, calls libc _exit; clang -fPIE + ld.lld linked against vendored libc.so.6).
+- NEXT: real Steam bootstrap (ubuntu12_32/steam) first-light -> log the next gap.
+
 ## Version 3.204.0 - Steam arc rung 4: DYNAMIC i386 linking works (real glibc ld.so) (2026-06-14)
 - MILESTONE: a real DYNAMIC i386 ELF runs through the real Debian glibc ld-linux.so.2 to completion on Amni-Core. Trace: brk, access, mmap2, set_thread_area (TLS), set_tid_address, set_robust_list, rseq, mprotect -> transfers to program -> getpid + writev ("hi32: i386 syscalls") + exit(0). boot_smoke PASS.
 - Vendored 32-bit ld-linux.so.2 + libc.so.6 (glibc 2.36 i386) into programs/lib/ + lib/i386-linux-gnu/.

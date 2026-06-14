@@ -1,5 +1,11 @@
 # Changelog
 
+## Version 3.206.0 - Steam arc rung 6: i386 epoll/eventfd/pipe/poll/socketcall -> Steam clears completionportmanager (2026-06-14)
+- Steam's bootstrap now advances past its epoll/completionportmanager init into threadtools. Added i386->x86-64 translations: epoll_create(254->213)/epoll_create1(329->291)/epoll_ctl(255->233)/epoll_wait(256->232)/epoll_pwait(319->281), eventfd(323/328->290), pipe2(331->293)/pipe(42->22), poll(168->7)/ppoll(309->271). epoll_event struct is packed-identical across arches so it forwards cleanly. (kernel already implemented x64 epoll/eventfd/pipe.)
+- Added i386 socketcall(102) multiplexer demux -> x86-64 socket syscalls (socket 41, bind 49, connect 42, listen 50, accept 43/288, getsockname 51, setsockopt 54, socketpair 53, sendto/recvfrom; send/recv map to sendto/recvfrom with null addr; sendmsg/recvmsg deferred - 32-bit msghdr).
+- node-arc: real steam now prints threadtools asserts and the next gap is pinned: i386 ipc(117) (SysV IPC multiplexer) returns ENOSYS -> "semaphore creation failed"/"Function not implemented" (steam's thread-sync uses SysV semaphores), which cascades to m_NamedPipe. boot_smoke PASS.
+- NEXT: implement SysV semaphores via i386 ipc(117) demux (semget/semctl/semop) + likely shm (shmget/shmat); then threads (clone i386=120); network.
+
 ## Version 3.205.0 - Steam arc rung 5: real glibc libc.so.6 loads + runs (2026-06-14)
 - MILESTONE: a dynamic i386 ELF that DEPENDS ON libc.so.6 now runs to completion. ld.so found libc via search paths, openat+read+statx'd it, mmap2'd its 6 segments, relocated it, set up TLS, resolved a libc symbol (_exit) via the PLT, and the program called real glibc _exit(42) -> exit code 42. boot_smoke PASS.
 - THE FIX (node-arc): ld.so opened libc.so.6 but statx(383)/fstat64 returned ENOSYS -> "cannot stat shared object: Error 38". Added i386 statx(383)->x86-64 statx(332) translation (statx struct is arch-identical); the kernel's statx already fills st_size. Also added futex(240->202), set_robust_list(311->273).

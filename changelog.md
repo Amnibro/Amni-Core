@@ -1,5 +1,11 @@
 # Changelog
 
+## Version 3.232.0 - i386 cooperative blocking IPC (restart-syscall) -> forked-process pipe IPC works (Steam updater path) (2026-06-15)
+- Implemented the correct cooperative blocking read for forked-process IPC: on read(3) returning EAGAIN, the context is marked BLOCKED and its saved int-0x80 eip is rewound by 2 so the syscall RE-EXECUTES when the context is resumed (classic restart-syscall) -- instead of looping in-kernel (which corrupts the frame). l32_switch(3) leaves with eax=read so the restart re-issues the read. write(4) wakes blocked readers. Read-block uses fuaddr==0 to stay DISTINCT from futex waits (fuaddr!=0) so pthreads are untouched. Empty-pipe-with-writer now returns EAGAIN (efi_syscalls FK_PIPE_R) so blocking is expressible.
+- VERIFIED with a real fork+pipe IPC test: programs/forkpipe.c (parent blocks reading a pipe, forked child writes it) -> PIPE-OK (parent blocked, switched to child, child wrote, parent's read restarted and received the byte). This is the exact mechanism Steam's updater child + parent use over their socketpair.
+- No regressions: forkiso CB/PA, execiso X/P, pthr32 PTHR-OK, pthrsem SEM-OK, thread32 thrd-ok/main-ok, boot_smoke PASS (read/write hot-path changes gated on g_l32_threaded + fuaddr separation keep pthreads safe).
+- NEXT: extend the same restart-block to recvfrom/socketcall recv + poll/epoll_wait (Steam's updater uses epoll on socket 5) so the forked updater child gets scheduled to its window; then SSL/network/the actual updater UI.
+
 ## Version 3.231.0 - X server line drawing (PolySegment/PolyLine/PolyPoint) + forked-IPC investigation (2026-06-15)
 - Implemented PolySegment (op 66), PolyLine (op 64, origin+previous coord modes), PolyPoint (op 65) in the kernel X server + a Bresenham efi_wm_line helper. Real toolkits (GTK/Qt) draw borders, separators, graphs, focus rings with these.
 - VERIFIED with real libxcb: programs/xcbline.c (xcb_poly_segment 8-ray asterisk + xcb_poly_line diamond, in the GC foreground color) -> serial LINE-OK; QEMU screenshot shows the cyan asterisk + diamond drawn in the window.

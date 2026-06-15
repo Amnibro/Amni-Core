@@ -58,6 +58,8 @@ if [ -f programs/rootfs/lib64/ld-linux-x86-64.so.2 ]; then
   if [ -f programs/rootfs/usr/lib/x86_64-linux-gnu/dri/swrast_dri.so ]; then mkdir -p build/efi_boot/EFI/amni/programs/usr/lib/x86_64-linux-gnu/dri build/efi_boot/EFI/amni/programs/usr/lib/dri build/efi_boot/EFI/amni/programs/usr/share/glvnd/egl_vendor.d; cp -f programs/rootfs/usr/lib/x86_64-linux-gnu/dri/swrast_dri.so build/efi_boot/EFI/amni/programs/usr/lib/x86_64-linux-gnu/dri/swrast_dri.so; cp -f programs/rootfs/usr/lib/x86_64-linux-gnu/dri/swrast_dri.so build/efi_boot/EFI/amni/programs/usr/lib/dri/swrast_dri.so; cp -f programs/rootfs/usr/share/glvnd/egl_vendor.d/50_mesa.json build/efi_boot/EFI/amni/programs/usr/share/glvnd/egl_vendor.d/50_mesa.json; fi
   [ -f programs/rootfs/bin/eglprobe ] && cp -f programs/rootfs/bin/eglprobe build/efi_boot/EFI/amni/programs/eglprobe
   [ -f programs/rootfs/bin/egltri ] && cp -f programs/rootfs/bin/egltri build/efi_boot/EFI/amni/programs/egltri
+  [ -f programs/rootfs/lib/x86_64-linux-gnu/libGLESv2.so.2 ] && cp -f programs/rootfs/lib/x86_64-linux-gnu/libGLESv2.so.2 build/efi_boot/EFI/amni/programs/lib/x86_64-linux-gnu/libGLESv2.so.2
+  for RG in eglinfo es2tri; do [ -f programs/rootfs/bin/$RG ] && cp -f programs/rootfs/bin/$RG build/efi_boot/EFI/amni/programs/$RG && echo "  staged real $RG (Mesa demo)"; done
   echo "  staged glibc: lib64/ld-linux-x86-64.so.2 + lib/x86_64-linux-gnu/libc.so.6 + gecho/gcat/gls (real glibc-dynamic ELFs)"
 fi
 # default first-boot demo: run one program of each family (edit/delete on the USB to taste)

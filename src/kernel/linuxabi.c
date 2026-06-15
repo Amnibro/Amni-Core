@@ -134,6 +134,7 @@ int64_t amni_linux_dispatch(uint64_t nr, uint64_t a0, uint64_t a1, uint64_t a2, 
         case 200: case 234: { uint64_t sig=(nr==234)?a2:a1; if(g_lx_systrace==1&&g_lx_ser){ g_lx_ser('K'); lxtr(a0); lxtr(sig); } if(sig==2||sig==6||sig==9||sig==11||sig==15){ g_lx_exited=1; g_lx_code=128+(int)sig; } return 0; }
         case 125: { if(a1){ uint32_t* d=(uint32_t*)(uintptr_t)a1; for(int i=0;i<6;i++)d[i]=0; } return 0; }
         case 10: return 0;
+        case 27: { uint64_t len=a1; uint8_t* vec=(uint8_t*)(uintptr_t)a2; if(vec&&len){ uint64_t np=(len+4095)/4096; for(uint64_t i=0;i<np;i++)vec[i]=1; } return 0; }
         case 28: { if((a2==4||a2==8)&&a0&&a1)__builtin_memset((void*)(uintptr_t)a0,0,a1); return 0; }
         case 204: { if(a1<8)return -22; uint8_t* m=(uint8_t*)(uintptr_t)a2; if(m){ for(int i=0;i<8;i++)m[i]=0; m[0]=1; } return 8; }
         case 203: return 0;

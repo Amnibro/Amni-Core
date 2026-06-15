@@ -278,6 +278,7 @@ static void xsrv_dispatch(struct xconn_t* c,uint8_t* p,int blen){
     if(op==78||op==79||op==81||op==82){ return; }
     if(op==83){ xs_emit(c,rep,32); return; }
     if(op==4){ uint32_t id=xs_g32(p+4); struct xwin_t* w=xs_win(c,id); if(w){ if(w->wmid>=0)efi_wm_close(w->wmid); w->used=0; } return; }
+    if(op==17||op==21||op==23||op==44||op==47||op==48||op==49||op==52||op==73||op==99||op==101||op==103||op==106||op==108||op==110||op==117||op==119){ xs_emit(c,rep,32); return; }
 }
 static void xsrv_pump_fd(int fd){
     struct xconn_t* c=xsrv_byfd(fd); if(!c||c->dead)return;

@@ -1,5 +1,12 @@
 # Changelog
 
+## Version 3.230.0 - X server Pixmaps + CopyArea: real off-screen double-buffer present (the toolkit/Chromium path) (2026-06-15)
+- Implemented the off-screen pixmap + blit path in the kernel X server: CreatePixmap (op 53, pool of 4 x up to 320x240), FreePixmap (op 54), CopyArea (op 62), and made PutImage (op 72) drawable-aware (target a pixmap OR a window). Added efi_wm_blit (copy a uint32_t sub-rect into a window surface). This is exactly how GTK/Qt/Chromium's X11 backend double-buffer: render off-screen to a pixmap, then CopyArea/blit to the window (flicker-free presentation).
+- VERIFIED with real libxcb: programs/xcbpix.c (xcb_create_pixmap + xcb_put_image to the pixmap + xcb_copy_area pixmap->window). Serial PIX-OK; QEMU screenshot shows the gradient (PutImage'd to the off-screen pixmap) copied into the window at an offset.
+- Build: programs/build.sh builds xcbpix. Verified no regressions: forkiso CB/PA, pthrsem SEM-OK, xcbimg (direct PutImage) still renders, xeyes renders, boot_smoke PASS.
+- X server opcodes now: setup/CreateWindow/ChangeWindowAttributes/GetGeometry/MapWindow/CreateGC/ClearArea/PolyFillRectangle/ImageText8/PolyFillArc/AllocColor/QueryColors/PutImage/ChangeProperty(WM_NAME)/CreatePixmap/FreePixmap/CopyArea/InternAtom + pointer queries.
+- NEXT: GL-software (OSMesa/llvmpipe) for Servo/Electron, or careful forked-IPC scheduling for Steam's updater child; or more opcodes (PolyLine/PolySegment, fonts) as real apps need.
+
 ## Version 3.229.0 - X server ChangeProperty/WM_NAME: real apps' window titles render in the WM (2026-06-15)
 - Implemented ChangeProperty (X opcode 18) for WM_NAME in the kernel X server: stores the title in the xwin_t (new name[32] field), applies it via efi_wm_title immediately if mapped, else on MapWindow (handles apps that set the title before vs after mapping). Real apps (Steam/Servo/Electron/most toolkits) all set WM_NAME.
 - VERIFIED with real libxcb: programs/xcbtitle.c (xcb_change_property WM_NAME "Amni Rocks Rao" + map) -> serial TITLE-OK; QEMU screenshot shows the window titlebar AND taskbar displaying "Amni Rocks Rao".

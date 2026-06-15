@@ -1,5 +1,12 @@
 # Changelog
 
+## Version 3.228.0 - software-render PRESENT LOOP proven: real libxcb presents 810+ animated frames via PutImage (2026-06-15)
+- programs/xcbanim.c (real libxcb): a continuous CPU-render -> xcb_put_image -> xcb_flush -> repeat loop (gradient background + a moving box, 200x140). This is the exact software-presentation pattern Chromium/Electron/Servo use (render frame on CPU, blit to the X window each frame).
+- VERIFIED: serial shows the frame counter climbing past 810 frames presented; QEMU screenshot shows a rendered frame (gradient + moving box) on the framebuffer. Sustained PutImage presentation holds up with no buffer leak/deadlock over hundreds of frames (the 192K X rx buffer + 64K pipe survive continuous presentation).
+- Investigated SDL2 as a real software-renderer: libSDL2-2.0.so.0 is staged-able but has 18 DT_NEEDED (libasound/libpulse/libsamplerate/libdrm/libgbm/libwayland-*/libdecor/libxkbcommon/libXcursor/libXfixes/libXrandr/libXss/...) -- too heavy to satisfy this rung; removed the unused SDL2 staging (kept small reusable libXext/libXi/libXrender). Recorded for a later full-closure attempt.
+- Build: programs/build.sh builds xcbanim. Kernel unchanged this rung; boot_smoke PASS; i386 tests unaffected.
+- NEXT: a real GL software renderer (OSMesa/llvmpipe) presenting via PutImage for Servo/Electron; drive Steam's i386 child-update-ui (2D X, now fully supported) to its window; or stage SDL2's full closure for a real SDL app.
+
 ## Version 3.227.0 - X server PutImage (op 72): real libxcb blits an RGB image to a window (the opcode software-rendered apps need) (2026-06-15)
 - Implemented PutImage (X opcode 72, ZPixmap depth 24/32) in the kernel X server (efi_syscalls.c xsrv_dispatch) + a new efi_wm_image blit helper that writes a client pixel array into the window surface (BGRX->0xAARRGGBB). Bumped the per-connection X receive buffer XS_RXCAP 16K->192K so a full image request fits in one request (the 64K pipe bounds single-shot images to <=~60K, which the test stays under).
 - VERIFIED with REAL libxcb: programs/xcbimg.c (xcb_connect + xcb_create_window + xcb_create_gc + xcb_put_image of a 120x100 RGB gradient + xcb_map_window + flush). Serial XIMG-CONN + XIMG-OK; QEMU screenshot shows the gradient image (red left->right, green top->bottom, blue diagonal) painted in the window with correct colors. This is THE opcode software-rendered apps use to present frames -- Electron/Chromium and Servo blit their CPU-rendered framebuffer to X via PutImage.

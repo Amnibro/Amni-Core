@@ -29,6 +29,9 @@ volatile uint64_t g_l32_cr2;
 uint64_t g_l32_frame[3];
 uint8_t g_l32_oldgdtr[10], g_l32_oldidtr[10], g_l32_newgdtr[10], g_l32_newidtr[10], g_l32_farjmp[6];
 uint16_t g_l32_savds, g_l32_saves, g_l32_savss, g_l32_sel32d;
+uint64_t g_l32_isrframe;
+static uint64_t g_l32_forksave[12];
+static int g_l32_invfork, g_l32_pidctr = 100, g_l32_zpid, g_l32_zstatus;
 #define L32_TLS_SLOTS 8
 uint32_t g_l32_tlsbase, g_l32_tlsn;
 static void (*g_l32_ser)(char) = 0;
@@ -94,7 +97,9 @@ AMNI_SYSV int64_t l32_dispatch(uint32_t nr, uint32_t a1, uint32_t a2, uint32_t a
     uint32_t a6 = g_l32_arg6;
     l32_logn(nr);
     if (g_l32_trace && (nr == 295 || nr == 5) && g_l32_ser) { const char* pp = (const char*)(uintptr_t)((nr == 295) ? a2 : a1); g_l32_ser('['); for (int q = 0; pp && pp[q] && q < 72; q++) g_l32_ser(pp[q]); g_l32_ser(']'); }
-    if (nr == 1 || nr == 252) { g_l32_code = (int)a1; amni_longjmp(&g_l32_jmp, 1); return 0; }
+    if (nr == 1 || nr == 252) { if (g_l32_invfork) { uint8_t* fr = (uint8_t*)(uintptr_t)g_l32_isrframe; g_l32_zpid = g_l32_invfork; g_l32_zstatus = (int)a1; for (int i = 0; i < 12; i++) *(uint64_t*)(void*)(fr + i * 8) = g_l32_forksave[i]; int cp = g_l32_invfork; g_l32_invfork = 0; return cp; } g_l32_code = (int)a1; amni_longjmp(&g_l32_jmp, 1); return 0; }
+    if (nr == 2 && !g_l32_invfork) { uint8_t* fr = (uint8_t*)(uintptr_t)g_l32_isrframe; for (int i = 0; i < 12; i++) g_l32_forksave[i] = *(uint64_t*)(void*)(fr + i * 8); g_l32_invfork = ++g_l32_pidctr; return 0; }
+    if (nr == 7 || nr == 114) { int* st = (int*)(uintptr_t)((nr == 7) ? a2 : a3); if (g_l32_zpid) { int z = g_l32_zpid; if (st) *st = (g_l32_zstatus & 0xff) << 8; g_l32_zpid = 0; return z; } return -10; }
     if (nr == 192) return amni_linux_dispatch(9, a1, a2, a3, a4, a5, (uint64_t)a6 * 4096ull);
     if (nr == 243 || nr == 244) { uint8_t* u = (uint8_t*)(uintptr_t)a1; if (!u) return -14; int32_t ent = (int32_t)rd32le(u); uint32_t base = rd32le(u + 4), limit = rd32le(u + 8); int slot = (ent == -1) ? ((g_l32_tlsn < L32_TLS_SLOTS) ? (int)g_l32_tlsn++ : -1) : (((uint32_t)ent * 8u >= g_l32_tlsbase) ? (int)(((uint32_t)ent * 8u - g_l32_tlsbase) / 8u) : -1); if (slot < 0 || slot >= L32_TLS_SLOTS) return -14; uint32_t descoff = g_l32_tlsbase + (uint32_t)slot * 8u; seg32_make_desc(g_l32_gdt + descoff, base, limit ? limit : 0xFFFFF, 0xF2, 0xC0); wr32le(u, descoff / 8u); return 0; }
     if (nr == 174 || nr == 175 || nr == 172) return 0;
@@ -116,7 +121,7 @@ __asm__(
 "mov 0(%rsp), %edi\n\t mov 8(%rsp), %esi\n\t mov 16(%rsp), %edx\n\t mov 24(%rsp), %ecx\n\t mov 32(%rsp), %r8d\n\t mov 40(%rsp), %r9d\n\t"
 "lgdt g_l32_oldgdtr(%rip)\n\t lidt g_l32_oldidtr(%rip)\n\t"
 "movw g_l32_savds(%rip), %ax\n\t mov %ax, %ds\n\t mov %ax, %es\n\t movw g_l32_savss(%rip), %ax\n\t mov %ax, %ss\n\t"
-"mov %rsp, %rbx\n\t and $-16, %rsp\n\t"
+"mov %rsp, %rbx\n\t mov %rbx, g_l32_isrframe(%rip)\n\t and $-16, %rsp\n\t"
 "call l32_dispatch\n\t"
 "mov %rbx, %rsp\n\t"
 "mov %rax, 0(%rsp)\n\t"

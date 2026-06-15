@@ -1,5 +1,11 @@
 # Changelog
 
+## Version 3.212.0 - i386 fork() works (multiprocessing rung 1) + Amni-Browse fully running (2026-06-15)
+- i386 fork(2) implemented (vfork-style) on the i386 engine: the int 0x80 ISR now exposes its frame (g_l32_isrframe); fork snapshots the parent's 12-qword frame (7 GPRs + iret eip/cs/eflags/esp/ss), runs the child (returns 0), and on child exit_group restores the parent frame + returns childpid; added waitpid(7)/wait4(114) returning the zombie child. Verified: real i386 fork test (programs/fork32.c, raw int 0x80) prints "child-ran\nparent-ran\n" exit 0 -- child runs, parent resumes, waitpid works. boot_smoke PASS.
+- NOTE: this is vfork semantics (child shares stack+addr space, runs to exit, then parent resumes). Steam's clone(120) is a CONCURRENT fork (separate COW address space, parent+child run simultaneously over a socketpair) -> deliberately NOT routed through vfork (would hang); that's the next rung (real COW fork + cooperative i386 scheduling).
+- AMNI-BROWSE: confirmed FULLY FUNCTIONAL on the host -- real Servo engine renders live https://duckduckgo.com (HSTS/cookies/CSS, ANGLE EGL + GStreamer), GUI window up. Launch = Amni-Browse/run.bat (or the prebuilt target/release/amni-browse.exe + GST env). 116MB exe, no rebuild needed.
+- Loop targets now: (1) Steam GUI on Amni-Core [i386 fork rung1 done], (2) Amni-Browse [DONE, host], (3) GUI Claude Desktop/Electron [queued].
+
 ## Version 3.211.0 - clean i386 app output + Steam fork requirement pinned (2026-06-15)
 - Gated i386 syscall/path tracing behind amni_linux32_set_trace (default off) so real i386 programs print CLEANLY: `/seq 1 5` now outputs just `1\n2\n3\n4\n5` + exit 0 (no trace-number noise).
 - Pinned Steam's next blocker precisely: its CUpdateUIChildProcess does socketpair + clone(120) with flags=0x1200011 (SIGCHLD|CLONE_CHILD_SETTID|CLONE_CHILD_CLEARTID, NO CLONE_VM) = a real fork() of a separate, concurrently-running process. So the foundation needed is full i386 multiprocessing: compat-mode context capture/resume + COW address spaces + cooperative scheduling for the i386 engine (the x86-64 fork machinery is tied to the LSTAR path and can't be reused directly). boot_smoke PASS.

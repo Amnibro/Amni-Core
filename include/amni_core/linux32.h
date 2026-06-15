@@ -10,4 +10,6 @@ uint64_t amni_linux32_last_frame(int i);
 void amni_linux32_set_log(void (*s)(char));
 void amni_linux32_set_trace(int on);
 void amni_linux32_set_lowalloc(uint64_t (*f)(uint64_t));
+void amni_linux32_add_region(uint64_t v, uint64_t s);
+void amni_linux32_reset_regions(void);
 #endif

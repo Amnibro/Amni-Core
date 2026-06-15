@@ -1,5 +1,12 @@
 # Changelog
 
+## Version 3.218.0 - i386 brk-heap COW + statfs64 -> Steam clears its heap-corruption abort + disk-free check (2026-06-15)
+- Heap COW: fork only copied tracked regions (image/stack/interp/mmap2) but NOT the brk heap, so the forked child shared the parent's malloc arena -> glibc "free(): invalid pointer" abort. brk(45) now records the heap range (g_l32_brk0..g_l32_brkc) and the fork folds that 4KB-aligned heap range into its COW region list (rv/rs[64]->[65]) so the child gets its own private heap copy. Result: the "free(): invalid pointer" abort is GONE.
+- statfs64(268)/fstatfs64(269): filled a plausible i386 struct statfs64 (ext2 magic, 4K bsize, 1M blocks, ample free) so libc statvfs64 succeeds -> Steam's fileio(4368) "statvfs64 failed errno 38" assertion + "disk-free command failed" CLEARED.
+- flock(143): no-op success (Steam's LOCK_SH no longer errors errno 38).
+- Result: with no kernel fault and no heap abort, Steam runs its ENTIRE bootstrap init through to the SSL-root-cert load + the CUpdateUIChildProcess child-exec stage. Regressions clean: forkiso CB/PA, boot_smoke PASS.
+- NEXT: stage SSL root certs (opensslconnection 1636); wire i386 execve so the forked child can exec a different program (CUpdateUIChildProcess); then network + display(X server) + software render.
+
 ## Version 3.217.0 - i386 thread TLS + cooperative sleep-yield -> Steam's threads run (2026-06-15)
 - Thread TLS: the int 0x80 ISR frame didn't carry %gs, so threads shared TLS. Added per-context gs save/restore (l32_switch reads %gs into the leaving context, the ISR tail reloads the resumed context's gs under our GDT) + CLONE_SETTLS (clone CLONE_VM with flag 0x80000 allocates a TLS GDT slot from newtls and sets the child thread's gs).
 - Cooperative sleep-yield: nanosleep(162)/clock_nanosleep(267)/sched_yield(158) now yield to other runnable i386 contexts when threaded -- fixes Steam's threadtools(4119) "deadlock/failure waiting for thread to initialize" (its parent was sleeping while waiting for the thread; now it yields and the thread runs).

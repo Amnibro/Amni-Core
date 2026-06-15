@@ -278,7 +278,10 @@ static void xsrv_dispatch(struct xconn_t* c,uint8_t* p,int blen){
     if(op==78||op==79||op==81||op==82){ return; }
     if(op==83){ xs_emit(c,rep,32); return; }
     if(op==4){ uint32_t id=xs_g32(p+4); struct xwin_t* w=xs_win(c,id); if(w){ if(w->wmid>=0)efi_wm_close(w->wmid); w->used=0; } return; }
-    if(op==17||op==21||op==23||op==44||op==47||op==48||op==49||op==52||op==73||op==99||op==101||op==103||op==106||op==108||op==110||op==117||op==119){ xs_emit(c,rep,32); return; }
+    if(op==44){ uint8_t qk[40]; for(int i=0;i<40;i++)qk[i]=0; qk[0]=1; xs_p16(qk+2,c->seq); xs_p32(qk+4,2); xs_emit(c,qk,40); return; }
+    if(op==101){ unsigned first=p[4],count=p[5]; if(count>248)count=248; unsigned tot=32u+count*4u; uint8_t kb[32+248*4]; for(unsigned i=0;i<tot;i++)kb[i]=0; kb[0]=1; kb[1]=1; xs_p16(kb+2,c->seq); xs_p32(kb+4,count); for(unsigned i=0;i<count;i++){ unsigned ks=first+i; xs_p32(kb+32+i*4,(ks>=8&&ks<8+95)?(ks-8+0x20):0); } xs_emit(c,kb,tot); return; }
+    if(op==119){ uint8_t mm[40]; for(int i=0;i<40;i++)mm[i]=0; mm[0]=1; mm[1]=1; xs_p16(mm+2,c->seq); xs_p32(mm+4,2); xs_emit(c,mm,40); return; }
+    if(op==17||op==21||op==23||op==47||op==48||op==49||op==52||op==73||op==99||op==103||op==106||op==108||op==110||op==117){ xs_emit(c,rep,32); return; }
 }
 static void xsrv_pump_fd(int fd){
     struct xconn_t* c=xsrv_byfd(fd); if(!c||c->dead)return;

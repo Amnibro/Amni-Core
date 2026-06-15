@@ -1,5 +1,12 @@
 # Changelog
 
+## Version 3.245.0 - GL triangle ON SCREEN: OSMesa render -> xcb_put_image -> kernel X window (visual, screenshot-proven) (2026-06-15)
+- The software-GL pipeline is now VISIBLE end to end: programs/osmtri.c renders the triangle with real Mesa OSMesa (llvmpipe), opens a real libxcb X window, and xcb_put_image's the rendered buffer to it -> a clean orange triangle on a blue field shows in the kernel X server (build/osmtri_shot.png). Full chain: Mesa OSMesa sw-GL -> RGBA buffer -> xcb_put_image -> kernel X server (op72 PutImage) -> framebuffer -> screenshot.
+- Byte-order + orientation handled (predicted correctly, worked first try): OSMesa OSMESA_RGBA bytes are R,G,B,A but our PutImage builds ARGB expecting B,G,R order, so osmtri swaps R<->B per pixel; and OpenGL renders bottom-up while X is top-down, so it flips rows -> apex-up orange triangle, correct colors.
+- osmtri keeps the offscreen pixel-verify (OSM-CTX/CUR/TRI-OK) AND adds X-PUTIMG; links real libOSMesa + libxcb/libXau/libXdmcp. scripts/qosmshot.ps1 runs it with a 3GB guest + QMP screendump.
+- NO kernel code changed (the X PutImage path + GL stack already existed); efi_boot unchanged at ~279MB. VERIFIED no regression: boot_smoke PASS, xcbev EV02 (and v3.244 GL/2D apps unaffected since kernel binary identical).
+- NEXT: animated/depth-tested GL (spinning cube) to an X window (per-frame put_image); then aim real GL at Servo/Electron; then drive Steam updater paint.
+
 ## Version 3.244.0 - REAL SOFTWARE OPENGL on Amni-Core: Mesa OSMesa (llvmpipe + libLLVM-15) JIT-renders a triangle, pixel-verified (2026-06-15)
 - THE GL LONG-POLE LANDS (unblocks Servo + Electron software-GL fallback): a real Mesa OSMesa context renders a triangle on Amni-Core, verified by direct pixel read (not just "it loads").
 - Brought up the full REAL software-GL stack via node-arc (fetch real Debian libs, Python-unpack .deb since ar/dpkg-deb absent, stage, run, error-log each gap, repeat): libOSMesa.so.8 (gallium/llvmpipe, 11.8MB) -> libLLVM-15.so.1 (117MB JIT) -> its closure libglapi/libz/libzstd/libgcc_s/libstdc++/libffi/libedit/libtinfo/libxml2/libz3(23MB)/libicuuc+libicudata(31MB)/libicui18n/liblzma/libbsd/libmd. ld.so resolved all of it; the gaps were discovered one-by-one from the loader's "cannot open shared object" (libstdc++ -> libffi -> full closure).

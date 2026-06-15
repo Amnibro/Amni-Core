@@ -23,6 +23,12 @@ printf 'nameserver 10.0.2.3\n' > build/efi_boot/EFI/amni/programs/etc/resolv.con
 printf '127.0.0.1 localhost\n10.0.2.15 amni-core\n' > build/efi_boot/EFI/amni/programs/etc/hosts
 grep -q '^DISPLAY=' build/efi_boot/EFI/amni/programs/etc/amni_env 2>/dev/null || printf 'DISPLAY=:0\n' >> build/efi_boot/EFI/amni/programs/etc/amni_env
 echo "  staged etc/resolv.conf + etc/hosts (guest /etc for getaddrinfo)"
+printf 'echo SH_START
+for i in a b c; do echo LOOP_$i; done
+echo PIPED | cat
+echo SH_DONE
+' > build/efi_boot/EFI/amni/programs/script.sh; printf 'echo HELLO_FROM_SH
+' > build/efi_boot/EFI/amni/programs/trivial.sh; echo "  staged script.sh fixture (busybox sh test)"
 printf 'MMAP-FILE-OK-17\n' > build/efi_boot/EFI/amni/programs/mmaptest.txt
 echo "  staged mmaptest.txt (file-backed mmap probe fixture)"
 # stage i386 Steam home tree (guest /home -> \EFI\amni\programs\home) so the real Steam bootstrap can set up + write its config/registry on the writable FAT FS

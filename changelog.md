@@ -1,5 +1,11 @@
 # Changelog
 
+## Version 3.256.0 - REAL busybox coreutils userland: echo + cat + ls all work on Amni-Core (2026-06-15)
+- Real unmodified busybox (stock Alpine, dynamic musl) now verified across multiple coreutils applets, each producing correct output: `busybox echo X` (prints X), `busybox cat /script.sh` (prints the full file -> real file read; ENOSYS 40=sendfile, busybox falls back fine), `busybox ls /` (lists the dir: argvtest/bin/eglprobe/... -> real directory enumeration). Command execution + argv + file I/O + dir listing all real. A genuine shell-less coreutils userland on Amni-Core.
+- HONEST gap (node-arc): `busybox sh <script>` runs (exit 0, no ENOSYS) but emits NO script output even for a trivial one-line `echo` script -- while the same file is readable via `cat`. Likely a forked-child stdout(fd1)->serial gap (busybox sh forks to run commands; the forkpipe/forkexecpipe regressions only exercise child->pipe, not child->serial). Deferred; echo/cat/ls (single-process) all work.
+- NO kernel code changed (real-app verification + test fixtures + wider qosm filter). VERIFIED: boot_smoke PASS.
+- NEXT: forked-child stdout->serial (unblocks busybox sh = a real shell); more applets; or a GUI target.
+
 ## Version 3.255.0 - REAL busybox runs applets on Amni-Core (echo verified) + argv passing verified; fixed a misleading test-display filter (2026-06-15)
 - REAL unmodified busybox (stock Alpine, dynamic musl) executes applets with arguments on Amni-Core: `busybox echo AMNI_BB_OK` -> prints "AMNI_BB_OK", exit 0. A real multi-call coreutils/shell binary running -> a genuine userland CLI capability.
 - argv passing VERIFIED for x86-64 programs: new programs/argvtest.c (raw-syscall) prints ARGC/ARGV and exits with argc; `/argvtest one two` -> ARGV=/argvtest, ARGV=one, ARGV=two, exit code 3. The `linux` command's largv reaches programs correctly via amni_linux_run.

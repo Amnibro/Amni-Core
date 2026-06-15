@@ -13,7 +13,7 @@ for p in forkiso execiso thread32 fork32 hi32; do
   echo "built+staged (raw i386) $p"
 done
 $CL -c programs/exectgt.c -o build/exectgt.o && ld.lld -m elf_i386 -e _start -o build/x build/exectgt.o && cp build/x "$OUT/x" && echo "built+staged (raw i386) x (exec target)"
-for p in pthr32 pthrsem xcon32; do
+for p in pthr32 pthrsem xcon32 forkpipe forkexecpipe sockwriter; do
   [ -f "programs/$p.c" ] || continue
   "$ZIG" cc -target x86-linux-musl -static -pie -fPIE -O2 -o "build/$p" "programs/$p.c"
   cp "build/$p" "$OUT/$p"

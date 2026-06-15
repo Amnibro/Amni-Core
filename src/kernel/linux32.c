@@ -19,6 +19,7 @@ extern void amni_l32_isr_ac(void);
 extern void amni_l32_isr_nm(void);
 extern void amni_l32_isr_xf(void);
 extern uint64_t amni_sub_map_window(uint64_t vaddr_base, uint64_t size, uint64_t phys_base);
+extern int amni_efi_fd_blocking(int fd);
 uint64_t amni_linux32_last_cr2(void);
 int amni_linux32_last_faultvec(void);
 uint64_t g_l32_procr3, g_l32_fwcr3;
@@ -35,7 +36,7 @@ uint64_t g_l32_isrframe;
 static int g_l32_zpid, g_l32_zstatus;
 #define L32_NTHR 16
 #define L32_NOSW ((int64_t)0x4000000000000000ull)
-static struct { int used, runnable, exited, blocked; uint32_t fuaddr; uint64_t frame[12]; uint64_t cr3; uint16_t gs; int tid; uint32_t ctid; } g_l32t[L32_NTHR];
+static struct { int used, runnable, exited, blocked; uint32_t fuaddr; uint64_t frame[12]; uint64_t cr3; uint16_t gs; int tid; uint32_t ctid; int rblkn; } g_l32t[L32_NTHR];
 static int g_l32_cur = -1, g_l32_threaded = 0;
 uint16_t g_l32_loadgs; uint8_t g_l32_dogs;
 extern uint64_t amni_sub_fork2_cr3n(int idx, uint64_t vb1, uint64_t pp1, uint64_t cp1, uint64_t vb2, uint64_t pp2, uint64_t cp2);
@@ -89,6 +90,16 @@ static int64_t l32_switch(uint32_t cur_eax) {
     g_l32_cur = n;
     return (int64_t)(int)(uint32_t)g_l32t[n].frame[0];
 }
+static int64_t l32_block_restart(uint32_t nr) {
+    if (g_l32_cur < 0) return L32_NOSW;
+    uint8_t* fr = (uint8_t*)(uintptr_t)g_l32_isrframe;
+    *(uint64_t*)(void*)(fr + 7 * 8) -= 2;
+    g_l32t[g_l32_cur].blocked = 1; g_l32t[g_l32_cur].fuaddr = 0; g_l32t[g_l32_cur].runnable = 0;
+    int64_t sw = l32_switch(nr);
+    if (sw == L32_NOSW) { g_l32t[g_l32_cur].blocked = 0; g_l32t[g_l32_cur].runnable = 1; *(uint64_t*)(void*)(fr + 7 * 8) += 2; }
+    return sw;
+}
+static void l32_wake_readers(void) { for (int i = 0; i < L32_NTHR; i++) if (g_l32t[i].used && g_l32t[i].blocked && !g_l32t[i].exited && g_l32t[i].fuaddr == 0) { g_l32t[i].blocked = 0; g_l32t[i].runnable = 1; } }
 #define L32_TLS_SLOTS 8
 uint32_t g_l32_tlsbase, g_l32_tlsn;
 static void (*g_l32_ser)(char) = 0;
@@ -144,7 +155,7 @@ static int64_t l32_xlat(uint32_t nr) {
         case 319: return 281; case 323: return 290; case 328: return 290; case 331: return 293;
         case 42: return 22; case 168: return 7; case 309: return 271;
         case 10: return 87; case 38: return 82; case 39: return 83;
-        case 403: return 228;
+        case 403: return 228; case 360: return 53; case 359: return 41; case 362: return 42;
         default: return -1;
     }
 }
@@ -180,8 +191,8 @@ AMNI_SYSV int64_t l32_dispatch(uint32_t nr, uint32_t a1, uint32_t a2, uint32_t a
     if ((nr == 2) || (nr == 120 && !(a1 & 0x100u))) { if (g_l32_cur < 0) { g_l32_cur = 0; g_l32t[0].used = 1; g_l32t[0].runnable = 1; g_l32t[0].cr3 = g_l32_procr3; g_l32t[0].tid = 1000; } int k = -1; for (int i = 0; i < L32_NTHR; i++) if (!g_l32t[i].used) { k = i; break; } if (k < 0) return -11; int m = g_l32_nrgn; if (m > 64) m = 64; uint64_t rv[65], rs[65], rc[65]; for (int r = 0; r < m; r++) { rv[r] = g_l32_rgn[r][0]; rs[r] = g_l32_rgn[r][1]; } if (g_l32_brk0 && g_l32_brkc > g_l32_brk0) { rv[m] = g_l32_brk0; rs[m] = (g_l32_brkc - g_l32_brk0 + 0xFFFull) & ~0xFFFull; m++; } for (int r = 0; r < m; r++) { rc[r] = (uint64_t)(uintptr_t)g_l32_lowalloc(rs[r]); if (!rc[r]) return -12; l32_copy(rc[r], rv[r], rs[r]); } uint64_t ccr3 = l32_build_cow_cr3(rv, rs, rc, m); if (!ccr3) return -12; uint8_t* fr = (uint8_t*)(uintptr_t)g_l32_isrframe; for (int i = 0; i < 12; i++) g_l32t[k].frame[i] = *(uint64_t*)(void*)(fr + i * 8); g_l32t[k].frame[0] = 0; g_l32t[k].cr3 = ccr3; { uint16_t pg; __asm__ volatile("mov %%gs,%0" : "=r"(pg)); g_l32t[k].gs = pg; } g_l32t[k].used = 1; g_l32t[k].runnable = 1; g_l32t[k].exited = 0; g_l32t[k].blocked = 0; g_l32t[k].tid = 1000 + k; g_l32t[k].ctid = 0; g_l32_threaded = 1; return 1000 + k; }
     if (nr == 120 && (a1 & 0x100u)) { if (g_l32_cur < 0) { g_l32_cur = 0; g_l32t[0].used = 1; g_l32t[0].runnable = 1; g_l32t[0].cr3 = g_l32_procr3; g_l32t[0].tid = 1000; } g_l32_threaded = 1; int k = -1; for (int i = 0; i < L32_NTHR; i++) if (!g_l32t[i].used) { k = i; break; } if (k < 0) return -11; uint8_t* fr = (uint8_t*)(uintptr_t)g_l32_isrframe; for (int i = 0; i < 12; i++) g_l32t[k].frame[i] = *(uint64_t*)(void*)(fr + i * 8); g_l32t[k].frame[0] = 0; g_l32t[k].frame[10] = (uint64_t)a2; g_l32t[k].cr3 = g_l32t[g_l32_cur].cr3; { uint16_t pg; __asm__ volatile("mov %%gs,%0" : "=r"(pg)); g_l32t[k].gs = pg; } if ((a1 & 0x80000u) && a4) { uint8_t* u = (uint8_t*)(uintptr_t)a4; uint32_t base = rd32le(u + 4), limit = rd32le(u + 8); if (g_l32_tlsn < L32_TLS_SLOTS) { uint32_t descoff = g_l32_tlsbase + g_l32_tlsn * 8u; g_l32_tlsn++; seg32_make_desc(g_l32_gdt + descoff, base, limit ? limit : 0xFFFFF, 0xF2, 0xC0); g_l32t[k].gs = (uint16_t)(descoff | 3u); } } int ntid = 1000 + k; g_l32t[k].tid = ntid; g_l32t[k].ctid = 0; if ((a1 & 0x100000u) && a3) wr32le((uint8_t*)(uintptr_t)a3, (uint32_t)ntid); if ((a1 & 0x1000000u) && a5) wr32le((uint8_t*)(uintptr_t)a5, (uint32_t)ntid); if ((a1 & 0x200000u) && a5) g_l32t[k].ctid = (uint32_t)a5; g_l32t[k].used = 1; g_l32t[k].runnable = 1; g_l32t[k].exited = 0; g_l32t[k].blocked = 0; return ntid; }
     if ((nr == 158 || nr == 162 || nr == 267 || nr == 407) && g_l32_threaded) { int64_t r = l32_switch(0); return (r == L32_NOSW) ? 0 : r; }
-    if (nr == 4 && g_l32_threaded) { int64_t r = amni_linux_dispatch(1, a1, a2, a3, a4, a5, a6); for (int i = 0; i < L32_NTHR; i++) if (g_l32t[i].used && g_l32t[i].blocked && !g_l32t[i].exited && g_l32t[i].fuaddr == 0) { g_l32t[i].blocked = 0; g_l32t[i].runnable = 1; } return r; }
-    if (nr == 3 && g_l32_threaded && g_l32_cur >= 0) { int64_t r = amni_linux_dispatch(0, a1, a2, a3, a4, a5, a6); if (r != -11) return r; uint8_t* fr = (uint8_t*)(uintptr_t)g_l32_isrframe; *(uint64_t*)(void*)(fr + 7 * 8) -= 2; g_l32t[g_l32_cur].blocked = 1; g_l32t[g_l32_cur].fuaddr = 0; g_l32t[g_l32_cur].runnable = 0; int64_t sw = l32_switch(3); if (sw == L32_NOSW) { g_l32t[g_l32_cur].blocked = 0; g_l32t[g_l32_cur].runnable = 1; *(uint64_t*)(void*)(fr + 7 * 8) += 2; return -11; } return sw; }
+    if (nr == 4 && g_l32_threaded) { int64_t r = amni_linux_dispatch(1, a1, a2, a3, a4, a5, a6); l32_wake_readers(); return r; }
+    if (nr == 3 && g_l32_threaded && g_l32_cur >= 0) { int64_t r = amni_linux_dispatch(0, a1, a2, a3, a4, a5, a6); if (r != -11 || !amni_efi_fd_blocking((int)a1)) { g_l32t[g_l32_cur].rblkn = 0; return r; } if (++g_l32t[g_l32_cur].rblkn > 16) { g_l32t[g_l32_cur].rblkn = 0; return -11; } int64_t sw = l32_block_restart(3); return (sw == L32_NOSW) ? -11 : sw; }
     if (nr == 265) { uint8_t tb[16]; for (int i = 0; i < 16; i++) tb[i] = 0; amni_linux_dispatch(228, a1, (uint64_t)(uintptr_t)tb, 0, 0, 0, 0); uint8_t* u = (uint8_t*)(uintptr_t)a2; if (u) { wr32le(u, (uint32_t)(*(uint64_t*)(void*)tb)); wr32le(u + 4, (uint32_t)(*(uint64_t*)(void*)(tb + 8))); } return 0; }
     if (nr == 266 || nr == 406) { uint8_t* u = (uint8_t*)(uintptr_t)a2; if (u) { (nr == 406) ? ({ for (int i = 0; i < 16; i++) u[i] = 0; u[8] = 1; 0; }) : ({ wr32le(u, 0); wr32le(u + 4, 1); 0; }); } return 0; }
     if (nr == 240 && g_l32_threaded) { uint32_t uaddr = a1; int bop = (int)(a2 & 0x7f); if (bop == 1 || bop == 10) { int w = (int)a3, n = 0; for (int i = 0; i < L32_NTHR; i++) if (g_l32t[i].used && g_l32t[i].blocked && g_l32t[i].fuaddr == uaddr) { g_l32t[i].blocked = 0; g_l32t[i].runnable = 1; n++; if (w > 0 && n >= w) break; } return n; } if (bop == 0 || bop == 9) { if (!uaddr || *(volatile int*)(uintptr_t)uaddr != (int)a3) return -11; g_l32t[g_l32_cur].blocked = 1; g_l32t[g_l32_cur].fuaddr = uaddr; g_l32t[g_l32_cur].runnable = 0; int64_t r = l32_switch(0); if (r == L32_NOSW) { g_l32t[g_l32_cur].blocked = 0; g_l32t[g_l32_cur].runnable = 1; return 0; } return r; } return 0; }

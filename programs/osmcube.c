@@ -26,8 +26,8 @@ extern void* xcb_poll_for_event(void*);
 extern void* xcb_wait_for_event(void*);
 static long sw(const char* m){int n=0;while(m[n])n++;long r;__asm__ volatile("syscall":"=a"(r):"a"(1L),"D"(1L),"S"((long)m),"d"((long)n):"rcx","r11","memory");return r;}
 static long nowms(void){ long ts[2]={0,0}; long r; __asm__ volatile("syscall":"=a"(r):"a"(228L),"D"(1L),"S"((long)ts):"rcx","r11","memory"); (void)r; return ts[0]*1000L+ts[1]/1000000L; }
-#define W 180
-#define H 180
+#define W 360
+#define H 360
 static unsigned char buf[W*H*4];
 static unsigned char img[W*H*4];
 static void face(float r,float g,float b,float v[4][3]){ glColor3f(r,g,b); glVertex3f(v[0][0],v[0][1],v[0][2]); glVertex3f(v[1][0],v[1][1],v[1][2]); glVertex3f(v[2][0],v[2][1],v[2][2]); glVertex3f(v[3][0],v[3][1],v[3][2]); }

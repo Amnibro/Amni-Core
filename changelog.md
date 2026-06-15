@@ -1,5 +1,11 @@
 # Changelog
 
+## Version 3.246.0 - 3D depth-tested SPINNING CUBE: real OSMesa GL (perspective + GL_DEPTH_TEST + GL_QUADS) animates on screen (2026-06-15)
+- Real 3D OpenGL on Amni-Core: programs/osmcube.c uses OSMesaCreateContextExt(RGBA, 24-bit depth) + glEnable(GL_DEPTH_TEST) + glFrustum perspective + glRotatef + 6 colored GL_QUADS, renders a continuously-rotating cube (angle = clock_gettime-driven) and xcb_put_image's every frame to a kernel-X window. SCREENSHOT-PROVEN (build/cube_osm.png): a solid 3D cube with correct face occlusion (only the 3 front-facing faces visible -> depth buffer working), captured at different rotations across runs (cyan-top 3/4 view vs yellow-face edge-on) = animation. Frame counter CUBE-F1 + CUBE-F80 confirms 80+ frames rendered by the llvmpipe rasterizer.
+- LEARNED (durable): our X server RX buffer XS_RXCAP=192KB caps a single PutImage -> 240x240x4=225KB overflowed (window showed only its bg); 180x180x4=129KB fits and also renders faster on llvmpipe (first cube frame has a ~10-20s fixed-function JIT warmup, then frames are quick). For bigger GL surfaces later, raise XS_RXCAP or tile the PutImage.
+- osmcube links real libOSMesa + libxcb; scripts/qcube2.ps1 = two-capture (3GB guest). NO kernel code changed (the GL stack + PutImage path already exist). VERIFIED no regression: boot_smoke PASS, xcbev EV02.
+- NEXT: raise XS_RXCAP / tiled PutImage for full-window GL; then aim real GL at Servo/Electron (GLX/EGL surface); then drive Steam updater paint.
+
 ## Version 3.245.0 - GL triangle ON SCREEN: OSMesa render -> xcb_put_image -> kernel X window (visual, screenshot-proven) (2026-06-15)
 - The software-GL pipeline is now VISIBLE end to end: programs/osmtri.c renders the triangle with real Mesa OSMesa (llvmpipe), opens a real libxcb X window, and xcb_put_image's the rendered buffer to it -> a clean orange triangle on a blue field shows in the kernel X server (build/osmtri_shot.png). Full chain: Mesa OSMesa sw-GL -> RGBA buffer -> xcb_put_image -> kernel X server (op72 PutImage) -> framebuffer -> screenshot.
 - Byte-order + orientation handled (predicted correctly, worked first try): OSMesa OSMESA_RGBA bytes are R,G,B,A but our PutImage builds ARGB expecting B,G,R order, so osmtri swaps R<->B per pixel; and OpenGL renders bottom-up while X is top-down, so it flips rows -> apex-up orange triangle, correct colors.

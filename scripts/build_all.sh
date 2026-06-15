@@ -53,6 +53,7 @@ if [ -f programs/rootfs/lib64/ld-linux-x86-64.so.2 ]; then
   [ -f programs/rootfs/lib/x86_64-linux-gnu/libxkbfile.so.1 ] && cp -f programs/rootfs/lib/x86_64-linux-gnu/libxkbfile.so.1 build/efi_boot/EFI/amni/programs/lib/x86_64-linux-gnu/libxkbfile.so.1
   for GL in libOSMesa.so.8 libglapi.so.0 libLLVM-15.so.1 libz3.so.4 libxml2.so.2 libicudata.so.72 libicuuc.so.72 libicui18n.so.72 liblzma.so.5 libedit.so.2 libtinfo.so.6 libffi.so.8 libz.so.1 libzstd.so.1 libgcc_s.so.1 libstdc++.so.6 libbsd.so.0 libmd.so.0; do [ -f programs/rootfs/lib/x86_64-linux-gnu/$GL ] && cp -f programs/rootfs/lib/x86_64-linux-gnu/$GL build/efi_boot/EFI/amni/programs/lib/x86_64-linux-gnu/$GL; done
   [ -f programs/rootfs/bin/osmtri ] && cp -f programs/rootfs/bin/osmtri build/efi_boot/EFI/amni/programs/osmtri
+  [ -f programs/rootfs/bin/osmcube ] && cp -f programs/rootfs/bin/osmcube build/efi_boot/EFI/amni/programs/osmcube
   echo "  staged glibc: lib64/ld-linux-x86-64.so.2 + lib/x86_64-linux-gnu/libc.so.6 + gecho/gcat/gls (real glibc-dynamic ELFs)"
 fi
 # default first-boot demo: run one program of each family (edit/delete on the USB to taste)

@@ -1,5 +1,13 @@
 # Changelog
 
+## Version 3.243.0 - select(23)/pselect6(270) implemented -> oclock is a LIVE clock (Xt timer redraw fires, hands track real time) (2026-06-15)
+- Root cause of oclock not updating: select (syscall 23) and pselect6 (270) were UNHANDLED (fell to default -ENOSYS). Xt's main loop (XtAppNextEvent -> _XtWaitForSomething) waits on the X fd via select/pselect6 with a TIMEOUT = the next timer deadline; ENOSYS broke the timer->redraw path, so the clock painted once and froze.
+- Implemented both in linuxabi.c by bridging to the existing cooperative sys_poll: parse nfds + read/write/except fd_sets (byte-bitmask) + timeout (select=timeval us, pselect6=timespec ns), build a pollfd[64] (POLLIN=1 for readfds, POLLOUT=4 for writefds), run the same clone-aware cooperative loop as poll(7) (non-blocking poll + lx_park until ready or timeout), then translate revents back into the fd_sets (POLLIN|HUP|ERR->read bit, POLLOUT|ERR->write bit), zero except, return the ready count. Honors infinite (NULL timeout) and zero-timeout cases.
+- VERIFIED: 70s oclock run -> the X op trace shows FillPoly (op 69) REPEATING after the initial paint (4 extra after a minute ticked) = the Xt timer fired and oclock redrew its hands; the clock now shows BOTH hour+minute hands and the positions track real wall time across runs (build/oclock_min.png at 12:51 vs build/oclock_hands.png at 12:34). scripts/qoclock2.ps1 = two-capture helper. So oclock is a LIVE analog clock from a real X.Org binary on Amni-Core's kernel X server.
+- HONEST remaining polish: round face (SHAPE extension) + tick marks; second-accurate cadence (our cooperative timeout is heuristic, not wall-exact). Core win = a real timer-driven X.Org app updates over time.
+- VERIFIED (no regression, sequential): pthr32 PTHR-OK, forkexecpipe IPCX-OK, xcbev EV02, xeyes render, boot_smoke PASS.
+- NEXT: SHAPE ext (round oclock) + tick marks; OR GL-software (OSMesa) for Servo/Electron; OR drive Steam updater child to paint.
+
 ## Version 3.242.0 - REAL X.Org oclock PAINTS its clock hand on Amni-Core (lazy-present pre-map draws + spec-correct GC default + hierarchy-aware map) (2026-06-15)
 - oclock now RENDERS (screenshot build/oclock_hands.png: a black clock hand -- a real FillPoly -- on the white face), where v3.241 was blank. Three fixes, each diagnosed from the X op trace:
   1) LAZY-PRESENT pre-map draws: xs_resolve now presents a window's top-level ancestor on first draw (new xs_present_win helper) instead of returning -1. oclock draws its hands (FillPoly) to its clock-widget CHILD window BEFORE MapWindow; the trace confirmed FillPoly to child 4194312 now resolves to wm=0 (its shell ancestor, parent=root 0x26b) with the child's offset -- so pre-map child draws composite into the parent surface.

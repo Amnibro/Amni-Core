@@ -1,5 +1,13 @@
 # Changelog
 
+## Version 3.225.0 - REAL libxcb renders a window on Amni-Core via the kernel X server (no embedded server) (2026-06-15)
+- Proved the genuine libxcb stack (NOT a hand-rolled client) drives the kernel X server end to end:
+  - xcbprobe (existing, real libxcb loaded via ld.so): xcb_connect(":0") -> "connect-result=ok" + "a server answered" -> the real X11 connection handshake completes against the kernel xsrv.
+  - programs/xcbwreal.c (NEW, real libxcb, NO embedded server -- distinct from xcbwin which embeds a pthread server): xcb_connect(":0") + xcb_generate_id + xcb_create_window(380x260, bg 0x3060FF, root 0x26b, visual 0x21) + xcb_map_window + xcb_flush + xcb_wait_for_event loop.
+  - VERIFIED: serial XCBWIN-CONN + XCBWIN-OK; QEMU screenshot shows a real blue 380x260 window painted on the framebuffer, WM-decorated (titlebar/min-max-close/taskbar "win"). This is the genuine libxcb -> kernel X server -> framebuffer path, exactly what Steam's updater child / Servo / Electron use.
+- Build: programs/build.sh now builds xcbwreal (x86-64 glibc-dynamic, links rootfs libxcb/libXau/libXdmcp). Screenshot via scripts/qxcbwin_shot.ps1 -Prog /xcbwreal. Kernel unchanged this rung; boot_smoke PASS (forkiso/execiso/pthrsem/xcon32 unaffected -- same BOOTX64).
+- NEXT: render a REAL app's actual UI -- drive Steam's child-update-ui (i386 libxcb, DISPLAY=:0) to its window, and/or build a real xeyes/xclock; expand xsrv opcodes as those apps need (PutImage 72, fonts, CreatePixmap); then software-render (SwiftShader/llvmpipe) for GL/Vulkan (Servo/Electron).
+
 ## Version 3.224.0 - DISPLAY: a REAL i386 X11 client renders a window on Amni-Core via the kernel X server (2026-06-15)
 - Recon found the whole display path was ALREADY wired: the kernel-resident X server (efi_syscalls.c xsrv_*) handles the X11 connection handshake (xsrv_build_setup) + core protocol (CreateWindow/MapWindow/CreateGC/PolyFillRectangle/ImageText8/AllocColor/...), and i386 clients reach it via socket(AF_UNIX)->connect("/tmp/.X11-unix/X0")->xsrv_open with read/write routed to the xsrv pump/emit. The only missing piece for clients was the DISPLAY env var.
 - Added DISPLAY=:0 to the i386 default env (L32_DEFENV) so X clients know where to connect.

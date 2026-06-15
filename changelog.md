@@ -1,5 +1,12 @@
 # Changelog
 
+## Version 3.234.0 - X QueryPointer returns window-relative coords (pointer-aware apps aim correctly) + interactivity/GL fronts assessed (2026-06-15)
+- Fixed QueryPointer (op 38): it returned win-x/win-y as 0; now it computes them relative to the queried window's content origin (g_wins[wmid].x+bw, .y+tb+bw). xeyes and other pointer-aware apps query the pointer relative to their own window to aim -- with this they get correct coordinates. (root-x/root-y still absolute.)
+- Tooling: scripts/qxeyesmouse_shot.ps1 injects pointer motion via QMP input-send-event for interactive testing.
+- Assessed the two big remaining fronts and documented them honestly: (1) GL-software (OSMesa/llvmpipe) for Servo/Electron needs a heavy Mesa+LLVM fetch (~120MB) + integration -- a dedicated multi-iteration effort, deferred; no Mesa is in the staged closures. (2) Full X input-EVENT delivery (MotionNotify/ButtonPress/KeyPress to clients) is entangled with the shared kernel input ring (g_inring is read by the WM/shell) and needs focus-based input multiplexing + reliable headless injection to verify -- deferred. The QueryPointer fix gives polling-based pointer tracking (xeyes' model) the correct data without that plumbing.
+- No regressions: xeyes renders, forkpipe PIPE-OK, xcbpix renders, boot_smoke PASS.
+- NEXT: dedicated GL-software fetch (OSMesa) OR focus-based X input-event multiplexing.
+
 ## Version 3.233.0 - fork+execve+socketpair cooperative IPC verified end-to-end + read-block made O_NONBLOCK-aware & bounded (Steam-safe) (2026-06-15)
 - Refactored the v3.232 read-block into reusable l32_block_restart() + l32_wake_readers() helpers. Added i386 direct socket syscalls socketpair(360->53)/socket(359->41)/connect(362->42) to the xlat (musl uses the direct forms).
 - HARDENED the read-block so it can't hang real apps: (a) O_NONBLOCK tracking -- new g_files.nb set by fcntl(F_SETFL)/F_GETFL + amni_efi_fd_blocking(fd); the block only engages on a genuinely-BLOCKING pipe/unix read. (b) bounded -- a per-context counter (g_l32t.rblkn, cap 16) gives a sibling a few yields to provide data, then returns EAGAIN so an app that polls a peerless blocking fd keeps progressing (this is what Steam's bootstrap relies on).

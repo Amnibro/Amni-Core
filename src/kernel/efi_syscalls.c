@@ -230,7 +230,7 @@ static void xsrv_dispatch(struct xconn_t* c,uint8_t* p,int blen){
     if(op==20){ xs_emit(c,rep,32); return; }
     if(op==18){ uint32_t id=xs_g32(p+4),prop=xs_g32(p+8); unsigned fmt=p[16],dlen=xs_g32(p+20); struct xwin_t* w=xs_win(c,id); if(w&&fmt==8&&(prop==39||prop>=0x100)&&dlen>0){ unsigned n=dlen<31?dlen:31; for(unsigned i=0;i<n;i++)w->name[i]=(char)p[24+i]; w->name[n]=0; if(w->wmid>=0)efi_wm_title(w->wmid,w->name); } return; }
     if(op==43){ rep[1]=1; xs_p32(rep+8,0x26b); xs_emit(c,rep,32); return; }
-    if(op==38){ rep[1]=1; xs_p32(rep+8,0x26b); xs_p32(rep+12,0); xs_p16(rep+16,(unsigned)g_ptr_x); xs_p16(rep+18,(unsigned)g_ptr_y); xs_emit(c,rep,32); return; }
+    if(op==38){ uint32_t qid=xs_g32(p+4); rep[1]=1; xs_p32(rep+8,0x26b); xs_p32(rep+12,0); xs_p16(rep+16,(unsigned)g_ptr_x); xs_p16(rep+18,(unsigned)g_ptr_y); int wx=g_ptr_x,wy=g_ptr_y; struct xwin_t* qw=xs_win(c,qid); if(qw&&qw->wmid>=0&&qw->wmid<WM_MAXW&&g_wins[qw->wmid].used){ wx=g_ptr_x-(int)(g_wins[qw->wmid].x+g_wins[qw->wmid].bw); wy=g_ptr_y-(int)(g_wins[qw->wmid].y+g_wins[qw->wmid].tb+g_wins[qw->wmid].bw); } xs_p16(rep+20,(unsigned)(uint16_t)(short)wx); xs_p16(rep+22,(unsigned)(uint16_t)(short)wy); xs_emit(c,rep,32); return; }
     if(op==15){ xs_p32(rep+8,0x26b); xs_p32(rep+12,0x26b); xs_p16(rep+16,0); xs_emit(c,rep,32); return; }
     if(op==40){ rep[1]=1; xs_emit(c,rep,32); return; }
     if(op==14){ uint32_t id=xs_g32(p+4); struct xwin_t* w=xs_win(c,id); rep[1]=24; xs_p32(rep+8,0x26b); xs_p16(rep+12,0); xs_p16(rep+14,0); xs_p16(rep+16,w?w->w:1024); xs_p16(rep+18,w?w->h:768); xs_p16(rep+20,0); xs_emit(c,rep,32); return; }

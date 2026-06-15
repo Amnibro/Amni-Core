@@ -1,5 +1,12 @@
 # Changelog
 
+## Version 3.226.0 - REAL X.Org xeyes renders its eyes on Amni-Core (a real third-party GUI app, unmodified) (2026-06-15)
+- Ran the REAL, unmodified X.Org xeyes binary (programs/xeyes, 37KB stripped x86-64 PIE, full dep closure in rootfs: libXt/libX11/libXmu/libXext/libXrender/libxcb/libXau/libXdmcp/libm). It loads via ld.so, opens display ":0", queries extensions (the "XInputExtension missing" message is a non-fatal Xlib warning -- xeyes falls back), creates its window and draws the eyes.
+- VERIFIED via QEMU screenshot: the xeyes window appears on the framebuffer with its two eyes drawn (PolyFillArc-rendered) -- a genuine third-party X application painting its ACTUAL interface on Amni-Core through real Xlib/libxcb -> the kernel X server -> framebuffer. This is the canonical "real GUI app works" milestone.
+- Added DISPLAY=:0 (and SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt) to the x86-64 Linux ABI default env (linuxabi.c) so x86-64 X apps reliably connect without an explicit -display (benefits the Electron/Claude-Desktop target too).
+- Tidy: scripts/qxeyes_shot.ps1 reproduces the render. Verified no regressions: forkiso CB/PA, execiso X/P, pthrsem SEM-OK, boot_smoke PASS.
+- NEXT: richer apps -- expand xsrv opcodes (PutImage 72, OpenFont/text, CreatePixmap/CopyArea) for apps that need them; drive Steam's i386 child-update-ui to its window; then software-render (SwiftShader/llvmpipe) for the GL/Vulkan apps (Servo, Electron).
+
 ## Version 3.225.0 - REAL libxcb renders a window on Amni-Core via the kernel X server (no embedded server) (2026-06-15)
 - Proved the genuine libxcb stack (NOT a hand-rolled client) drives the kernel X server end to end:
   - xcbprobe (existing, real libxcb loaded via ld.so): xcb_connect(":0") -> "connect-result=ok" + "a server answered" -> the real X11 connection handshake completes against the kernel xsrv.

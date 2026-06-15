@@ -8,4 +8,5 @@ uint64_t amni_linux32_last_cr2(void);
 int amni_linux32_last_faultvec(void);
 uint64_t amni_linux32_last_frame(int i);
 void amni_linux32_set_log(void (*s)(char));
+void amni_linux32_set_trace(int on);
 #endif

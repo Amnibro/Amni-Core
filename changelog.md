@@ -1,5 +1,13 @@
 # Changelog
 
+## Version 3.240.0 - PolyFillArc honors angle1/angle2: real PIE SLICES / partial arcs (full circle, 90deg quarter, 270deg Pac-Man) screenshot-proven (2026-06-15)
+- Finding first: the existing op-71/68 (PolyFillArc/PolyFillArcs) fill was ALREADY a proper scanline ellipse (not the bounding-box approx the task assumed) -- a new REAL-libxcb test (programs/xcbarc.c, xcb_poly_fill_arc) renders a 110px circle that is smoothly ROUND at scale (build/xcbarc_shot.png). The "blocky" look in earlier tiny xeyes shots was purely the ~50px eye scale, not the algorithm. Did NOT fake a fix for already-correct code.
+- REAL gap fixed: the handler IGNORED angle1/angle2 and always filled a FULL ellipse, so pie slices / partial arcs (xclock hands, gauges, progress rings) were wrong. Added integer-only angular wedge support -- Bhaskara sine approximation (amni_bsin/amni_bcos, no FP, no trig lib, no table) gives the two boundary-ray vectors; per-pixel test = inside-ellipse AND inside-wedge via cross products (extent<=180 => AND both rays; extent>180 => OR, handles reflex). Negative angle2 (CW sweep) normalized. Full circles (a2>=360*64) keep the fast scanline path untouched, so xeyes is unaffected.
+- VERIFIED (screenshot build/xcbarc_pie.png): full circle renders full, a1=0/a2=90deg renders a clean upper-right QUARTER pie, a1=45/a2=270deg renders a Pac-Man (90deg mouth opening right) -- proving both the <=180 and >180 extent paths. xeyes still renders + TRACKS the cursor (qxeyestrack right vs left differ) = full-arc path intact.
+- Tooling: programs/xcbarc.c + build.sh entry; reuse scripts/qxcbwin_shot.ps1 -Prog /xcbarc.
+- VERIFIED (no regression, sequential): pthr32 PTHR-OK, forkexecpipe IPCX-OK, xcbev EV02, xcbkey render, xeyes render+track, boot_smoke PASS.
+- NEXT: GL-software (OSMesa) for Servo/Electron; drive Steam updater child to paint; xclock (real Athena clock) now that pie arcs work.
+
 ## Version 3.239.0 - REAL xeyes TRACKS THE LIVE POINTER: end-to-end pointer->app-logic->render PROVEN with screenshots (2026-06-15)
 - With v3.238's PS/2 mouse now streaming, the REAL X.Org xeyes binary tracks the cursor on Amni-Core: drive the pointer one way and the pupils follow, drive it another and they swing -- proving the full chain PS/2 motion -> kernel X server updates g_ptr_x/g_ptr_y -> xeyes XQueryPointer -> pupil redraw (PolyFillArc) -> framebuffer, with NO external display/input-driver process.
 - scripts/qxeyestrack.ps1: single boot, one xeyes instance -- nudges the cursor right (screenshot build/xeyes_right.png: pupils point RIGHT) then down-left (build/xeyes_left.png: pupils swing DOWN-LEFT). The two screenshots differ exactly as the cursor direction dictates = differential proof of live tracking (not a static paint).

@@ -399,6 +399,9 @@ if [ $? -eq 0 ]; then echo "Built: $OUTDIR/xcbpix"; else echo "xcbpix build fail
 echo "Building xcbline (glibc-DYNAMIC: REAL libxcb xcb_poly_segment + xcb_poly_line -> lines in the window)..."
 MSYS2_ARG_CONV_EXCL='*' MSYS_NO_PATHCONV=1 $CLANG -target x86_64-unknown-linux-gnu -fuse-ld=lld -fPIE -O2 -nostdlib glibclink/Scrt1.o glibclink/crti.o xcbline.c glibclink/crtn.o $XL/libxcb.so.1 $XL/libXau.so.6 $XL/libXdmcp.so.6 glibclink/libc.so.6 glibclink/libc_nonshared.a "-Wl,--dynamic-linker,/lib64/ld-linux-x86-64.so.2" -Wl,-pie -Wl,--allow-shlib-undefined -o "$OUTDIR/xcbline"
 if [ $? -eq 0 ]; then echo "Built: $OUTDIR/xcbline"; else echo "xcbline build failed!"; fi
+echo "Building xcbarc (glibc-DYNAMIC: REAL libxcb xcb_poly_fill_arc -> full circle + pie slices, verifies arc angle support)..."
+MSYS2_ARG_CONV_EXCL='*' MSYS_NO_PATHCONV=1 $CLANG -target x86_64-unknown-linux-gnu -fuse-ld=lld -fPIE -O2 -nostdlib glibclink/Scrt1.o glibclink/crti.o xcbarc.c glibclink/crtn.o $XL/libxcb.so.1 $XL/libXau.so.6 $XL/libXdmcp.so.6 glibclink/libc.so.6 glibclink/libc_nonshared.a "-Wl,--dynamic-linker,/lib64/ld-linux-x86-64.so.2" -Wl,-pie -Wl,--allow-shlib-undefined -o "$OUTDIR/xcbarc"
+if [ $? -eq 0 ]; then echo "Built: $OUTDIR/xcbarc"; else echo "xcbarc build failed!"; fi
 echo "Building xcbev (glibc-DYNAMIC: REAL libxcb selects KeyPress/ButtonPress -> receives X input events from the WM)..."
 MSYS2_ARG_CONV_EXCL='*' MSYS_NO_PATHCONV=1 $CLANG -target x86_64-unknown-linux-gnu -fuse-ld=lld -fPIE -O2 -nostdlib glibclink/Scrt1.o glibclink/crti.o xcbev.c glibclink/crtn.o $XL/libxcb.so.1 $XL/libXau.so.6 $XL/libXdmcp.so.6 glibclink/libc.so.6 glibclink/libc_nonshared.a "-Wl,--dynamic-linker,/lib64/ld-linux-x86-64.so.2" -Wl,-pie -Wl,--allow-shlib-undefined -o "$OUTDIR/xcbev"
 if [ $? -eq 0 ]; then echo "Built: $OUTDIR/xcbev"; else echo "xcbev build failed!"; fi

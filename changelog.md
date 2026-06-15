@@ -1,5 +1,12 @@
 # Changelog
 
+## Version 3.236.0 - interactive X app on Amni-Core: window changes color on keypress (full input->logic->render loop) + KeyRelease (2026-06-15)
+- programs/xcbkey.c (real libxcb): selects KeyPress, maps a window, runs an xcb_wait_for_event loop; on each KeyPress it cycles a color and xcb_poly_fill_rectangle's the window. VERIFIED: injecting 3 keys via QMP send-key turned the window YELLOW (colors[3]) -- screenshot proof of the complete interactive loop (real keyboard input -> real app logic -> real on-screen render) with real libxcb through Amni-Core's kernel X server.
+- Added KeyRelease delivery: amni_kbd_ps2_poll now emits release events too (was press-only), so the X server delivers KeyRelease(3) as well as KeyPress(2).
+- Build: programs/build.sh builds xcbkey; scripts/qxcbkey_shot.ps1 runs it + injects keys + screenshots.
+- No regressions: xcbev still gets EV02, xeyes renders, forkpipe PIPE-OK, pthrsem SEM-OK, boot_smoke PASS (key-release events don't disrupt the shell/desktop).
+- NEXT: GL-software (OSMesa) for Servo/Electron; button-event routing for window-content clicks.
+
 ## Version 3.235.0 - X11 INPUT EVENTS: real keyboard input delivered to X clients (apps are now interactive) (2026-06-15)
 - The kernel X server now delivers input EVENTS to the focused client: per-window event-mask recorded from CreateWindow/ChangeWindowAttributes (CWEventMask bit 11); xsrv_deliver_input builds X KeyPress(2)/KeyRelease(3)/ButtonPress(4)/ButtonRelease(5)/MotionNotify(6) events (window-relative event-x/y) and emits to the selecting client. Two feeds: (a) wm_input forwards keys/motion to the focused X client; (b) xsrv_pump_fd itself polls PS/2 (amni_kbd_ps2_poll) and drains the shared input ring g_inring to the focused X window when one is focused -- so X apps get input with no external desktop/input-driver process running.
 - VERIFIED end to end with REAL libxcb: programs/xcbev.c selects KeyPress|ButtonPress|PointerMotion, maps a window, loops xcb_wait_for_event; injecting a key via QMP send-key produced EVWAIT -> EV12 (Expose on map) -> EV02 (KeyPress) on the client. So Amni-Core X apps are now INTERACTIVE (receive real keyboard input), not paint-once.

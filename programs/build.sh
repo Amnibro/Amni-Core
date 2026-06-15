@@ -402,6 +402,9 @@ if [ $? -eq 0 ]; then echo "Built: $OUTDIR/xcbline"; else echo "xcbline build fa
 echo "Building xcbev (glibc-DYNAMIC: REAL libxcb selects KeyPress/ButtonPress -> receives X input events from the WM)..."
 MSYS2_ARG_CONV_EXCL='*' MSYS_NO_PATHCONV=1 $CLANG -target x86_64-unknown-linux-gnu -fuse-ld=lld -fPIE -O2 -nostdlib glibclink/Scrt1.o glibclink/crti.o xcbev.c glibclink/crtn.o $XL/libxcb.so.1 $XL/libXau.so.6 $XL/libXdmcp.so.6 glibclink/libc.so.6 glibclink/libc_nonshared.a "-Wl,--dynamic-linker,/lib64/ld-linux-x86-64.so.2" -Wl,-pie -Wl,--allow-shlib-undefined -o "$OUTDIR/xcbev"
 if [ $? -eq 0 ]; then echo "Built: $OUTDIR/xcbev"; else echo "xcbev build failed!"; fi
+echo "Building xcbkey (glibc-DYNAMIC: REAL libxcb interactive demo -- changes window color on each KeyPress)..."
+MSYS2_ARG_CONV_EXCL='*' MSYS_NO_PATHCONV=1 $CLANG -target x86_64-unknown-linux-gnu -fuse-ld=lld -fPIE -O2 -nostdlib glibclink/Scrt1.o glibclink/crti.o xcbkey.c glibclink/crtn.o $XL/libxcb.so.1 $XL/libXau.so.6 $XL/libXdmcp.so.6 glibclink/libc.so.6 glibclink/libc_nonshared.a "-Wl,--dynamic-linker,/lib64/ld-linux-x86-64.so.2" -Wl,-pie -Wl,--allow-shlib-undefined -o "$OUTDIR/xcbkey"
+if [ $? -eq 0 ]; then echo "Built: $OUTDIR/xcbkey"; else echo "xcbkey build failed!"; fi
 echo "Building glibcthread (glibc-DYNAMIC diagnostic: pthread_create+join -- DEADLOCKS in the cooperative clone/futex scheduler, NOT in qreg)..."
 MSYS2_ARG_CONV_EXCL='*' MSYS_NO_PATHCONV=1 $CLANG -target x86_64-unknown-linux-gnu -fuse-ld=lld -fPIE -O2 -nostdlib glibclink/Scrt1.o glibclink/crti.o glibcthread.c glibclink/crtn.o glibclink/libc.so.6 glibclink/libc_nonshared.a "-Wl,--dynamic-linker,/lib64/ld-linux-x86-64.so.2" -Wl,-pie -o "$OUTDIR/glibcthread"
 if [ $? -eq 0 ]; then echo "Built: $OUTDIR/glibcthread"; else echo "glibcthread build failed!"; fi

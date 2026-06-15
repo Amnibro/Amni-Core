@@ -44,7 +44,7 @@ int amni_sub_noderealfork_probe(uint32_t* trap_vec, int* nhandled);
 int amni_sub_forkcow4k_probe(uint32_t* trap_vec, int* nhandled);
 int amni_sub_fkcov_probe(uint32_t* mapped, uint32_t* rwc);
 static inline uint8_t amni_inb(uint16_t p){ uint8_t v; __asm__ volatile("inb %1,%0":"=a"(v):"Nd"(p)); return v; }
-static void amni_kbd_ps2_poll(void){ int limit=64; while(limit-->0){ uint8_t st=amni_inb(0x64); if(!(st&1))break; if(st&0x20){ (void)amni_inb(0x60); continue; } uint8_t d=amni_inb(0x60); if(d&0x80)continue; amni_efi_input_push(1,(uint16_t)(d&0x7F),1); } }
+static void amni_kbd_ps2_poll(void){ int limit=64; while(limit-->0){ uint8_t st=amni_inb(0x64); if(!(st&1))break; if(st&0x20){ (void)amni_inb(0x60); continue; } uint8_t d=amni_inb(0x60); amni_efi_input_push(1,(uint16_t)(d&0x7F),(d&0x80)?0:1); } }
 static uint64_t g_win_lo=0, g_win_hi=0, g_mmap_bump=0;
 static uint64_t g_bm_valid=0,g_bm_img_base=0,g_bm_img_size=0,g_bm_stack=0,g_bm_stack_size=0;
 static uint64_t g_mm_lo=0,g_mm_hi=0,g_mm_guard=0;

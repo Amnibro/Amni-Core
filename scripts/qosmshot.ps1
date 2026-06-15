@@ -27,5 +27,5 @@ $qw.WriteLine('{"execute":"screendump","arguments":{"filename":"'+($png -replace
 $qc.Close(); $sc.Close(); Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
 $txt=$sb.ToString() -replace "`e\[[0-9;]*m",""
 Write-Host "--- serial tail ---"
-($txt -split "`n" | ForEach-Object { $_.TrimEnd("`r") } | Where-Object { $_ -match 'OSM-|X-PUTIMG|X-ERR|osmtri|FAULT|exited|cannot' } | Select-Object -Last 14) | ForEach-Object { Write-Host $_ }
+($txt -split "`n" | ForEach-Object { $_.TrimEnd("`r") } | Where-Object { $_ -match 'OSM-|EGLT-|X-PUTIMG|X-ERR|osmtri|egltri|FAULT|exited|cannot|MESA' } | Select-Object -Last 14) | ForEach-Object { Write-Host $_ }
 if(Test-Path $png){ Write-Host ("shot -> {0} ({1} bytes)" -f $Out,(Get-Item $png).Length) -ForegroundColor Green } else { Write-Host 'no screenshot' -ForegroundColor Yellow }

@@ -1,5 +1,12 @@
 # Changelog
 
+## Version 3.255.0 - REAL busybox runs applets on Amni-Core (echo verified) + argv passing verified; fixed a misleading test-display filter (2026-06-15)
+- REAL unmodified busybox (stock Alpine, dynamic musl) executes applets with arguments on Amni-Core: `busybox echo AMNI_BB_OK` -> prints "AMNI_BB_OK", exit 0. A real multi-call coreutils/shell binary running -> a genuine userland CLI capability.
+- argv passing VERIFIED for x86-64 programs: new programs/argvtest.c (raw-syscall) prints ARGC/ARGV and exits with argc; `/argvtest one two` -> ARGV=/argvtest, ARGV=one, ARGV=two, exit code 3. The `linux` command's largv reaches programs correctly via amni_linux_run.
+- IMPORTANT lesson (not a kernel bug): the apparent "no output / silent exit" from busybox/gecho/mmaptest/argvtest this round was a TEST-HARNESS display filter -- scripts/qosm.ps1's Where-Object only printed lines matching its regex, dropping ARGC/MMAP/AMNI_/etc. Widened the filter; outputs were there all along (exit codes were always correct). Re-confirmed mmaptest MMAP-128M-OK + the programs work. Always check verification by exit code AND a permissive output capture.
+- NO kernel code changed (real-app verification + tooling). es2tri X11-winsys XIO remains the one genuine deferred wall (independent of mmap fix). VERIFIED: boot_smoke PASS.
+- NEXT: more busybox applets (sh shell, ls, cat) for a real userland; uname(63) syscall fields (busybox uname prints empty); or toward a GUI target.
+
 ## Version 3.254.0 - Large mmaps fixed: 128MB single-region anonymous mmap works (alignment over-allocation cap + brk error-check) (2026-06-15)
 - Root cause of the v3.252 "64MB brk page-faults" found in efi_sys_mmap_impl: the alignment logic grew `align` up to 64MB for large regions, so a 64MB mmap tried to allocate ~128MB (region + alignment slack) via allocate_pages -> failed (no 128MB aligned-contiguous) -> returned -12. Then efi_sys_brk used that -12 error value as heap_base (it only checked `!heap_base`, but mmap returns -12 not NULL) -> page fault on heap access.
 - Two fixes: (a) cap mmap alignment at a fixed 2MB (huge-page friendly) instead of scaling to 64MB -> a 128MB mmap now allocates ~130MB (feasible) aligned to 2MB; (b) efi_sys_brk now treats a high/-errno mmap return as failure (heap_base=0, return 0) so it never hands out a bogus heap.

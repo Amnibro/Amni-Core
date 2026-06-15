@@ -567,6 +567,9 @@ if [ $? -eq 0 ]; then echo "Built: $OUTDIR/inputtest"; else echo "inputtest buil
 echo "Building mmaptest (raw-syscall probe: mmap 128MB anon + touch every page)..."
 $CLANG -target x86_64-unknown-linux-elf -nostdlib -static-pie -fpie -ffreestanding -fno-stack-protector -fno-unwind-tables -fno-asynchronous-unwind-tables -fuse-ld=lld -e _start -mstackrealign -O2 -I. -o "$OUTDIR/mmaptest" mmaptest.c
 if [ $? -eq 0 ]; then echo "Built: $OUTDIR/mmaptest"; else echo "mmaptest build failed!"; fi
+echo "Building argvtest (raw-syscall probe: print argc/argv)..."
+$CLANG -target x86_64-unknown-linux-elf -nostdlib -static-pie -fpie -ffreestanding -fno-stack-protector -fno-unwind-tables -fno-asynchronous-unwind-tables -fuse-ld=lld -e _start -O2 -I. -o "$OUTDIR/argvtest" argvtest.c
+if [ $? -eq 0 ]; then echo "Built: $OUTDIR/argvtest"; else echo "argvtest build failed!"; fi
 echo "Building linuxhello (REAL Linux syscall-ABI ELF -- raw syscall, no crt0)..."
 $CLANG -target x86_64-unknown-linux-elf \
     -nostdlib -static-pie -fpie -ffreestanding \

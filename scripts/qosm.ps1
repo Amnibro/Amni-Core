@@ -23,6 +23,6 @@ Send "linux $Prog"; Drain $Settle
 $sc.Close(); Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
 $txt=$sb.ToString() -replace "`e\[[0-9;]*m",""
 Write-Host "--- serial tail ---"
-($txt -split "`n" | ForEach-Object { $_.TrimEnd("`r") } | Where-Object { $_ -match 'OSM-|EGL-|ARGC|ARGV|MMAP|AMNI_|HELLO_|BusyBox|osmtri|eglprobe|linux /|FAULT|exited|missing|error|cannot|libGL|dri' } | Select-Object -Last 22) | ForEach-Object { Write-Host $_ }
+($txt -split "`n" | ForEach-Object { $_.TrimEnd("`r") } | Where-Object { $_ -ne '' } | Select-Object -Last 22) | ForEach-Object { Write-Host $_ }
 $ok=($txt -match 'OSM-TRI-OK')
 Write-Host ("RESULT: OSMesa triangle rendered={0}" -f $ok) -ForegroundColor (@('Yellow','Green')[[int]$ok])

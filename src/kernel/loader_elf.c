@@ -244,12 +244,16 @@ static int load_elf32(const uint8_t* data, uint32_t size, amni_alloc_fn alloc, a
     for (uint16_t i = 0; i < ph_num; i++) { uint32_t off = ph_off + (uint32_t)i * ph_size; if (off + PHDR32_SIZE > size) break; const uint8_t* ph = data + off; if (read32(ph + PHDR32_TYPE) != PT_LOAD) continue; uint32_t v = read32(ph + 8), m = read32(ph + 20); if (v < min_vaddr) min_vaddr = v; if (v + m > max_vaddr) max_vaddr = v + m; }
     if (min_vaddr >= max_vaddr) return 0;
     uint32_t total_size = ALIGN_UP(max_vaddr - min_vaddr, PAGE_SIZE);
-    uint8_t* mem = (uint8_t*)alloc(total_size); if (!mem) return 0; memset(mem, 0, total_size);
+    uint32_t asz = (total_size < 0x200000u) ? 0x200000u : ALIGN_UP(total_size, 0x200000u);
+    uint8_t* memraw = (uint8_t*)alloc(asz + 0x200000u); if (!memraw) return 0;
+    uint8_t* mem = (uint8_t*)(uintptr_t)(((uint64_t)(uintptr_t)memraw + 0x1FFFFFull) & ~0x1FFFFFull); memset(mem, 0, asz);
     uint64_t load_base = (uint64_t)(uintptr_t)mem; uint32_t base_offset = min_vaddr;
     for (uint16_t i = 0; i < ph_num; i++) { uint32_t off = ph_off + (uint32_t)i * ph_size; if (off + PHDR32_SIZE > size) break; const uint8_t* ph = data + off; if (read32(ph + PHDR32_TYPE) != PT_LOAD) continue; uint32_t p_offset = read32(ph + 4), p_vaddr = read32(ph + 8), p_filesz = read32(ph + 16); uint8_t* dest = mem + (p_vaddr - base_offset); (p_filesz > 0 && p_offset + p_filesz <= size) ? (memcpy(dest, data + p_offset, (size_t)p_filesz), 0) : 0; }
     uint64_t stack_sz = out->info.stack_size ? out->info.stack_size : DEFAULT_STACK_SIZE; stack_sz = ALIGN_UP(stack_sz, PAGE_SIZE);
-    uint8_t* stack = (uint8_t*)alloc(stack_sz); if (!stack) return 0; memset(stack, 0, stack_sz);
-    out->memory_base = mem; out->memory_size = total_size; out->load_base = load_base; out->entry_addr = load_base + (out->info.entry_point - base_offset); out->stack_base = stack; out->stack_size = stack_sz;
+    uint32_t ssz = (stack_sz < 0x200000u) ? 0x200000u : ALIGN_UP((uint32_t)stack_sz, 0x200000u);
+    uint8_t* straw = (uint8_t*)alloc(ssz + 0x200000u); if (!straw) return 0;
+    uint8_t* stack = (uint8_t*)(uintptr_t)(((uint64_t)(uintptr_t)straw + 0x1FFFFFull) & ~0x1FFFFFull); memset(stack, 0, ssz);
+    out->memory_base = mem; out->memory_size = asz; out->load_base = load_base; out->entry_addr = load_base + (out->info.entry_point - base_offset); out->stack_base = stack; out->stack_size = ssz;
     return 1;
 }
 int amni_elf_load(const uint8_t* data, uint32_t size, amni_alloc_fn alloc, amni_loaded_image_t* out) {

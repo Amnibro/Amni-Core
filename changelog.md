@@ -1,5 +1,10 @@
 # Changelog
 
+## Version 3.216.0 - CONCURRENT COW FORK works on the i386 engine (the keystone) (2026-06-15)
+- Real concurrent multiprocess fork with separate COW address spaces: clone(120) (no CLONE_VM) and fork(2) now build a child CR3 that copies the process's image+stack 2MB windows (reusing the kernel's amni_sub_fork2_cr3n), register the child as a scheduler context with its own CR3, and l32_switch swaps CR3 with the context (safe because the int 0x80 ISR runs on the IST kernel stack). loader 2MB-aligns the i386 image+stack so the 2MB-window COW applies; amni_linux32_set_lowalloc(efi_alloc_low) provides the copy regions.
+- Verified ISOLATION + concurrency: real i386 fork-isolation test (programs/forkiso.c) -> "CB\nPA\n": child set its stack marker to 'B' (prints CB), parent's copy stayed 'A' (prints PA) -- if memory were shared the parent would print PB. Parent+child ran concurrently via the scheduler, each in its own address space. boot_smoke PASS.
+- This is the shared keystone for ALL THREE on-Amni-Core GUI targets (Steam clone, Servo processes, Electron/Chromium 11-process). NEXT: re-run Steam (its CUpdateUIChildProcess clone should now spawn a real child); for dynamic/multi-region processes extend COW beyond the 2 image+stack windows (all writable regions); then display + software render.
+
 ## Version 3.215.0 - i386 traps run on a dedicated IST kernel stack (enables address-space switching) (2026-06-15)
 - Added a 64-bit TSS + IST1 (64KB kernel stack) for the i386 engine: built g_l32_tss with IST1/RSP0 = top of g_l32_iststk, a 16-byte TSS descriptor appended to the i386 GDT, ltr'd on entry; all 256 IDT gates set IST=1 so int 0x80 + every exception run on the dedicated kernel stack instead of the process stack. This is the enabler for concurrent fork: with the ISR on a fixed kernel stack (identity-mapped in all CR3s), the scheduler can switch CR3 mid-syscall without pulling the stack out from under itself.
 - Verified transparent: /seq 1 5 -> 1..5 exit0, and the thread test /thread32 -> thrd-ok/main-ok still work with traps on IST. boot_smoke PASS.

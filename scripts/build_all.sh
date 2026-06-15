@@ -59,6 +59,7 @@ if [ -f programs/rootfs/lib64/ld-linux-x86-64.so.2 ]; then
   [ -f programs/rootfs/bin/eglprobe ] && cp -f programs/rootfs/bin/eglprobe build/efi_boot/EFI/amni/programs/eglprobe
   [ -f programs/rootfs/bin/egltri ] && cp -f programs/rootfs/bin/egltri build/efi_boot/EFI/amni/programs/egltri
   [ -f programs/rootfs/lib/x86_64-linux-gnu/libGLESv2.so.2 ] && cp -f programs/rootfs/lib/x86_64-linux-gnu/libGLESv2.so.2 build/efi_boot/EFI/amni/programs/lib/x86_64-linux-gnu/libGLESv2.so.2
+  [ -f programs/rootfs/bin/egcube ] && cp -f programs/rootfs/bin/egcube build/efi_boot/EFI/amni/programs/egcube
   for RG in eglinfo es2tri; do [ -f programs/rootfs/bin/$RG ] && cp -f programs/rootfs/bin/$RG build/efi_boot/EFI/amni/programs/$RG && echo "  staged real $RG (Mesa demo)"; done
   echo "  staged glibc: lib64/ld-linux-x86-64.so.2 + lib/x86_64-linux-gnu/libc.so.6 + gecho/gcat/gls (real glibc-dynamic ELFs)"
 fi

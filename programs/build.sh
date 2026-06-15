@@ -390,6 +390,9 @@ if [ $? -eq 0 ]; then echo "Built: $OUTDIR/xkbmap"; else echo "xkbmap build fail
 echo "Building sdlwin (glibc-DYNAMIC: REAL libSDL2 -- hello-window via SDL2 x11 video driver; run scripts/stage_sdl2.sh to stage its dep closure)..."
 MSYS2_ARG_CONV_EXCL='*' MSYS_NO_PATHCONV=1 $CLANG -target x86_64-unknown-linux-gnu -fuse-ld=lld -fPIE -O2 -nostdlib glibclink/Scrt1.o glibclink/crti.o sdlwin.c glibclink/crtn.o $XL/libSDL2-2.0.so.0 glibclink/libc.so.6 glibclink/libc_nonshared.a "-Wl,--dynamic-linker,/lib64/ld-linux-x86-64.so.2" -Wl,-pie -Wl,--allow-shlib-undefined -o "$OUTDIR/sdlwin"
 if [ $? -eq 0 ]; then echo "Built: $OUTDIR/sdlwin"; else echo "sdlwin build failed!"; fi
+echo "Building xcbcmap (glibc-DYNAMIC: REAL libxcb -- full window-setup protocol: colormap/window/attrs/geometry/atoms/properties/configure/map -> renders a titled window)..."
+MSYS2_ARG_CONV_EXCL='*' MSYS_NO_PATHCONV=1 $CLANG -target x86_64-unknown-linux-gnu -fuse-ld=lld -fPIE -O2 -nostdlib glibclink/Scrt1.o glibclink/crti.o xcbcmap.c glibclink/crtn.o $XL/libxcb.so.1 $XL/libXau.so.6 $XL/libXdmcp.so.6 glibclink/libc.so.6 glibclink/libc_nonshared.a "-Wl,--dynamic-linker,/lib64/ld-linux-x86-64.so.2" -Wl,-pie -Wl,--allow-shlib-undefined -o "$OUTDIR/xcbcmap"
+if [ $? -eq 0 ]; then echo "Built: $OUTDIR/xcbcmap"; else echo "xcbcmap build failed!"; fi
 echo "Building xcbimg (glibc-DYNAMIC: REAL libxcb xcb_put_image -- blits an RGB image to a window via the kernel X server PutImage)..."
 MSYS2_ARG_CONV_EXCL='*' MSYS_NO_PATHCONV=1 $CLANG -target x86_64-unknown-linux-gnu -fuse-ld=lld -fPIE -O2 -nostdlib glibclink/Scrt1.o glibclink/crti.o xcbimg.c glibclink/crtn.o $XL/libxcb.so.1 $XL/libXau.so.6 $XL/libXdmcp.so.6 glibclink/libc.so.6 glibclink/libc_nonshared.a "-Wl,--dynamic-linker,/lib64/ld-linux-x86-64.so.2" -Wl,-pie -Wl,--allow-shlib-undefined -o "$OUTDIR/xcbimg"
 if [ $? -eq 0 ]; then echo "Built: $OUTDIR/xcbimg"; else echo "xcbimg build failed!"; fi

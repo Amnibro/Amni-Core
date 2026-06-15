@@ -399,6 +399,9 @@ if [ $? -eq 0 ]; then echo "Built: $OUTDIR/pthr64"; else echo "pthr64 build fail
 echo "Building xcbput (glibc-DYNAMIC: REAL libxcb -- XPutImage pixel-blit, the browser/Electron rendering path -> renders a gradient into a window)..."
 MSYS2_ARG_CONV_EXCL='*' MSYS_NO_PATHCONV=1 $CLANG -target x86_64-unknown-linux-gnu -fuse-ld=lld -fPIE -O2 -nostdlib glibclink/Scrt1.o glibclink/crti.o xcbput.c glibclink/crtn.o $XL/libxcb.so.1 $XL/libXau.so.6 $XL/libXdmcp.so.6 glibclink/libc.so.6 glibclink/libc_nonshared.a "-Wl,--dynamic-linker,/lib64/ld-linux-x86-64.so.2" -Wl,-pie -Wl,--allow-shlib-undefined -o "$OUTDIR/xcbput"
 if [ $? -eq 0 ]; then echo "Built: $OUTDIR/xcbput"; else echo "xcbput build failed!"; fi
+echo "Building xcbtext (glibc-DYNAMIC: REAL libxcb -- core X11 font text via ImageText8(op76)+PolyText8(op74)+QueryFont(op47) -> renders text)..."
+MSYS2_ARG_CONV_EXCL='*' MSYS_NO_PATHCONV=1 $CLANG -target x86_64-unknown-linux-gnu -fuse-ld=lld -fPIE -O2 -nostdlib glibclink/Scrt1.o glibclink/crti.o xcbtext.c glibclink/crtn.o $XL/libxcb.so.1 $XL/libXau.so.6 $XL/libXdmcp.so.6 glibclink/libc.so.6 glibclink/libc_nonshared.a "-Wl,--dynamic-linker,/lib64/ld-linux-x86-64.so.2" -Wl,-pie -Wl,--allow-shlib-undefined -o "$OUTDIR/xcbtext"
+if [ $? -eq 0 ]; then echo "Built: $OUTDIR/xcbtext"; else echo "xcbtext build failed!"; fi
 echo "Building xcbimg (glibc-DYNAMIC: REAL libxcb xcb_put_image -- blits an RGB image to a window via the kernel X server PutImage)..."
 MSYS2_ARG_CONV_EXCL='*' MSYS_NO_PATHCONV=1 $CLANG -target x86_64-unknown-linux-gnu -fuse-ld=lld -fPIE -O2 -nostdlib glibclink/Scrt1.o glibclink/crti.o xcbimg.c glibclink/crtn.o $XL/libxcb.so.1 $XL/libXau.so.6 $XL/libXdmcp.so.6 glibclink/libc.so.6 glibclink/libc_nonshared.a "-Wl,--dynamic-linker,/lib64/ld-linux-x86-64.so.2" -Wl,-pie -Wl,--allow-shlib-undefined -o "$OUTDIR/xcbimg"
 if [ $? -eq 0 ]; then echo "Built: $OUTDIR/xcbimg"; else echo "xcbimg build failed!"; fi

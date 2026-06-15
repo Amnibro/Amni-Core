@@ -57,7 +57,8 @@ void amni_efi_get_sourced(uint64_t* ib, uint64_t* isz, uint64_t* stk, uint64_t* 
 void amni_efi_syscalls_set_window(uint64_t lo, uint64_t hi){ g_win_lo=lo; g_win_hi=hi; g_mmap_bump = hi ? ((hi + 0x1FFFFFull) & ~0x1FFFFFull) : 0; }
 static void* efi_sys_mmap(void* addr, uint64_t len, int prot, int flags);
 static int64_t efi_sys_close(int fd);
-static struct { int used; int writing; int isdir; int kind; int mmaped; uint64_t evcount; int pipe_idx; uint8_t* data; uint64_t size; uint64_t pos; uint64_t cap; int nb; efi_char16_t wpath[128]; } g_files[EFI_NFD];
+typedef struct { int used; int writing; int isdir; int kind; int mmaped; uint64_t evcount; int pipe_idx; uint8_t* data; uint64_t size; uint64_t pos; uint64_t cap; int nb; efi_char16_t wpath[128]; } efi_file_t;
+static efi_file_t g_files[EFI_NFD];
 static struct { uint8_t* d; int ref; } g_fref[EFI_NFD];
 static void fref_add(uint8_t* d){ if(!d)return; for(int i=0;i<EFI_NFD;i++)if(g_fref[i].d==d){g_fref[i].ref++;return;} for(int i=0;i<EFI_NFD;i++)if(!g_fref[i].d){g_fref[i].d=d;g_fref[i].ref=1;return;} }
 static int fref_dec(uint8_t* d){ if(!d)return 0; for(int i=0;i<EFI_NFD;i++)if(g_fref[i].d==d){ if(--g_fref[i].ref<=0){g_fref[i].d=0;return 0;} return g_fref[i].ref; } return 0; }
@@ -452,6 +453,12 @@ static int64_t efi_sys_close(int fd) {
     }
     return 0;
 }
+#define FDTAB_NCTX 16
+static efi_file_t g_fdsave[FDTAB_NCTX][EFI_NFD];
+static uint8_t g_fdsave_valid[FDTAB_NCTX];
+void amni_efi_fdtab_save(int ctx){ if(ctx<0||ctx>=FDTAB_NCTX)return; for(int i=0;i<EFI_NFD;i++)g_fdsave[ctx][i]=g_files[i]; g_fdsave_valid[ctx]=1; }
+void amni_efi_fdtab_load(int ctx){ if(ctx<0||ctx>=FDTAB_NCTX||!g_fdsave_valid[ctx])return; for(int i=0;i<EFI_NFD;i++)g_files[i]=g_fdsave[ctx][i]; }
+void amni_efi_fdtab_fork(int child){ if(child<0||child>=FDTAB_NCTX)return; for(int i=0;i<EFI_NFD;i++){ efi_file_t e=g_files[i]; if(e.used){ int k=e.kind; (k==FK_PIPE_R||k==FK_PIPE_W)?((e.pipe_idx>=0&&e.pipe_idx<EFI_NPIPE)?(g_pipes[e.pipe_idx].refs++,0):0):(k==FK_UNIX)?({(e.pipe_idx>=0&&e.pipe_idx<EFI_NPIPE)?(g_pipes[e.pipe_idx].refs++,0):0;int pr=(int)e.evcount;(pr>=0&&pr<EFI_NPIPE)?(g_pipes[pr].refs++,0):0;}):(e.mmaped||e.writing||e.isdir||k==FK_SOCKET||k==FK_UDP||k==FK_EPOLL)?({for(unsigned z=0;z<sizeof(e);z++)((uint8_t*)&e)[z]=0;0;}):(k==FK_FILE&&e.data&&(!g_syscall_ctx||e.data!=g_syscall_ctx->self_exe_data))?(fref_add(e.data),0):0; } g_fdsave[child][i]=e; } g_fdsave_valid[child]=1; }
 
 static int64_t efi_sys_lseek(int fd, int64_t off, int whence) {
     if (fd >= 3 && fd < EFI_NFD && g_files[fd].used) {

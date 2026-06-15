@@ -1,5 +1,12 @@
 # Changelog
 
+## Version 3.229.0 - X server ChangeProperty/WM_NAME: real apps' window titles render in the WM (2026-06-15)
+- Implemented ChangeProperty (X opcode 18) for WM_NAME in the kernel X server: stores the title in the xwin_t (new name[32] field), applies it via efi_wm_title immediately if mapped, else on MapWindow (handles apps that set the title before vs after mapping). Real apps (Steam/Servo/Electron/most toolkits) all set WM_NAME.
+- VERIFIED with real libxcb: programs/xcbtitle.c (xcb_change_property WM_NAME "Amni Rocks Rao" + map) -> serial TITLE-OK; QEMU screenshot shows the window titlebar AND taskbar displaying "Amni Rocks Rao".
+- Investigated Steam's i386 updater child rendering: traced (g_l32_trace, 50s run) that the child execve's /steam -child-update-ui but the forked child starves (parent's epoll on socket 5 doesn't yield to it; child never reaches its own CProcessEnvironmentManager). Tried a poll/epoll cooperative-yield (nr 256/319/168/309/142/308 -> l32_switch) but it REGRESSED pthr32 (hung) AND stalled the Steam parent -> REVERTED. The forked-child cooperative scheduling needs a more careful approach (yield only on genuinely-blocking waits with O_NONBLOCK awareness), deferred.
+- VERIFIED no regressions after revert+WM_NAME: pthr32 PTHR-OK, pthrsem SEM-OK, forkiso CB/PA, xeyes renders, boot_smoke PASS.
+- NEXT: careful cooperative scheduling for forked-process IPC (so Steam's updater child runs) OR the GL-software path (OSMesa/llvmpipe fetch) for Servo/Electron.
+
 ## Version 3.228.0 - software-render PRESENT LOOP proven: real libxcb presents 810+ animated frames via PutImage (2026-06-15)
 - programs/xcbanim.c (real libxcb): a continuous CPU-render -> xcb_put_image -> xcb_flush -> repeat loop (gradient background + a moving box, 200x140). This is the exact software-presentation pattern Chromium/Electron/Servo use (render frame on CPU, blit to the X window each frame).
 - VERIFIED: serial shows the frame counter climbing past 810 frames presented; QEMU screenshot shows a rendered frame (gradient + moving box) on the framebuffer. Sustained PutImage presentation holds up with no buffer leak/deadlock over hundreds of frames (the 192K X rx buffer + 64K pipe survive continuous presentation).

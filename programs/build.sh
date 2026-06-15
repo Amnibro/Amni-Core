@@ -390,6 +390,9 @@ if [ $? -eq 0 ]; then echo "Built: $OUTDIR/xcbimg"; else echo "xcbimg build fail
 echo "Building xcbanim (glibc-DYNAMIC: REAL libxcb software-render PRESENT LOOP -- CPU-render frame -> xcb_put_image -> repeat, the Chromium/Electron/Servo software present path)..."
 MSYS2_ARG_CONV_EXCL='*' MSYS_NO_PATHCONV=1 $CLANG -target x86_64-unknown-linux-gnu -fuse-ld=lld -fPIE -O2 -nostdlib glibclink/Scrt1.o glibclink/crti.o xcbanim.c glibclink/crtn.o $XL/libxcb.so.1 $XL/libXau.so.6 $XL/libXdmcp.so.6 glibclink/libc.so.6 glibclink/libc_nonshared.a "-Wl,--dynamic-linker,/lib64/ld-linux-x86-64.so.2" -Wl,-pie -Wl,--allow-shlib-undefined -o "$OUTDIR/xcbanim"
 if [ $? -eq 0 ]; then echo "Built: $OUTDIR/xcbanim"; else echo "xcbanim build failed!"; fi
+echo "Building xcbtitle (glibc-DYNAMIC: REAL libxcb xcb_change_property WM_NAME -> window title in the WM)..."
+MSYS2_ARG_CONV_EXCL='*' MSYS_NO_PATHCONV=1 $CLANG -target x86_64-unknown-linux-gnu -fuse-ld=lld -fPIE -O2 -nostdlib glibclink/Scrt1.o glibclink/crti.o xcbtitle.c glibclink/crtn.o $XL/libxcb.so.1 $XL/libXau.so.6 $XL/libXdmcp.so.6 glibclink/libc.so.6 glibclink/libc_nonshared.a "-Wl,--dynamic-linker,/lib64/ld-linux-x86-64.so.2" -Wl,-pie -Wl,--allow-shlib-undefined -o "$OUTDIR/xcbtitle"
+if [ $? -eq 0 ]; then echo "Built: $OUTDIR/xcbtitle"; else echo "xcbtitle build failed!"; fi
 echo "Building glibcthread (glibc-DYNAMIC diagnostic: pthread_create+join -- DEADLOCKS in the cooperative clone/futex scheduler, NOT in qreg)..."
 MSYS2_ARG_CONV_EXCL='*' MSYS_NO_PATHCONV=1 $CLANG -target x86_64-unknown-linux-gnu -fuse-ld=lld -fPIE -O2 -nostdlib glibclink/Scrt1.o glibclink/crti.o glibcthread.c glibclink/crtn.o glibclink/libc.so.6 glibclink/libc_nonshared.a "-Wl,--dynamic-linker,/lib64/ld-linux-x86-64.so.2" -Wl,-pie -o "$OUTDIR/glibcthread"
 if [ $? -eq 0 ]; then echo "Built: $OUTDIR/glibcthread"; else echo "glibcthread build failed!"; fi

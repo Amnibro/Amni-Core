@@ -197,7 +197,7 @@ int amni_wm_close_owner(int o){ int n=0; for(int i=0;i<WM_MAXW;i++)if(g_wins[i].
 #define XS_MAXWIN 16
 #define XS_MAXGC 16
 #define XS_RXCAP 196608
-struct xwin_t{ int used; uint32_t id,w,h,bg,parent; int wx,wy,wmid,mapped; };
+struct xwin_t{ int used; uint32_t id,w,h,bg,parent; int wx,wy,wmid,mapped; char name[32]; };
 struct xgc_t{ int used; uint32_t id,fg; };
 static struct xconn_t{ int used,cfd,c2s,s2c,setup_done,dead; uint16_t seq; int rxlen; uint8_t rx[XS_RXCAP]; struct xwin_t win[XS_MAXWIN]; struct xgc_t gc[XS_MAXGC]; } g_xconn[XS_MAXCONN];
 static uint32_t xs_scratch[320*240];
@@ -222,6 +222,7 @@ static void xsrv_dispatch(struct xconn_t* c,uint8_t* p,int blen){
     if(op==98){ xs_emit(c,rep,32); return; }
     if(op==16){ xs_p32(rep+8,0x100u+c->seq); xs_emit(c,rep,32); return; }
     if(op==20){ xs_emit(c,rep,32); return; }
+    if(op==18){ uint32_t id=xs_g32(p+4),prop=xs_g32(p+8); unsigned fmt=p[16],dlen=xs_g32(p+20); struct xwin_t* w=xs_win(c,id); if(w&&fmt==8&&(prop==39||prop>=0x100)&&dlen>0){ unsigned n=dlen<31?dlen:31; for(unsigned i=0;i<n;i++)w->name[i]=(char)p[24+i]; w->name[n]=0; if(w->wmid>=0)efi_wm_title(w->wmid,w->name); } return; }
     if(op==43){ rep[1]=1; xs_p32(rep+8,0x26b); xs_emit(c,rep,32); return; }
     if(op==38){ rep[1]=1; xs_p32(rep+8,0x26b); xs_p32(rep+12,0); xs_p16(rep+16,(unsigned)g_ptr_x); xs_p16(rep+18,(unsigned)g_ptr_y); xs_emit(c,rep,32); return; }
     if(op==15){ xs_p32(rep+8,0x26b); xs_p32(rep+12,0x26b); xs_p16(rep+16,0); xs_emit(c,rep,32); return; }
@@ -231,7 +232,7 @@ static void xsrv_dispatch(struct xconn_t* c,uint8_t* p,int blen){
     if(op==55||op==56){ uint32_t gid=xs_g32(p+4); unsigned mask=(op==55)?xs_g32(p+12):xs_g32(p+8); const uint8_t* v=p+((op==55)?16:12); struct xgc_t* g=xs_gc(c,gid); if(!g&&op==55){ for(int i=0;i<XS_MAXGC;i++)if(!c->gc[i].used){ g=&c->gc[i]; g->used=1; g->id=gid; g->fg=0xFFFFFFFFu; break; } } if(g){ int vi=0; for(int bit=0;bit<24;bit++)if(mask&(1u<<bit)){ unsigned val=xs_g32(v+vi*4); if(bit==2)g->fg=val|0xFF000000u; vi++; } } return; }
     if(op==1){ uint32_t id=xs_g32(p+4),par=xs_g32(p+8); int wx=(int)(short)xs_g16(p+12),wy=(int)(short)xs_g16(p+14); unsigned w=xs_g16(p+16),h=xs_g16(p+18); unsigned mask=xs_g32(p+28); const uint8_t* v=p+32; unsigned bg=0xFF1E2A3Au; int vi=0; for(int bit=0;bit<24;bit++)if(mask&(1u<<bit)){ unsigned val=xs_g32(v+vi*4); if(bit==1)bg=val|0xFF000000u; vi++; } for(int i=0;i<XS_MAXWIN;i++)if(!c->win[i].used){ c->win[i].used=1; c->win[i].id=id; c->win[i].parent=par; c->win[i].wx=wx; c->win[i].wy=wy; c->win[i].w=w; c->win[i].h=h; c->win[i].bg=bg; c->win[i].wmid=-1; c->win[i].mapped=0; break; } return; }
     if(op==2){ uint32_t id=xs_g32(p+4); struct xwin_t* w=xs_win(c,id); unsigned mask=xs_g32(p+8); const uint8_t* v=p+12; if(w){ int vi=0; for(int bit=0;bit<24;bit++)if(mask&(1u<<bit)){ unsigned val=xs_g32(v+vi*4); if(bit==1)w->bg=val|0xFF000000u; vi++; } } return; }
-    if(op==8){ uint32_t id=xs_g32(p+4); struct xwin_t* w=xs_win(c,id); if(w&&w->wmid<0){ unsigned ww=w->w>320?320:(w->w<1?1:w->w),hh=w->h>240?240:(w->h<1?1:w->h); for(unsigned i=0;i<ww*hh&&i<320*240;i++)xs_scratch[i]=w->bg; uint32_t ox=0,oy=0; int wmid=-1; efi_wm_present(xs_scratch,ww,hh,&ox,&oy,&wmid); w->wmid=wmid; w->mapped=1; uint8_t ev[32]; for(int i=0;i<32;i++)ev[i]=0; ev[0]=12; xs_p16(ev+2,c->seq); xs_p32(ev+4,id); xs_p16(ev+12,ww); xs_p16(ev+14,hh); xs_emit(c,ev,32); } return; }
+    if(op==8){ uint32_t id=xs_g32(p+4); struct xwin_t* w=xs_win(c,id); if(w&&w->wmid<0){ unsigned ww=w->w>320?320:(w->w<1?1:w->w),hh=w->h>240?240:(w->h<1?1:w->h); for(unsigned i=0;i<ww*hh&&i<320*240;i++)xs_scratch[i]=w->bg; uint32_t ox=0,oy=0; int wmid=-1; efi_wm_present(xs_scratch,ww,hh,&ox,&oy,&wmid); w->wmid=wmid; w->mapped=1; if(wmid>=0&&w->name[0])efi_wm_title(wmid,w->name); uint8_t ev[32]; for(int i=0;i<32;i++)ev[i]=0; ev[0]=12; xs_p16(ev+2,c->seq); xs_p32(ev+4,id); xs_p16(ev+12,ww); xs_p16(ev+14,hh); xs_emit(c,ev,32); } return; }
     if(op==61){ uint32_t id=xs_g32(p+4); struct xwin_t* w=xs_win(c,id); int ox,oy,wm=xs_resolve(c,id,&ox,&oy); if(w&&wm>=0){ int x=(int)(short)xs_g16(p+8),y=(int)(short)xs_g16(p+10); unsigned ww=xs_g16(p+12),hh=xs_g16(p+14); if(!ww)ww=w->w; if(!hh)hh=w->h; efi_wm_fill(wm,x+ox,y+oy,(int)ww,(int)hh,w->bg); } return; }
     if(op==70){ uint32_t id=xs_g32(p+4),gid=xs_g32(p+8); struct xgc_t* g=xs_gc(c,gid); int ox,oy,wm=xs_resolve(c,id,&ox,&oy); if(wm>=0){ unsigned fg=g?g->fg:0xFFFFFFFFu; int nr=(blen-12)/8; const uint8_t* rp=p+12; for(int i=0;i<nr;i++){ int rx=(int)(short)xs_g16(rp),ry=(int)(short)xs_g16(rp+2); unsigned rw=xs_g16(rp+4),rh=xs_g16(rp+6); efi_wm_fill(wm,rx+ox,ry+oy,(int)rw,(int)rh,fg); rp+=8; } } return; }
     if(op==76){ uint32_t id=xs_g32(p+4),gid=xs_g32(p+8); struct xgc_t* g=xs_gc(c,gid); int ox,oy,wm=xs_resolve(c,id,&ox,&oy); if(wm>=0){ int n=p[1]; int x=(int)(short)xs_g16(p+12),y=(int)(short)xs_g16(p+14); char s[80]; int k=0; for(int i=0;i<n&&k<79;i++)s[k++]=(char)p[16+i]; s[k]=0; efi_wm_text(wm,x+ox,y+oy-10,g?g->fg:0xFFFFFFFFu,s); } return; }

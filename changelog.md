@@ -1,5 +1,10 @@
 # Changelog
 
+## Version 3.215.0 - i386 traps run on a dedicated IST kernel stack (enables address-space switching) (2026-06-15)
+- Added a 64-bit TSS + IST1 (64KB kernel stack) for the i386 engine: built g_l32_tss with IST1/RSP0 = top of g_l32_iststk, a 16-byte TSS descriptor appended to the i386 GDT, ltr'd on entry; all 256 IDT gates set IST=1 so int 0x80 + every exception run on the dedicated kernel stack instead of the process stack. This is the enabler for concurrent fork: with the ISR on a fixed kernel stack (identity-mapped in all CR3s), the scheduler can switch CR3 mid-syscall without pulling the stack out from under itself.
+- Verified transparent: /seq 1 5 -> 1..5 exit0, and the thread test /thread32 -> thrd-ok/main-ok still work with traps on IST. boot_smoke PASS.
+- NEXT: clone(120)/fork build a child CR3 (copy the process's image+stack 2MB windows via amni_sub_fork2_cr3n) + l32_switch swaps CR3 with the context = concurrent multiprocess fork; verify with an i386 fork-isolation test.
+
 ## Version 3.214.0 - i386 processes run under Amni-Core's own page tables (COW-fork foundation) (2026-06-15)
 - The i386 process now executes under our OWN CR3 (identity-map of low 16GB via amni_sub_map_window) instead of firmware's tables -- Amni-Core now controls each i386 process's address space, the prerequisite for giving a forked child its own (COW) address space. The int 0x80 ISR/EFI-reentry work unchanged (identity map == firmware map for low mem, so transparent); firmware CR3 restored on exit. Verified: /seq 1 5 -> 1..5 exit 0 (full dynamic-link + EFI-backed libc load runs under our CR3); boot_smoke PASS.
 - NEXT: at clone(120) (no CLONE_VM) build a child CR3 that remaps the process's writable pages to copies (COW) + switch CR3 alongside the scheduler context -> true concurrent multiprocess fork (unblocks Steam, Servo/Amni-Browse, Electron/Claude -- all multiprocess, all ON Amni-Core).

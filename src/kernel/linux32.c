@@ -38,6 +38,9 @@ static int g_l32_invfork, g_l32_pidctr = 100, g_l32_zpid, g_l32_zstatus;
 #define L32_NOSW ((int64_t)0x4000000000000000ull)
 static struct { int used, runnable, exited, blocked; uint32_t fuaddr; uint64_t frame[12]; } g_l32t[L32_NTHR];
 static int g_l32_cur = -1, g_l32_threaded = 0;
+static uint8_t g_l32_tss[128] __attribute__((aligned(16)));
+static uint8_t g_l32_iststk[65536] __attribute__((aligned(16)));
+uint16_t g_l32_tsssel; uint16_t g_l32_oldtr;
 static int64_t l32_switch(uint32_t cur_eax) {
     if (g_l32_cur < 0) { g_l32_cur = 0; g_l32t[0].used = 1; g_l32t[0].runnable = 1; }
     uint8_t* fr = (uint8_t*)(uintptr_t)g_l32_isrframe;
@@ -208,7 +211,15 @@ int amni_linux32_run(uint64_t entry32, uint64_t image_base, uint32_t image_size,
     g_l32_tlsbase = gdtsz + 16; g_l32_tlsn = 0;
     for (uint32_t z = 0; z < L32_TLS_SLOTS * 8u; z++) g_l32_gdt[gdtsz + 16 + z] = 0;
     uint16_t sel32c = (uint16_t)gdtsz, sel32d = (uint16_t)(gdtsz + 8); g_l32_sel32d = sel32d;
-    uint16_t newglim = (uint16_t)(gdtsz + 16 + L32_TLS_SLOTS * 8 - 1); uint64_t newgbase = (uint64_t)(uintptr_t)g_l32_gdt;
+    uint32_t tssoff = gdtsz + 16 + L32_TLS_SLOTS * 8;
+    for (int i = 0; i < 128; i++) g_l32_tss[i] = 0;
+    uint64_t iststop = (uint64_t)(uintptr_t)&g_l32_iststk[65536];
+    *(uint64_t*)(void*)(g_l32_tss + 4) = iststop;
+    *(uint64_t*)(void*)(g_l32_tss + 0x24) = iststop;
+    *(uint16_t*)(void*)(g_l32_tss + 0x66) = 0x68;
+    { uint64_t tb = (uint64_t)(uintptr_t)g_l32_tss; uint32_t tl = 0x67; uint8_t* d = g_l32_gdt + tssoff; d[0] = (uint8_t)tl; d[1] = (uint8_t)(tl >> 8); d[2] = (uint8_t)tb; d[3] = (uint8_t)(tb >> 8); d[4] = (uint8_t)(tb >> 16); d[5] = 0x89; d[6] = (uint8_t)((tl >> 16) & 0xF); d[7] = (uint8_t)(tb >> 24); d[8] = (uint8_t)(tb >> 32); d[9] = (uint8_t)(tb >> 40); d[10] = (uint8_t)(tb >> 48); d[11] = (uint8_t)(tb >> 56); d[12] = d[13] = d[14] = d[15] = 0; }
+    g_l32_tsssel = (uint16_t)tssoff;
+    uint16_t newglim = (uint16_t)(tssoff + 16 - 1); uint64_t newgbase = (uint64_t)(uintptr_t)g_l32_gdt;
     g_l32_newgdtr[0] = (uint8_t)newglim; g_l32_newgdtr[1] = (uint8_t)(newglim >> 8);
     for (int k = 0; k < 8; k++) g_l32_newgdtr[2 + k] = (uint8_t)(newgbase >> (k * 8));
     for (int k = 0; k < 256; k++) amni_sub_make_idt_gate(g_l32_idt + k * 16, (uint64_t)(uintptr_t)&amni_l32_isr_def, (uint16_t)cs64, 0x8E);
@@ -225,6 +236,7 @@ int amni_linux32_run(uint64_t entry32, uint64_t image_base, uint32_t image_size,
     amni_sub_make_idt_gate(g_l32_idt + 7 * 16, (uint64_t)(uintptr_t)&amni_l32_isr_nm, (uint16_t)cs64, 0x8E);
     amni_sub_make_idt_gate(g_l32_idt + 19 * 16, (uint64_t)(uintptr_t)&amni_l32_isr_xf, (uint16_t)cs64, 0x8E);
     amni_sub_make_idt_gate(g_l32_idt + 0x80 * 16, (uint64_t)(uintptr_t)&amni_l32_isr_int80, (uint16_t)cs64, 0x8E);
+    for (int k = 0; k < 256; k++) g_l32_idt[k * 16 + 4] = 1;
     uint16_t newilim = (uint16_t)(256 * 16 - 1); uint64_t newibase = (uint64_t)(uintptr_t)g_l32_idt;
     g_l32_newidtr[0] = (uint8_t)newilim; g_l32_newidtr[1] = (uint8_t)(newilim >> 8);
     for (int k = 0; k < 8; k++) g_l32_newidtr[2 + k] = (uint8_t)(newibase >> (k * 8));
@@ -241,6 +253,6 @@ int amni_linux32_run(uint64_t entry32, uint64_t image_base, uint32_t image_size,
     __asm__ volatile("mov %%ds,%0\n\t mov %%es,%1\n\t mov %%ss,%2\n\t" : "=m"(g_l32_savds), "=m"(g_l32_saves), "=m"(g_l32_savss) :: "memory");
     int jv = amni_setjmp(&g_l32_jmp);
     if (jv) { __asm__ volatile("movw g_l32_savds(%%rip),%%ax\n\t mov %%ax,%%ds\n\t movw g_l32_saves(%%rip),%%ax\n\t mov %%ax,%%es\n\t movw g_l32_savss(%%rip),%%ax\n\t mov %%ax,%%ss\n\t lgdt g_l32_oldgdtr(%%rip)\n\t lidt g_l32_oldidtr(%%rip)\n\t mov g_l32_fwcr3(%%rip),%%rax\n\t mov %%rax,%%cr3\n\t sti\n\t" ::: "rax", "memory"); return (jv == 1) ? g_l32_code : (-100 - g_l32_fault); }
-    __asm__ volatile("cli\n\t sgdt g_l32_oldgdtr(%%rip)\n\t sidt g_l32_oldidtr(%%rip)\n\t mov %%cr0,%%rax\n\t and $-9,%%rax\n\t mov %%rax,%%cr0\n\t mov g_l32_procr3(%%rip),%%rax\n\t test %%rax,%%rax\n\t jz 8f\n\t mov %%rax,%%cr3\n\t 8:\n\t lgdt g_l32_newgdtr(%%rip)\n\t lidt g_l32_newidtr(%%rip)\n\t ljmp *g_l32_farjmp(%%rip)\n\t" ::: "rax", "memory");
+    __asm__ volatile("cli\n\t sgdt g_l32_oldgdtr(%%rip)\n\t sidt g_l32_oldidtr(%%rip)\n\t mov %%cr0,%%rax\n\t and $-9,%%rax\n\t mov %%rax,%%cr0\n\t mov g_l32_procr3(%%rip),%%rax\n\t test %%rax,%%rax\n\t jz 8f\n\t mov %%rax,%%cr3\n\t 8:\n\t lgdt g_l32_newgdtr(%%rip)\n\t lidt g_l32_newidtr(%%rip)\n\t movw g_l32_tsssel(%%rip),%%ax\n\t ltr %%ax\n\t ljmp *g_l32_farjmp(%%rip)\n\t" ::: "rax", "memory");
     return 0;
 }

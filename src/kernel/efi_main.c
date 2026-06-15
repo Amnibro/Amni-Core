@@ -548,6 +548,36 @@ int eargc=0;if(argv)while(argv[eargc]&&eargc<32)eargc++;
 amni_linux_exec(jentry,eimg.stack_base,eimg.stack_size,&eaux,eargc,argv);
 return -8;
 }
+static void* efi_alloc_low(uint64_t size);
+static int lx_execve32_cb(const char* path, char** argv, char** envp, amni_l32_exec_t* out){
+(void)argv;(void)envp;
+if(!gFiles.initialized||!path||!out)return -1;
+efi_char16_t wp[200];const char* pp=path;while(*pp=='/'||*pp=='.')pp++;
+const char* pfx="\\EFI\\amni\\programs\\";int wi=0;
+for(int k=0;pfx[k]&&wi<190;k++)wp[wi++]=(efi_char16_t)(unsigned char)pfx[k];
+for(int k=0;pp[k]&&wi<198;k++)wp[wi++]=(efi_char16_t)(pp[k]=='/'?'\\':(unsigned char)pp[k]);
+wp[wi]=0;
+uint8_t* ld=0;uint64_t lsz=0;
+if(!amni_efi_file_read(&gFiles,wp,&ld,&lsz))return -1;
+amni_elf_set_low_alloc(efi_alloc_low);
+static amni_loaded_image_t e32;
+if(!amni_elf_load(ld,(uint32_t)lsz,efi_alloc,&e32)||e32.info.is_64bit)return -1;
+uint32_t e_phoff32=*(uint32_t*)(void*)(ld+28);uint16_t e_phnum32=*(uint16_t*)(void*)(ld+44);
+out->aux.phdr=(uint32_t)(e32.load_base+e_phoff32);out->aux.phent=32;out->aux.phnum=e_phnum32;out->aux.entry=(uint32_t)e32.entry_addr;out->aux.base=0;
+out->img_base=e32.load_base;out->img_size=(uint32_t)e32.memory_size;
+out->stack_base=(uint64_t)(uintptr_t)e32.stack_base;out->stack_size=(uint32_t)e32.stack_size;
+out->interp_base=0;out->interp_size=0;out->entry=e32.entry_addr;
+if(e32.info.has_interp){
+efi_char16_t iwp[200];const char* ip=e32.info.interp;while(*ip=='/'||*ip=='.')ip++;
+int vi=0;for(int k=0;pfx[k]&&vi<190;k++)iwp[vi++]=(efi_char16_t)(unsigned char)pfx[k];
+for(int k=0;ip[k]&&vi<198;k++)iwp[vi++]=(efi_char16_t)(ip[k]=='/'?'\\':(unsigned char)ip[k]);
+iwp[vi]=0;
+uint8_t* idp=0;uint64_t isz=0;static amni_loaded_image_t i32;
+if(!(amni_efi_file_read(&gFiles,iwp,&idp,&isz)&&amni_elf_load(idp,(uint32_t)isz,efi_alloc,&i32)&&!i32.info.is_64bit))return -1;
+out->aux.base=(uint32_t)i32.load_base;out->entry=i32.entry_addr;out->interp_base=i32.load_base;out->interp_size=(uint32_t)i32.memory_size;
+}
+return 0;
+}
 static void* efi_alloc_low(uint64_t size){
 uint64_t pages=(size+4095)/4096;
 efi_physical_address_t phys=0xFFFFFFFF;
@@ -3300,7 +3330,7 @@ if(!limg.info.is_64bit){do_run=0;term_puts(t,"[linux] i386 (32-bit x86) ELF, ent
 uint8_t*stub=(uint8_t*)efi_alloc_low(4096);uint64_t i32entry=limg.entry_addr;int i32ok=1;static amni_loaded_image_t iimg32;amni_l32_aux_t aux32;uint32_t e_phoff32=*(uint32_t*)(void*)(ld+28);uint16_t e_phnum32=*(uint16_t*)(void*)(ld+44);aux32.phdr=(uint32_t)(limg.load_base+e_phoff32);aux32.phent=32;aux32.phnum=e_phnum32;aux32.entry=(uint32_t)limg.entry_addr;aux32.base=0;
 amni_linux32_reset_regions();amni_linux32_add_region(limg.load_base,(uint32_t)limg.memory_size);amni_linux32_add_region((uint64_t)(uintptr_t)limg.stack_base,(uint32_t)limg.stack_size);
 if(limg.info.has_interp){efi_char16_t iwp[200];{const char*pfx="\\EFI\\amni\\programs\\";const char*ip=limg.info.interp;while(*ip=='/'||*ip=='.')ip++;int wi=0;for(int k=0;pfx[k]&&wi<190;k++)iwp[wi++]=(efi_char16_t)(unsigned char)pfx[k];for(int k=0;ip[k]&&wi<198;k++)iwp[wi++]=(efi_char16_t)(ip[k]=='/'?'\\':(unsigned char)ip[k]);iwp[wi]=0;}uint8_t*idp=0;uint64_t isz=0;if(amni_efi_file_read(&gFiles,iwp,&idp,&isz)&&amni_elf_load(idp,(uint32_t)isz,efi_alloc,&iimg32)&&!iimg32.info.is_64bit){aux32.base=(uint32_t)iimg32.load_base;i32entry=iimg32.entry_addr;amni_linux32_add_region(iimg32.load_base,(uint32_t)iimg32.memory_size);term_puts(t,"[linux] loaded 32-bit interp at base=");term_hex(t,iimg32.load_base);term_putc(t,'\n');}else{term_puts(t,"[linux] 32-bit interp not staged/loadable -- NOT RUN.\n");i32ok=0;}}
-if(i32ok&&stub){term_puts(t,"[linux] entering i386 compat-mode (int 0x80 ABI)...\n");amni_linux32_set_log(ser_putc);amni_linux32_set_lowalloc((uint64_t(*)(uint64_t))efi_alloc_low);int rc=amni_linux32_run(i32entry,limg.load_base,(uint32_t)limg.memory_size,(uint64_t)(uintptr_t)limg.stack_base,(uint32_t)limg.stack_size,stub,(uint32_t)(uintptr_t)stub,largc,largv,&aux32);(rc<=-100)?({term_puts(t,"[linux] i386 FAULTED vec=");term_dec(t,(uint64_t)amni_linux32_last_faultvec());term_puts(t," cr2=");term_hex(t,amni_linux32_last_cr2());term_puts(t," f0=");term_hex(t,amni_linux32_last_frame(0));term_puts(t," f1=");term_hex(t,amni_linux32_last_frame(1));term_puts(t," f2=");term_hex(t,amni_linux32_last_frame(2));0;}):({term_puts(t,"[linux] i386 exited, code=");term_dec(t,(uint64_t)(rc<0?-rc:rc));0;});term_putc(t,'\n');}else if(!stub){term_puts(t,"[linux] i386: no low stub page -- NOT RUN.\n");}}
+if(i32ok&&stub){term_puts(t,"[linux] entering i386 compat-mode (int 0x80 ABI)...\n");amni_linux32_set_log(ser_putc);amni_linux32_set_lowalloc((uint64_t(*)(uint64_t))efi_alloc_low);amni_linux32_set_execve(lx_execve32_cb);int rc=amni_linux32_run(i32entry,limg.load_base,(uint32_t)limg.memory_size,(uint64_t)(uintptr_t)limg.stack_base,(uint32_t)limg.stack_size,stub,(uint32_t)(uintptr_t)stub,largc,largv,&aux32);(rc<=-100)?({term_puts(t,"[linux] i386 FAULTED vec=");term_dec(t,(uint64_t)amni_linux32_last_faultvec());term_puts(t," cr2=");term_hex(t,amni_linux32_last_cr2());term_puts(t," f0=");term_hex(t,amni_linux32_last_frame(0));term_puts(t," f1=");term_hex(t,amni_linux32_last_frame(1));term_puts(t," f2=");term_hex(t,amni_linux32_last_frame(2));0;}):({term_puts(t,"[linux] i386 exited, code=");term_dec(t,(uint64_t)(rc<0?-rc:rc));0;});term_putc(t,'\n');}else if(!stub){term_puts(t,"[linux] i386: no low stub page -- NOT RUN.\n");}}
 if(do_run&&limg.info.has_interp){
 term_puts(t,"[linux] DYNAMIC ELF, interp=");term_puts(t,limg.info.interp);term_putc(t,'\n');
 efi_char16_t iwp[200];{const char*pfx="\\EFI\\amni\\programs\\";const char*ip=limg.info.interp;while(*ip=='/'||*ip=='.')ip++;int wi=0;for(int k=0;pfx[k]&&wi<190;k++)iwp[wi++]=(efi_char16_t)(unsigned char)pfx[k];for(int k=0;ip[k]&&wi<198;k++)iwp[wi++]=(efi_char16_t)(ip[k]=='/'?'\\':(unsigned char)ip[k]);iwp[wi]=0;}

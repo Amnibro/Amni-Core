@@ -1,5 +1,11 @@
 # Changelog
 
+## Version 3.223.0 - SSL root certs staged -> Steam loads its trusted CA bundle (opensslconnection warning CLEARED) (2026-06-15)
+- Fetched the real Mozilla CA bundle (curl.se/ca/cacert.pem) and staged it at ALL standard trust-store paths under the guest FS: /etc/ssl/certs/ca-certificates.crt (Debian default -- the one Steam actually reads), /etc/ssl/cert.pem, /etc/pki/tls/certs/ca-bundle.crt (RH), /usr/local/ssl/cert.pem (OPENSSLDIR), /usr/lib/ssl/cert.pem. Also added SSL_CERT_FILE + SSL_CERT_DIR to the i386 default env (L32_DEFENV) for standard-openssl apps (Servo/Electron/curl) that honor them.
+- RESULT: Steam opens /etc/ssl/certs/ca-certificates.crt and loads the bundle -> "opensslconnection.cpp (1636) unable to load trusted SSL root certificates" CLEARED. Steam now runs its ENTIRE bootstrap + threading + updater-child + SSL trust store with NO fault, NO stack-smash, NO failed-child -- only the long-standing non-fatal m_NamedPipe warning remains.
+- Tidy: scripts/stage_certs.sh fetches + stages the bundle reproducibly. Verified no regressions: forkiso CB/PA, execiso X/P, pthrsem SEM-OK, boot_smoke PASS.
+- REMAINING for the GUI: the updater child (and Servo/Electron) need a DISPLAY (X server) + software render to actually paint a window. NEXT: wire the kernel X server (v3.198 seed) -- set DISPLAY, get an i386 X11 client through the connection handshake, then core protocol (CreateWindow/MapWindow/PutImage) -> framebuffer.
+
 ## Version 3.222.0 - i386 /bin/sh -> Steam's updater CHILD PROCESS spawns + runs (the whole "failed to run child process" cascade GONE) (2026-06-15)
 - Traced exactly what Steam's CUpdateUIChildProcess execs: /bin/sh -c "/steam -child-update-ui -child-update-ui-socket 5" (the updater UI is Steam itself re-executed in child-update-ui mode, talking over socket 5). So it just needed a shell.
 - Wrote programs/tinysh.c: a tiny i386 /bin/sh (musl static-pie via zig) that parses -c "cmd", space-tokenizes it, and execve's the command with the inherited environ. Staged at programs/bin/sh.

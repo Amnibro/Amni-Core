@@ -46,8 +46,8 @@ static uint64_t g_l32_rgn[64][2]; static int g_l32_nrgn;
 static uint64_t g_l32_brk0, g_l32_brkc;
 static int (*g_l32_execve)(const char*, char**, char**, amni_l32_exec_t*) = 0;
 void amni_linux32_set_execve(int (*f)(const char*, char**, char**, amni_l32_exec_t*)) { g_l32_execve = f; }
-static const char* const L32_DEFENV[] = { "HOME=/home", "PATH=/usr/bin:/bin:/", "USER=user", "PWD=/", "LANG=C" };
-#define L32_NDEFENV 5
+static const char* const L32_DEFENV[] = { "HOME=/home", "PATH=/usr/bin:/bin:/", "USER=user", "PWD=/", "LANG=C", "SSL_CERT_FILE=/usr/local/ssl/cert.pem", "SSL_CERT_DIR=/usr/local/ssl/certs" };
+#define L32_NDEFENV 7
 void amni_linux32_reset_regions(void) { g_l32_nrgn = 0; }
 void amni_linux32_add_region(uint64_t v, uint64_t s) { if (g_l32_nrgn < 64 && v && s) { g_l32_rgn[g_l32_nrgn][0] = v; g_l32_rgn[g_l32_nrgn][1] = s; g_l32_nrgn++; } }
 static uint64_t l32_low2m(uint64_t sz) { if (!g_l32_lowalloc) return 0; uint64_t r = (uint64_t)(uintptr_t)g_l32_lowalloc(sz + 0x200000ull); return r ? ((r + 0x1FFFFFull) & ~0x1FFFFFull) : 0; }

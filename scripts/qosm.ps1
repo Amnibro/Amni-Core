@@ -9,7 +9,7 @@ Start-Sleep -Seconds 1
 $a=@('-drive',"if=pflash,format=raw,readonly=on,file=$root\build\efi_code.fd",
  '-drive',"if=pflash,format=raw,file=$root\build\efi_vars.fd",
  '-drive',"file=fat:rw:$root\build\efi_boot,format=raw",
- '-m','3072','-vga','std','-display','none',
+ '-m','4096','-vga','std','-display','none',
  '-serial','tcp:127.0.0.1:55596,server,nowait','-no-reboot')
 $p=Start-Process $qemu -ArgumentList $a -PassThru -WindowStyle Hidden
 $sc=$null; foreach($t in 1..40){ try{ $sc=New-Object System.Net.Sockets.TcpClient('127.0.0.1',55596); break }catch{ Start-Sleep -Milliseconds 500 } }

@@ -517,7 +517,7 @@ static void* efi_sys_mmap_impl(void* addr, uint64_t len, int prot, int flags) {
         memset((void*)(uintptr_t)phys, 0, pages * 4096);
         return (void*)(uintptr_t)phys;
     }
-    uint64_t align = 0; if (len >= 0x400000) { align = 0x400000; while (align < len && align < 0x4000000) align <<= 1; }
+    uint64_t align = 0; if (len >= 0x400000) { align = 0x200000; }
     if (g_win_hi) {
         uint64_t al = (align > 0x1000) ? align : 0x1000;
         uint64_t ex = al / 4096; efi_physical_address_t bp = 0;
@@ -592,7 +592,7 @@ static void* efi_sys_brk(void* addr) {
     if (!g_syscall_ctx->heap_base) {
         uint64_t init_size = 256 * 1024;
         g_syscall_ctx->heap_base = (uint8_t*)efi_sys_mmap(0, init_size, 0, 0);
-        if (!g_syscall_ctx->heap_base) return 0;
+        if (!g_syscall_ctx->heap_base || (uint64_t)(uintptr_t)g_syscall_ctx->heap_base > (uint64_t)-4096) { g_syscall_ctx->heap_base = 0; return 0; }
         g_syscall_ctx->heap_end = g_syscall_ctx->heap_base;
         g_syscall_ctx->heap_size = init_size;
     }

@@ -564,6 +564,9 @@ echo "Building inputtest (ET_EXEC -- evdev /dev/input/event0 read probe)..."
 $CLANG -target x86_64-unknown-linux-elf -nostdlib -static -no-pie -ffreestanding -fno-stack-protector -fno-unwind-tables -fno-asynchronous-unwind-tables -fuse-ld=lld -e _start -Wl,-Ttext=0x200000 -mstackrealign -O2 -I. -o "$OUTDIR/inputtest" inputtest.c
 if [ $? -eq 0 ]; then echo "Built: $OUTDIR/inputtest"; else echo "inputtest build failed!"; fi
 
+echo "Building mmaptest (raw-syscall probe: mmap 128MB anon + touch every page)..."
+$CLANG -target x86_64-unknown-linux-elf -nostdlib -static-pie -fpie -ffreestanding -fno-stack-protector -fno-unwind-tables -fno-asynchronous-unwind-tables -fuse-ld=lld -e _start -mstackrealign -O2 -I. -o "$OUTDIR/mmaptest" mmaptest.c
+if [ $? -eq 0 ]; then echo "Built: $OUTDIR/mmaptest"; else echo "mmaptest build failed!"; fi
 echo "Building linuxhello (REAL Linux syscall-ABI ELF -- raw syscall, no crt0)..."
 $CLANG -target x86_64-unknown-linux-elf \
     -nostdlib -static-pie -fpie -ffreestanding \

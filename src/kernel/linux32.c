@@ -18,8 +18,10 @@ extern void amni_l32_isr_mf(void);
 extern void amni_l32_isr_ac(void);
 extern void amni_l32_isr_nm(void);
 extern void amni_l32_isr_xf(void);
+extern uint64_t amni_sub_map_window(uint64_t vaddr_base, uint64_t size, uint64_t phys_base);
 uint64_t amni_linux32_last_cr2(void);
 int amni_linux32_last_faultvec(void);
+uint64_t g_l32_procr3, g_l32_fwcr3;
 amni_jmpbuf_t g_l32_jmp;
 uint32_t g_l32_arg6;
 int g_l32_code;
@@ -234,9 +236,11 @@ int amni_linux32_run(uint64_t entry32, uint64_t image_base, uint32_t image_size,
     s[p++] = 0xFF; s[p++] = 0xE0;
     wr32le(g_l32_farjmp, low_stub_addr); g_l32_farjmp[4] = (uint8_t)sel32c; g_l32_farjmp[5] = (uint8_t)(sel32c >> 8);
     g_l32_fault = 0; g_l32_code = 0;
+    g_l32_procr3 = amni_sub_map_window(0x200000ull, 0x200000ull, 0x200000ull);
+    __asm__ volatile("mov %%cr3,%0" : "=r"(g_l32_fwcr3));
     __asm__ volatile("mov %%ds,%0\n\t mov %%es,%1\n\t mov %%ss,%2\n\t" : "=m"(g_l32_savds), "=m"(g_l32_saves), "=m"(g_l32_savss) :: "memory");
     int jv = amni_setjmp(&g_l32_jmp);
-    if (jv) { __asm__ volatile("movw g_l32_savds(%%rip),%%ax\n\t mov %%ax,%%ds\n\t movw g_l32_saves(%%rip),%%ax\n\t mov %%ax,%%es\n\t movw g_l32_savss(%%rip),%%ax\n\t mov %%ax,%%ss\n\t lgdt g_l32_oldgdtr(%%rip)\n\t lidt g_l32_oldidtr(%%rip)\n\t sti\n\t" ::: "rax", "memory"); return (jv == 1) ? g_l32_code : (-100 - g_l32_fault); }
-    __asm__ volatile("cli\n\t sgdt g_l32_oldgdtr(%%rip)\n\t sidt g_l32_oldidtr(%%rip)\n\t mov %%cr0,%%rax\n\t and $-9,%%rax\n\t mov %%rax,%%cr0\n\t lgdt g_l32_newgdtr(%%rip)\n\t lidt g_l32_newidtr(%%rip)\n\t ljmp *g_l32_farjmp(%%rip)\n\t" ::: "rax", "memory");
+    if (jv) { __asm__ volatile("movw g_l32_savds(%%rip),%%ax\n\t mov %%ax,%%ds\n\t movw g_l32_saves(%%rip),%%ax\n\t mov %%ax,%%es\n\t movw g_l32_savss(%%rip),%%ax\n\t mov %%ax,%%ss\n\t lgdt g_l32_oldgdtr(%%rip)\n\t lidt g_l32_oldidtr(%%rip)\n\t mov g_l32_fwcr3(%%rip),%%rax\n\t mov %%rax,%%cr3\n\t sti\n\t" ::: "rax", "memory"); return (jv == 1) ? g_l32_code : (-100 - g_l32_fault); }
+    __asm__ volatile("cli\n\t sgdt g_l32_oldgdtr(%%rip)\n\t sidt g_l32_oldidtr(%%rip)\n\t mov %%cr0,%%rax\n\t and $-9,%%rax\n\t mov %%rax,%%cr0\n\t mov g_l32_procr3(%%rip),%%rax\n\t test %%rax,%%rax\n\t jz 8f\n\t mov %%rax,%%cr3\n\t 8:\n\t lgdt g_l32_newgdtr(%%rip)\n\t lidt g_l32_newidtr(%%rip)\n\t ljmp *g_l32_farjmp(%%rip)\n\t" ::: "rax", "memory");
     return 0;
 }

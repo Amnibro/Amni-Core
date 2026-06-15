@@ -19,4 +19,10 @@ for p in pthr32 pthrsem; do
   cp "build/$p" "$OUT/$p"
   echo "built+staged (musl static-pie i386) $p"
 done
+if [ -f programs/tinysh.c ]; then
+  mkdir -p "$OUT/bin"
+  "$ZIG" cc -target x86-linux-musl -static -pie -fPIE -O2 -o build/sh programs/tinysh.c
+  cp build/sh "$OUT/bin/sh"
+  echo "built+staged (musl static-pie i386) bin/sh (tinysh: -c command runner for Steam updater child)"
+fi
 echo "OK: i386 test programs built + staged"

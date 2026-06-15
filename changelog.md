@@ -1,5 +1,11 @@
 # Changelog
 
+## Version 3.258.0 - fstat/newfstatat report file permission bits (matching stat); busybox sh deferred after multiple leads (2026-06-15)
+- Correctness fix: fstat(5) and newfstatat(262) returned st_mode 0x8000 for regular files (S_IFREG with ZERO permission bits) and 0x4000 for dirs -- inconsistent with stat(4/6) which returns 0x81ED/0x41ED. Programs that fstat a file and check permissions saw an unreadable 0-perm file. Now fstat/newfstatat report 0x81ED (0100755) for regular files + 0x41ED (040755) for dirs, matching stat. Found while investigating busybox sh.
+- busybox sh DEFERRED (honest -- pivoting off it after several leads): `busybox sh|ash /trivial.sh` opens the script, immediately close(3), then reads fd0/stdin (interactive) -> exits without executing. Tried: read-fd0-redirect (v3.257), dup2 FK_FILE refcount (v3.257), fstat perm bits (this), sh-vs-ash applet -- none change it. Root cause is a deep busybox-ash interactivity decision (it opens the script but won't run it as input). echo/cat/ls coreutils all work; the shell is the one piece blocked.
+- VERIFIED (no regression -- fstat affects all programs): busybox ls /etc (amni_env/hosts/pki/resolv.conf/ssl), boot_smoke PASS, eglprobe EGL-CUR-OK.
+- NEXT: pivot off busybox-sh/es2tri walls -- a GUI target step (Steam updater paint), or a fresh capability, or USB-boot validation of the now much-more-capable OS.
+
 ## Version 3.257.0 - fd correctness: dup2 FK_FILE refcount (dangling-buffer bug fixed) + read honors redirected std fds; busybox sh root-caused (2026-06-15)
 - Real latent-bug fix: dup2 of a FK_FILE then closing the original FREED the shared data buffer, leaving the dup'd fd dangling (efi_sys_close frees FK_FILE data; dup2 only refcounted PIPE/UNIX, not FK_FILE). Added a small data-pointer refcount (g_fref/fref_add/fref_dec): file-read open registers the buffer, dup2 of a FK_FILE increments, close frees only at refcount 0. Prevents use-after-free for any program that dup2's an open file (shell redirection, fd juggling).
 - read() now honors redirected std fds: the fd>=3 guard became fd>=0, so a program that dup2's a file/pipe onto fd 0/1/2 can read it (default std fds, with no g_files entry, still fall through to the old stdin behavior). Correct POSIX redirection semantics.

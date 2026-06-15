@@ -1,5 +1,11 @@
 # Changelog
 
+## Version 3.227.0 - X server PutImage (op 72): real libxcb blits an RGB image to a window (the opcode software-rendered apps need) (2026-06-15)
+- Implemented PutImage (X opcode 72, ZPixmap depth 24/32) in the kernel X server (efi_syscalls.c xsrv_dispatch) + a new efi_wm_image blit helper that writes a client pixel array into the window surface (BGRX->0xAARRGGBB). Bumped the per-connection X receive buffer XS_RXCAP 16K->192K so a full image request fits in one request (the 64K pipe bounds single-shot images to <=~60K, which the test stays under).
+- VERIFIED with REAL libxcb: programs/xcbimg.c (xcb_connect + xcb_create_window + xcb_create_gc + xcb_put_image of a 120x100 RGB gradient + xcb_map_window + flush). Serial XIMG-CONN + XIMG-OK; QEMU screenshot shows the gradient image (red left->right, green top->bottom, blue diagonal) painted in the window with correct colors. This is THE opcode software-rendered apps use to present frames -- Electron/Chromium and Servo blit their CPU-rendered framebuffer to X via PutImage.
+- Build: programs/build.sh builds xcbimg. Verified no regressions: forkiso CB/PA, pthrsem SEM-OK, xeyes still renders, boot_smoke PASS.
+- NEXT: software-render path for the GL/Vulkan targets -- with PutImage working, an app that CPU-renders (llvmpipe/SwiftShader, or Chromium's SwiftShader software compositor) can present via PutImage; stage that for Servo/Electron. Also drive Steam's i386 child-update-ui to its window.
+
 ## Version 3.226.0 - REAL X.Org xeyes renders its eyes on Amni-Core (a real third-party GUI app, unmodified) (2026-06-15)
 - Ran the REAL, unmodified X.Org xeyes binary (programs/xeyes, 37KB stripped x86-64 PIE, full dep closure in rootfs: libXt/libX11/libXmu/libXext/libXrender/libxcb/libXau/libXdmcp/libm). It loads via ld.so, opens display ":0", queries extensions (the "XInputExtension missing" message is a non-fatal Xlib warning -- xeyes falls back), creates its window and draws the eyes.
 - VERIFIED via QEMU screenshot: the xeyes window appears on the framebuffer with its two eyes drawn (PolyFillArc-rendered) -- a genuine third-party X application painting its ACTUAL interface on Amni-Core through real Xlib/libxcb -> the kernel X server -> framebuffer. This is the canonical "real GUI app works" milestone.

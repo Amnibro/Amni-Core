@@ -1,5 +1,11 @@
 # Changelog
 
+## Version 3.237.0 - X input pump also parses PS/2 mouse (motion+button) -> focused client (keyboard verified; mouse wired) (2026-06-15)
+- Extended the X server input pump: amni_kbd_ps2_poll (called from xsrv_pump_fd) now parses PS/2 MOUSE aux packets (3-byte: flags/dx/dy) -- accumulating an absolute pointer + left-button state, clamped to the framebuffer -- using the same logic as the kernel's proven desktop ps2_poll, and pushes type-3 motion + button events to the shared ring. xsrv_pump_fd's drain now delivers MotionNotify(6) (and updates g_ptr_x/y so QueryPointer stays live) + ButtonPress(4)/ButtonRelease(5) to the focused X client, alongside KeyPress/KeyRelease. Previously mouse aux bytes were discarded.
+- VERIFIED (no regression): keyboard input still delivered (xcbev EV02 via QMP send-key), xcbkey interactive color-cycle renders, xeyes renders, forkpipe PIPE-OK, boot_smoke PASS.
+- HONEST on mouse: headless QMP input-send-event (rel/btn) in -display none did NOT surface EV06/EV04 at the client -- QEMU's PS/2-mouse injection path isn't reaching the guest in this headless config (keyboard send-key works, mouse rel/btn doesn't). The mouse-packet parsing mirrors the kernel's working desktop ps2_poll, so it's code-complete for real-hardware/proper-injection; mouse EVENT delivery is NOT yet headlessly confirmed.
+- NEXT: a reliable mouse-injection path (usb-tablet abs + guest HID, or QEMU monitor mouse_move) to confirm EV06/EV04; GL-software (OSMesa) for Servo/Electron.
+
 ## Version 3.236.0 - interactive X app on Amni-Core: window changes color on keypress (full input->logic->render loop) + KeyRelease (2026-06-15)
 - programs/xcbkey.c (real libxcb): selects KeyPress, maps a window, runs an xcb_wait_for_event loop; on each KeyPress it cycles a color and xcb_poly_fill_rectangle's the window. VERIFIED: injecting 3 keys via QMP send-key turned the window YELLOW (colors[3]) -- screenshot proof of the complete interactive loop (real keyboard input -> real app logic -> real on-screen render) with real libxcb through Amni-Core's kernel X server.
 - Added KeyRelease delivery: amni_kbd_ps2_poll now emits release events too (was press-only), so the X server delivers KeyRelease(3) as well as KeyPress(2).

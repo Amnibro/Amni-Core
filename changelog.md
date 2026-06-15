@@ -1,5 +1,12 @@
 # Changelog
 
+## Version 3.235.0 - X11 INPUT EVENTS: real keyboard input delivered to X clients (apps are now interactive) (2026-06-15)
+- The kernel X server now delivers input EVENTS to the focused client: per-window event-mask recorded from CreateWindow/ChangeWindowAttributes (CWEventMask bit 11); xsrv_deliver_input builds X KeyPress(2)/KeyRelease(3)/ButtonPress(4)/ButtonRelease(5)/MotionNotify(6) events (window-relative event-x/y) and emits to the selecting client. Two feeds: (a) wm_input forwards keys/motion to the focused X client; (b) xsrv_pump_fd itself polls PS/2 (amni_kbd_ps2_poll) and drains the shared input ring g_inring to the focused X window when one is focused -- so X apps get input with no external desktop/input-driver process running.
+- VERIFIED end to end with REAL libxcb: programs/xcbev.c selects KeyPress|ButtonPress|PointerMotion, maps a window, loops xcb_wait_for_event; injecting a key via QMP send-key produced EVWAIT -> EV12 (Expose on map) -> EV02 (KeyPress) on the client. So Amni-Core X apps are now INTERACTIVE (receive real keyboard input), not paint-once.
+- Build: programs/build.sh builds xcbev; scripts/qxcbev.ps1 runs it + injects keys via QMP.
+- No regressions: xeyes/xcbpix render, forkpipe PIPE-OK, pthrsem SEM-OK, forkiso CB/PA, boot_smoke PASS.
+- NEXT: GL-software (OSMesa) for Servo/Electron; button-event routing for window content; key autorepeat/release.
+
 ## Version 3.234.0 - X QueryPointer returns window-relative coords (pointer-aware apps aim correctly) + interactivity/GL fronts assessed (2026-06-15)
 - Fixed QueryPointer (op 38): it returned win-x/win-y as 0; now it computes them relative to the queried window's content origin (g_wins[wmid].x+bw, .y+tb+bw). xeyes and other pointer-aware apps query the pointer relative to their own window to aim -- with this they get correct coordinates. (root-x/root-y still absolute.)
 - Tooling: scripts/qxeyesmouse_shot.ps1 injects pointer motion via QMP input-send-event for interactive testing.

@@ -32,6 +32,21 @@ uint16_t g_l32_savds, g_l32_saves, g_l32_savss, g_l32_sel32d;
 uint64_t g_l32_isrframe;
 static uint64_t g_l32_forksave[12];
 static int g_l32_invfork, g_l32_pidctr = 100, g_l32_zpid, g_l32_zstatus;
+#define L32_NTHR 16
+#define L32_NOSW ((int64_t)0x4000000000000000ull)
+static struct { int used, runnable, exited, blocked; uint32_t fuaddr; uint64_t frame[12]; } g_l32t[L32_NTHR];
+static int g_l32_cur = -1, g_l32_threaded = 0;
+static int64_t l32_switch(uint32_t cur_eax) {
+    if (g_l32_cur < 0) { g_l32_cur = 0; g_l32t[0].used = 1; g_l32t[0].runnable = 1; }
+    uint8_t* fr = (uint8_t*)(uintptr_t)g_l32_isrframe;
+    for (int i = 0; i < 12; i++) g_l32t[g_l32_cur].frame[i] = *(uint64_t*)(void*)(fr + i * 8);
+    g_l32t[g_l32_cur].frame[0] = cur_eax;
+    int n = -1; for (int o = 1; o <= L32_NTHR; o++) { int c = (g_l32_cur + o) % L32_NTHR; if (g_l32t[c].used && g_l32t[c].runnable && !g_l32t[c].exited) { n = c; break; } }
+    if (n < 0) return L32_NOSW;
+    for (int i = 1; i < 12; i++) *(uint64_t*)(void*)(fr + i * 8) = g_l32t[n].frame[i];
+    g_l32_cur = n;
+    return (int64_t)(int)(uint32_t)g_l32t[n].frame[0];
+}
 #define L32_TLS_SLOTS 8
 uint32_t g_l32_tlsbase, g_l32_tlsn;
 static void (*g_l32_ser)(char) = 0;
@@ -97,8 +112,11 @@ AMNI_SYSV int64_t l32_dispatch(uint32_t nr, uint32_t a1, uint32_t a2, uint32_t a
     uint32_t a6 = g_l32_arg6;
     l32_logn(nr);
     if (g_l32_trace && (nr == 295 || nr == 5) && g_l32_ser) { const char* pp = (const char*)(uintptr_t)((nr == 295) ? a2 : a1); g_l32_ser('['); for (int q = 0; pp && pp[q] && q < 72; q++) g_l32_ser(pp[q]); g_l32_ser(']'); }
-    if (nr == 1 || nr == 252) { if (g_l32_invfork) { uint8_t* fr = (uint8_t*)(uintptr_t)g_l32_isrframe; g_l32_zpid = g_l32_invfork; g_l32_zstatus = (int)a1; for (int i = 0; i < 12; i++) *(uint64_t*)(void*)(fr + i * 8) = g_l32_forksave[i]; int cp = g_l32_invfork; g_l32_invfork = 0; return cp; } g_l32_code = (int)a1; amni_longjmp(&g_l32_jmp, 1); return 0; }
+    if (nr == 1 || nr == 252) { if (g_l32_invfork) { uint8_t* fr = (uint8_t*)(uintptr_t)g_l32_isrframe; g_l32_zpid = g_l32_invfork; g_l32_zstatus = (int)a1; for (int i = 0; i < 12; i++) *(uint64_t*)(void*)(fr + i * 8) = g_l32_forksave[i]; int cp = g_l32_invfork; g_l32_invfork = 0; return cp; } if (nr == 1 && g_l32_threaded && g_l32_cur >= 0) { g_l32t[g_l32_cur].exited = 1; g_l32t[g_l32_cur].runnable = 0; int64_t r = l32_switch(0); if (r != L32_NOSW) return r; } g_l32_code = (int)a1; amni_longjmp(&g_l32_jmp, 1); return 0; }
     if (nr == 2 && !g_l32_invfork) { uint8_t* fr = (uint8_t*)(uintptr_t)g_l32_isrframe; for (int i = 0; i < 12; i++) g_l32_forksave[i] = *(uint64_t*)(void*)(fr + i * 8); g_l32_invfork = ++g_l32_pidctr; return 0; }
+    if (nr == 120 && (a1 & 0x100u)) { if (g_l32_cur < 0) { g_l32_cur = 0; g_l32t[0].used = 1; g_l32t[0].runnable = 1; } g_l32_threaded = 1; int k = -1; for (int i = 0; i < L32_NTHR; i++) if (!g_l32t[i].used) { k = i; break; } if (k < 0) return -11; uint8_t* fr = (uint8_t*)(uintptr_t)g_l32_isrframe; for (int i = 0; i < 12; i++) g_l32t[k].frame[i] = *(uint64_t*)(void*)(fr + i * 8); g_l32t[k].frame[0] = 0; g_l32t[k].frame[10] = (uint64_t)a2; g_l32t[k].used = 1; g_l32t[k].runnable = 1; g_l32t[k].exited = 0; g_l32t[k].blocked = 0; return 100 + k; }
+    if (nr == 158 && g_l32_threaded) { int64_t r = l32_switch(0); return (r == L32_NOSW) ? 0 : r; }
+    if (nr == 240 && g_l32_threaded) { uint32_t uaddr = a1; int bop = (int)(a2 & 0x7f); if (bop == 1 || bop == 10) { int w = (int)a3, n = 0; for (int i = 0; i < L32_NTHR; i++) if (g_l32t[i].used && g_l32t[i].blocked && g_l32t[i].fuaddr == uaddr) { g_l32t[i].blocked = 0; g_l32t[i].runnable = 1; n++; if (w > 0 && n >= w) break; } return n; } if (bop == 0 || bop == 9) { if (!uaddr || *(volatile int*)(uintptr_t)uaddr != (int)a3) return -11; g_l32t[g_l32_cur].blocked = 1; g_l32t[g_l32_cur].fuaddr = uaddr; g_l32t[g_l32_cur].runnable = 0; int64_t r = l32_switch(0); if (r == L32_NOSW) { g_l32t[g_l32_cur].blocked = 0; g_l32t[g_l32_cur].runnable = 1; return 0; } return r; } return 0; }
     if (nr == 7 || nr == 114) { int* st = (int*)(uintptr_t)((nr == 7) ? a2 : a3); if (g_l32_zpid) { int z = g_l32_zpid; if (st) *st = (g_l32_zstatus & 0xff) << 8; g_l32_zpid = 0; return z; } return -10; }
     if (nr == 192) return amni_linux_dispatch(9, a1, a2, a3, a4, a5, (uint64_t)a6 * 4096ull);
     if (nr == 243 || nr == 244) { uint8_t* u = (uint8_t*)(uintptr_t)a1; if (!u) return -14; int32_t ent = (int32_t)rd32le(u); uint32_t base = rd32le(u + 4), limit = rd32le(u + 8); int slot = (ent == -1) ? ((g_l32_tlsn < L32_TLS_SLOTS) ? (int)g_l32_tlsn++ : -1) : (((uint32_t)ent * 8u >= g_l32_tlsbase) ? (int)(((uint32_t)ent * 8u - g_l32_tlsbase) / 8u) : -1); if (slot < 0 || slot >= L32_TLS_SLOTS) return -14; uint32_t descoff = g_l32_tlsbase + (uint32_t)slot * 8u; seg32_make_desc(g_l32_gdt + descoff, base, limit ? limit : 0xFFFFF, 0xF2, 0xC0); wr32le(u, descoff / 8u); return 0; }

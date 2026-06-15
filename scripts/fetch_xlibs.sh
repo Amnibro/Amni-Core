@@ -31,4 +31,5 @@ find usr/lib/x86_64-linux-gnu -name 'lib*.so.*' 2>/dev/null | while read s; do c
 for so in libm.so.6 libdl.so.2 libpthread.so.0 librt.so.1 libuuid.so.1; do
   s=$(find . -path '*x86_64-linux-gnu*' -name "$so" 2>/dev/null | head -1); [ -n "$s" ] && cp -f "$s" "../../$DEST/$so"; done
 [ -f usr/bin/xeyes ] && cp -f usr/bin/xeyes "../../programs/rootfs/bin/xeyes" && echo "  vendored bin/xeyes"
+for rb in ico oclock xwininfo xprop; do [ -f usr/bin/$rb ] && cp -f usr/bin/$rb "../../programs/rootfs/bin/$rb" && echo "  vendored bin/$rb"; done
 echo "OK: real X11 lib closure + xeyes -> $DEST (run a real binary, read the missing-.so log, add it here)"

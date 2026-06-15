@@ -1,5 +1,11 @@
 # Changelog
 
+## Version 3.217.0 - i386 thread TLS + cooperative sleep-yield -> Steam's threads run (2026-06-15)
+- Thread TLS: the int 0x80 ISR frame didn't carry %gs, so threads shared TLS. Added per-context gs save/restore (l32_switch reads %gs into the leaving context, the ISR tail reloads the resumed context's gs under our GDT) + CLONE_SETTLS (clone CLONE_VM with flag 0x80000 allocates a TLS GDT slot from newtls and sets the child thread's gs).
+- Cooperative sleep-yield: nanosleep(162)/clock_nanosleep(267)/sched_yield(158) now yield to other runnable i386 contexts when threaded -- fixes Steam's threadtools(4119) "deadlock/failure waiting for thread to initialize" (its parent was sleeping while waiting for the thread; now it yields and the thread runs).
+- Result: Steam's thread-init deadlock CLEARED -- the thread now runs and Steam advances to a deeper fault at i386 EIP 0x7899DC0D (in its shared-library region) = the COW-for-dynamic gap (the forked child still shares libc/ld.so/libpthread with the parent; current fork only COWs image+stack). Regressions clean: forkiso CB/PA, thread32 thrd-ok/main-ok, /seq 1..5. boot_smoke PASS.
+- NEXT: extend COW to ALL writable regions for dynamic procs (copy ld.so/libc/libpthread/mmap, not just image+stack) so Steam's forked child is fully isolated.
+
 ## Version 3.216.0 - CONCURRENT COW FORK works on the i386 engine (the keystone) (2026-06-15)
 - Real concurrent multiprocess fork with separate COW address spaces: clone(120) (no CLONE_VM) and fork(2) now build a child CR3 that copies the process's image+stack 2MB windows (reusing the kernel's amni_sub_fork2_cr3n), register the child as a scheduler context with its own CR3, and l32_switch swaps CR3 with the context (safe because the int 0x80 ISR runs on the IST kernel stack). loader 2MB-aligns the i386 image+stack so the 2MB-window COW applies; amni_linux32_set_lowalloc(efi_alloc_low) provides the copy regions.
 - Verified ISOLATION + concurrency: real i386 fork-isolation test (programs/forkiso.c) -> "CB\nPA\n": child set its stack marker to 'B' (prints CB), parent's copy stayed 'A' (prints PA) -- if memory were shared the parent would print PB. Parent+child ran concurrently via the scheduler, each in its own address space. boot_smoke PASS.

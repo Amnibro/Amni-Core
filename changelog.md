@@ -1,5 +1,12 @@
 # Changelog
 
+## Version 3.231.0 - X server line drawing (PolySegment/PolyLine/PolyPoint) + forked-IPC investigation (2026-06-15)
+- Implemented PolySegment (op 66), PolyLine (op 64, origin+previous coord modes), PolyPoint (op 65) in the kernel X server + a Bresenham efi_wm_line helper. Real toolkits (GTK/Qt) draw borders, separators, graphs, focus rings with these.
+- VERIFIED with real libxcb: programs/xcbline.c (xcb_poly_segment 8-ray asterisk + xcb_poly_line diamond, in the GC foreground color) -> serial LINE-OK; QEMU screenshot shows the cyan asterisk + diamond drawn in the window.
+- Investigated forked-process cooperative IPC (Steam's updater child starves): found the root design constraint -- l32_switch swaps the int-0x80 frame to another context and returns; a syscall canNOT yield-then-retry in-kernel (that corrupts the frame, which is also why the earlier poll-yield regressed pthr32). Cooperative blocking read needs a per-context "re-run pending syscall on resume" scheduler design (deferred). Reverted the experimental read-yield + pipe-EAGAIN change; programs/forkpipe.c kept as the documented diagnostic.
+- VERIFIED no regressions: forkiso CB/PA, pthr32 PTHR-OK, xcbpix (pixmap/CopyArea) renders, boot_smoke PASS. programs/build.sh builds xcbline.
+- X server opcodes now also include PolyLine/PolySegment/PolyPoint. NEXT: the per-context re-run-syscall scheduler for forked IPC (Steam updater) OR GL-software (OSMesa) for Servo/Electron.
+
 ## Version 3.230.0 - X server Pixmaps + CopyArea: real off-screen double-buffer present (the toolkit/Chromium path) (2026-06-15)
 - Implemented the off-screen pixmap + blit path in the kernel X server: CreatePixmap (op 53, pool of 4 x up to 320x240), FreePixmap (op 54), CopyArea (op 62), and made PutImage (op 72) drawable-aware (target a pixmap OR a window). Added efi_wm_blit (copy a uint32_t sub-rect into a window surface). This is exactly how GTK/Qt/Chromium's X11 backend double-buffer: render off-screen to a pixmap, then CopyArea/blit to the window (flicker-free presentation).
 - VERIFIED with real libxcb: programs/xcbpix.c (xcb_create_pixmap + xcb_put_image to the pixmap + xcb_copy_area pixmap->window). Serial PIX-OK; QEMU screenshot shows the gradient (PutImage'd to the off-screen pixmap) copied into the window at an offset.

@@ -27,7 +27,7 @@ $qw.WriteLine('{"execute":"input-send-event","arguments":{"events":[{"type":"btn
 $qc.Close(); $sc.Close(); Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
 $txt=$sb.ToString() -replace "`e\[[0-9;]*m",""
 Write-Host "--- serial tail ---"
-($txt -split "`n" | ForEach-Object { $_.TrimEnd("`r") } | Where-Object { $_ -match 'EVWAIT|^EV[0-9]|xcbev|i386 exited' } | Select-Object -Last 12) | ForEach-Object { Write-Host $_ }
+($txt -split "`n" | ForEach-Object { $_.TrimEnd("`r") } | Where-Object { $_ -match 'EVWAIT|^EV[0-9]|xcbev|i386 exited|MAUX' } | Select-Object -Last 18) | ForEach-Object { Write-Host $_ }
 $ok=($txt -match 'EV06') -or ($txt -match 'EV04')
 $col='Yellow'; if($ok){ $col='Green' }
 Write-Host ("RESULT: xcbev mouse-event (EV06 motion / EV04 button) delivered={0}" -f $ok) -ForegroundColor $col

@@ -110,8 +110,10 @@ amni_wp_mode_t amni_wallpaper_get_mode(const amni_wallpaper_ctx_t* ctx) {
    High-frequency detail (stars, ridge rim-light, grain) so the frosted-glass
    blur behind panels actually reads as glass. */
 #define WP_RIDGE_MAX 4096
+static int32_t g_aurora_done = 0, g_aurora_w = 0, g_aurora_h = 0;
 static void wp_render_aurora(amni_wallpaper_ctx_t* ctx) {
     int32_t w = (int32_t)ctx->width, h = (int32_t)ctx->height;
+    if (g_aurora_done && g_aurora_w == w && g_aurora_h == h) return;
     const int16_t* stab = ctx->sine_table;
     uint32_t f = ctx->frame;
     static const int32_t skyY[6] = {0, 360, 580, 760, 910, 1000};
@@ -182,6 +184,7 @@ static void wp_render_aurora(amni_wallpaper_ctx_t* ctx) {
         int32_t eb = (int32_t)(existing & 0xFF) + bright;
         ctx->buffer[idx] = wp_pack(wp_clamp8(er), wp_clamp8(eg), wp_clamp8(eb));
     }
+    g_aurora_done = 1; g_aurora_w = w; g_aurora_h = h;
 }
 
 /* ---- Nebula renderer ---- */

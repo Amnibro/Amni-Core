@@ -1,4 +1,6 @@
-# Changelog
+## Version 3.287.0 - UI: richer vibrant aurora wallpaper (navy->teal->blue->purple 4-band sweep) (2026-06-15)
+- Upgraded render_bg (efi_main.c) default wallpaper from the muted 2-segment gradient to a vibrant 4-band vertical aurora: navy(16,18,56) -> blue(30,54,128) -> teal-green(30,122,128) -> purple(100,56,160) -> dark(12,14,40). Real northern-lights pop, much closer to the maintainer's mockup. Still pure gfx_grad_v (4 cheap fills, no per-pixel pools) so the timing-fragile /desktop test stays green (desktop=True verified). gfx.c warning-free.
+
 
 ## Version 3.286.0 - UI: macOS-style frosted top menu bar (2026-06-15)
 - Added gfx_topbar (gfx.c) + wired it into the native frame loop (efi_main.c, after gfx_taskbar): a 26px frosted glass bar across the top with an accent "logo" dot + "Amni-Core" + menu items (File/Edit/View/Window/Help) on the left, and tray pills + a small HH:MM clock on the right -- the signature macOS menu-bar element from the maintainer's mockup. Desktop icons start at y=50 so no overlap/relayout needed.

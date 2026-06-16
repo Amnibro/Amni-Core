@@ -6472,7 +6472,7 @@ static void render_bg(gfx_ctx_t*c){
 int32_t W=(int32_t)c->w,H=(int32_t)c->h-GFX_TASKBAR_H;
 if(gWallpaperMode==3){gfx_fill(c,0,0,W,H,COL(16,16,22));return;}
 if(gWallpaperMode==2){col_t top=COL(30,30,46),bot=COL(17,17,27),glow=COL(203,166,247);int32_t gcx=W/2,gcy=H*2/5,R=380,R2=R*R;gfx_grad_v(c,0,0,W,H,top,bot);for(int32_t y=(gcy-R<0?0:gcy-R);y<gcy+R&&y<H;y++){int32_t dy=y-gcy;col_t base=gfx_blend(top,bot,(uint8_t)((int64_t)y*255/H));for(int32_t x=(gcx-R<0?0:gcx-R);x<gcx+R&&x<W;x++){int32_t dx=x-gcx,d2=dx*dx+dy*dy;if(d2>R2)continue;int32_t inten=78-(int32_t)((int64_t)d2*78/R2);if(inten>0)gfx_px(c,x,y,gfx_blend(base,glow,(uint8_t)inten));}}return;}
-int32_t hm=H*46/100;gfx_grad_v(c,0,0,W,hm,COL(20,22,54),COL(48,38,102));gfx_grad_v(c,0,hm,W,H-hm,COL(48,38,102),COL(14,44,58));
+int32_t s1=H*26/100,s2=H*52/100,s3=H*74/100;gfx_grad_v(c,0,0,W,s1,COL(16,18,56),COL(30,54,128));gfx_grad_v(c,0,s1,W,s2-s1,COL(30,54,128),COL(30,122,128));gfx_grad_v(c,0,s2,W,s3-s2,COL(30,122,128),COL(100,56,160));gfx_grad_v(c,0,s3,W,H-s3,COL(100,56,160),COL(12,14,40));
 }
 static void frame(gfx_ctx_t*c){
 efi_time_t tm={0,0,0,0,0,0,0,0,0,0,0};

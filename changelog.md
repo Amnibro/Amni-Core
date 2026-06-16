@@ -1,3 +1,8 @@
+## Version 3.291.0 - UI: round traffic-light buttons on native windows too (full consistency) (2026-06-15)
+- Unified the NATIVE window chrome (gfx.c gfx_win_draw -- the Terminal and other built-in windows) to the same round traffic-light dots as the WM client windows: minimize=yellow, maximize=green, close=red, each a filled circle (ds=12 via gfx_fill_round r=6) with a darker rim (gfx_rect_round blend->black 55) and a soft top highlight bar. Hover brightens the dot (blend->white 60). Replaced the old red "x" rounded-rect + glyph squares.
+- Dot centers aligned to the existing gfx_hit_close/max/min hit-tests (close=w-13, max=w-37, min=w-61) so clicks land precisely. Every window on the desktop now shares one cohesive macOS-style look. /desktop test stays green (desktop=True verified). gfx.c warning-free.
+
+
 ## Version 3.290.0 - UI: round traffic-light window buttons (macOS-style) (2026-06-15)
 - Replaced the blocky 14x14 square window controls (efi_syscalls.c wm_draw_btns) with clean round traffic-light dots: close=red(237,106,94), maximize=green(98,197,84), minimize=yellow(245,191,79), each a filled circle (r=6) with a darker outer rim and a soft white top highlight. Geometry aligned to the existing click hit-test (spacing 20, center +8) so clicks still land precisely on the dots.
 - Applies to all WM client windows (the R/G/B start-menu apps, StartMenu, etc.). Cheap per-button circle fill, /desktop test stays green (desktop=True verified). Next: unify the native gfx_win_draw (Terminal) buttons to match.

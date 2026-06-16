@@ -149,6 +149,7 @@ int gfx_mono_lh(void);
 void gfx_desktop(gfx_ctx_t*);
 void gfx_set_theme(int);
 void gfx_taskbar(gfx_ctx_t*,efi_time_t*);
+void gfx_topbar(gfx_ctx_t*,efi_time_t*);
 void gfx_draw_icon(gfx_ctx_t*,int32_t,int32_t,int,col_t);
 void gfx_start_menu(gfx_ctx_t*);
 void gfx_ctx_menu(gfx_ctx_t*);

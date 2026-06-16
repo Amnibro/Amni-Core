@@ -1,5 +1,10 @@
 # Changelog
 
+## Version 3.286.0 - UI: macOS-style frosted top menu bar (2026-06-15)
+- Added gfx_topbar (gfx.c) + wired it into the native frame loop (efi_main.c, after gfx_taskbar): a 26px frosted glass bar across the top with an accent "logo" dot + "Amni-Core" + menu items (File/Edit/View/Window/Help) on the left, and tray pills + a small HH:MM clock on the right -- the signature macOS menu-bar element from the maintainer's mockup. Desktop icons start at y=50 so no overlap/relayout needed.
+- Kept it CHEAP (one gfx_glass_panel tint over a 26px strip + a few labels/pills), so the timing-fragile /desktop functional test still passes (desktop=True verified). gfx.c stays warning-free.
+- Desktop now has: aurora wallpaper (v3.285) + top menu bar (this) + bottom dock with big clock (v3.284) + frosted windows. Remaining toward the mockup: frosted desktop folders + horizontal frosted app-tile dock relayout.
+
 ## Version 3.285.0 - UI: aurora wallpaper (navy->purple->teal gradient) replaces the brown radial glow (2026-06-15)
 - Reworked render_bg (efi_main.c) default wallpaper from the old single orange radial glow to an aurora-toned 2-segment vertical gradient: navy (20,22,54) -> indigo/purple (48,38,102) at ~46% -> teal (14,44,58) at the bottom. Moves the desktop toward the maintainer's macOS-style aurora mockup. Kept wallpaper modes 2 (purple radial) and 3 (flat).
 - IMPORTANT timing note: a first attempt used 3 per-pixel radial light-pools, which (even at quarter-res) perturbed the cooperative render loop enough to break Grok's /desktop functional test (the start-menu->launch app scan is timing-fragile -- bisected: passes at v3.284, failed with the pooled aurora). The shipped version is a pure 2x gfx_grad_v gradient (cheaper than the old gradient+glow), so /desktop test PASSES again (desktop=True) -- no regression.

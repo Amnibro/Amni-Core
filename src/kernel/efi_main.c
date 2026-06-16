@@ -6521,6 +6521,7 @@ render_bg(c);
 amni_particles_tick(&gParticles,c->w,c->h);
 gfx_desktop(c);
 gfx_taskbar(c,gSetClock?&tm:0);
+gfx_topbar(c,gSetClock?&tm:0);
 gfx_win_draw_all(c);
 for(int zi=0;zi<c->win_cnt;zi++){
 int i=c->z_order[zi];

@@ -7,7 +7,7 @@
 /* Font mode: 0=8x8, 1=8x16 */
 extern uint8_t gFontMode;
 #define GFX_MAX_WIN 16
-#define GFX_TASKBAR_H 40
+#define GFX_TASKBAR_H 50
 #define GFX_TITLEBAR_H 28
 #define GFX_CURSOR_SZ 16
 extern int mouse_active;

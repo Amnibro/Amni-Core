@@ -1,5 +1,9 @@
 # Changelog
 
+## Version 3.284.0 - UI: taller dock (40->50px) + big bottom-right clock; Claude now drives the UI toward the maintainer's macOS-style mockup (2026-06-15)
+- Per the maintainer's feedback on the glassy-UI direction (he likes the look but wants the dock kept small -- "a little bigger than current" -- and the clock larger in the bottom-right, frosted glass + folders): bumped GFX_TASKBAR_H 40->50 and replaced the small UI-font clock with a big HH:MM at 3x mono scale, right-aligned + vertically centered, with the date (MM/DD) and seconds (SS) tucked in small to its left (gfx.c gfx_taskbar). gfx.c stays warning-free; boot_smoke PASS; /desktop test still PASS.
+- Ownership note: the maintainer assigned the UI redesign to Claude (Grok steps off gfx.c) to avoid two sessions clobbering the same file. Next UI steps toward the mockup: aurora wallpaper, frosted desktop folders, top menu bar, horizontal frosted app-tile dock.
+
 ## Version 3.283.0 - second REAL SDL2 game: Debian `toppler` (Nebulus / Tower Toppler) renders its full title screen + uses SDL2_mixer (2026-06-15)
 - Staged + ran the REAL unmodified Debian `toppler` (Tower Toppler, a Nebulus-style platformer; SDL2 + SDL2_mixer). node-arc. The SCREENSHOT shows its complete graphical title screen: big green "NEBULUS" logo, "< Start: Mission 1 >" + Highscores/Options/Level Editor/Quit menu, colorful tower sprites reflected in animated water, and a crescent moon -- far richer sprite graphics than sopwith.
 - New capability exercised: SDL2_mixer loads (its 5 audio-codec deps -- libFLAC/libmpg123/libopusfile/libvorbisfile/libxmp -- are satisfied by generated symbol-stubs since there's no audio device; Mix audio init falls back gracefully, music optional) + SDL2_image-style asset loading from toppler.dat. So the platform now runs varied real SDL2 games: sopwith (vector) AND toppler (rich sprites + audio stack).

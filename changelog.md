@@ -1,3 +1,8 @@
+## Version 3.290.0 - UI: round traffic-light window buttons (macOS-style) (2026-06-15)
+- Replaced the blocky 14x14 square window controls (efi_syscalls.c wm_draw_btns) with clean round traffic-light dots: close=red(237,106,94), maximize=green(98,197,84), minimize=yellow(245,191,79), each a filled circle (r=6) with a darker outer rim and a soft white top highlight. Geometry aligned to the existing click hit-test (spacing 20, center +8) so clicks still land precisely on the dots.
+- Applies to all WM client windows (the R/G/B start-menu apps, StartMenu, etc.). Cheap per-button circle fill, /desktop test stays green (desktop=True verified). Next: unify the native gfx_win_draw (Terminal) buttons to match.
+
+
 ## Version 3.289.0 - UI: frosted-glass window title bars (dark glass, macOS-style) (2026-06-15)
 - Reframed WM window chrome (efi_syscalls.c wm_draw_one_to) from the old orange/brown focused title bar to a dark frosted-glass title bar matching the mockup's dark translucent windows: focused gradient slate (52,60,90)->(30,36,60), unfocused darker grey, and -- the key change -- each title-bar pixel now BLENDS with the live backdrop (wm_blend(dst,tcol,210)) for a real frosted-glass effect instead of an opaque fill. Kept the bright 1px top highlight; added a thin orange theme-accent underline (acc 245,150,55) on the bottom 2 rows of focused windows so the brand color stays present. Border softened to light blue (140,165,215 + glow). White title text reads cleanly on the dark frost.
 - Same per-pixel loop as before (no added cost -- just changes the value written), so the timing-fragile /desktop test stays green (desktop=True verified, desktop-17 three-apps still passes). All R/G/B client windows + StartMenu + Terminal now share the cohesive frosted look.

@@ -1,3 +1,8 @@
+## Version 3.292.0 - UI: frosted WM dock + kill redundant second clock (2026-06-15)
+- Reworked the WM client dock (efi_syscalls.c wm_dock -- the bottom bar listing the R/G/B start-menu app windows) from a solid flat dark-brown bar to a frosted translucent strip: the bar now BLENDS with the live backdrop (wm_blend(dst,barc,150)) so the aurora bleeds through, with a thin orange theme-accent top edge (was muddy brown 70,55,48). Cells recolored to slate (58,62,76) and also frosted (blend 225); focused cell keeps the orange fill + gets an accent underline.
+- Removed wm_dock's own RTC clock entirely -- it overlapped and collided with gfx_taskbar's big bottom-right clock. Now there's a single clock and the bottom-right reads cleanly. /desktop test stays green (desktop=True verified, three-apps still listed). (Deeper note: native gfx_taskbar + WM dock are still two separate bars tracking two window systems; full unification is a larger follow-up.)
+
+
 ## Version 3.291.0 - UI: round traffic-light buttons on native windows too (full consistency) (2026-06-15)
 - Unified the NATIVE window chrome (gfx.c gfx_win_draw -- the Terminal and other built-in windows) to the same round traffic-light dots as the WM client windows: minimize=yellow, maximize=green, close=red, each a filled circle (ds=12 via gfx_fill_round r=6) with a darker rim (gfx_rect_round blend->black 55) and a soft top highlight bar. Hover brightens the dot (blend->white 60). Replaced the old red "x" rounded-rect + glyph squares.
 - Dot centers aligned to the existing gfx_hit_close/max/min hit-tests (close=w-13, max=w-37, min=w-61) so clicks land precisely. Every window on the desktop now shares one cohesive macOS-style look. /desktop test stays green (desktop=True verified). gfx.c warning-free.

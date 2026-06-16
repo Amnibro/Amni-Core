@@ -1,3 +1,8 @@
+## Version 3.288.0 - UI: frosted-glass desktop icon tiles (macOS-style) (2026-06-15)
+- Restyled gfx_desktop left-column app-icon tiles (gfx.c) from the old flat orange-tinted rounded squares to clean frosted-glass tiles matching the maintainer's mockup: subtle drop shadow (gfx_shadow +2/+3 offset), translucent frosted panel (gfx_glass_panel r=13 alpha=150), bright top rim (gfx_glass_rim blend glass->white 55), and a soft white-ish rounded border (gfx_rect_round r=13). Hover highlight bumped to r=11/alpha=110 for a softer glow. Icons read as proper macOS-like frosted folders/tiles now.
+- Kept draws cheap: 12 small ~56px tiles, glass tint over a small area only -- the timing-fragile /desktop functional test stays green (desktop=True verified, desktop-17 three-apps-launched still passes). gfx.c warning-free.
+
+
 ## Version 3.287.0 - UI: richer vibrant aurora wallpaper (navy->teal->blue->purple 4-band sweep) (2026-06-15)
 - Upgraded render_bg (efi_main.c) default wallpaper from the muted 2-segment gradient to a vibrant 4-band vertical aurora: navy(16,18,56) -> blue(30,54,128) -> teal-green(30,122,128) -> purple(100,56,160) -> dark(12,14,40). Real northern-lights pop, much closer to the maintainer's mockup. Still pure gfx_grad_v (4 cheap fills, no per-pixel pools) so the timing-fragile /desktop test stays green (desktop=True verified). gfx.c warning-free.
 

@@ -30,3 +30,13 @@ programs/rootfs/lib64/
 programs/rootfs/lib/x86_64-linux-gnu/
 programs/rootfs/bin/gecho
 programs/glibclink/
+
+# Editor / agent settings
+.grok/
+.claude/
+.cursor/
+.aider*
+
+# Keep the committed showcase screenshots (override *.png)
+!screenshots/
+!screenshots/*.png

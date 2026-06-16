@@ -250,9 +250,243 @@ static int win_QueryPerformanceCounter(uint64_t* p) { static uint64_t c = 0; c +
 static int win_QueryPerformanceFrequency(uint64_t* p) { if (p) *p = 1000000ull; return 1; }
 static void win_GetSystemTimeAsFileTime(uint64_t* ft) { static uint64_t t = 0x01D0000000000000ull; t += 10000; if (ft) *ft = t; }
 static uint32_t win_GetModuleFileNameA(void* h, char* buf, uint32_t sz) { (void)h; const char* p = g_cmdline; uint32_t i = 0; if (buf) for (; p[i] && i + 1 < sz; i++) buf[i] = p[i]; if (buf && sz) buf[i] = 0; return i; }
+typedef void(*pvfv_t)(void);
+typedef int(*pifv_t)(void);
+static void ucrt_initterm(pvfv_t*a,pvfv_t*b){for(pvfv_t*p=a;p<b;p++)if(*p)(*p)();}
+static int ucrt_initterm_e(pifv_t*a,pifv_t*b){for(pifv_t*p=a;p<b;p++)if(*p){int r=(*p)();if(r)return r;}return 0;}
+static int g_commode=0,g_argc=0,g_errno_v=0;
+static char*g_argv_arr[1]={0};static char**g_argv=g_argv_arr;
+static char*g_env_arr[1]={0};
+typedef struct{void*first;void*last;void*end;}onexit_table_t;
+static int ucrt_init_onexit(onexit_table_t*t){if(t){t->first=0;t->last=0;t->end=0;}return 0;}
+static int ucrt_reg_onexit(onexit_table_t*t,void*f){(void)t;(void)f;return 0;}
+static int ucrt_exec_onexit(onexit_table_t*t){(void)t;return 0;}
+static int ucrt_atexit(void*f){(void)f;return 0;}
+static int ucrt_ret0(void){return 0;}
+static int ucrt_ret0i(int x){(void)x;return 0;}
+static void ucrt_void(void){}
+static void ucrt_voidi(int x){(void)x;}
+static int*ucrt_p_commode(void){return &g_commode;}
+static int*ucrt_p_argc(void){return &g_argc;}
+static char***ucrt_p_argv(void){return &g_argv;}
+static int*ucrt_errno(void){return &g_errno_v;}
+static uint16_t*ucrt_wide_cmdline(void){return g_cmdlineW;}
+static char*ucrt_narrow_cmdline(void){return g_cmdline;}
+static char**ucrt_narrow_env(void){return g_env_arr;}
+static int ucrt_seh_filter(void*a,void*b){(void)a;(void)b;return 0;}
+static void ucrt_invalid_param(void){}
+static int ucrt_callnewh(uint64_t s){(void)s;return 0;}
+static void ucrt_exit(int c){if(g_exit)g_exit(c);for(;;){}}
+static int ucrt_c_spec_handler(void){return 1;}
+static void*ucrt_cur_exc(void){return 0;}
+static int ucrt_wcscmp(const uint16_t*a,const uint16_t*b){uint64_t i=0;for(;a[i]&&a[i]==b[i];i++);return (int)a[i]-(int)b[i];}
+static uint64_t ucrt_wcslen(const uint16_t*s){uint64_t n=0;if(s)while(s[n])n++;return n;}
+static uint64_t ucrt_wcsnlen(const uint16_t*s,uint64_t m){uint64_t n=0;if(s)while(n<m&&s[n])n++;return n;}
+static uint16_t*ucrt_wcschr(const uint16_t*s,uint16_t c){for(;*s;s++)if(*s==c)return (uint16_t*)s;return c?0:(uint16_t*)s;}
+static uint16_t*ucrt_wcsrchr(const uint16_t*s,uint16_t c){const uint16_t*r=0;for(;*s;s++)if(*s==c)r=s;return (uint16_t*)r;}
+static int ucrt_wcsicmp(const uint16_t*a,const uint16_t*b){uint64_t i=0;for(;a[i]&&b[i];i++){uint16_t x=a[i],y=b[i];x=(x>='A'&&x<='Z')?(uint16_t)(x+32):x;y=(y>='A'&&y<='Z')?(uint16_t)(y+32):y;if(x!=y)return (int)x-(int)y;}return (int)a[i]-(int)b[i];}
+static long ucrt_wtol(const uint16_t*s){long r=0,sg=1;if(!s)return 0;while(*s==' ')s++;if(*s=='-'){sg=-1;s++;}else if(*s=='+')s++;while(*s>='0'&&*s<='9'){r=r*10+(*s-'0');s++;}return r*sg;}
+static int ucrt_iswdigit(int c){return c>='0'&&c<='9';}
+static int ucrt_vswprintf(void*a,void*b,void*c,void*d,void*e){(void)a;(void)b;(void)c;(void)d;(void)e;return 0;}
+static void*g_tls[128];static int g_tls_n=1;
+static uint32_t k_TlsAlloc(void){return (g_tls_n<128)?(uint32_t)(g_tls_n++):0xFFFFFFFFu;}
+static void*k_TlsGetValue(uint32_t i){return (i<128)?g_tls[i]:0;}
+static int k_TlsSetValue(uint32_t i,void*v){(i<128)?(g_tls[i]=v):(void)0;return 1;}
+static int k_TlsFree(uint32_t i){(void)i;return 1;}
+static int k_csec_ex(void*p,uint32_t s,uint32_t f){(void)p;(void)s;(void)f;return 1;}
+static void*k_EncodePointer(void*p){return p;}
+static void*k_ModuleHandle(void*n){(void)n;return (void*)0x10000ull;}
+static int k_ModuleHandleEx(uint32_t fl,void*n,void**out){(void)fl;(void)n;if(out)*out=(void*)0x10000ull;return 1;}
+static void k_StartupInfo(void*p){uint8_t*b=(uint8_t*)p;if(b){for(int i=0;i<104;i++)b[i]=0;*(uint32_t*)b=104;}}
+static int k_ret1(void){return 1;}
+static uint32_t k_GetACP(void){return 65001u;}
+static uint64_t amni_ucrt_resolve(const char*f){
+return streq(f,"_initterm")?(uint64_t)(uintptr_t)ucrt_initterm:
+streq(f,"_initterm_e")?(uint64_t)(uintptr_t)ucrt_initterm_e:
+streq(f,"_initialize_onexit_table")?(uint64_t)(uintptr_t)ucrt_init_onexit:
+streq(f,"_register_onexit_function")?(uint64_t)(uintptr_t)ucrt_reg_onexit:
+streq(f,"_execute_onexit_table")?(uint64_t)(uintptr_t)ucrt_exec_onexit:
+streq(f,"_crt_atexit")?(uint64_t)(uintptr_t)ucrt_atexit:
+streq(f,"_crt_at_quick_exit")?(uint64_t)(uintptr_t)ucrt_atexit:
+streq(f,"_register_thread_local_exe_atexit_callback")?(uint64_t)(uintptr_t)ucrt_atexit:
+streq(f,"_set_app_type")?(uint64_t)(uintptr_t)ucrt_voidi:
+streq(f,"__set_app_type")?(uint64_t)(uintptr_t)ucrt_voidi:
+streq(f,"_set_fmode")?(uint64_t)(uintptr_t)ucrt_ret0i:
+streq(f,"_get_fmode")?(uint64_t)(uintptr_t)ucrt_ret0:
+streq(f,"_set_new_mode")?(uint64_t)(uintptr_t)ucrt_ret0i:
+streq(f,"_configthreadlocale")?(uint64_t)(uintptr_t)ucrt_ret0i:
+streq(f,"_configure_narrow_argv")?(uint64_t)(uintptr_t)ucrt_ret0i:
+streq(f,"_configure_wide_argv")?(uint64_t)(uintptr_t)ucrt_ret0i:
+streq(f,"__p__commode")?(uint64_t)(uintptr_t)ucrt_p_commode:
+streq(f,"__p__fmode")?(uint64_t)(uintptr_t)ucrt_p_commode:
+streq(f,"__p___argc")?(uint64_t)(uintptr_t)ucrt_p_argc:
+streq(f,"__p___argv")?(uint64_t)(uintptr_t)ucrt_p_argv:
+streq(f,"__p___wargv")?(uint64_t)(uintptr_t)ucrt_p_argv:
+streq(f,"_seh_filter_exe")?(uint64_t)(uintptr_t)ucrt_seh_filter:
+streq(f,"_invalid_parameter_noinfo")?(uint64_t)(uintptr_t)ucrt_invalid_param:
+streq(f,"_invalid_parameter_noinfo_noreturn")?(uint64_t)(uintptr_t)ucrt_invalid_param:
+streq(f,"_callnewh")?(uint64_t)(uintptr_t)ucrt_callnewh:
+streq(f,"_purecall")?(uint64_t)(uintptr_t)ucrt_ret0:
+streq(f,"_get_wide_winmain_command_line")?(uint64_t)(uintptr_t)ucrt_wide_cmdline:
+streq(f,"_get_narrow_winmain_command_line")?(uint64_t)(uintptr_t)ucrt_narrow_cmdline:
+streq(f,"_initialize_wide_environment")?(uint64_t)(uintptr_t)ucrt_ret0:
+streq(f,"_initialize_narrow_environment")?(uint64_t)(uintptr_t)ucrt_ret0:
+streq(f,"_get_initial_narrow_environment")?(uint64_t)(uintptr_t)ucrt_narrow_env:
+streq(f,"_get_initial_wide_environment")?(uint64_t)(uintptr_t)ucrt_narrow_env:
+streq(f,"_cexit")?(uint64_t)(uintptr_t)ucrt_void:
+streq(f,"_c_exit")?(uint64_t)(uintptr_t)ucrt_void:
+streq(f,"_exit")?(uint64_t)(uintptr_t)ucrt_exit:
+streq(f,"exit")?(uint64_t)(uintptr_t)ucrt_exit:
+streq(f,"quick_exit")?(uint64_t)(uintptr_t)ucrt_exit:
+streq(f,"terminate")?(uint64_t)(uintptr_t)ucrt_void:
+streq(f,"_errno")?(uint64_t)(uintptr_t)ucrt_errno:
+streq(f,"__C_specific_handler")?(uint64_t)(uintptr_t)ucrt_c_spec_handler:
+streq(f,"__CxxFrameHandler3")?(uint64_t)(uintptr_t)ucrt_c_spec_handler:
+streq(f,"_CxxThrowException")?(uint64_t)(uintptr_t)ucrt_void:
+streq(f,"__current_exception")?(uint64_t)(uintptr_t)ucrt_cur_exc:
+streq(f,"__current_exception_context")?(uint64_t)(uintptr_t)ucrt_cur_exc:
+streq(f,"__std_exception_copy")?(uint64_t)(uintptr_t)ucrt_void:
+streq(f,"__std_exception_destroy")?(uint64_t)(uintptr_t)ucrt_void:
+streq(f,"wcscmp")?(uint64_t)(uintptr_t)ucrt_wcscmp:
+streq(f,"wcslen")?(uint64_t)(uintptr_t)ucrt_wcslen:
+streq(f,"wcsnlen")?(uint64_t)(uintptr_t)ucrt_wcsnlen:
+streq(f,"wcschr")?(uint64_t)(uintptr_t)ucrt_wcschr:
+streq(f,"wcsrchr")?(uint64_t)(uintptr_t)ucrt_wcsrchr:
+streq(f,"_wcsicmp")?(uint64_t)(uintptr_t)ucrt_wcsicmp:
+streq(f,"_wtol")?(uint64_t)(uintptr_t)ucrt_wtol:
+streq(f,"iswdigit")?(uint64_t)(uintptr_t)ucrt_iswdigit:
+streq(f,"__stdio_common_vswprintf")?(uint64_t)(uintptr_t)ucrt_vswprintf:
+streq(f,"TlsAlloc")?(uint64_t)(uintptr_t)k_TlsAlloc:
+streq(f,"TlsGetValue")?(uint64_t)(uintptr_t)k_TlsGetValue:
+streq(f,"TlsSetValue")?(uint64_t)(uintptr_t)k_TlsSetValue:
+streq(f,"TlsFree")?(uint64_t)(uintptr_t)k_TlsFree:
+streq(f,"FlsAlloc")?(uint64_t)(uintptr_t)k_TlsAlloc:
+streq(f,"FlsGetValue")?(uint64_t)(uintptr_t)k_TlsGetValue:
+streq(f,"FlsSetValue")?(uint64_t)(uintptr_t)k_TlsSetValue:
+streq(f,"FlsFree")?(uint64_t)(uintptr_t)k_TlsFree:
+streq(f,"InitializeCriticalSection")?(uint64_t)(uintptr_t)ucrt_void:
+streq(f,"InitializeCriticalSectionAndSpinCount")?(uint64_t)(uintptr_t)k_csec_ex:
+streq(f,"InitializeCriticalSectionEx")?(uint64_t)(uintptr_t)k_csec_ex:
+streq(f,"EnterCriticalSection")?(uint64_t)(uintptr_t)ucrt_void:
+streq(f,"LeaveCriticalSection")?(uint64_t)(uintptr_t)ucrt_void:
+streq(f,"DeleteCriticalSection")?(uint64_t)(uintptr_t)ucrt_void:
+streq(f,"TryEnterCriticalSection")?(uint64_t)(uintptr_t)k_ret1:
+streq(f,"EncodePointer")?(uint64_t)(uintptr_t)k_EncodePointer:
+streq(f,"DecodePointer")?(uint64_t)(uintptr_t)k_EncodePointer:
+streq(f,"GetModuleHandleW")?(uint64_t)(uintptr_t)k_ModuleHandle:
+streq(f,"GetModuleHandleExW")?(uint64_t)(uintptr_t)k_ModuleHandleEx:
+streq(f,"GetModuleHandleExA")?(uint64_t)(uintptr_t)k_ModuleHandleEx:
+streq(f,"GetStartupInfoW")?(uint64_t)(uintptr_t)k_StartupInfo:
+streq(f,"GetStartupInfoA")?(uint64_t)(uintptr_t)k_StartupInfo:
+streq(f,"SetUnhandledExceptionFilter")?(uint64_t)(uintptr_t)ucrt_ret0:
+streq(f,"UnhandledExceptionFilter")?(uint64_t)(uintptr_t)ucrt_ret0:
+streq(f,"SetErrorMode")?(uint64_t)(uintptr_t)ucrt_ret0:
+streq(f,"IsProcessorFeaturePresent")?(uint64_t)(uintptr_t)k_ret1:
+streq(f,"IsDebuggerPresent")?(uint64_t)(uintptr_t)ucrt_ret0:
+streq(f,"RtlCaptureContext")?(uint64_t)(uintptr_t)ucrt_void:
+streq(f,"RtlLookupFunctionEntry")?(uint64_t)(uintptr_t)ucrt_cur_exc:
+streq(f,"RtlVirtualUnwind")?(uint64_t)(uintptr_t)ucrt_cur_exc:
+streq(f,"RtlUnwindEx")?(uint64_t)(uintptr_t)ucrt_void:
+streq(f,"RtlPcToFileHeader")?(uint64_t)(uintptr_t)ucrt_cur_exc:
+streq(f,"GetACP")?(uint64_t)(uintptr_t)k_GetACP:
+streq(f,"TerminateProcess")?(uint64_t)(uintptr_t)ucrt_exit:0;
+}
+static uint64_t k_ret_neg1(void){return (uint64_t)-1;}
+static void*k_lib(void){return (void*)0x20000ull;}
+static void*k_handle3(void){return (void*)0x30000ull;}
+static void*k_ident(void*p){return p;}
+static void*k_galloc(uint32_t fl,uint64_t sz){(void)fl;return win_malloc(sz);}
+static void*k_comalloc(uint64_t sz){return win_malloc(sz);}
+static uint32_t k_reg2(void){return 2u;}
+static uint32_t k_reg_nomore(void){return 259u;}
+static uint32_t k_lang(void){return 0x409u;}
+static uint32_t k_dpi96(void){return 96u;}
+static int k_muldiv(int a,int b,int c){return c?(int)((long long)a*b/c):-1;}
+static int k_iswow64(void*h,int*p){(void)h;if(p)*p=0;return 1;}
+static int k_wtoi(const uint16_t*s){return (int)ucrt_wtol(s);}
+static int k_wcsncmp(const uint16_t*a,const uint16_t*b,uint64_t n){uint64_t i=0;for(;i<n&&a[i]&&a[i]==b[i];i++);return (i==n)?0:(int)a[i]-(int)b[i];}
+static uint32_t k_ModuleFileNameW(void*h,uint16_t*buf,uint32_t sz){(void)h;uint32_t i=0;if(buf)for(;g_cmdlineW[i]&&i+1<sz;i++)buf[i]=g_cmdlineW[i];if(buf&&sz)buf[i]=0;return i;}
+static uint32_t k_WindowsDirW(uint16_t*buf,uint32_t sz){const char*w="C:\\Windows";uint32_t i=0;if(buf)for(;w[i]&&i+1<sz;i++)buf[i]=(uint16_t)w[i];if(buf&&sz)buf[i]=0;return i;}
+static void*k_GetProcAddress(void*h,const char*name){(void)h;return (void*)(uintptr_t)amni_win32_resolve(0,name);}
+static uint64_t amni_kern2_resolve(const char*f){
+return streq(f,"FindFirstFileW")||streq(f,"FindFirstFileExW")?(uint64_t)(uintptr_t)k_ret_neg1:
+streq(f,"FindNextFileW")?(uint64_t)(uintptr_t)ucrt_ret0:
+streq(f,"FindClose")?(uint64_t)(uintptr_t)k_ret1:
+streq(f,"GetFileAttributesW")?(uint64_t)(uintptr_t)k_ret_neg1:
+streq(f,"GetFileAttributesExW")?(uint64_t)(uintptr_t)ucrt_ret0:
+streq(f,"CreateDirectoryW")?(uint64_t)(uintptr_t)k_ret1:
+streq(f,"DeleteFileW")?(uint64_t)(uintptr_t)k_ret1:
+streq(f,"GetFullPathNameW")?(uint64_t)(uintptr_t)ucrt_ret0:
+streq(f,"GetModuleFileNameW")||streq(f,"GetModuleFileNameExW")||streq(f,"K32GetModuleFileNameExW")?(uint64_t)(uintptr_t)k_ModuleFileNameW:
+streq(f,"GetCurrentDirectoryW")?(uint64_t)(uintptr_t)ucrt_ret0:
+streq(f,"SetCurrentDirectoryW")?(uint64_t)(uintptr_t)k_ret1:
+streq(f,"GetWindowsDirectoryW")?(uint64_t)(uintptr_t)k_WindowsDirW:
+streq(f,"SetEndOfFile")||streq(f,"GetFileInformationByHandle")?(uint64_t)(uintptr_t)k_ret1:
+streq(f,"CreateFileMappingW")||streq(f,"MapViewOfFile")?(uint64_t)(uintptr_t)ucrt_ret0:
+streq(f,"UnmapViewOfFile")||streq(f,"GetDiskFreeSpaceExW")?(uint64_t)(uintptr_t)k_ret1:
+streq(f,"LoadLibraryA")||streq(f,"LoadLibraryW")||streq(f,"LoadLibraryExW")?(uint64_t)(uintptr_t)k_lib:
+streq(f,"FreeLibrary")?(uint64_t)(uintptr_t)k_ret1:
+streq(f,"GetProcAddress")?(uint64_t)(uintptr_t)k_GetProcAddress:
+streq(f,"FindResourceW")||streq(f,"FindResourceExW")||streq(f,"LoadResource")||streq(f,"LockResource")?(uint64_t)(uintptr_t)ucrt_ret0:
+streq(f,"DelayLoadFailureHook")||streq(f,"ResolveDelayLoadedAPI")?(uint64_t)(uintptr_t)ucrt_ret0:
+streq(f,"InitializeSListHead")?(uint64_t)(uintptr_t)ucrt_void:
+streq(f,"AcquireSRWLockExclusive")||streq(f,"AcquireSRWLockShared")||streq(f,"ReleaseSRWLockExclusive")||streq(f,"ReleaseSRWLockShared")?(uint64_t)(uintptr_t)ucrt_void:
+streq(f,"CreateEventExW")||streq(f,"CreateMutexExW")||streq(f,"CreateSemaphoreExW")||streq(f,"OpenSemaphoreW")||streq(f,"CreateThreadpoolTimer")?(uint64_t)(uintptr_t)k_handle3:
+streq(f,"SetEvent")||streq(f,"ReleaseMutex")||streq(f,"ReleaseSemaphore")?(uint64_t)(uintptr_t)k_ret1:
+streq(f,"WaitForSingleObject")||streq(f,"WaitForSingleObjectEx")||streq(f,"WaitForThreadpoolTimerCallbacks")||streq(f,"SwitchToThread")?(uint64_t)(uintptr_t)ucrt_ret0:
+streq(f,"SetThreadpoolTimer")||streq(f,"CloseThreadpoolTimer")?(uint64_t)(uintptr_t)ucrt_void:
+streq(f,"GlobalAlloc")||streq(f,"LocalAlloc")?(uint64_t)(uintptr_t)k_galloc:
+streq(f,"GlobalFree")||streq(f,"LocalFree")||streq(f,"LocalSize")?(uint64_t)(uintptr_t)ucrt_ret0:
+streq(f,"GlobalLock")||streq(f,"LocalLock")||streq(f,"LocalReAlloc")?(uint64_t)(uintptr_t)k_ident:
+streq(f,"GlobalUnlock")||streq(f,"LocalUnlock")||streq(f,"HeapSetInformation")?(uint64_t)(uintptr_t)k_ret1:
+streq(f,"RaiseException")||streq(f,"DebugBreak")||streq(f,"OutputDebugStringW")||streq(f,"OutputDebugStringA")?(uint64_t)(uintptr_t)ucrt_void:
+streq(f,"GetStringTypeW")?(uint64_t)(uintptr_t)k_ret1:
+streq(f,"LCMapStringEx")||streq(f,"GetLocaleInfoW")||streq(f,"setlocale")?(uint64_t)(uintptr_t)ucrt_ret0:
+streq(f,"___lc_codepage_func")?(uint64_t)(uintptr_t)k_GetACP:
+streq(f,"___lc_locale_name_func")||streq(f,"__pctype_func")?(uint64_t)(uintptr_t)ucrt_ret0:
+streq(f,"___mb_cur_max_func")?(uint64_t)(uintptr_t)k_ret1:
+streq(f,"__setusermatherr")||streq(f,"_lock_locales")||streq(f,"_unlock_locales")?(uint64_t)(uintptr_t)ucrt_void:
+streq(f,"GetUserDefaultUILanguage")||streq(f,"GetUserDefaultLangID")?(uint64_t)(uintptr_t)k_lang:
+streq(f,"IsTextUnicode")||streq(f,"FoldStringW")||streq(f,"CompareStringOrdinal")||streq(f,"lstrcmpiW")?(uint64_t)(uintptr_t)ucrt_ret0:
+streq(f,"FindNLSString")?(uint64_t)(uintptr_t)k_ret_neg1:
+streq(f,"GetDateFormatW")||streq(f,"GetTimeFormatW")||streq(f,"wcsftime")?(uint64_t)(uintptr_t)ucrt_ret0:
+streq(f,"_time64")||streq(f,"_gmtime64_s")?(uint64_t)(uintptr_t)ucrt_ret0:
+streq(f,"GetLocalTime")||streq(f,"GetSystemTime")?(uint64_t)(uintptr_t)ucrt_void:
+streq(f,"abort")?(uint64_t)(uintptr_t)ucrt_exit:
+streq(f,"fflush")||streq(f,"setvbuf")||streq(f,"fputwc")||streq(f,"fputws")||streq(f,"strcpy_s")||streq(f,"_wcsdup")||streq(f,"wcstoul")||streq(f,"_wfsopen")?(uint64_t)(uintptr_t)ucrt_ret0:
+streq(f,"_wtoi")?(uint64_t)(uintptr_t)k_wtoi:
+streq(f,"wcsncmp")?(uint64_t)(uintptr_t)k_wcsncmp:
+streq(f,"__stdio_common_vfwprintf")||streq(f,"__stdio_common_vsnwprintf_s")||streq(f,"_beginthreadex")?(uint64_t)(uintptr_t)ucrt_ret0:
+streq(f,"CreateProcessW")?(uint64_t)(uintptr_t)ucrt_ret0:
+streq(f,"IsWow64Process")?(uint64_t)(uintptr_t)k_iswow64:
+streq(f,"GetProcessMitigationPolicy")?(uint64_t)(uintptr_t)k_ret1:
+streq(f,"OpenProcessToken")||streq(f,"GetTokenInformation")||streq(f,"RegisterApplicationRestart")?(uint64_t)(uintptr_t)ucrt_ret0:
+streq(f,"RegOpenKeyExW")||streq(f,"RegCreateKeyExW")||streq(f,"RegCreateKeyW")||streq(f,"RegQueryValueExW")||streq(f,"RegGetValueW")||streq(f,"RegQueryInfoKeyW")?(uint64_t)(uintptr_t)k_reg2:
+streq(f,"RegCloseKey")||streq(f,"RegSetValueExW")||streq(f,"RegSetKeyValueW")||streq(f,"RegDeleteKeyExW")?(uint64_t)(uintptr_t)ucrt_ret0:
+streq(f,"RegEnumValueW")?(uint64_t)(uintptr_t)k_reg_nomore:
+streq(f,"CreateActCtxW")?(uint64_t)(uintptr_t)k_ret_neg1:
+streq(f,"ActivateActCtx")||streq(f,"DeactivateActCtx")?(uint64_t)(uintptr_t)k_ret1:
+streq(f,"RegisterEventSourceW")?(uint64_t)(uintptr_t)ucrt_ret0:
+streq(f,"DeregisterEventSource")||streq(f,"ReportEventW")?(uint64_t)(uintptr_t)k_ret1:
+streq(f,"EventRegister")||streq(f,"EventUnregister")||streq(f,"EventSetInformation")||streq(f,"EventWriteTransfer")?(uint64_t)(uintptr_t)ucrt_ret0:
+streq(f,"ShellExecuteW")?(uint64_t)(uintptr_t)k_handle3:
+streq(f,"SHStrDupW")||streq(f,"PathFileExistsW")||streq(f,"PathIsFileSpecW")||streq(f,"PathFindExtensionW")?(uint64_t)(uintptr_t)ucrt_ret0:
+streq(f,"GetDpiForWindow")?(uint64_t)(uintptr_t)k_dpi96:
+streq(f,"GetDpiForMonitor")||streq(f,"SetThreadDpiAwarenessContext")||streq(f,"SystemParametersInfoForDpi")?(uint64_t)(uintptr_t)ucrt_ret0:
+streq(f,"MulDiv")?(uint64_t)(uintptr_t)k_muldiv:
+streq(f,"CoInitializeEx")||streq(f,"CoCreateInstance")||streq(f,"CoCreateFreeThreadedMarshaler")||streq(f,"CoWaitForMultipleHandles")||streq(f,"CoCreateGuid")||streq(f,"PropVariantClear")?(uint64_t)(uintptr_t)ucrt_ret0:
+streq(f,"CoUninitialize")?(uint64_t)(uintptr_t)ucrt_void:
+streq(f,"CoTaskMemAlloc")?(uint64_t)(uintptr_t)k_comalloc:
+streq(f,"CoTaskMemFree")?(uint64_t)(uintptr_t)ucrt_void:
+streq(f,"WindowsCreateString")||streq(f,"WindowsCreateStringReference")||streq(f,"WindowsDeleteString")||streq(f,"WindowsGetStringRawBuffer")||streq(f,"RoGetActivationFactory")||streq(f,"RoGetMatchingRestrictedErrorInfo")||streq(f,"SetRestrictedErrorInfo")?(uint64_t)(uintptr_t)ucrt_ret0:0;
+}
 static uint64_t win_unimpl(void) { return 0; }
+uint64_t amni_win32_unimpl_addr(void) { return (uint64_t)(uintptr_t)win_unimpl; }
 uint64_t amni_win32_resolve(const char* dll, const char* func) {
     (void)dll;
+    (func[0]=='_'&&func[1]=='o'&&func[2]=='_')?(void)(func+=3):(void)0;
+    uint64_t uc=amni_ucrt_resolve(func); if(uc) return uc;
+    uint64_t k2=amni_kern2_resolve(func); if(k2) return k2;
     return streq(func, "GetStdHandle")  ? (uint64_t)(uintptr_t)win_GetStdHandle :
            streq(func, "WriteFile")     ? (uint64_t)(uintptr_t)win_WriteFile :
            streq(func, "CreateFileA")   ? (uint64_t)(uintptr_t)win_CreateFileA :

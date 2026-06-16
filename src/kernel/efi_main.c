@@ -91,7 +91,8 @@ uint8_t caps_lock=0;
 static uint8_t gTrayFs=0;     /* filesystem: 0=none, 1=mounted */
 /* Theme: 0=Amni, 1=Windows 11, 2=NixOS */
 static uint8_t gTheme=0;
-static int gWallpaperMode=11;
+static int gWallpaperMode=0;
+extern int gGlassMul;static int gGlassDrag=0;
 static char gClaudeTranscript[8192]="Ready. Click 'Ask Claude' to greet the real Anthropic API over Amni-Core's own fail-closed TLS. With no key set you'll get a 401 (which proves the transport) -- drop a key in \\EFI\\amni\\programs\\claude.key for a real answer.";
 static int gClaudePending=0;
 static int gClaudeAsked=0;
@@ -2555,8 +2556,24 @@ return 0;
 }
 static void*win_CreateSolidBrush(uint32_t c){return (void*)(uint64_t)(0x7C000000ull|(uint64_t)(c&0xFFFFFFu));}
 static int win_DeleteObject(void*o){(void)o;return 1;}
+static int win_MessageBoxW(void*o,const uint16_t*text,const uint16_t*cap,uint32_t type){
+(void)o;(void)type;
+if(g_whwnd_n>=8)return 1;
+win32hwnd_t*hw=&g_whwnd[g_whwnd_n];
+int ti=0;if(cap)while(cap[ti]&&ti<95){hw->title[ti]=(char)(cap[ti]&0xFF);ti++;}hw->title[ti]=0;
+int idx=gfx_win_open(&gG,ti?hw->title:"Message",200,160,440,160,(uint8_t)AMNI_APP_WIN32,(col_t){70,120,200,0xFF});
+if(idx<0)return 1;
+hw->gfx_idx=idx;hw->cw=440;hw->ch=160;hw->ncmd=0;hw->textcol=0x202020u;hw->wndproc=0;hw->paintbuf=0;hw->curx=0;hw->cury=0;hw->pencol=0;hw->dib=0;hw->dibw=0;hw->dibh=0;
+gdicmd_t*c=&hw->cmds[hw->ncmd++];c->type=1;c->x=20;c->y=28;c->col=0x202020u;int k=0;if(text)while(text[k]&&k<46){c->text[k]=(char)(text[k]&0xFF);k++;}c->text[k]=0;
+gdicmd_t*bb=&hw->cmds[hw->ncmd++];bb->type=2;bb->x=176;bb->y=90;bb->w=80;bb->h=28;bb->col=0x4078C8u;
+gdicmd_t*bt=&hw->cmds[hw->ncmd++];bt->type=1;bt->x=204;bt->y=96;bt->col=0xFFFFFFu;bt->text[0]='O';bt->text[1]='K';bt->text[2]=0;
+g_whwnd_n++;gG.focus_idx=idx;
+return 1;}
+static int win_MessageBoxA(void*o,const char*text,const char*cap,uint32_t type){uint16_t wt[64],wc[96];int i=0;if(text)for(;text[i]&&i<63;i++)wt[i]=(uint16_t)(unsigned char)text[i];wt[i]=0;int j=0;if(cap)for(;cap[j]&&j<95;j++)wc[j]=(uint16_t)(unsigned char)cap[j];wc[j]=0;return win_MessageBoxW(o,wt,wc,type);}
 static uint64_t gui_resolve(const char*f){
-return pe_streq(f,"RegisterClassA")?(uint64_t)(uintptr_t)win_RegisterClassA:
+return pe_streq(f,"MessageBoxW")?(uint64_t)(uintptr_t)win_MessageBoxW:
+pe_streq(f,"MessageBoxA")?(uint64_t)(uintptr_t)win_MessageBoxA:
+pe_streq(f,"RegisterClassA")?(uint64_t)(uintptr_t)win_RegisterClassA:
 pe_streq(f,"RegisterClassExA")?(uint64_t)(uintptr_t)win_RegisterClassA:
 pe_streq(f,"CreateWindowExA")?(uint64_t)(uintptr_t)win_CreateWindowExA:
 pe_streq(f,"CreateWindowA")?(uint64_t)(uintptr_t)win_CreateWindowExA:
@@ -2594,9 +2611,19 @@ pe_streq(f,"RoundRect")?(uint64_t)(uintptr_t)win_RoundRect:
 pe_streq(f,"CreatePen")?(uint64_t)(uintptr_t)win_CreatePen:
 pe_streq(f,"SelectObject")?(uint64_t)(uintptr_t)win_SelectObject:
 pe_streq(f,"SetDIBitsToDevice")?(uint64_t)(uintptr_t)win_SetDIBitsToDevice:
-pe_streq(f,"StretchDIBits")?(uint64_t)(uintptr_t)win_StretchDIBits:0;
+pe_streq(f,"StretchDIBits")?(uint64_t)(uintptr_t)win_StretchDIBits:
+pe_streq(f,"RegisterClassExW")?(uint64_t)(uintptr_t)win_RegisterClassA:
+pe_streq(f,"RegisterClassW")?(uint64_t)(uintptr_t)win_RegisterClassA:
+pe_streq(f,"CreateWindowExW")?(uint64_t)(uintptr_t)win_CreateWindowExA:
+pe_streq(f,"DefWindowProcW")?(uint64_t)(uintptr_t)win_DefWindowProcA:
+pe_streq(f,"GetMessageW")?(uint64_t)(uintptr_t)win_GetMessageA:
+pe_streq(f,"PeekMessageW")?(uint64_t)(uintptr_t)win_PeekMessageA:
+pe_streq(f,"DispatchMessageW")?(uint64_t)(uintptr_t)win_DispatchMessageA:
+pe_streq(f,"LoadCursorW")?(uint64_t)(uintptr_t)win_LoadDummy:
+pe_streq(f,"LoadIconW")?(uint64_t)(uintptr_t)win_LoadDummy:
+pe_streq(f,"TextOutW")?(uint64_t)(uintptr_t)win_TextOutA:0;
 }
-static uint64_t efi_win_resolve(const char*dll,const char*func){uint64_t g=gui_resolve(func);return g?g:amni_win32_resolve(dll,func);}
+static uint64_t efi_win_resolve(const char*dll,const char*func){uint64_t g=gui_resolve(func);if(g)return g;uint64_t a=amni_win32_resolve(dll,func);a==amni_win32_unimpl_addr()?(ser_puts("WIN-MISS "),ser_puts(dll&&dll[0]?dll:"?"),ser_putc('!'),ser_puts(func&&func[0]?func:"<ordinal>"),ser_puts("\r\n")):(void)0;return a;}
 static void term_prompt(term_state_t*t){
 term_color(t,32);term_puts(t,"root");term_reset(t);term_putc(t,'@');
 term_color(t,36);term_puts(t,gHostname);term_reset(t);term_puts(t,":/> ");
@@ -5953,6 +5980,15 @@ for(int j=ti-1;j>=0;j--)rb[ri++]=tmp[j];rb[ri]=0;
 gfx_str(c,cx+12,cy+34,rb,COL_WHT,(col_t){0,0,0,0},1);}
 gfx_str(c,cx+12,cy+48,"Mode: GOP Framebuffer",COL_LGRY,(col_t){0,0,0,0},1);
 gfx_str(c,cx+12,cy+62,"Pixel: BGRX 32bpp",COL_LGRY,(col_t){0,0,0,0},1);
+{int32_t slx=cx+300,sly=cy+40,slw=240,knob=slx+(gGlassMul-40)*slw/120;
+gfx_str_ui(c,cx+300,cy+16,"Appearance",(col_t){255,178,96,0xFF});
+gfx_str_ui(c,cx+300,cy+34,"Glass translucency",(col_t){214,220,232,0xFF});
+gfx_fill_round(c,slx,sly+5,slw,6,3,COL(54,58,70),RC_ALL);
+gfx_fill_round(c,slx,sly+5,knob-slx,6,3,gTH_accent,RC_ALL);
+gfx_fill_round(c,knob-8,sly-2,16,20,8,COL(236,240,248),RC_ALL);
+gfx_rect_round(c,knob-8,sly-2,16,20,8,gfx_blend(gTH_accent,COL(40,40,46),60),RC_ALL);
+gfx_str_ui(c,slx,sly+24,"more glass",(col_t){150,156,168,0xFF});
+{char pv[6];int v=gGlassMul,n=0;v>=100?(pv[n++]=(char)('0'+v/100)):0;pv[n++]=(char)('0'+(v/10)%10);pv[n++]=(char)('0'+v%10);pv[n++]='%';pv[n]=0;gfx_str_ui(c,slx+slw-gfx_str_ui_w(pv),sly+24,pv,(col_t){190,196,210,0xFF});}}
 gfx_str(c,cx,cy+84,"System",COL_ACCENT,(col_t){0,0,0,0},1);
 gfx_str(c,cx+12,cy+98,"OS: Amni-Core v0.17.0",COL_WHT,(col_t){0,0,0,0},1);
 gfx_str(c,cx+12,cy+112,"Arch: x86_64 UEFI",COL_LGRY,(col_t){0,0,0,0},1);
@@ -6635,8 +6671,14 @@ static amni_nt_ctx_t nctx;amni_nt_init(&nctx,100,img.load_base);
 char acmd[128];int acl=0;for(int i=0;i<flen&&acl<127;i++)acmd[acl++]=fname[i];acmd[acl]=0;amni_win32_set_cmdline(acmd);
 amni_win32_set_output(gKernelApi.sys_write);amni_win32_set_exit(amni_exec_exit);
 amni_win32_set_filewrite(win32_filewrite);amni_win32_set_fileread(win32_fileread);
-amni_pe_resolve_imports(&img,data,(uint32_t)sz,amni_win32_resolve);
+ser_puts("WIN-LOAD ");ser_puts(acmd);ser_puts(" base=0x");for(int sh=44;sh>=0;sh-=4)ser_putc("0123456789abcdef"[(img.load_base>>sh)&15]);ser_puts("\r\n");
+amni_pe_resolve_imports(&img,data,(uint32_t)sz,efi_win_resolve);
+ser_puts("WIN-IMPORTS bound=");ser_dec((uint64_t)img.info.import_count);ser_puts("\r\n");
 code=amni_exec_pe(&img,&nctx);ok=1;}
+}else if(kind==3){
+char acmd[128];int acl=0;for(int i=0;i<flen&&acl<127;i++)acmd[acl++]=fname[i];acmd[acl]=0;
+if(amni_pe_load(data,(uint32_t)sz,efi_alloc,&img)){ser_puts("WIN-SCAN ");ser_puts(acmd);ser_puts(" base=0x");for(int sh=44;sh>=0;sh-=4)ser_putc("0123456789abcdef"[(img.load_base>>sh)&15]);ser_puts("\r\n");amni_pe_resolve_imports(&img,data,(uint32_t)sz,efi_win_resolve);ser_puts("WIN-SCAN-DONE ");ser_puts(acmd);ser_puts(" bound=");ser_dec((uint64_t)img.info.import_count);ser_puts("\r\n");term_puts(t,"[scan] ");term_puts(t,acmd);term_puts(t," imports bound=");term_dec(t,(uint64_t)img.info.import_count);term_putc(t,'\n');ok=1;code=0;}
+else{ser_puts("WIN-SCAN load-failed ");ser_puts(acmd);ser_puts("\r\n");term_puts(t,"[scan] not a PE\n");}
 }else{
 int loaded=(kind==2)?amni_macho_load(data,(uint32_t)sz,efi_alloc,&img):amni_elf_load(data,(uint32_t)sz,efi_alloc,&img);
 if(loaded){code=amni_exec_elf(&img,&gKernelApi);ok=1;}}
@@ -6664,6 +6706,7 @@ int kind=-1,off=0;
 if(n>4&&line[0]=='r'&&line[1]=='u'&&line[2]=='n'&&line[3]==' '){kind=0;off=4;}
 else if(n>5&&line[0]=='w'&&line[1]=='i'&&line[2]=='n'&&line[3]=='e'&&line[4]==' '){kind=1;off=5;}
 else if(n>4&&line[0]=='m'&&line[1]=='a'&&line[2]=='c'&&line[3]==' '){kind=2;off=4;}
+else if(n>5&&line[0]=='s'&&line[1]=='c'&&line[2]=='a'&&line[3]=='n'&&line[4]==' '){kind=3;off=5;}
 if(kind<0){term_puts(t,"autorun: skip '");term_puts(t,line);term_puts(t,"'\n");continue;}
 while(line[off]==' ')off++;
 char*fn=line+off;int flen=0;while(fn[flen]&&fn[flen]!=' ')flen++;
@@ -7258,6 +7301,9 @@ for(int ti=0;ti<3;ti++){
 int32_t tx=cx+12+ti*80,ty2=cy+164;
 if(gfx_hit_btn(tx,ty2,72,18,gG.mx,gG.my)){gTheme=(uint8_t)ti;gfx_set_theme(ti);gWallpaperMode=(ti==0)?0:ti;gWpFromFile=0;toast_show(ti==0?"Amni theme":ti==1?"Windows 11 theme":"NixOS rice theme");break;}
 }
+/* Glass translucency slider */
+{int32_t slx=cx+300,sly=cy+40,slw=240;
+if(gG.mx>=slx-10&&gG.mx<=slx+slw+10&&gG.my>=sly-6&&gG.my<=sly+20){gGlassDrag=1;int32_t v=40+(gG.mx-slx)*120/slw;gGlassMul=v<40?40:v>160?160:v;}}
 /* Checkboxes (updated Y offsets) */
 if(gfx_hit_btn(cx+12,cy+208,16,16,gG.mx,gG.my)){gSetClock=!gSetClock;}
 else if(gfx_hit_btn(cx+12,cy+226,16,16,gG.mx,gG.my)){gSetShadows=!gSetShadows;gG.visual_fx_enabled=gSetShadows;}
@@ -7460,6 +7506,8 @@ if(gG.icon_drag>=0){
 gG.icon_x[gG.icon_drag]=gG.mx-gG.icon_drag_ox;
 gG.icon_y[gG.icon_drag]=gG.my-gG.icon_drag_oy;
 }
+/* Glass slider drag */
+if(gGlassDrag){int fw=gG.focus_idx;if(fw>=0&&gG.wins[fw].active&&gG.wins[fw].app_id==GFX_APP_SETTINGS){int32_t slx=gG.wins[fw].x+8+300,slw=240,v=40+(gG.mx-slx)*120/slw;gGlassMul=v<40?40:v>160?160:v;}else gGlassDrag=0;}
 /* Text selection drag in notepad */
 if(gNpSelecting){int fw=gG.focus_idx;
 if(fw>=0&&gG.wins[fw].active&&gG.wins[fw].app_id==GFX_APP_NOTEPAD)
@@ -7495,6 +7543,7 @@ if(gG.icon_y[id]<0)gG.icon_y[id]=0;
 if(gG.icon_x[id]>(int32_t)gG.w-GFX_ICON_SZ)gG.icon_x[id]=(int32_t)gG.w-GFX_ICON_SZ;
 if(gG.icon_y[id]>(int32_t)gG.h-GFX_TASKBAR_H-GFX_ICON_SZ)gG.icon_y[id]=(int32_t)gG.h-GFX_TASKBAR_H-GFX_ICON_SZ;
 }
+gGlassDrag=0;
 }
 for(int i=0;i<gG.win_cnt;i++){
 if(gG.wins[i].dragging&&!gG.wins[i].maximized){

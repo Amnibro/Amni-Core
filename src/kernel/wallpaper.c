@@ -19,6 +19,19 @@ static inline uint32_t wp_pack(uint8_t r, uint8_t g, uint8_t b) {
     return (uint32_t)b | ((uint32_t)g << 8) | ((uint32_t)r << 16) | 0xFF000000u;
 }
 
+/* ---- Spatial hash + 1D value noise (for the scene wallpaper) ---- */
+static inline uint32_t wp_h2(int32_t x, int32_t y) {
+    uint32_t h = ((uint32_t)x * 2654435761u) ^ ((uint32_t)y * 2246822519u);
+    h = (h ^ (h >> 15)) * 0x2c1b3c6du;
+    return h ^ (h >> 13);
+}
+static inline int32_t wp_vnoise(int32_t x, int32_t seed, int32_t cell) {
+    int32_t xi = x / cell, t = x % cell;
+    int32_t h0 = (int32_t)(wp_h2(xi, seed) & 0xFF), h1 = (int32_t)(wp_h2(xi + 1, seed) & 0xFF);
+    int32_t tt = t * t * (3 * cell - 2 * t) / (cell * cell);
+    return h0 + (h1 - h0) * tt / cell;
+}
+
 /* ---- Init ---- */
 void amni_wallpaper_init(amni_wallpaper_ctx_t* ctx, uint32_t w, uint32_t h, uint32_t* buffer) {
     memset(ctx, 0, sizeof(*ctx));
@@ -93,64 +106,76 @@ amni_wp_mode_t amni_wallpaper_get_mode(const amni_wallpaper_ctx_t* ctx) {
     return ctx->mode;
 }
 
-/* ---- Aurora renderer ---- */
+/* ---- Aurora mode = procedural SUNSET SCENE (sky + sun + mountains + stars) ----
+   High-frequency detail (stars, ridge rim-light, grain) so the frosted-glass
+   blur behind panels actually reads as glass. */
+#define WP_RIDGE_MAX 4096
 static void wp_render_aurora(amni_wallpaper_ctx_t* ctx) {
-    uint32_t w = ctx->width, h = ctx->height;
-    uint32_t f = ctx->frame;
+    int32_t w = (int32_t)ctx->width, h = (int32_t)ctx->height;
     const int16_t* stab = ctx->sine_table;
-
-    for (uint32_t y = 0; y < h; y++) {
-        /* Background gradient: dark blue top to darker blue bottom */
-        uint8_t bg_r = (uint8_t)(8 - (y * 6 / (h ? h : 1)));
-        uint8_t bg_g = (uint8_t)(12 - (y * 8 / (h ? h : 1)));
-        uint8_t bg_b = (uint8_t)(32 - (y * 16 / (h ? h : 1)));
-
-        for (uint32_t x = 0; x < w; x++) {
-            int32_t r = bg_r, g = bg_g, b = bg_b;
-
-            /* Band 1: green/cyan */
-            int32_t band1_y = stab[(x * 3 + f * 2) & 255] / 4 + (int32_t)(h / 3);
-            int32_t dy1 = (int32_t)y - band1_y;
-            if (dy1 < 0) dy1 = -dy1;
-            if (dy1 < 40) {
-                int32_t intensity = (40 - dy1) * 255 / 40;
-                g += intensity;
-                b += intensity / 2;
+    uint32_t f = ctx->frame;
+    static const int32_t skyY[6] = {0, 360, 580, 760, 910, 1000};
+    static const int32_t skyR[6] = {48, 120, 214, 252, 255, 255};
+    static const int32_t skyG[6] = {56, 74, 84, 132, 184, 150};
+    static const int32_t skyB[6] = {120, 168, 130, 78, 98, 80};
+    int32_t mbase[3] = {h * 77 / 100, h * 86 / 100, h * 95 / 100};
+    int32_t mamp[3] = {h * 9 / 100, h * 10 / 100, h * 11 / 100};
+    int32_t mcell[3] = {210, 140, 96}, mseed[3] = {11, 23, 37};
+    int32_t mcr[3] = {74, 52, 28}, mcg[3] = {52, 36, 20}, mcb[3] = {104, 72, 46};
+    int32_t sunx = w * 72 / 100, suny = h * 70 / 100;
+    int64_t sunr = (int64_t)(w * 32 / 100) * (w * 32 / 100);
+    int32_t vcx = w / 2, vcy = h / 2;
+    int64_t vmax = (int64_t)vcx * vcx + (int64_t)vcy * vcy + 1;
+    static int32_t ridge[3][WP_RIDGE_MAX];
+    for (int L = 0; L < 3; L++)
+        for (int32_t x = 0; x < w && x < WP_RIDGE_MAX; x++)
+            ridge[L][x] = mbase[L] - mamp[L] * wp_vnoise(x, mseed[L], mcell[L]) / 255;
+    for (int32_t y = 0; y < h; y++) {
+        int32_t fy = y * 1000 / (h > 1 ? h - 1 : 1), sk = 0;
+        for (int k = 0; k < 4; k++) if (fy >= skyY[k + 1]) sk = k + 1;
+        int32_t span = skyY[sk + 1] - skyY[sk], tt = span > 0 ? (fy - skyY[sk]) * 255 / span : 0;
+        int32_t sr = skyR[sk] + (skyR[sk + 1] - skyR[sk]) * tt / 255;
+        int32_t sg = skyG[sk] + (skyG[sk + 1] - skyG[sk]) * tt / 255;
+        int32_t sb = skyB[sk] + (skyB[sk + 1] - skyB[sk]) * tt / 255;
+        for (int32_t x = 0; x < w; x++) {
+            int32_t r = sr, g = sg, b = sb;
+            int32_t dxs = x - sunx, dys = y - suny;
+            int64_t ds = (int64_t)dxs * dxs + (int64_t)dys * dys;
+            if (ds < sunr) {
+                int64_t fd = sunr - ds;
+                int32_t a = (int32_t)(fd * fd / sunr * 200 / sunr);
+                r += 255 * a / 255; g += 216 * a / 255; b += 150 * a / 255;
             }
-
-            /* Band 2: blue/purple */
-            int32_t band2_y = stab[(x * 2 + f * 3 + 80) & 255] / 3 + (int32_t)(h / 2);
-            int32_t dy2 = (int32_t)y - band2_y;
-            if (dy2 < 0) dy2 = -dy2;
-            if (dy2 < 35) {
-                int32_t intensity = (35 - dy2) * 255 / 35;
-                r += intensity / 3;
-                b += intensity;
+            int xi = x < WP_RIDGE_MAX ? x : WP_RIDGE_MAX - 1;
+            for (int L = 0; L < 3; L++) {
+                int32_t rg = ridge[L][xi];
+                if (y >= rg) {
+                    if (y < rg + 2) { r = 255; g = 190 + L * 12; b = 150; }
+                    else {
+                        int32_t shd = 100 - (y - rg) * 26 / (h / 4 + 1);
+                        if (shd < 62) shd = 62;
+                        r = mcr[L] * shd / 100; g = mcg[L] * shd / 100; b = mcb[L] * shd / 100;
+                    }
+                }
             }
-
-            /* Band 3: green */
-            int32_t band3_y = stab[(x * 4 + f + 160) & 255] / 5 + (int32_t)(h * 2 / 5);
-            int32_t dy3 = (int32_t)y - band3_y;
-            if (dy3 < 0) dy3 = -dy3;
-            if (dy3 < 30) {
-                int32_t intensity = (30 - dy3) * 255 / 30;
-                g += intensity * 2 / 3;
-                b += intensity / 4;
-            }
-
+            int32_t gn = (int32_t)(wp_h2(x, y) & 7) - 3;
+            r += gn; g += gn; b += gn;
+            int64_t vd = (int64_t)(x - vcx) * (x - vcx) + (int64_t)(y - vcy) * (y - vcy);
+            int32_t vf = 100 - (int32_t)(20 * vd / vmax);
+            r = r * vf / 100; g = g * vf / 100; b = b * vf / 100;
             ctx->buffer[y * w + x] = wp_pack(wp_clamp8(r), wp_clamp8(g), wp_clamp8(b));
         }
     }
-
-    /* Twinkling stars overlay */
+    /* Twinkling stars (sky region only) */
     for (uint32_t s = 0; s < ctx->star_count; s++) {
         const amni_wp_star_t* st = &ctx->stars[s];
-        if ((uint32_t)st->x >= w || (uint32_t)st->y >= h) continue;
+        if ((uint32_t)st->x >= (uint32_t)w || (uint32_t)st->y >= (uint32_t)h) continue;
+        if (st->y > h * 55 / 100) continue;
         int32_t twinkle = stab[(st->twinkle_phase + f * st->twinkle_speed) & 255];
         int32_t bright = st->brightness + twinkle / 4;
         if (bright < 0) bright = 0;
         if (bright > 255) bright = 255;
-        uint32_t idx = (uint32_t)st->y * w + (uint32_t)st->x;
+        uint32_t idx = (uint32_t)st->y * (uint32_t)w + (uint32_t)st->x;
         uint32_t existing = ctx->buffer[idx];
         int32_t er = (int32_t)((existing >> 16) & 0xFF) + bright;
         int32_t eg = (int32_t)((existing >> 8) & 0xFF) + bright;

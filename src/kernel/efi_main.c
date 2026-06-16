@@ -1158,27 +1158,38 @@ if(status==0&&data&&len>=3){uint8_t*b=(uint8_t*)data;
 g_usbm_btn=b[0];g_usbm_dx+=(int8_t)b[1];g_usbm_dy+=(int8_t)b[2];
 if(len>=4)g_usbm_wheel+=(int8_t)b[3];g_usbm_rx++;}
 return 0;}
+static int usbm_bind(struct efi_usb_io* uio,efi_usb_iface_desc_t* id){
+uint8_t ep=0;uint64_t mp=8;
+for(uint8_t e=0;e<id->num_ep&&e<8;e++){efi_usb_ep_desc_t ed={0,0,0,0,0,0};
+if(uio->get_endpoint_descriptor(uio,e,&ed)==EFI_SUCCESS&&(ed.ep_addr&0x80)&&((ed.attrs&3)==3)){ep=ed.ep_addr;mp=(ed.max_pkt>=3&&ed.max_pkt<=64)?ed.max_pkt:8;break;}}
+if(!ep){ser_puts("  no int-IN endpoint\r\n");return 0;}
+efi_usb_device_request_t req={0x21,0x0B,0,id->iface_num,0};
+uint32_t st=0;uio->control_transfer(uio,&req,2,1000,0,0,&st);
+efi_status_t as=uio->async_interrupt_transfer(uio,ep,1,10,mp,usb_mouse_cb,0);
+ser_puts("  bind ep=0x");ser_hex8(ep);ser_puts(as==EFI_SUCCESS?" OK\r\n":" FAIL\r\n");
+if(as==EFI_SUCCESS){g_usbm=uio;g_usbm_ep=ep;g_usbm_active=1;return 1;}
+return 0;}
 static void usb_mouse_init(void){
 efi_guid_t usb_guid={0x2B2F68D6,0x0CD2,0x44CF,{0x8E,0x8B,0xBB,0xA2,0x0B,0x1B,0x5B,0x75}};
 uint64_t ucnt=0;efi_handle_t* uh=0;
-if(gBS->locate_handle_buffer(2,&usb_guid,0,&ucnt,&uh)!=EFI_SUCCESS)return;
+if(gBS->locate_handle_buffer(2,&usb_guid,0,&ucnt,&uh)!=EFI_SUCCESS){ser_puts("USB: no usb-io handles\r\n");return;}
+for(uint64_t i=0;i<ucnt;i++){
+struct efi_usb_io* uio=0;
+if(gBS->handle_protocol(uh[i],&usb_guid,(void**)&uio)!=EFI_SUCCESS||!uio)continue;
+efi_usb_iface_desc_t id={0,0,0,0,0,0,0,0,0};
+if(uio->get_interface_descriptor(uio,&id)!=EFI_SUCCESS)continue;
+ser_puts("USBIF cls=");ser_dec(id.iclass);ser_puts(" sub=");ser_dec(id.isubclass);ser_puts(" proto=");ser_dec(id.iproto);ser_puts(" neps=");ser_dec(id.num_ep);ser_puts("\r\n");
+(!g_usbm_active&&id.iclass==3&&id.iproto==2)?usbm_bind(uio,&id):0;
+}
 for(uint64_t i=0;i<ucnt&&!g_usbm_active;i++){
 struct efi_usb_io* uio=0;
 if(gBS->handle_protocol(uh[i],&usb_guid,(void**)&uio)!=EFI_SUCCESS||!uio)continue;
 efi_usb_iface_desc_t id={0,0,0,0,0,0,0,0,0};
 if(uio->get_interface_descriptor(uio,&id)!=EFI_SUCCESS)continue;
-if(id.iclass!=3||id.iproto!=2)continue;
-uint8_t ep=0;uint64_t mp=8;
-for(uint8_t e=0;e<id.num_ep&&e<8;e++){efi_usb_ep_desc_t ed={0,0,0,0,0,0};
-if(uio->get_endpoint_descriptor(uio,e,&ed)==EFI_SUCCESS&&(ed.ep_addr&0x80)&&((ed.attrs&3)==3)){ep=ed.ep_addr;mp=(ed.max_pkt>=3&&ed.max_pkt<=64)?ed.max_pkt:8;break;}}
-if(!ep)continue;
-efi_usb_device_request_t req={0x21,0x0B,0,id.iface_num,0};
-uint32_t st=0;uio->control_transfer(uio,&req,2,1000,0,0,&st);
-efi_status_t as=uio->async_interrupt_transfer(uio,ep,1,10,mp,usb_mouse_cb,0);
-if(as==EFI_SUCCESS){g_usbm=uio;g_usbm_ep=ep;g_usbm_active=1;}
+if(id.iclass==3&&id.iproto!=1){ser_puts("USB: report-mode HID -> force boot proto\r\n");usbm_bind(uio,&id);}
 }
 gBS->free_pool(uh);
-ser_puts("USB boot-mouse: ");ser_puts(g_usbm_active?"BOUND (driving directly)\r\n":"no proto2 device\r\n");
+ser_puts("USB boot-mouse: ");ser_puts(g_usbm_active?"BOUND (driving directly)\r\n":"NO mouse bound\r\n");
 }
 static void poll_mouse(gfx_ctx_t* c){
 ps2_poll(c);

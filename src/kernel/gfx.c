@@ -1,38 +1,15 @@
 #include"amni_core/gfx.h"
 #include"amni_core/font_ui.h"
 #include"amni_core/font_mono.h"
-uint8_t gFontMode=1; /* 0=8x8, 1=8x16 */
-void __chkstk(void){}
+uint8_t gFontMode=1;void __chkstk(void){}
 static inline uint32_t pk(col_t c){return *(uint32_t*)&c;}
-static inline col_t lerp_col(col_t a,col_t b,int32_t t,int32_t max){
-return (col_t){
-(uint8_t)(a.b+(b.b-a.b)*t/max),
-(uint8_t)(a.g+(b.g-a.g)*t/max),
-(uint8_t)(a.r+(b.r-a.r)*t/max),0xFF};
-}
-col_t gfx_blend(col_t bg,col_t fg,uint8_t alpha){
-return (col_t){
-(uint8_t)(bg.b+((fg.b-bg.b)*alpha)/255),
-(uint8_t)(bg.g+((fg.g-bg.g)*alpha)/255),
-(uint8_t)(bg.r+((fg.r-bg.r)*alpha)/255),0xFF};
-}
-col_t gTH_accent=COL(255,140,40);
-col_t gTH_tbA=COL(34,30,30),gTH_tbB=COL(20,17,17);
-col_t gTH_title=COL(42,36,40);
-col_t gTH_winbody=COL(18,17,20);
-col_t gTH_winborder=COL(96,76,66);
-col_t gTH_taskfg=COL(255,255,255);
-uint8_t gTH_id=0;
-int gTH_custombg=0;
-int gTH_center=0;
-int gTB_startX=4,gTB_startW=84,gTB_winX0=94,gTB_winSpace=134,gTB_winW=130;
-void gfx_set_theme(int id){
-gTH_id=(uint8_t)id;
-gTH_center=0;
-if(id==1){gTH_accent=COL(0,120,215);gTH_tbA=COL(43,43,49);gTH_tbB=COL(30,30,35);gTH_title=COL(48,52,60);gTH_winbody=COL(32,32,37);gTH_winborder=COL(90,96,110);gTH_taskfg=COL(240,240,245);}
-else if(id==2){gTH_accent=COL(203,166,247);gTH_tbA=COL(24,24,37);gTH_tbB=COL(17,17,27);gTH_title=COL(49,50,68);gTH_winbody=COL(30,30,46);gTH_winborder=COL(203,166,247);gTH_taskfg=COL(205,214,244);}
-else{gTH_accent=COL(255,140,40);gTH_tbA=COL(34,30,30);gTH_tbB=COL(20,17,17);gTH_title=COL(42,36,40);gTH_winbody=COL(18,17,20);gTH_winborder=COL(96,76,66);gTH_taskfg=COL(255,255,255);}
-}
+static inline col_t lerp_col(col_t a,col_t b,int32_t t,int32_t max){return (col_t){(uint8_t)(a.b+(b.b-a.b)*t/max),(uint8_t)(a.g+(b.g-a.g)*t/max),(uint8_t)(a.r+(b.r-a.r)*t/max),0xFF};}
+col_t gfx_blend(col_t bg,col_t fg,uint8_t alpha){return (col_t){(uint8_t)(bg.b+((fg.b-bg.b)*alpha)/255),(uint8_t)(bg.g+((fg.g-bg.g)*alpha)/255),(uint8_t)(bg.r+((fg.r-bg.r)*alpha)/255),0xFF};}
+col_t gTH_accent=COL(255,140,40);col_t gTH_tbA=COL(22,20,26),gTH_tbB=COL(15,14,18);col_t gTH_title=COL(28,25,30);col_t gTH_winbody=COL(15,14,18);col_t gTH_winborder=COL(70,55,48);col_t gTH_taskfg=COL(255,255,255);col_t gTH_glass=COLA(18,17,22,170);uint8_t gTH_id=0;int gTH_custombg=0;int gTH_center=0;int gTB_startX=4,gTB_startW=84,gTB_winX0=94,gTB_winSpace=134,gTB_winW=130;
+void gfx_set_theme(int id){gTH_id=(uint8_t)id;gTH_center=0;if(id==1){gTH_accent=COL(0,120,215);gTH_tbA=COL(28,28,34);gTH_tbB=COL(18,18,24);gTH_title=COL(32,34,40);gTH_winbody=COL(20,20,26);gTH_winborder=COL(70,76,90);gTH_taskfg=COL(240,240,245);}else if(id==2){gTH_accent=COL(203,166,247);gTH_tbA=COL(18,18,26);gTH_tbB=COL(12,12,18);gTH_title=COL(32,33,42);gTH_winbody=COL(20,20,30);gTH_winborder=COL(140,115,170);gTH_taskfg=COL(205,214,244);}else{gTH_accent=COL(255,140,40);gTH_tbA=COL(22,20,26);gTH_tbB=COL(15,14,18);gTH_title=COL(28,25,30);gTH_winbody=COL(15,14,18);gTH_winborder=COL(70,55,48);gTH_taskfg=COL(255,255,255);}}
+static inline void glass_tint(col_t* p,uint8_t tr,uint8_t tg,uint8_t tb,uint8_t ta){int ia=255-ta;p->b=(uint8_t)((p->b*ia+tb*ta)/255);p->g=(uint8_t)((p->g*ia+tg*ta)/255);p->r=(uint8_t)((p->r*ia+tr*ta)/255);}
+void gfx_glass_panel(gfx_ctx_t*c,int32_t x,int32_t y,int32_t w,int32_t h,int32_t r,col_t tint,uint8_t ta){gfx_fill_round(c,x,y,w,h,r,gTH_winbody,RC_ALL);for(int32_t j=y;j<y+h;j++)for(int32_t i=x;i<x+w;i++){if(i<0||j<0||(uint32_t)i>=c->w||(uint32_t)j>=c->h)continue;col_t p=*(col_t*)&c->bb[(uint32_t)j*c->stride+(uint32_t)i];glass_tint(&p,tint.b,tint.g,tint.r,ta);c->bb[(uint32_t)j*c->stride+(uint32_t)i]=pk(p);}gfx_rect_round(c,x,y,w,h,r,gfx_blend(gTH_winborder,tint,60),RC_ALL);}
+void gfx_glass_rim(gfx_ctx_t*c,int32_t x,int32_t y,int32_t w,int32_t h,int32_t r,col_t hi){(void)r;gfx_fill(c,x+1,y+1,w-2,1,hi);gfx_fill(c,x+1,y+1,1,h-2,hi);}
 void gfx_init(gfx_ctx_t* c,struct efi_gop* gop,struct efi_simple_pointer* ptr,struct efi_boot_services* bs,struct efi_simple_text_input_protocol* in,struct efi_runtime_services* rt){
 c->gop=gop;c->ptr=ptr;c->bs=bs;c->in=in;c->rt=rt;
 c->w=gop->mode->info->w;c->h=gop->mode->info->h;c->stride=gop->mode->info->stride;
@@ -298,41 +275,7 @@ void gfx_flip(gfx_ctx_t*c){
 efi_status_t st=c->gop->blt(c->gop,(efi_gop_pixel_t*)c->bb,EfiBltBufferToVideo,0,0,0,0,(uint64_t)c->w,(uint64_t)c->h,(uint64_t)c->stride*4);
 if(st!=EFI_SUCCESS){uint32_t n=c->stride*c->h;for(uint32_t i=0;i<n;i++)c->fb[i]=c->bb[i];}
 }
-void gfx_desktop(gfx_ctx_t* c){
-if(gTH_custombg){/* background already drawn to backbuffer by render_bg */}
-else if(c->wallpaper.d)gfx_tex_blit(c,&c->wallpaper,0,0);
-else{
-col_t t1=COL(12,20,58),t2=COL(4,8,24);
-gfx_grad_v(c,0,0,(int32_t)c->w,(int32_t)c->h-GFX_TASKBAR_H,t1,t2);
-}
-static const char* names[]={"Terminal","System","Files","Bench","Settings","Notepad","Calc","Tasks","Images","Devices","Paint","Claude"};
-c->hover_icon=-1;
-for(int i=0;i<GFX_APP_COUNT;i++){
-int32_t bx=c->icon_x[i],by=c->icon_y[i];
-if(c->icon_drag==i)continue; /* skip dragged icon, draw it last on top */
-if(c->mx>=bx-4&&c->mx<bx+GFX_ICON_SZ+4&&c->my>=by-4&&c->my<by+GFX_ICON_SZ+16)
-c->hover_icon=(int8_t)i;
-(c->hover_icon==i)?gfx_fill_round(c,bx-8,by-8,GFX_ICON_SZ+16,GFX_ICON_SZ+28,12,gfx_blend(gTH_winbody,gTH_accent,38),RC_ALL):(void)0;
-(c->hover_icon==i)?gfx_fill_round(c,bx-6,by-6,GFX_ICON_SZ+12,GFX_ICON_SZ+24,10,gfx_blend(gTH_winbody,gTH_accent,82),RC_ALL):(void)0;
-gfx_fill_round(c,bx,by,GFX_ICON_SZ,GFX_ICON_SZ,8,gfx_blend(gTH_winbody,gTH_accent,30),RC_ALL);
-gfx_rect_round(c,bx,by,GFX_ICON_SZ,GFX_ICON_SZ,8,gfx_blend(gTH_accent,COL_WHT,55),RC_ALL);
-gfx_draw_icon(c,bx+GFX_ICON_SZ/2,by+GFX_ICON_SZ/2,i,COL_LGRN);
-int32_t tw=gfx_str_ui_w(names[i]);
-gfx_str_ui(c,bx+GFX_ICON_SZ/2-tw/2+1,by+GFX_ICON_SZ+5,names[i],COL(6,8,12));
-gfx_str_ui(c,bx+GFX_ICON_SZ/2-tw/2,by+GFX_ICON_SZ+4,names[i],(c->hover_icon==i)?COL_WHT:COL(235,239,248));
-}
-/* Draw dragged icon on top with slight transparency effect */
-if(c->icon_drag>=0&&c->icon_drag<GFX_APP_COUNT){
-int i=c->icon_drag;
-int32_t bx=c->icon_x[i],by=c->icon_y[i];
-gfx_fill(c,bx-2,by-2,GFX_ICON_SZ+4,GFX_ICON_SZ+20,COL(40,60,120));
-gfx_fill(c,bx,by,GFX_ICON_SZ,GFX_ICON_SZ,COL(30,45,90));
-gfx_rect(c,bx,by,GFX_ICON_SZ,GFX_ICON_SZ,COL(100,150,240));
-gfx_draw_icon(c,bx+GFX_ICON_SZ/2,by+GFX_ICON_SZ/2,i,COL_WHT);
-int32_t tw=gfx_str_w(names[i],1);
-gfx_str(c,bx+GFX_ICON_SZ/2-tw/2,by+GFX_ICON_SZ+4,names[i],COL_WHT,(col_t){0,0,0,0},1);
-}
-}
+void gfx_desktop(gfx_ctx_t* c){if(gTH_custombg){}else if(c->wallpaper.d)gfx_tex_blit(c,&c->wallpaper,0,0);else{col_t t1=COL(10,16,44),t2=COL(3,6,18);gfx_grad_v(c,0,0,(int32_t)c->w,(int32_t)c->h-GFX_TASKBAR_H,t1,t2);}static const char* names[]={"Terminal","System","Files","Bench","Settings","Notepad","Calc","Tasks","Images","Devices","Paint","Claude"};c->hover_icon=-1;for(int i=0;i<GFX_APP_COUNT;i++){int32_t bx=c->icon_x[i],by=c->icon_y[i];if(c->icon_drag==i)continue;if(c->mx>=bx-4&&c->mx<bx+GFX_ICON_SZ+4&&c->my>=by-4&&c->my<by+GFX_ICON_SZ+16)c->hover_icon=(int8_t)i;(c->hover_icon==i)?gfx_glass_panel(c,bx-7,by-7,GFX_ICON_SZ+14,GFX_ICON_SZ+26,9,gTH_glass,90):(void)0;gfx_fill_round(c,bx,by,GFX_ICON_SZ,GFX_ICON_SZ,7,gfx_blend(gTH_winbody,gTH_accent,38),RC_ALL);gfx_rect_round(c,bx,by,GFX_ICON_SZ,GFX_ICON_SZ,7,gfx_blend(gTH_accent,COL_WHT,45),RC_ALL);gfx_draw_icon(c,bx+GFX_ICON_SZ/2,by+GFX_ICON_SZ/2,i,COL_LGRN);int32_t tw=gfx_str_ui_w(names[i]);gfx_str_ui(c,bx+GFX_ICON_SZ/2-tw/2+1,by+GFX_ICON_SZ+4,names[i],COL(4,5,8));gfx_str_ui(c,bx+GFX_ICON_SZ/2-tw/2,by+GFX_ICON_SZ+3,names[i],(c->hover_icon==i)?COL_WHT:COL(225,232,242));}if(c->icon_drag>=0&&c->icon_drag<GFX_APP_COUNT){int i=c->icon_drag;int32_t bx=c->icon_x[i],by=c->icon_y[i];gfx_fill(c,bx-2,by-2,GFX_ICON_SZ+4,GFX_ICON_SZ+18,COL(35,50,95));gfx_fill(c,bx,by,GFX_ICON_SZ,GFX_ICON_SZ,COL(25,38,75));gfx_rect(c,bx,by,GFX_ICON_SZ,GFX_ICON_SZ,COL(90,135,220));gfx_draw_icon(c,bx+GFX_ICON_SZ/2,by+GFX_ICON_SZ/2,i,COL_WHT);int32_t tw=gfx_str_w(names[i],1);gfx_str(c,bx+GFX_ICON_SZ/2-tw/2,by+GFX_ICON_SZ+3,names[i],COL_WHT,(col_t){0,0,0,0},1);}}
 void gfx_draw_icon(gfx_ctx_t* c,int32_t cx,int32_t cy,int id,col_t col){
 switch(id){
 case 0:
@@ -402,133 +345,10 @@ gfx_fill(c,cx-1,cy-3,3,3,COL(40,24,10));
 gfx_fill(c,cx+5,cy-3,3,3,COL(40,24,10));break;
 }
 }
-void gfx_taskbar(gfx_ctx_t* c,efi_time_t* t){
-int32_t ty=(int32_t)c->h-GFX_TASKBAR_H;
-gfx_grad_v(c,0,ty,(int32_t)c->w,GFX_TASKBAR_H,gTH_tbA,gTH_tbB);
-gfx_fill(c,0,ty,(int32_t)c->w,1,gTH_accent);
-for(int gy=1;gy<=5;gy++)gfx_fill(c,0,ty+gy,(int32_t)c->w,1,gfx_blend(gTH_tbA,gTH_accent,(uint8_t)(46-gy*8)));
-int nw=0;for(int i=0;i<c->win_cnt;i++)if(c->wins[i].active)nw++;
-int32_t groupW=gTB_startW+(nw>0?6+(nw-1)*gTB_winSpace+gTB_winW:0);
-int32_t startX=gTH_center?((int32_t)c->w-groupW)/2:4;
-if(startX<4)startX=4;
-gTB_startX=startX;gTB_winX0=startX+gTB_startW+6;
-col_t ab=(c->menu_open==GFX_MENU_START)?gfx_blend(gTH_accent,COL_BLK,60):gTH_accent;
-gfx_fill_round(c,startX,ty+5,gTB_startW,GFX_TASKBAR_H-10,8,ab,RC_ALL);
-gfx_str_ui(c,startX+(gTB_startW-gfx_str_ui_w("Amni"))/2,ty+13,"Amni",gTH_taskfg);
-int32_t wx=gTB_winX0;
-for(int i=0;i<c->win_cnt;i++){
-if(!c->wins[i].active)continue;
-col_t bc=(i==c->focus_idx)?gTH_accent:c->wins[i].minimized?gfx_blend(gTH_tbA,COL_BLK,40):gfx_blend(gTH_tbA,gTH_accent,60);
-gfx_fill_round(c,wx,ty+5,gTB_winW,GFX_TASKBAR_H-10,8,bc,RC_ALL);
-if(i==c->focus_idx)gfx_fill_round(c,wx+8,ty+GFX_TASKBAR_H-9,gTB_winW-16,3,2,gTH_accent,RC_ALL);
-gfx_str_ui(c,wx+12,ty+13,c->wins[i].title,gTH_taskfg);
-wx+=gTB_winSpace;
-}
-/* System tray area */
-{int32_t tx=(int32_t)c->w-140;
-/* Separator line */
-gfx_fill(c,tx-4,ty+8,1,GFX_TASKBAR_H-16,COL(60,60,68));
-/* Tray icons (small 6x6 colored squares with meaning) */
-/* Filesystem indicator */
-gfx_fill(c,tx,ty+10,6,6,COL(60,180,80)); /* green = fs ok */
-gfx_str(c,tx+8,ty+8,"FS",COL(120,120,140),(col_t){0,0,0,0},1);
-/* Caps lock indicator */
-extern uint8_t caps_lock;
-if(caps_lock){
-gfx_fill(c,tx,ty+22,6,6,COL(220,200,60));
-gfx_str(c,tx+8,ty+20,"CAP",COL(220,200,60),(col_t){0,0,0,0},1);
-}else{
-gfx_fill(c,tx,ty+22,6,6,COL(50,50,58));
-gfx_str(c,tx+8,ty+20,"cap",COL(60,60,70),(col_t){0,0,0,0},1);
-}
-/* Window count */
-{int wc=0;for(int i=0;i<c->win_cnt;i++)if(c->wins[i].active)wc++;
-char wcs[4]={'0'+(char)wc,0,0,0};
-gfx_fill(c,tx+40,ty+10,6,6,wc?COL(80,140,220):COL(50,50,58));
-gfx_str(c,tx+48,ty+8,wcs,COL(120,120,140),(col_t){0,0,0,0},1);
-gfx_str(c,tx+56,ty+8,"win",COL(90,90,100),(col_t){0,0,0,0},1);
-}
-/* Network indicator */
-{extern uint8_t gNetUp;
-gfx_fill(c,tx+40,ty+22,6,6,gNetUp?COL(80,200,120):COL(50,50,58));
-gfx_str(c,tx+48,ty+20,gNetUp?"NET":"net",gNetUp?COL(80,200,120):COL(60,60,70),(col_t){0,0,0,0},1);
-}
-/* Background jobs indicator */
-{extern int coop_active_count(void);
-int bg=coop_active_count();
-if(bg>0){char bgs[4]={'0'+(char)bg,'j',0,0};
-gfx_fill(c,tx+80,ty+10,6,6,COL(200,160,60));
-gfx_str(c,tx+88,ty+8,bgs,COL(200,160,60),(col_t){0,0,0,0},1);}}
-}
-if(t){
-char tbuf[9];tbuf[0]='0'+t->hour/10;tbuf[1]='0'+t->hour%10;tbuf[2]=':';
-tbuf[3]='0'+t->minute/10;tbuf[4]='0'+t->minute%10;tbuf[5]=':';
-tbuf[6]='0'+t->second/10;tbuf[7]='0'+t->second%10;tbuf[8]=0;
-gfx_str_ui(c,(int32_t)c->w-gfx_str_ui_w(tbuf)-12,ty+4,tbuf,COL_WHT);
-char dbuf[6];dbuf[0]='0'+t->month/10;dbuf[1]='0'+t->month%10;dbuf[2]='/';
-dbuf[3]='0'+t->day/10;dbuf[4]='0'+t->day%10;dbuf[5]=0;
-gfx_str_ui(c,(int32_t)c->w-gfx_str_ui_w(dbuf)-12,ty+20,dbuf,gTH_taskfg);
-}
-}
-void gfx_start_menu(gfx_ctx_t*c){
-if(c->menu_open!=GFX_MENU_START)return;
-static const char*items[]={"Terminal","System Info","Files","Benchmark","Settings","Notepad","Calculator","Task Manager","Image Viewer","Device Manager","Paint","Claude"};
-static const col_t dots[]={{80,180,100,0xFF},{220,140,80,0xFF},{60,200,220,0xFF},{200,100,200,0xFF},{200,60,140,0xFF},{180,180,45,0xFF},{220,200,60,0xFF},{40,140,220,0xFF},{160,80,200,0xFF},{80,160,80,0xFF},{220,100,60,0xFF},{255,140,40,0xFF}};
-int32_t n=GFX_APP_COUNT,mh=n*GFX_START_ITEM_H+10+GFX_START_HDR;
-int32_t mx=gTH_center?(gTB_startX+gTB_startW/2-GFX_START_W/2):6;
-if(mx<6)mx=6;if(mx+GFX_START_W>(int32_t)c->w-6)mx=(int32_t)c->w-GFX_START_W-6;
-int32_t my=(int32_t)c->h-GFX_TASKBAR_H-mh-4;
-gfx_shadow(c,mx,my,GFX_START_W,mh);
-gfx_fill_round(c,mx,my,GFX_START_W,mh,12,gfx_blend(gTH_winbody,COL_WHT,8),RC_ALL);
-gfx_rect_round(c,mx,my,GFX_START_W,mh,12,gfx_blend(gTH_winbody,gTH_accent,60),RC_ALL);
-gfx_fill_round(c,mx,my,GFX_START_W,GFX_START_HDR,12,gfx_blend(gTH_accent,COL_BLK,28),RC_TOP);
-gfx_fill(c,mx+1,my+GFX_START_HDR-1,GFX_START_W-2,1,gfx_blend(gTH_winbody,COL_BLK,40));
-gfx_str_ui(c,mx+16,my+(GFX_START_HDR-15)/2,"Amni-Core",COL_WHT);
-for(int i=0;i<n;i++){
-int32_t iy=my+5+GFX_START_HDR+i*GFX_START_ITEM_H;
-int32_t hov=(c->mx>=mx&&c->mx<mx+GFX_START_W&&c->my>=iy&&c->my<iy+GFX_START_ITEM_H)?1:0;
-(hov)?gfx_fill_round(c,mx+4,iy,GFX_START_W-8,GFX_START_ITEM_H,7,gfx_blend(gTH_winbody,gTH_accent,135),RC_ALL):(void)0;
-(hov)?gfx_fill_round(c,mx+4,iy+5,3,GFX_START_ITEM_H-10,1,gTH_accent,RC_ALL):(void)0;
-gfx_draw_icon(c,mx+22,iy+GFX_START_ITEM_H/2,i,dots[i]);
-gfx_str_ui(c,mx+44,iy+(GFX_START_ITEM_H-14)/2,items[i],hov?COL_WHT:COL(205,212,228));
-}
-}
-void gfx_ctx_menu(gfx_ctx_t*c){
-if(c->menu_open!=GFX_MENU_CTX)return;
-static const char*items[]={"New Terminal","System Info","Files","Settings","Refresh"};
-int n=5;int32_t mh=n*GFX_CTX_ITEM_H+8;
-int32_t mx=c->ctx_x,my=c->ctx_y;
-(mx+GFX_CTX_W>(int32_t)c->w)?(mx=(int32_t)c->w-GFX_CTX_W):(void)0;
-(my+mh>(int32_t)c->h-GFX_TASKBAR_H)?(my=(int32_t)c->h-GFX_TASKBAR_H-mh):(void)0;
-gfx_shadow(c,mx,my,GFX_CTX_W,mh);
-gfx_fill_round(c,mx,my,GFX_CTX_W,mh,10,gfx_blend(gTH_winbody,COL_WHT,8),RC_ALL);
-gfx_rect_round(c,mx,my,GFX_CTX_W,mh,10,gfx_blend(gTH_winbody,gTH_accent,60),RC_ALL);
-for(int i=0;i<n;i++){
-int32_t iy=my+4+i*GFX_CTX_ITEM_H;
-int32_t hov=(c->mx>=mx&&c->mx<mx+GFX_CTX_W&&c->my>=iy&&c->my<iy+GFX_CTX_ITEM_H)?1:0;
-(hov)?gfx_fill_round(c,mx+4,iy,GFX_CTX_W-8,GFX_CTX_ITEM_H,6,gfx_blend(gTH_winbody,gTH_accent,110),RC_ALL):(void)0;
-gfx_str_ui(c,mx+12,iy+(GFX_CTX_ITEM_H-14)/2,items[i],hov?COL_WHT:COL(200,206,220));
-}
-}
-void gfx_win_ctx_menu(gfx_ctx_t*c){
-if(c->menu_open!=GFX_MENU_WIN_CTX)return;
-static const char*items[]={"Close","Minimize","Maximize","Snap Left","Snap Right"};
-int n=5;int32_t mh=n*GFX_CTX_ITEM_H+8;
-int32_t mx=c->ctx_x,my=c->ctx_y;
-(mx+GFX_CTX_W>(int32_t)c->w)?(mx=(int32_t)c->w-GFX_CTX_W):(void)0;
-(my+mh>(int32_t)c->h-GFX_TASKBAR_H)?(my=(int32_t)c->h-GFX_TASKBAR_H-mh):(void)0;
-gfx_shadow(c,mx,my,GFX_CTX_W,mh);
-gfx_fill_round(c,mx,my,GFX_CTX_W,mh,10,gfx_blend(gTH_winbody,COL_WHT,8),RC_ALL);
-gfx_rect_round(c,mx,my,GFX_CTX_W,mh,10,gfx_blend(gTH_winbody,gTH_accent,60),RC_ALL);
-for(int i=0;i<n;i++){
-int32_t iy=my+4+i*GFX_CTX_ITEM_H;
-int32_t hov=(c->mx>=mx&&c->mx<mx+GFX_CTX_W&&c->my>=iy&&c->my<iy+GFX_CTX_ITEM_H)?1:0;
-(hov)?gfx_fill_round(c,mx+4,iy,GFX_CTX_W-8,GFX_CTX_ITEM_H,6,gfx_blend(gTH_winbody,gTH_accent,110),RC_ALL):(void)0;
-col_t ic=(i==0)?COL_RED:(i==1)?COL_YEL:(i==2)?COL_GRN:COL_LBLU;
-gfx_fill_round(c,mx+8,iy+(GFX_CTX_ITEM_H-7)/2,7,7,2,ic,RC_ALL);
-gfx_str_ui(c,mx+20,iy+(GFX_CTX_ITEM_H-14)/2,items[i],hov?COL_WHT:COL(200,206,220));
-}
-}
+void gfx_taskbar(gfx_ctx_t* c,efi_time_t* t){int32_t ty=(int32_t)c->h-GFX_TASKBAR_H;gfx_glass_panel(c,0,ty,(int32_t)c->w,GFX_TASKBAR_H,6,gTH_glass,145);gfx_fill(c,0,ty,(int32_t)c->w,1,gfx_blend(gTH_accent,(col_t){255,255,255,255},30));int nw=0;for(int i=0;i<c->win_cnt;i++)if(c->wins[i].active)nw++;int32_t groupW=gTB_startW+(nw>0?6+(nw-1)*gTB_winSpace+gTB_winW:0);int32_t startX=gTH_center?((int32_t)c->w-groupW)/2:4;if(startX<4)startX=4;gTB_startX=startX;gTB_winX0=startX+gTB_startW+6;col_t ab=(c->menu_open==GFX_MENU_START)?gfx_blend(gTH_accent,COL_BLK,50):gTH_accent;gfx_fill_round(c,startX,ty+4,gTB_startW,GFX_TASKBAR_H-8,6,ab,RC_ALL);gfx_str_ui(c,startX+(gTB_startW-gfx_str_ui_w("Amni"))/2,ty+12,"Amni",gTH_taskfg);int32_t wx=gTB_winX0;for(int i=0;i<c->win_cnt;i++){if(!c->wins[i].active)continue;col_t bc=(i==c->focus_idx)?gTH_accent:c->wins[i].minimized?gfx_blend(gTH_tbA,COL_BLK,55):gfx_blend(gTH_tbA,gTH_accent,70);gfx_fill_round(c,wx,ty+4,gTB_winW,GFX_TASKBAR_H-8,6,bc,RC_ALL);if(i==c->focus_idx)gfx_fill_round(c,wx+6,ty+GFX_TASKBAR_H-8,gTB_winW-12,2,2,gTH_accent,RC_ALL);gfx_str_ui(c,wx+10,ty+12,c->wins[i].title,gTH_taskfg);wx+=gTB_winSpace;}{int32_t tx=(int32_t)c->w-140;gfx_fill(c,tx-3,ty+6,1,GFX_TASKBAR_H-12,COL(50,50,58));gfx_fill(c,tx,ty+9,5,5,COL(55,175,75));gfx_str(c,tx+8,ty+7,"FS",COL(110,115,125),(col_t){0,0,0,0},1);extern uint8_t caps_lock;if(caps_lock){gfx_fill(c,tx,ty+20,5,5,COL(210,190,50));gfx_str(c,tx+8,ty+18,"CAP",COL(210,190,50),(col_t){0,0,0,0},1);}else{gfx_fill(c,tx,ty+20,5,5,COL(45,45,52));gfx_str(c,tx+8,ty+18,"cap",COL(55,55,62),(col_t){0,0,0,0},1);}{int wc=0;for(int i=0;i<c->win_cnt;i++)if(c->wins[i].active)wc++;char wcs[4]={'0'+(char)wc,0,0,0};gfx_fill(c,tx+38,ty+9,5,5,wc?COL(75,130,210):COL(45,45,52));gfx_str(c,tx+46,ty+7,wcs,COL(110,115,125),(col_t){0,0,0,0},1);gfx_str(c,tx+54,ty+7,"win",COL(85,85,95),(col_t){0,0,0,0},1);}extern uint8_t gNetUp;gfx_fill(c,tx+38,ty+20,5,5,gNetUp?COL(70,190,110):COL(45,45,52));gfx_str(c,tx+46,ty+18,gNetUp?"NET":"net",gNetUp?COL(70,190,110):COL(55,55,62),(col_t){0,0,0,0},1);{extern int coop_active_count(void);int bg=coop_active_count();if(bg>0){char bgs[4]={'0'+(char)bg,'j',0,0};gfx_fill(c,tx+76,ty+9,5,5,COL(190,150,50));gfx_str(c,tx+84,ty+7,bgs,COL(190,150,50),(col_t){0,0,0,0},1);}}}if(t){char tbuf[9];tbuf[0]='0'+t->hour/10;tbuf[1]='0'+t->hour%10;tbuf[2]=':';tbuf[3]='0'+t->minute/10;tbuf[4]='0'+t->minute%10;tbuf[5]=':';tbuf[6]='0'+t->second/10;tbuf[7]='0'+t->second%10;tbuf[8]=0;gfx_str_ui(c,(int32_t)c->w-gfx_str_ui_w(tbuf)-10,ty+3,tbuf,COL_WHT);char dbuf[6];dbuf[0]='0'+t->month/10;dbuf[1]='0'+t->month%10;dbuf[2]='/';dbuf[3]='0'+t->day/10;dbuf[4]='0'+t->day%10;dbuf[5]=0;gfx_str_ui(c,(int32_t)c->w-gfx_str_ui_w(dbuf)-10,ty+18,dbuf,gTH_taskfg);}}
+void gfx_start_menu(gfx_ctx_t*c){if(c->menu_open!=GFX_MENU_START)return;static const char*items[]={"Terminal","System Info","Files","Benchmark","Settings","Notepad","Calculator","Task Manager","Image Viewer","Device Manager","Paint","Claude"};static const col_t dots[]={{80,180,100,0xFF},{220,140,80,0xFF},{60,200,220,0xFF},{200,100,200,0xFF},{200,60,140,0xFF},{180,180,45,0xFF},{220,200,60,0xFF},{40,140,220,0xFF},{160,80,200,0xFF},{80,160,80,0xFF},{220,100,60,0xFF},{255,140,40,0xFF}};int32_t n=GFX_APP_COUNT,mh=n*GFX_START_ITEM_H+10+GFX_START_HDR;int32_t mx=gTH_center?(gTB_startX+gTB_startW/2-GFX_START_W/2):6;if(mx<6)mx=6;if(mx+GFX_START_W>(int32_t)c->w-6)mx=(int32_t)c->w-GFX_START_W-6;int32_t my=(int32_t)c->h-GFX_TASKBAR_H-mh-4;gfx_shadow(c,mx,my,GFX_START_W,mh);gfx_glass_panel(c,mx,my,GFX_START_W,mh,10,gTH_glass,155);gfx_fill_round(c,mx,my,GFX_START_W,GFX_START_HDR,10,gfx_blend(gTH_accent,COL_BLK,35),RC_TOP);gfx_str_ui(c,mx+14,my+(GFX_START_HDR-14)/2,"Amni-Core",COL_WHT);for(int i=0;i<n;i++){int32_t iy=my+4+GFX_START_HDR+i*GFX_START_ITEM_H;int32_t hov=(c->mx>=mx&&c->mx<mx+GFX_START_W&&c->my>=iy&&c->my<iy+GFX_START_ITEM_H)?1:0;(hov)?gfx_fill_round(c,mx+3,iy,GFX_START_W-6,GFX_START_ITEM_H,6,gfx_blend(gTH_winbody,gTH_accent,125),RC_ALL):(void)0;(hov)?gfx_fill_round(c,mx+3,iy+4,2,GFX_START_ITEM_H-8,1,gTH_accent,RC_ALL):(void)0;gfx_draw_icon(c,mx+18,iy+GFX_START_ITEM_H/2,i,dots[i]);gfx_str_ui(c,mx+40,iy+(GFX_START_ITEM_H-13)/2,items[i],hov?COL_WHT:COL(195,202,218));}}
+void gfx_ctx_menu(gfx_ctx_t*c){if(c->menu_open!=GFX_MENU_CTX)return;static const char*items[]={"New Terminal","System Info","Files","Settings","Refresh"};int n=5;int32_t mh=n*GFX_CTX_ITEM_H+6;int32_t mx=c->ctx_x,my=c->ctx_y;(mx+GFX_CTX_W>(int32_t)c->w)?(mx=(int32_t)c->w-GFX_CTX_W):(void)0;(my+mh>(int32_t)c->h-GFX_TASKBAR_H)?(my=(int32_t)c->h-GFX_TASKBAR_H-mh):(void)0;gfx_shadow(c,mx,my,GFX_CTX_W,mh);gfx_glass_panel(c,mx,my,GFX_CTX_W,mh,8,gTH_glass,150);for(int i=0;i<n;i++){int32_t iy=my+3+i*GFX_CTX_ITEM_H;int32_t hov=(c->mx>=mx&&c->mx<mx+GFX_CTX_W&&c->my>=iy&&c->my<iy+GFX_CTX_ITEM_H)?1:0;(hov)?gfx_fill_round(c,mx+2,iy,GFX_CTX_W-4,GFX_CTX_ITEM_H,5,gfx_blend(gTH_winbody,gTH_accent,105),RC_ALL):(void)0;gfx_str_ui(c,mx+10,iy+(GFX_CTX_ITEM_H-13)/2,items[i],hov?COL_WHT:COL(190,196,210));}}
+void gfx_win_ctx_menu(gfx_ctx_t*c){if(c->menu_open!=GFX_MENU_WIN_CTX)return;static const char*items[]={"Close","Minimize","Maximize","Snap Left","Snap Right"};int n=5;int32_t mh=n*GFX_CTX_ITEM_H+6;int32_t mx=c->ctx_x,my=c->ctx_y;(mx+GFX_CTX_W>(int32_t)c->w)?(mx=(int32_t)c->w-GFX_CTX_W):(void)0;(my+mh>(int32_t)c->h-GFX_TASKBAR_H)?(my=(int32_t)c->h-GFX_TASKBAR_H-mh):(void)0;gfx_shadow(c,mx,my,GFX_CTX_W,mh);gfx_glass_panel(c,mx,my,GFX_CTX_W,mh,8,gTH_glass,150);for(int i=0;i<n;i++){int32_t iy=my+3+i*GFX_CTX_ITEM_H;int32_t hov=(c->mx>=mx&&c->mx<mx+GFX_CTX_W&&c->my>=iy&&c->my<iy+GFX_CTX_ITEM_H)?1:0;(hov)?gfx_fill_round(c,mx+2,iy,GFX_CTX_W-4,GFX_CTX_ITEM_H,5,gfx_blend(gTH_winbody,gTH_accent,105),RC_ALL):(void)0;col_t ic=(i==0)?COL_RED:(i==1)?COL_YEL:(i==2)?COL_GRN:COL_LBLU;gfx_fill_round(c,mx+6,iy+(GFX_CTX_ITEM_H-6)/2,6,6,2,ic,RC_ALL);gfx_str_ui(c,mx+16,iy+(GFX_CTX_ITEM_H-13)/2,items[i],hov?COL_WHT:COL(190,196,210));}}
 int gfx_win_open(gfx_ctx_t* c,const char* title,int32_t x,int32_t y,int32_t w,int32_t h,uint8_t app_id,col_t tbar){
 if(c->win_cnt>=GFX_MAX_WIN)return -1;
 int idx=c->win_cnt++;
@@ -556,50 +376,8 @@ c->wins[i].focused=1;c->focus_idx=i;break;
 }
 c->desktop_dirty=1;
 }
-void gfx_win_draw(gfx_ctx_t* c,int idx){
-win_t*w=&c->wins[idx];
-if(!w->active||w->minimized)return;
-int32_t R=8;
-if(c->visual_fx_enabled)gfx_shadow(c,w->x,w->y,w->w,w->h);
-col_t tc=w->focused?gTH_title:gfx_blend(gTH_title,COL_BLK,90);
-gfx_fill_round(c,w->x,w->y,w->w,w->h,R,gTH_winbody,RC_ALL);
-gfx_fill_round(c,w->x,w->y,w->w,GFX_TITLEBAR_H,R,tc,RC_TOP);
-gfx_grad_v(c,w->x+R,w->y+1,w->w-2*R,GFX_TITLEBAR_H-2,gfx_blend(tc,COL_WHT,24),tc);
-if(w->focused)gfx_fill_round(c,w->x,w->y,w->w,3,R,gTH_accent,RC_TOP);
-gfx_fill(c,w->x+1,w->y+GFX_TITLEBAR_H-1,w->w-2,1,gfx_blend(gTH_winbody,COL_BLK,50));
-gfx_str_ui(c,w->x+12,w->y+(GFX_TITLEBAR_H-15)/2,w->title,COL_WHT);
-int32_t bw=22,bh=18;
-int32_t cby=w->y+(GFX_TITLEBAR_H-bh)/2;
-int32_t cbx=w->x+w->w-bw-4;
-int hc=(c->mx>=cbx&&c->mx<cbx+bw&&c->my>=cby&&c->my<cby+bh)?1:0;
-col_t crc=hc?COL(248,96,86):COL_RED;
-gfx_fill_round(c,cbx,cby,bw,bh,5,crc,RC_ALL);
-gfx_str(c,cbx+7,cby+5,"X",COL_WHT,crc,1);
-int32_t mbx=cbx-bw-2;
-int hm=(c->mx>=mbx&&c->mx<mbx+bw&&c->my>=cby&&c->my<cby+bh)?1:0;
-gfx_fill_round(c,mbx,cby,bw,bh,5,hm?gfx_blend(gTH_winbody,gTH_accent,95):gfx_blend(gTH_winbody,COL_WHT,40),RC_ALL);
-gfx_rect(c,mbx+5,cby+4,12,10,COL_WHT);
-int32_t nbx=mbx-bw-2;
-int hn=(c->mx>=nbx&&c->mx<nbx+bw&&c->my>=cby&&c->my<cby+bh)?1:0;
-gfx_fill_round(c,nbx,cby,bw,bh,5,hn?gfx_blend(gTH_winbody,gTH_accent,95):gfx_blend(gTH_winbody,COL_WHT,40),RC_ALL);
-gfx_fill(c,nbx+6,cby+bh/2,10,2,COL_WHT);
-if(w->focused){
-gfx_rect_round(c,w->x-2,w->y-2,w->w+4,w->h+4,R+2,gfx_blend(gTH_winbody,gTH_accent,45),RC_ALL);
-gfx_rect_round(c,w->x-1,w->y-1,w->w+2,w->h+2,R+1,gfx_blend(gTH_winbody,gTH_accent,120),RC_ALL);
-}
-gfx_rect_round(c,w->x,w->y,w->w,w->h,R,w->focused?gTH_winborder:COL(50,50,60),RC_ALL);
-int32_t rx=w->x+w->w-12,ry=w->y+w->h-12;
-gfx_line(c,rx+2,ry+10,rx+10,ry+2,COL_GRY);
-gfx_line(c,rx+5,ry+10,rx+10,ry+5,COL_GRY);
-gfx_line(c,rx+8,ry+10,rx+10,ry+8,COL_GRY);
-}
-void gfx_win_draw_all(gfx_ctx_t* c){
-for(int zi=0;zi<c->win_cnt;zi++){
-int i=c->z_order[zi];
-if(i>=0&&i<c->win_cnt&&c->wins[i].active&&!c->wins[i].minimized)
-gfx_win_draw(c,i);
-}
-}
+void gfx_win_draw(gfx_ctx_t* c,int idx){win_t*w=&c->wins[idx];if(!w->active||w->minimized)return;int32_t R=10;if(c->visual_fx_enabled)gfx_shadow(c,w->x,w->y,w->w,w->h);gfx_glass_panel(c,w->x,w->y,w->w,w->h,R,gTH_glass,165);gfx_glass_panel(c,w->x,w->y,w->w,GFX_TITLEBAR_H,R,(col_t){30,26,32,0},120);gfx_glass_rim(c,w->x,w->y,w->w,GFX_TITLEBAR_H,R,(col_t){255,255,255,255});if(w->focused)gfx_fill(c,w->x+2,w->y+1,w->w-4,2,gfx_blend(gTH_accent,(col_t){255,255,255,255},40));char tt[48];int tn=0;while(w->title[tn]&&tn<47){tt[tn]=w->title[tn];tn++;}tt[tn]=0;int32_t tmax=w->w-12-70;if(tmax<6)tmax=6;while(tn>0&&gfx_str_ui_w(tt)>tmax){tt[--tn]=0;}gfx_str_ui(c,w->x+12,w->y+(GFX_TITLEBAR_H-15)/2,tt,COL_WHT);int32_t bw=20,bh=16;int32_t cby=w->y+(GFX_TITLEBAR_H-bh)/2;int32_t cbx=w->x+w->w-bw-3;int hc=(c->mx>=cbx&&c->mx<cbx+bw&&c->my>=cby&&c->my<cby+bh)?1:0;col_t crc=hc?COL(255,110,100):COL(200,60,60);gfx_fill_round(c,cbx,cby,bw,bh,4,crc,RC_ALL);gfx_str(c,cbx+6,cby+3,"x",COL_WHT,crc,1);int32_t mbx=cbx-bw-2;int hm=(c->mx>=mbx&&c->mx<mbx+bw&&c->my>=cby&&c->my<cby+bh)?1:0;gfx_fill_round(c,mbx,cby,bw,bh,4,hm?gfx_blend(gTH_winbody,gTH_accent,80):gfx_blend(gTH_winbody,COL_WHT,50),RC_ALL);gfx_rect(c,mbx+4,cby+3,12,10,COL_WHT);int32_t nbx=mbx-bw-2;int hn=(c->mx>=nbx&&c->mx<nbx+bw&&c->my>=cby&&c->my<cby+bh)?1:0;gfx_fill_round(c,nbx,cby,bw,bh,4,hn?gfx_blend(gTH_winbody,gTH_accent,80):gfx_blend(gTH_winbody,COL_WHT,50),RC_ALL);gfx_fill(c,nbx+5,cby+bh/2-1,10,2,COL_WHT);if(w->focused){gfx_rect_round(c,w->x-3,w->y-3,w->w+6,w->h+6,R+3,gfx_blend(gTH_winbody,gTH_accent,55),RC_ALL);gfx_rect_round(c,w->x-1,w->y-1,w->w+2,w->h+2,R+1,gfx_blend(gTH_winbody,gTH_accent,130),RC_ALL);}gfx_rect_round(c,w->x,w->y,w->w,w->h,R,w->focused?gTH_winborder:COL(45,45,52),RC_ALL);int32_t rx=w->x+w->w-11,ry=w->y+w->h-11;gfx_line(c,rx+1,ry+9,rx+9,ry+1,COL(140,140,150));gfx_line(c,rx+4,ry+9,rx+9,ry+4,COL(140,140,150));gfx_line(c,rx+7,ry+9,rx+9,ry+7,COL(140,140,150));}
+void gfx_win_draw_all(gfx_ctx_t* c){for(int zi=0;zi<c->win_cnt;zi++){int i=c->z_order[zi];if(i>=0&&i<c->win_cnt&&c->wins[i].active&&!c->wins[i].minimized)gfx_win_draw(c,i);}}
 int gfx_hit_test(gfx_ctx_t* c,int32_t x,int32_t y){
 for(int zi=c->win_cnt-1;zi>=0;zi--){
 int i=c->z_order[zi];

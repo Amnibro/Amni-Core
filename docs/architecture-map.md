@@ -243,7 +243,7 @@ Amni-Core is a revolutionary operating system designed to run primarily on GPU h
 
 ### Core Components
 - **UEFI Kernel (Boot & Foundation):** Manages GOP graphics, memory probing, and hardware abstraction via UEFI services.
-- **UI Framework & Compositor:** Handles window management, widgets, Z-order compositing, and a desktop-like shell environment, currently rendered via CPU/GOP.
+- **UI Framework & Compositor:** Handles window management, widgets, Z-order compositing, and a desktop-like shell environment, currently rendered via CPU/GOP. v3.282: full glassy modern Linux upgrade (frosted acrylic CSS panels 12r+ layered shadows + rim catchlights + deep tint glass on dock/title/start/menus + identical premium chrome for all X-decorated real apps via wm paths; Scholar palette + dense ternary C per rules; hybrid compositor frost + direct glass sampling).
 - **Networking Stack:** Layer 2 implementation utilizing UEFI Simple Network Protocol (SNP).
 - **Execution & Loader Engine:** ELF64 binary loader and Ring 0 execution via `setjmp`/`longjmp`.
 - **Crypto Subsystem:** Custom SPN block ciphers and quantum-resistant key orchestration.

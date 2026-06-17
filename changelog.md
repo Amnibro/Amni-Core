@@ -1,3 +1,10 @@
+## Version 3.332.0 - SECURITY: TCP & UDP recv OOB read (trusted IP/UDP length over actual rlen) (2026-06-17)
+- /loop network-parser audit, the core packet receive paths (hit on EVERY received packet). Both computed the payload length from an ATTACKER-CONTROLLED header field, not the bytes actually received:
+  * net_sock_demux (TCP reassembly): `pll = iptot - ihl - doff` where iptot = the IP total-length field. A short packet claiming a large iptot made pll large; the copy `rx[..]=pl[k]` then read `pl[0..n-1]` past the rb[1600] recv buffer (n bounded by socket room, not rlen) -> OOB read of attacker-influenced length.
+  * amni_net_udp_recvfrom: `plen = ulen - 8` where ulen = the UDP length field. Same issue: `buf[k]=udp[8+k]` read past rb[1536] (n bounded by caller cap, not rlen).
+- FIX: clamp the payload length to what was actually received -- TCP `pavail = rlen-14-ihl-doff`, UDP `uavail = rlen-14-ihl-8` (each floored at 0), then `if(pll>avail)pll=avail`. Also neutralizes header-overrun (avail goes 0 -> no copy).
+- VERIFIED builds + boots clean, showcase exits 0, no regression. Backup efi_main.c.v3.332.bak. (Same root cause as DNS v3.330 / DHCP v3.331: trust a length from the wire without validating vs actual buffer size.)
+
 ## Version 3.331.0 - SECURITY: DHCP option parser out-of-bounds read on malicious packets (2026-06-17)
 - /loop network-parser audit. net_check_dhcp walks DHCP options (TLV) from offset 240. The loop guarded only `off<(rlen-42)` but then read `olen=dh[off+1]` and copied option data `dh[off+2..off+5]` (mask/gw/server) WITHOUT checking the option fits in the received packet. A malicious DHCP OFFER/ACK with an option near the buffer end + large olen reads PAST rbuf[1536] -- OOB read on attacker-controlled network input (same class as the DNS bug v3.330).
 - FIX: guard `off+2<=(rlen-42)` (so the opt+len bytes are readable) and `if(off+2+olen>(rlen-42))break;` before reading option data (so the value bytes are in-bounds). Covers msg_type@off+2 and the 4-byte mask/gw/server memcpys.

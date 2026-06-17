@@ -549,6 +549,31 @@ static int win_GetFileSecurityW(const void*f,uint32_t si,void*sd,uint32_t l,uint
 static int win_GenericBoolOk(void){return 1;}
 static int win_GenericBoolFalse(void){return 0;}
 static long win_CompareFileTime(const void*a,const void*b){if(!a||!b)return 0;uint64_t x=*(const uint64_t*)a,y=*(const uint64_t*)b;return x<y?-1:(x>y?1:0);}
+/* --- Steam batch: registry ANSI, security descriptor, bcrypt, cert stubs, fibers, version --- */
+static long win_RegOpenKeyA(void*h,const char*s,void*out){(void)h;(void)s;if(out)*(void**)out=0;return 2;}
+static long win_RegCreateKeyExA(void*h,const char*s,uint32_t r,char*c,uint32_t o,uint32_t a,void*sa,void*out,void*disp){(void)h;(void)s;(void)r;(void)c;(void)o;(void)a;(void)sa;(void)disp;if(out)*(void**)out=0;return 5;}
+static long win_RegSetValueExA(void*h,const char*n,uint32_t r,uint32_t t,const void*d,uint32_t cb){(void)h;(void)n;(void)r;(void)t;(void)d;(void)cb;return 0;}
+static long win_RegDeleteValueA(void*h,const char*s){(void)h;(void)s;return 0;}
+static int win_InitializeSecurityDescriptor(void*sd,uint32_t rev){(void)sd;(void)rev;return 1;}
+static int win_SetSecurityDescriptorDacl(void*sd,int present,void*dacl,int def){(void)sd;(void)present;(void)dacl;(void)def;return 1;}
+static uint32_t g_rng=0x9E3779B9u;
+static long win_BCryptGenRandom(void*algo,uint8_t*buf,uint32_t len,uint32_t flags){(void)algo;(void)flags;if(buf)for(uint32_t i=0;i<len;i++){g_rng^=g_rng<<13;g_rng^=g_rng>>17;g_rng^=g_rng<<5;buf[i]=(uint8_t)g_rng;}return 0;}
+static uint64_t g_cert_h=0x0CE70000ull;
+static void* win_CertOpenStore(void*a,uint32_t b,void*c,uint32_t d,const void*e){(void)a;(void)b;(void)c;(void)d;(void)e;return (void*)(uintptr_t)(++g_cert_h);}
+static int win_CertCloseStore(void*s,uint32_t f){(void)s;(void)f;return 1;}
+static int win_CertGetCertificateChain(void*a,void*b,void*c,void*d,void*e,uint32_t f,void*g,void*h){(void)a;(void)b;(void)c;(void)d;(void)e;(void)f;(void)g;(void)h;return 1;}
+static int win_CertFreeCertificateChain(void*c){(void)c;return 1;}
+static int win_CertFreeCertificateContext(void*c){(void)c;return 1;}
+static void* win_CertCreateCertificateContext(uint32_t a,const void*b,uint32_t c){(void)a;(void)b;(void)c;return 0;}
+static int win_CertAddCertificateContextToStore(void*a,const void*b,uint32_t c,void*d){(void)a;(void)b;(void)c;(void)d;return 1;}
+static uint64_t g_fiber_h=0xF1BE0000ull;
+static void* win_ConvertThreadToFiber(void*p){(void)p;return (void*)(uintptr_t)(++g_fiber_h);}
+static int win_ConvertFiberToThread(void){return 1;}
+static void* win_CreateFiber(uint64_t sz,void*proc,void*param){(void)sz;(void)proc;(void)param;return (void*)(uintptr_t)(++g_fiber_h);}
+static void win_SwitchToFiber(void*f){(void)f;}
+static void win_DeleteFiber(void*f){(void)f;}
+static uint32_t win_GetVersion(void){return 0x23F00206u;}
+static int win_CopyFileExW(const void*a,const void*b,void*c,void*d,void*e,uint32_t f){(void)a;(void)b;(void)c;(void)d;(void)e;(void)f;return 1;}
 uint64_t amni_win32_resolve(const char* dll, const char* func) {
     (void)dll;
     (func[0]=='_'&&func[1]=='o'&&func[2]=='_')?(void)(func+=3):(void)0;
@@ -593,6 +618,28 @@ uint64_t amni_win32_resolve(const char* dll, const char* func) {
            streq(func, "GetFileSecurityW")?(uint64_t)(uintptr_t)win_GetFileSecurityW:
            streq(func, "SetFileSecurityW")?(uint64_t)(uintptr_t)win_GenericBoolOk:
            streq(func, "CompareFileTime")?(uint64_t)(uintptr_t)win_CompareFileTime:
+           streq(func, "RegOpenKeyA")?(uint64_t)(uintptr_t)win_RegOpenKeyA:
+           streq(func, "RegCreateKeyExA")?(uint64_t)(uintptr_t)win_RegCreateKeyExA:
+           streq(func, "RegSetValueExA")?(uint64_t)(uintptr_t)win_RegSetValueExA:
+           streq(func, "RegDeleteValueA")?(uint64_t)(uintptr_t)win_RegDeleteValueA:
+           streq(func, "InitializeSecurityDescriptor")?(uint64_t)(uintptr_t)win_InitializeSecurityDescriptor:
+           streq(func, "SetSecurityDescriptorDacl")?(uint64_t)(uintptr_t)win_SetSecurityDescriptorDacl:
+           streq(func, "BCryptGenRandom")?(uint64_t)(uintptr_t)win_BCryptGenRandom:
+           streq(func, "CertOpenStore")?(uint64_t)(uintptr_t)win_CertOpenStore:
+           streq(func, "CertOpenSystemStoreW")||streq(func,"CertOpenSystemStoreA")?(uint64_t)(uintptr_t)win_CertOpenStore:
+           streq(func, "CertCloseStore")?(uint64_t)(uintptr_t)win_CertCloseStore:
+           streq(func, "CertGetCertificateChain")?(uint64_t)(uintptr_t)win_CertGetCertificateChain:
+           streq(func, "CertFreeCertificateChain")?(uint64_t)(uintptr_t)win_CertFreeCertificateChain:
+           streq(func, "CertFreeCertificateContext")?(uint64_t)(uintptr_t)win_CertFreeCertificateContext:
+           streq(func, "CertCreateCertificateContext")?(uint64_t)(uintptr_t)win_CertCreateCertificateContext:
+           streq(func, "CertAddCertificateContextToStore")?(uint64_t)(uintptr_t)win_CertAddCertificateContextToStore:
+           streq(func, "ConvertThreadToFiber")?(uint64_t)(uintptr_t)win_ConvertThreadToFiber:
+           streq(func, "ConvertFiberToThread")?(uint64_t)(uintptr_t)win_ConvertFiberToThread:
+           streq(func, "CreateFiber")?(uint64_t)(uintptr_t)win_CreateFiber:
+           streq(func, "SwitchToFiber")?(uint64_t)(uintptr_t)win_SwitchToFiber:
+           streq(func, "DeleteFiber")?(uint64_t)(uintptr_t)win_DeleteFiber:
+           streq(func, "GetVersion")?(uint64_t)(uintptr_t)win_GetVersion:
+           streq(func, "CopyFileExW")?(uint64_t)(uintptr_t)win_CopyFileExW:
            streq(func, "GetStdHandle")  ? (uint64_t)(uintptr_t)win_GetStdHandle :
            streq(func, "WriteFile")     ? (uint64_t)(uintptr_t)win_WriteFile :
            streq(func, "CreateFileA")   ? (uint64_t)(uintptr_t)win_CreateFileA :

@@ -28,5 +28,16 @@ GPU (real-HW, with the maintainer):
 3. Init the real AMD GPU + display controller; allocate a GPU-visible scanout; present the existing `c->bb` via **SDMA copy** to GPU scanout (replaces `gop->blt`). Smallest real-GPU win.
 4. Move the compositor (blur/blend/scale) to GPU shaders; render windows as GPU textures (ties into the GPU-first display unification north star).
 
+## STRATEGY PIVOT (the maintainer, 2026-06-17): reuse the Linux AMD driver stack via ABI shims — don't write a GPU driver from scratch
+Same philosophy as the Win32 import thunks, applied to Linux, split across two layers:
+
+- **Userspace (Mesa: radeonsi/RADV) — the easy half.** It's just an ELF/.so using libc + ioctls. Resolve Linux syscalls + glibc (already the Amni-Layer Linux-personality north star, [[project_amni_core_amni_layer]]) and expose the `/dev/dri/cardN` **DRM ioctl** interface -> the entire mature OpenGL/Vulkan userspace runs unmodified. We never write a GL/Vulkan implementation.
+- **Kernel driver (amdgpu) — the hard half, but STILL reusable.** Not an imports problem: it's a Linux kernel module calling thousands of *internal* kernel symbols (`dma_*`, `drm_*`, `ttm_*`, GPU scheduler, fences, IRQ, PCI) + firmware blobs + PM4/SDMA rings. **Proven approach: FreeBSD's `drm-kmod` runs the REAL unmodified Linux amdgpu driver via a `LinuxKPI` shim** (they implemented the Linux-kernel-internal API surface amdgpu needs, then compiled the actual AMD code against it). Amni-Core would build the same kind of **LinuxKPI-style kernel-API shim** and inherit every-generation AMD driver code instead of reinventing it. Amni-Core's existing pm4.c/sdma.c/ring_buffer.c scaffolding is the start of the hardware side the shim sits above.
+
+Why this beats from-scratch: turns "design a per-silicon GPU driver" (open-ended, brutal) into "implement a *bounded, documented* set of Linux kernel symbols + the DRM ioctl ABI, then load proven code." Reuses millions of lines of mature, tested driver. Dovetails with the Linux-personality work already wanted for Steam/Claude ([[project_amni_core_steam_i386]]).
+
+Scope caveat: the LinuxKPI shim is itself a substantial layer (not free), and the whole thing is **real-silicon-gated** (7800 XT; `HIP_VISIBLE_DEVICES=1`) — can't be verified in headless QEMU.
+
 ## Recommendation
-Loop keeps shipping CPU perf (start with dirty-rect flip). Schedule a dedicated GPU bring-up session on real hardware with the maintainer for rungs 3-4 — it's the only way to verify them.
+- **Loop (headless):** keep shipping CPU perf — dirty-rect flip (done v3.314), static-chrome cache next.
+- **GPU arc (real HW, with the maintainer):** pursue the **LinuxKPI / reuse-Linux-driver** strategy, not a from-scratch driver. Phase it: (a) extend the Linux syscall+glibc surface to run a trivial Mesa/EGL test; (b) stub the DRM ioctl boundary; (c) begin the LinuxKPI kernel-API shim so the amdgpu driver can bind real hardware. Verify on the 7800 XT.

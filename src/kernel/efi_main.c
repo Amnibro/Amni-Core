@@ -1102,7 +1102,7 @@ stall_ms(800);
 typedef struct{uint32_t idx;int32_t w,h;}gmode_t;static gmode_t gModes[16];static int gModeCount=0;
 static int gWpLoadSeq=0,gWpScaledFor=-1;
 static inline uint64_t _rd(void){return __builtin_ia32_rdtsc();}
-static uint64_t gT_desk=0,gT_task=0,gT_win=0,gT_part=0,gT_flip=0;
+static uint64_t gT_desk=0,gT_task=0,gT_win=0,gT_app=0,gT_part=0,gT_flip=0;
 static struct efi_gop* init_gop(void){
 struct efi_gop* gop=0;
 efi_guid_t guid=EFI_GOP_GUID;
@@ -6626,13 +6626,14 @@ render_bg(c);
 amni_particles_tick(&gParticles,c->w,c->h);
 {uint64_t _t=_rd();gfx_desktop(c);gT_desk+=_rd()-_t;}
 {uint64_t _t=_rd();gfx_taskbar(c,gSetClock?&tm:0);gT_task+=_rd()-_t;}
-{uint64_t _t=_rd();gfx_win_draw_all(c);
+{uint64_t _t=_rd();gfx_win_draw_all(c);gT_win+=_rd()-_t;}
+{uint64_t _t=_rd();
 for(int zi=0;zi<c->win_cnt;zi++){
 int i=c->z_order[zi];
 if(i>=0&&i<c->win_cnt&&c->wins[i].active&&!c->wins[i].minimized)
 render_app(c,i);
 }
-gT_win+=_rd()-_t;}
+gT_app+=_rd()-_t;}
 /* render particles over desktop + windows */
 {uint64_t _t=_rd();amni_particles_render(&gParticles,c->bb,c->w,c->h,c->stride);gT_part+=_rd()-_t;}
 gfx_start_menu(c);
@@ -6934,7 +6935,7 @@ while(1){
 {uint64_t idx=0;gBS->wait_for_event(1,&frame_evt,&idx);}
 poll_mouse(&gG);
 {extern uint32_t gFlipStrips,gFlipStripTotal;if(gG.frame_cnt>0&&gG.frame_cnt%600==0){ser_puts("FLIP strips=");ser_dec(gFlipStrips);ser_puts("/");ser_dec(gFlipStripTotal);ser_puts(" (dirty-rect)\r\n");
-ser_puts("FRAME cyc/frame desk=");ser_dec((uint32_t)(gT_desk/600));ser_puts(" task=");ser_dec((uint32_t)(gT_task/600));ser_puts(" win=");ser_dec((uint32_t)(gT_win/600));ser_puts(" part=");ser_dec((uint32_t)(gT_part/600));ser_puts(" flip=");ser_dec((uint32_t)(gT_flip/600));ser_puts("\r\n");gT_desk=gT_task=gT_win=gT_part=gT_flip=0;}}
+ser_puts("FRAME cyc/frame desk=");ser_dec((uint32_t)(gT_desk/600));ser_puts(" task=");ser_dec((uint32_t)(gT_task/600));ser_puts(" win=");ser_dec((uint32_t)(gT_win/600));ser_puts(" app=");ser_dec((uint32_t)(gT_app/600));ser_puts(" part=");ser_dec((uint32_t)(gT_part/600));ser_puts(" flip=");ser_dec((uint32_t)(gT_flip/600));ser_puts("\r\n");gT_desk=gT_task=gT_win=gT_app=gT_part=gT_flip=0;}}
 if(gSerialDebug&&gG.frame_cnt%60==0){
     ser_puts("F=");ser_dec(gG.frame_cnt);ser_puts(" m=");ser_dec(mouse_active);
     ser_puts(" tot=");ser_dec(dbg_ps2_total);ser_puts(" aux=");ser_dec(dbg_ps2_aux);

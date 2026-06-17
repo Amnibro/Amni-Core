@@ -87,6 +87,7 @@ uint8_t app_id;
 typedef struct{
 uint32_t* fb;
 uint32_t* bb;
+uint32_t* shadow;
 uint32_t w,h,stride;
 uint8_t is_bgr;
 int32_t mx,my;

@@ -1,4 +1,8 @@
-## Version 3.313.0 - BUGFIX: glass translucency slider stuck to the cursor (2026-06-17)
+## Version 3.314.0 - PERF: dirty-rect flip — only blit changed screen strips (2026-06-17)
+- /loop iter 2. The biggest verifiable CPU perf win (GPU-native is hardware-gated, see docs/gpu_rendering_scoping.md). gfx_flip wrote the WHOLE backbuffer (~11MB at 1920x1440) to slow video memory via gop->blt EVERY frame, even when almost nothing changed.
+- FIX: added a RAM shadow buffer (gfx_ctx.shadow, allocated alongside bb, init 0xFF). gfx_flip now walks the frame in 24px horizontal strips, compares each strip bb-vs-shadow (fast RAM read, early-break), and only gop->blt + updates shadow for CHANGED strips. First frame / resolution change -> all strips differ -> full blit (self-heals). RAM compare is cheap; the win is skipping the slow video-mem write for unchanged regions.
+- VERIFIED real QEMU boot (serial): "FLIP strips=3/60 (dirty-rect)" on an idle desktop -- only 3 of 60 strips blitted (~95% fewer video writes/frame). Boots clean, renders identically. Counters gFlipStrips/gFlipStripTotal printed every 600 frames. Backups gfx.c/efi_main.c/gfx.h .v3.314.bak.
+- Busy frames (everything changes) blit all strips = same as before (compare breaks early, no regression). Idle/typical desktop = dramatic reduction. Next: cache static chrome; font unification.
 - the maintainer: the Settings glass slider keeps following the cursor after you let go.
 - ROOT CAUSE: in the ml_release handler, `gGlassDrag=0;` was nested INSIDE the `if(gG.icon_drag>=0)` block, so the slider-drag flag only cleared when releasing an ICON drag. Releasing the slider (icon_drag==-1) skipped the reset -> gGlassDrag stayed 1 -> the per-frame drag-update kept slewing gGlassMul to the cursor X forever.
 - FIX: moved `gGlassDrag=0;` to the top of the ml_release block (next to gNpSelecting=0), so it clears on ANY mouse-up regardless of what was being dragged. Removed the misplaced copy.

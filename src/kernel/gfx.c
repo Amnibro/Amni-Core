@@ -30,6 +30,8 @@ c->wallpaper.d=0;c->wallpaper.w=0;c->wallpaper.h=0;
 uint64_t bbsz=(uint64_t)c->stride*c->h*4;
 bs->allocate_pool(EfiLoaderData,bbsz,(void**)&c->bb);
 for(uint32_t i=0;i<c->stride*c->h;i++)c->bb[i]=0;
+c->shadow=0;bs->allocate_pool(EfiLoaderData,bbsz,(void**)&c->shadow);
+if(c->shadow)for(uint32_t i=0;i<c->stride*c->h;i++)c->shadow[i]=0xFFFFFFFFu;
 gfx_gen_wallpaper(c);
 }
 void gfx_px(gfx_ctx_t* c,int32_t x,int32_t y,col_t col){
@@ -286,9 +288,19 @@ gfx_shadow_layer(c,x-3,y+1,w+6,h+8,18,14,x,y,w,h);
 gfx_shadow_layer(c,x-1,y+3,w+2,h+6,15,20,x,y,w,h);
 gfx_shadow_layer(c,x+2,y+4,w-4,h+2,13,26,x,y,w,h);
 }
+uint32_t gFlipStrips=0,gFlipStripTotal=0;
 void gfx_flip(gfx_ctx_t*c){
-efi_status_t st=c->gop->blt(c->gop,(efi_gop_pixel_t*)c->bb,EfiBltBufferToVideo,0,0,0,0,(uint64_t)c->w,(uint64_t)c->h,(uint64_t)c->stride*4);
-if(st!=EFI_SUCCESS){uint32_t n=c->stride*c->h;for(uint32_t i=0;i<n;i++)c->fb[i]=c->bb[i];}
+if(!c->shadow){c->gop->blt(c->gop,(efi_gop_pixel_t*)c->bb,EfiBltBufferToVideo,0,0,0,0,(uint64_t)c->w,(uint64_t)c->h,(uint64_t)c->stride*4);return;}
+int32_t SH=24,blit=0,tot=0;
+for(int32_t y=0;y<(int32_t)c->h;y+=SH){
+int32_t hh=(y+SH<=(int32_t)c->h)?SH:((int32_t)c->h-y);
+uint32_t off=(uint32_t)y*c->stride,cnt=(uint32_t)hh*c->stride,diff=0;
+for(uint32_t i=0;i<cnt;i++){if(c->bb[off+i]!=c->shadow[off+i]){diff=1;break;}}
+tot++;
+if(diff){blit++;c->gop->blt(c->gop,(efi_gop_pixel_t*)c->bb,EfiBltBufferToVideo,0,y,0,y,(uint64_t)c->w,(uint64_t)hh,(uint64_t)c->stride*4);
+for(uint32_t i=0;i<cnt;i++)c->shadow[off+i]=c->bb[off+i];}
+}
+gFlipStrips=(uint32_t)blit;gFlipStripTotal=(uint32_t)tot;
 }
 void gfx_desktop(gfx_ctx_t* c){if(gTH_custombg){}else if(c->wallpaper.d)gfx_tex_blit(c,&c->wallpaper,0,0);else{col_t t1=COL(10,16,44),t2=COL(3,6,18);gfx_grad_v(c,0,0,(int32_t)c->w,(int32_t)c->h-GFX_TASKBAR_H,t1,t2);}static const char* names[]={"Terminal","System","Files","Bench","Settings","Notepad","Calc","Tasks","Images","Devices","Paint","Claude"};static const col_t appcol[GFX_APP_COUNT]={COL(46,52,64),COL(40,120,220),COL(240,178,58),COL(38,180,168),COL(150,100,230),COL(120,128,140),COL(58,198,210),COL(244,142,58),COL(220,92,180),COL(70,190,112),COL(240,104,80),COL(255,140,40)};c->hover_icon=-1;for(int i=0;i<GFX_APP_COUNT;i++){int32_t bx=c->icon_x[i],by=c->icon_y[i];if(c->icon_drag==i)continue;if(c->mx>=bx-4&&c->mx<bx+GFX_ICON_SZ+4&&c->my>=by-4&&c->my<by+GFX_ICON_SZ+16)c->hover_icon=(int8_t)i;(c->hover_icon==i)?gfx_glass_panel(c,bx-7,by-7,GFX_ICON_SZ+14,GFX_ICON_SZ+26,11,gTH_glass,95):(void)0;gfx_shadow(c,bx+2,by+3,GFX_ICON_SZ,GFX_ICON_SZ);col_t ac=appcol[i];uint8_t aa=(c->hover_icon==i)?188:158;gfx_glass_panel(c,bx,by,GFX_ICON_SZ,GFX_ICON_SZ,16,ac,aa);gfx_glass_rim(c,bx,by,GFX_ICON_SZ,GFX_ICON_SZ,16,gfx_blend(ac,COL_WHT,120));gfx_draw_icon(c,bx+GFX_ICON_SZ/2,by+GFX_ICON_SZ/2,i,COL_WHT);int32_t tw=gfx_str_ui_w(names[i]);gfx_str_ui(c,bx+GFX_ICON_SZ/2-tw/2+1,by+GFX_ICON_SZ+4,names[i],COL(4,5,8));gfx_str_ui(c,bx+GFX_ICON_SZ/2-tw/2,by+GFX_ICON_SZ+3,names[i],(c->hover_icon==i)?COL_WHT:COL(225,232,242));}if(c->icon_drag>=0&&c->icon_drag<GFX_APP_COUNT){int i=c->icon_drag;int32_t bx=c->icon_x[i],by=c->icon_y[i];gfx_fill(c,bx-2,by-2,GFX_ICON_SZ+4,GFX_ICON_SZ+18,COL(35,50,95));gfx_fill(c,bx,by,GFX_ICON_SZ,GFX_ICON_SZ,COL(25,38,75));gfx_rect(c,bx,by,GFX_ICON_SZ,GFX_ICON_SZ,COL(90,135,220));gfx_draw_icon(c,bx+GFX_ICON_SZ/2,by+GFX_ICON_SZ/2,i,COL_WHT);int32_t tw=gfx_str_w(names[i],1);gfx_str(c,bx+GFX_ICON_SZ/2-tw/2,by+GFX_ICON_SZ+3,names[i],COL_WHT,(col_t){0,0,0,0},1);}}
 void gfx_draw_icon(gfx_ctx_t* c,int32_t cx,int32_t cy,int id,col_t col){

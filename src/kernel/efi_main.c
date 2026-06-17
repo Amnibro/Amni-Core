@@ -6930,6 +6930,7 @@ autorun_boot();
 while(1){
 {uint64_t idx=0;gBS->wait_for_event(1,&frame_evt,&idx);}
 poll_mouse(&gG);
+{extern uint32_t gFlipStrips,gFlipStripTotal;if(gG.frame_cnt>0&&gG.frame_cnt%600==0){ser_puts("FLIP strips=");ser_dec(gFlipStrips);ser_puts("/");ser_dec(gFlipStripTotal);ser_puts(" (dirty-rect)\r\n");}}
 if(gSerialDebug&&gG.frame_cnt%60==0){
     ser_puts("F=");ser_dec(gG.frame_cnt);ser_puts(" m=");ser_dec(mouse_active);
     ser_puts(" tot=");ser_dec(dbg_ps2_total);ser_puts(" aux=");ser_dec(dbg_ps2_aux);

@@ -2107,10 +2107,12 @@ static void kgo2_thread_c(void){ uint32_t s=0; for(;;){ g_cnt_c++; if((g_cnt_c&0
 static void outl(uint16_t port,uint32_t v){ __asm__ volatile("outl %0,%1"::"a"(v),"Nd"(port)); }
 static uint32_t inl(uint16_t port){ uint32_t v; __asm__ volatile("inl %1,%0":"=a"(v):"Nd"(port)); return v; }
 static uint32_t pci_cfg_read(uint8_t bus,uint8_t dev,uint8_t fn,uint8_t reg){ outl(0xCF8,amni_pci_cfg_addr(bus,dev,fn,reg)); return inl(0xCFC); }
+static void pci_cfg_write(uint8_t bus,uint8_t dev,uint8_t fn,uint8_t reg,uint32_t v){ outl(0xCF8,amni_pci_cfg_addr(bus,dev,fn,reg)); outl(0xCFC,v); }
 static void ser_hex16(uint16_t v){ ser_hex8((uint8_t)(v>>8)); ser_hex8((uint8_t)v); }
 static void ser_hex32(uint32_t v){ ser_hex16((uint16_t)(v>>16)); ser_hex16((uint16_t)v); }
 /* virtio-gpu (B1) groundwork: scan PCI config space for the device (vendor 0x1AF4, modern virtio-gpu device 0x1050). Additive/read-only -- the display still runs on the OVMF GOP. */
 uint32_t g_vgpu_bus=0xFF,g_vgpu_dev=0xFF,g_vgpu_bar0=0,g_vgpu_bar4=0;
+uint64_t g_vgpu_mmio=0;uint32_t g_vgpu_common_off=0,g_vgpu_notify_off=0,g_vgpu_isr_off=0,g_vgpu_device_off=0;
 static void amni_virtio_gpu_probe(void){
 g_vgpu_bus=0xFF;g_vgpu_dev=0xFF;
 for(int bus=0;bus<16;bus++)for(int dev=0;dev<32;dev++){
@@ -2128,7 +2130,30 @@ ser_puts(" => VIRTIO-GPU bar0=0x");ser_hex32(g_vgpu_bar0);ser_puts(" bar4=0x");s
 ser_puts("\r\n");
 }
 }
-ser_puts((g_vgpu_dev!=0xFF)?"VIRTIO-GPU: DETECTED (B1 groundwork; display still on OVMF GOP)\r\n":"VIRTIO-GPU: not present (VM booted without -device virtio-gpu-pci)\r\n");
+if(g_vgpu_dev!=0xFF){
+uint8_t bus=(uint8_t)g_vgpu_bus,dev=(uint8_t)g_vgpu_dev;
+uint32_t bar5=pci_cfg_read(bus,dev,0,0x24);
+g_vgpu_mmio=((uint64_t)bar5<<32)|(uint64_t)(g_vgpu_bar4&~0xFu);
+uint32_t cmd=pci_cfg_read(bus,dev,0,0x04);pci_cfg_write(bus,dev,0,0x04,(cmd&0xFFFF)|0x6u);
+ser_puts("VIRTIO-GPU: mmio_base=0x");ser_hex32((uint32_t)(g_vgpu_mmio>>32));ser_hex32((uint32_t)g_vgpu_mmio);ser_puts(" cmd->mem+busmaster\r\n");
+uint16_t status=(uint16_t)(pci_cfg_read(bus,dev,0,0x04)>>16);
+if(status&0x10u){
+uint8_t cap=(uint8_t)(pci_cfg_read(bus,dev,0,0x34)&0xFF);int guard=0;
+while(cap>=0x40&&guard++<48){
+uint32_t d0=pci_cfg_read(bus,dev,0,cap);
+uint8_t id=(uint8_t)(d0&0xFF),next=(uint8_t)((d0>>8)&0xFF),cfgtype=(uint8_t)((d0>>24)&0xFF);
+if(id==0x09u){
+uint8_t capbar=(uint8_t)(pci_cfg_read(bus,dev,0,(uint8_t)(cap+4))&0xFF);
+uint32_t off=pci_cfg_read(bus,dev,0,(uint8_t)(cap+8)),len=pci_cfg_read(bus,dev,0,(uint8_t)(cap+12));
+const char*tn=(cfgtype==1)?"common":(cfgtype==2)?"notify":(cfgtype==3)?"isr":(cfgtype==4)?"device":(cfgtype==5)?"pci":"?";
+ser_puts("VIRTIO-GPU cap ");ser_puts(tn);ser_puts(" bar");ser_dec(capbar);ser_puts(" off=0x");ser_hex32(off);ser_puts(" len=0x");ser_hex32(len);ser_puts("\r\n");
+cfgtype==1?(g_vgpu_common_off=off):cfgtype==2?(g_vgpu_notify_off=off):cfgtype==3?(g_vgpu_isr_off=off):cfgtype==4?(g_vgpu_device_off=off):0;
+}
+cap=next;
+}
+}
+}
+ser_puts((g_vgpu_dev!=0xFF)?"VIRTIO-GPU: DETECTED + caps walked (B1; display still on OVMF GOP)\r\n":"VIRTIO-GPU: not present (VM booted without -device virtio-gpu-pci)\r\n");
 }
 static efi_status_t kgo_takeover(void){
 uint32_t* fb=gG.fb; uint32_t stride=gG.stride,W=gG.w,H=gG.h; int bgr=gG.is_bgr;

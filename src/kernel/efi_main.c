@@ -2132,15 +2132,17 @@ if(tk-serlast>=500u){ serlast=tk; ser_puts("POST-EBS alive, ticks="); ser_dec(tk
 }
 /* Custom wallpaper from file */
 static uint8_t gWpFromFile=0; /* 0=procedural, 1=custom image */
-#define WP_MAX_W 1024
-#define WP_MAX_H 768
-static uint8_t gWpData[WP_MAX_W*WP_MAX_H*3];
+#define WP_MAX_W 3840
+#define WP_MAX_H 2160
+static uint8_t* gWpData=0;
 static int gWpW=0,gWpH=0;
 static int gBgRotate=0,gBgRotIdx=0;
 static const int gBgRotList[6]={5,7,8,6,9,10};
+static int gWpRotN=0;
 static void bg_gen(int mode);
 static void bg_apply(int mode){if(mode>=5&&mode<=10){bg_gen(mode);gWallpaperMode=mode;}else{gWallpaperMode=mode;gWpFromFile=0;}}
 static int wp_load(const uint8_t*data,uint64_t sz){
+if(!gWpData)return 0;
 /* Try PPM first, then BMP */
 if(sz>=3&&data[0]=='P'&&(data[1]=='3'||data[1]=='6')){
 int is_p6=(data[1]=='6');
@@ -6499,7 +6501,7 @@ if(app_id==GFX_APP_CLAUDE){gClaudePending=1;gClaudeAsked=0;gClaudeShownThinking=
 static uint32_t bgh(int x,int y,int s){uint32_t h=(uint32_t)(x*374761393u+y*668265263u+(uint32_t)s*2147483647u);h=(h^(h>>13))*1274126177u;return h^(h>>16);}
 static int isin(int a){a&=1023;int neg=0;if(a>=512){a-=512;neg=1;}int v=(4*a*(512-a))/512;v=v*1000/512;return neg?-v:v;}
 static int bgsmooth(int x,int scale,int seed){if(scale<1)scale=1;int x0=x/scale,t=(x-x0*scale)*1000/scale;int a=(int)(bgh(x0,seed,1)%1000),b=(int)(bgh(x0+1,seed,1)%1000);int tt=((t*t/1000)*(3000-2*t))/1000;return a+((b-a)*tt)/1000;}
-static void bgset(int x,int y,int r,int g,int b){if(x<0||y<0||x>=gWpW||y>=gWpH)return;r=r<0?0:r>255?255:r;g=g<0?0:g>255?255:g;b=b<0?0:b>255?255:b;int pi=(y*gWpW+x)*3;gWpData[pi]=(uint8_t)r;gWpData[pi+1]=(uint8_t)g;gWpData[pi+2]=(uint8_t)b;}
+static void bgset(int x,int y,int r,int g,int b){if(!gWpData||x<0||y<0||x>=gWpW||y>=gWpH)return;r=r<0?0:r>255?255:r;g=g<0?0:g>255?255:g;b=b<0?0:b>255?255:b;int pi=(y*gWpW+x)*3;gWpData[pi]=(uint8_t)r;gWpData[pi+1]=(uint8_t)g;gWpData[pi+2]=(uint8_t)b;}
 static void bg_gen(int mode){
 gWpW=BGW;gWpH=BGH;
 if(mode==5){
@@ -6562,6 +6564,18 @@ if(gWallpaperMode==3){gfx_fill(c,0,0,W,H,COL(16,16,22));return;}
 if(gWallpaperMode==2){col_t top=COL(30,30,46),bot=COL(17,17,27),glow=COL(203,166,247);int32_t gcx=W/2,gcy=H*2/5,R=380,R2=R*R;gfx_grad_v(c,0,0,W,H,top,bot);for(int32_t y=(gcy-R<0?0:gcy-R);y<gcy+R&&y<H;y++){int32_t dy=y-gcy;col_t base=gfx_blend(top,bot,(uint8_t)((int64_t)y*255/H));for(int32_t x=(gcx-R<0?0:gcx-R);x<gcx+R&&x<W;x++){int32_t dx=x-gcx,d2=dx*dx+dy*dy;if(d2>R2)continue;int32_t inten=78-(int32_t)((int64_t)d2*78/R2);if(inten>0)gfx_px(c,x,y,gfx_blend(base,glow,(uint8_t)inten));}}return;}
 int32_t s1=H*26/100,s2=H*52/100,s3=H*74/100;gfx_grad_v(c,0,0,W,s1,COL(16,18,56),COL(30,54,128));gfx_grad_v(c,0,s1,W,s2-s1,COL(30,54,128),COL(30,122,128));gfx_grad_v(c,0,s2,W,s3-s2,COL(30,122,128),COL(100,56,160));gfx_grad_v(c,0,s3,W,H-s3,COL(100,56,160),COL(12,14,40));
 }
+static int wp_try_load(int num){
+if(!gFiles.initialized||!gWpData||num<1)return 0;
+efi_char16_t p[64];const efi_char16_t pre[]={'\\','E','F','I','\\','a','m','n','i','\\','w','a','l','l','p','a','p','e','r','s','\\','w','p',0};
+int n=0;while(pre[n]){p[n]=pre[n];n++;}
+int v=num;char tb[8];int ti=0;while(v){tb[ti++]=(char)('0'+v%10);v/=10;}while(ti)p[n++]=(efi_char16_t)tb[--ti];
+p[n++]='.';p[n++]='b';p[n++]='m';p[n++]='p';p[n]=0;
+uint8_t*d=0;uint64_t s=0;int ok=0;
+if(amni_efi_file_read(&gFiles,p,&d,&s)&&d){ok=wp_load(d,s);amni_efi_file_free(&gFiles,d);}
+return ok;}
+static void wp_rotate_next(void){
+if(wp_try_load(gWpRotN+1)){gWpRotN++;ser_puts("Wallpaper: rotate wp");ser_dec((uint32_t)gWpRotN);ser_puts(".bmp\r\n");}
+else if(gWpRotN!=1&&wp_try_load(1)){gWpRotN=1;ser_puts("Wallpaper: rotate wp1.bmp (wrap)\r\n");}}
 static void frame(gfx_ctx_t*c){
 efi_time_t tm={0,0,0,0,0,0,0,0,0,0,0};
 if(c->rt)c->rt->get_time(&tm,0);
@@ -6575,6 +6589,7 @@ else if(!gNetUp){claude_chat_append(gClaudePromptLen>0?gClaudePrompt:"(greeting)
 else if(!gClaudeShownThinking){gClaudeShownThinking=1;}
 else{const char*pr=gClaudePromptLen>0?gClaudePrompt:"Say hi from Amni-Core in one short sentence.";static char ans[4096];int st=claude_ask(pr,ans,sizeof(ans));(void)st;claude_chat_append(pr,ans);gClaudePrompt[0]=0;gClaudePromptLen=0;gClaudeAsked=1;gClaudePending=0;gClaudeShownThinking=0;}}
 if(gBgRotate&&c->frame_cnt>0&&c->frame_cnt%720==0){gBgRotIdx=(gBgRotIdx+1)%6;bg_apply(gBgRotList[gBgRotIdx]);}
+if(gWpRotN>0&&c->frame_cnt>0&&c->frame_cnt%1800==0)wp_rotate_next();
 /* Tooltip hover detection */
 {int icon=-1;int got_tip=0;
 static const char*icon_tips[]={"Terminal","System Info","File Browser","Benchmark","Settings","Notepad","Calculator","Task Manager","Image Viewer","Device Manager","Paint","Claude AI"};
@@ -6588,7 +6603,7 @@ if(!got_tip){gTooltipTimer=0;gTooltipLen=0;}
 /* tick visual systems */
 amni_anim_tick(&gAnim);
 {extern int gTH_custombg;
-if(gWpFromFile&&gWpW>0&&gWpH>0){
+if(gWpFromFile&&gWpW>0&&gWpH>0&&gWpData){
 gTH_custombg=1;
 /* Custom wallpaper — scale/tile to fill screen */
 for(uint32_t y=0;y<c->h-GFX_TASKBAR_H;y++){
@@ -6901,11 +6916,15 @@ efi_event_t frame_evt=0;
 gBS->create_event(EVT_TIMER,0,0,0,&frame_evt);
 gBS->set_timer(frame_evt,TimerPeriodic,160000);
 kb_init();
-if(gFiles.initialized){uint8_t*wd=0;uint64_t wsz=0;
+gBS->allocate_pool(EfiLoaderData,(uint64_t)WP_MAX_W*WP_MAX_H*3,(void**)&gWpData);
+ser_puts("Wallpaper buffer (4K-capable): ");ser_puts(gWpData?"OK\r\n":"alloc FAILED\r\n");
+if(gFiles.initialized&&gWpData){
+if(wp_try_load(1)){gWpRotN=1;ser_puts("Wallpaper: photo rotation (wp1.bmp+) active\r\n");}
+else{uint8_t*wd=0;uint64_t wsz=0;
 const efi_char16_t wbmp[]={'\\','E','F','I','\\','a','m','n','i','\\','w','a','l','l','p','a','p','e','r','.','b','m','p',0};
 const efi_char16_t wppm[]={'\\','E','F','I','\\','a','m','n','i','\\','w','a','l','l','p','a','p','e','r','.','p','p','m',0};
 if(amni_efi_file_read(&gFiles,(efi_char16_t*)wbmp,&wd,&wsz)&&wd){if(wp_load(wd,wsz))ser_puts("Wallpaper: custom wallpaper.bmp loaded\r\n");amni_efi_file_free(&gFiles,wd);}
-else if(amni_efi_file_read(&gFiles,(efi_char16_t*)wppm,&wd,&wsz)&&wd){if(wp_load(wd,wsz))ser_puts("Wallpaper: custom wallpaper.ppm loaded\r\n");amni_efi_file_free(&gFiles,wd);}}
+else if(amni_efi_file_read(&gFiles,(efi_char16_t*)wppm,&wd,&wsz)&&wd){if(wp_load(wd,wsz))ser_puts("Wallpaper: custom wallpaper.ppm loaded\r\n");amni_efi_file_free(&gFiles,wd);}}}
 frame(&gG);
 autorun_boot();
 while(1){

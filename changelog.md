@@ -1,3 +1,11 @@
+## Version 3.329.0 - BUGFIX: systemic terminal cmd[128] buffer overflow (3 sites assumed 254) (2026-06-17)
+- /loop native-app logic audit. The terminal command buffer is `char cmd[128]` (interactive typing correctly bounds to <126), but THREE writers assumed a ~254-byte buffer and could overflow it by up to ~126 bytes (memory corruption, reachable input):
+  * script-line exec (the per-line "copy into cmd & execute" path): copy loop bounded `cl<254` -> a script line >126 chars overflowed. Also cascaded into hist[][128] overflow (cmd is snapshotted to history). FIXED -> cl<126.
+  * `watch <cmd>`: copy `i<254` + unclamped `cmd[wl]=0` -> long watched command overflowed. FIXED -> clamped running index, NUL at clamped pos.
+  * clipboard paste into terminal: `avail = 254 - cmd_len` -> pasting a big clipboard overflowed. FIXED -> avail = 126 - cmd_len (>=0).
+- DEFENSIVE: also bounded the history-recall (Up/Down) and tab-completion append loops to cmd_len<126 (were safe-by-source but fragile).
+- VERIFIED builds + boots clean, showcase autorun all exit 0, no regression. Backup efi_main.c.v3.329.bak. (Paint/image-viewer/settings-resolution/notepad/fs_go_up audited safe.)
+
 ## Version 3.328.0 - BUGFIX: files-app path buffer overflow on deep navigation (2026-06-17)
 - /loop native-app logic audit. fs_navigate() (Files app, append a dir name to the current path) clamped the COPY loop to `pl+i<126` but wrote the NUL at the UNCLAMPED `gFsEfiPath[pl+nl]` -- on a deep path where pl+nl >= 128, that NUL write lands PAST the 128-wchar buffer = out-of-bounds memory corruption. The separator write `gFsEfiPath[pl]='\\'` was also unguarded when pl was already at the end.
 - FIX: rewrote with a single running, clamped index -- guard the separator (`pl>1 && pl<126`), copy while `pl<127`, then NUL at `gFsEfiPath[pl]` (pl<=127, always in bounds). Reachable by navigating into deeply-nested directories with long names.

@@ -4192,7 +4192,7 @@ int ls2=lstart;while(ls2<(int)i&&(data[ls2]==' '||data[ls2]=='\t'))ls2++;
 if(ls2<(int)i&&data[ls2]!='#'){
 /* Copy line into cmd buffer and execute */
 int cl=0;
-for(int j=ls2;j<(int)i&&cl<254;j++){
+for(int j=ls2;j<(int)i&&cl<126;j++){
 if(data[j]=='\r')continue;
 t->cmd[cl++]=(char)data[j];
 }
@@ -5457,8 +5457,8 @@ if(wl>0){
 term_puts(t,"Every 2s: ");for(int i=0;i<wl;i++)term_putc(t,wcmd[i]);
 term_putc(t,'\n');
 /* Copy sub-command into gTerm and execute */
-for(int i=0;i<wl&&i<254;i++)t->cmd[i]=wcmd[i];
-t->cmd_len=wl;t->cmd[wl]=0;
+int wc=0;for(int i=0;i<wl&&wc<126;i++)t->cmd[wc++]=wcmd[i];
+t->cmd_len=wc;t->cmd[wc]=0;
 term_exec(t);t->cmd_len=0;t->cmd_pos=0;
 /* Print hint */
 term_puts(t,"\n(watch runs once — use 'jobs' for background monitoring)\n");
@@ -5641,7 +5641,7 @@ if(t->hist_cnt>0&&t->hist_pos>0){
 t->hist_pos--;
 int hi=t->hist_pos%HIST_SZ;
 while(t->cmd_len>0){t->cmd_len--;if(t->len>0)t->len--;}
-for(int i=0;i<t->hist_len[hi];i++){
+for(int i=0;i<t->hist_len[hi]&&t->cmd_len<126;i++){
 t->cmd[t->cmd_len++]=t->hist[hi][i];
 term_putc(t,t->hist[hi][i]);
 }t->cmd_pos=t->cmd_len;
@@ -5652,7 +5652,7 @@ t->hist_pos++;
 while(t->cmd_len>0){t->cmd_len--;if(t->len>0)t->len--;}
 if(t->hist_pos<t->hist_cnt){
 int hi=t->hist_pos%HIST_SZ;
-for(int i=0;i<t->hist_len[hi];i++){
+for(int i=0;i<t->hist_len[hi]&&t->cmd_len<126;i++){
 t->cmd[t->cmd_len++]=t->hist[hi][i];
 term_putc(t,t->hist[hi][i]);
 }
@@ -5682,7 +5682,7 @@ if(j==t->cmd_len&&cc[j]){match=ci;cnt++;}
 }
 if(cnt==1){
 const char*cc=cmds[match];
-int j=t->cmd_len;while(cc[j]){
+int j=t->cmd_len;while(cc[j]&&t->cmd_len<126){
 t->cmd[t->cmd_len++]=(char)cc[j];
 term_putc(t,cc[j]);j++;
 }t->cmd_pos=t->cmd_len;
@@ -7090,7 +7090,7 @@ gNpLen+=n;gNotepad[gNpLen]=0;
 toast_show("Pasted from clipboard");
 }else if(gG.wins[fw].app_id==GFX_APP_TERM&&gClipLen>0){
 /* Paste into terminal command buffer */
-int avail=254-gTerm.cmd_len;
+int avail=126-gTerm.cmd_len;if(avail<0)avail=0;
 int n=gClipLen;if(n>avail)n=avail;
 for(int i=0;i<n;i++){
 if(gClipboard[i]=='\n')continue; /* skip newlines */

@@ -2588,20 +2588,33 @@ return (uint64_t)(++g_wclass_n);
 }
 static win32hwnd_t*hwnd_get(void*h){uint64_t v=(uint64_t)(uintptr_t)h;if(v>=0x4000ull&&v<0x4000ull+(uint64_t)g_whwnd_n)return &g_whwnd[v-0x4000ull];return 0;}
 static void*win_CreateWindowExA(uint32_t ex,const char*cls,const char*name,uint32_t style,int x,int y,int w,int h,void*par,void*menu,void*inst,void*lp){
-(void)ex;(void)style;(void)par;(void)menu;(void)inst;(void)lp;
+(void)ex;(void)menu;
 if(g_whwnd_n>=8)return 0;
-g_msgq_head=g_msgq_tail=0;
-if(x==(int)0x80000000||x<0||x>4000)x=120;if(y==(int)0x80000000||y<0||y>3000)y=80;
-if(w<=0||w>4000)w=460;if(h<=0||h>3000)h=320;
 win32hwnd_t*hw=&g_whwnd[g_whwnd_n];
 int ti=0;if(name)while(name[ti]&&ti<95){hw->title[ti]=name[ti];ti++;}hw->title[ti]=0;
 hw->wndproc=0;for(int ci=0;ci<g_wclass_n;ci++)if(cls&&pe_streq(cls,g_wclasses[ci].clsname)){hw->wndproc=g_wclasses[ci].wndproc;break;}
+if(style&0x40000000u){
+hw->gfx_idx=-1;hw->cw=(w>0&&w<4000?w:0);hw->ch=(h>0&&h<3000?h:0);hw->ncmd=0;hw->textcol=0;hw->paintbuf=0;hw->curx=0;hw->cury=0;hw->pencol=0;hw->dib=0;hw->dibw=0;hw->dibh=0;
+g_whwnd_n++;ser_puts("WIN-GUI child class='");ser_puts(cls?cls:"?");ser_puts("'\r\n");
+return (void*)(uint64_t)(0x4000u+(uint32_t)(g_whwnd_n-1));
+}
+g_msgq_head=g_msgq_tail=0;
+if(x==(int)0x80000000||x<0||x>4000)x=120;if(y==(int)0x80000000||y<0||y>3000)y=80;
+if(w<=0||w>4000)w=460;if(h<=0||h>3000)h=320;
 int idx=gfx_win_open(&gG,hw->title,x,y,w,h,(uint8_t)AMNI_APP_WIN32,(col_t){70,120,200,0xFF});
 if(idx<0)return 0;
 hw->gfx_idx=idx;hw->cw=w;hw->ch=h;hw->ncmd=0;hw->textcol=0;hw->paintbuf=0;hw->curx=0;hw->cury=0;hw->pencol=0;hw->dib=0;hw->dibw=0;hw->dibh=0;
 g_whwnd_n++;gG.focus_idx=idx;
 ser_puts("WIN-GUI CreateWindow '");ser_puts(hw->title);ser_puts("' ");ser_dec((uint64_t)w);ser_puts("x");ser_dec((uint64_t)h);ser_puts("\r\n");
-return (void*)(uint64_t)(0x4000u+(uint32_t)(g_whwnd_n-1));
+void*hwnd=(void*)(uint64_t)(0x4000u+(uint32_t)(g_whwnd_n-1));
+if(hw->wndproc){
+uint8_t cs[80];for(int i=0;i<80;i++)cs[i]=0;
+*(void**)(cs+0x00)=lp;*(void**)(cs+0x08)=inst;*(void**)(cs+0x18)=par;
+*(int*)(cs+0x20)=h;*(int*)(cs+0x24)=w;*(int*)(cs+0x28)=y;*(int*)(cs+0x2C)=x;*(uint32_t*)(cs+0x30)=style;
+int64_t(*wp)(void*,uint32_t,uint64_t,uint64_t)=(int64_t(*)(void*,uint32_t,uint64_t,uint64_t))(uintptr_t)hw->wndproc;
+wp(hwnd,0x0081u,0,(uint64_t)(uintptr_t)cs);wp(hwnd,0x0001u,0,(uint64_t)(uintptr_t)cs);
+}
+return hwnd;
 }
 static uint64_t win_RegisterClassW(const void*wcp){
 if(!wcp||g_wclass_n>=8)return 0;
@@ -6698,7 +6711,7 @@ gSyscallCtx.heap_base=0;gSyscallCtx.heap_end=0;gSyscallCtx.heap_size=0;
 amni_efi_syscalls_init(&gSyscallCtx,&gKernelApi);amni_efi_set_framebuffer(gG.fb,gG.stride,gG.w,gG.h,gG.is_bgr);
 amni_win32_set_output(pe32_out_tee);amni_win32_set_exit(amni_exec_exit);amni_win32_set_filewrite(win32_filewrite);amni_win32_set_fileread(win32_fileread);
 g_win_is32=0;int bound=amni_pe_resolve_imports(&g_iapp_img,data,(uint32_t)sz,efi_win_resolve)?(int)g_iapp_img.info.import_count:-1;
-ser_puts("GUI-THREAD: launching ");ser_puts(fname);ser_puts(" on a kthread, imports=");ser_dec((uint32_t)(bound<0?0:bound));ser_puts("\r\n");
+ser_puts("GUI-THREAD: launching ");ser_puts(fname);ser_puts(" on a kthread, imports=");ser_dec((uint32_t)(bound<0?0:bound));ser_puts(" load_base=0x");ser_hex32((uint32_t)((uint64_t)g_iapp_img.load_base>>32));ser_hex32((uint32_t)(uint64_t)g_iapp_img.load_base);ser_puts("\r\n");
 g_iapp_on_thread=1;amni_kth_create(gui_app_trampoline);return 1;
 }
 /* virtio-gpu B1: reset + feature-negotiate on common-cfg via EFI PciIo Mem access (firmware-mediated -> no MMIO fault for the high BAR). The display still scans out on the std-VGA OVMF GOP; the virtio-gpu is otherwise idle. */

@@ -77,7 +77,8 @@ static int win_WriteConsoleA(void* h, const void* buf, uint32_t len, uint32_t* w
 static void win_ExitProcess(uint32_t code) { if (g_exit) g_exit((int)code); for (;;) {} }
 static uint32_t win_GetLastError(void) { return g_last_error; }
 static void win_SetLastError(uint32_t e) { g_last_error = e; }
-static uint8_t g_heap[1u << 20];
+static uint8_t g_heap[1u << 26];
+static uint8_t* g_last_ptr = 0; static uint64_t g_last_size = 0;
 static uint64_t g_heap_off = 0;
 static void* win_GetProcessHeap(void) { return (void*)g_heap; }
 static void* win_HeapAlloc(void* heap, uint32_t flags, uint64_t size) {
@@ -154,10 +155,11 @@ static uint32_t g_tick = 0;
 static uint32_t win_GetTickCount(void) { return (g_tick += 16u); }
 static uint8_t* heap_bump(uint64_t size, int zero) {
     uint64_t a = (g_heap_off + 15u) & ~15ull;
-    if (a + size > sizeof(g_heap)) return 0;
+    if (a + size > sizeof(g_heap)) { if(g_write){char m[40];const char*hx="0123456789ABCDEF";int o=0;const char*pfx="[heapfail sz=0x";while(*pfx)m[o++]=*pfx++;for(int s=60;s>=0;s-=4)m[o++]=hx[(size>>s)&0xF];m[o++]='\n';g_write(2,m,(uint64_t)o);} return 0; }
     g_heap_off = a + size;
     uint8_t* p = g_heap + a;
     if (zero) for (uint64_t i = 0; i < size; i++) p[i] = 0;
+    g_last_ptr = p; g_last_size = size;
     return p;
 }
 static int crt_digits(char* tmp, uint64_t v, int base, int upper) {
@@ -208,7 +210,11 @@ static void win_free(void* p) { (void)p; }
 static void* win_memcpy(void* d, const void* s, uint64_t n) { uint8_t* a = (uint8_t*)d; const uint8_t* b = (const uint8_t*)s; for (uint64_t i = 0; i < n; i++) a[i] = b[i]; return d; }
 static void* win_memmove(void* d, const void* s, uint64_t n) { uint8_t* a = (uint8_t*)d; const uint8_t* b = (const uint8_t*)s; if (a < b) for (uint64_t i = 0; i < n; i++) a[i] = b[i]; else for (uint64_t i = n; i; i--) a[i - 1] = b[i - 1]; return d; }
 static void* win_memset(void* d, int c, uint64_t n) { uint8_t* a = (uint8_t*)d; for (uint64_t i = 0; i < n; i++) a[i] = (uint8_t)c; return d; }
-static void* win_realloc(void* p, uint64_t size) { uint8_t* q = heap_bump(size, 0); if (p && q) for (uint64_t i = 0; i < size; i++) q[i] = ((uint8_t*)p)[i]; return q; }
+static void* win_realloc(void* p, uint64_t size) {
+    if (!p) return heap_bump(size, 0);
+    if ((uint8_t*)p == g_last_ptr) { uint64_t a = (uint8_t*)p - g_heap; if (a + size <= sizeof(g_heap)) { g_heap_off = a + size; g_last_size = size; return p; } return 0; }
+    uint64_t old = g_last_size; uint8_t* q = heap_bump(size, 0); if (q) { uint64_t cpy = size; (void)old; for (uint64_t i = 0; i < cpy; i++) q[i] = ((uint8_t*)p)[i]; } return q;
+}
 static uint64_t win_strlen(const char* s) { uint64_t n = 0; if (s) while (s[n]) n++; return n; }
 static int win_strcmp(const char* a, const char* b) { while (*a && *a == *b) { a++; b++; } return (int)(uint8_t)*a - (int)(uint8_t)*b; }
 static int win_strncmp(const char* a, const char* b, uint64_t n) { for (uint64_t i = 0; i < n; i++) { if (a[i] != b[i] || !a[i]) return (int)(uint8_t)a[i] - (int)(uint8_t)b[i]; } return 0; }

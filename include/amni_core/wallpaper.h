@@ -53,5 +53,6 @@ void amni_wallpaper_set_mode(amni_wallpaper_ctx_t* ctx, amni_wp_mode_t mode);
 void amni_wallpaper_tick(amni_wallpaper_ctx_t* ctx);
 void amni_wallpaper_render(amni_wallpaper_ctx_t* ctx);
 amni_wp_mode_t amni_wallpaper_get_mode(const amni_wallpaper_ctx_t* ctx);
+void amni_wallpaper_invalidate(void);
 
 #endif

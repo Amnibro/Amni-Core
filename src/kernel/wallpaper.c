@@ -186,6 +186,7 @@ static void wp_render_aurora(amni_wallpaper_ctx_t* ctx) {
     }
     g_aurora_done = 1; g_aurora_w = w; g_aurora_h = h;
 }
+void amni_wallpaper_invalidate(void) { g_aurora_done = 0; }
 
 /* ---- Nebula renderer ---- */
 static void wp_render_nebula(amni_wallpaper_ctx_t* ctx) {

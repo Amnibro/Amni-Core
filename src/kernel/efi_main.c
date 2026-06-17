@@ -1099,6 +1099,7 @@ nl();
 p_col(EFI_LGREEN,(efi_char16_t*)L"  Boot complete. Switching to graphical mode...\r\n");
 stall_ms(800);
 }
+typedef struct{uint32_t idx;int32_t w,h;}gmode_t;static gmode_t gModes[16];static int gModeCount=0;
 static struct efi_gop* init_gop(void){
 struct efi_gop* gop=0;
 efi_guid_t guid=EFI_GOP_GUID;
@@ -1114,8 +1115,37 @@ if(info->w>=bw&&info->h>=bh&&info->w<=1920){best=m;bw=info->w;bh=info->h;}
 }
 }
 gop->set_mode(gop,best);
+for(uint32_t m=0;m<gop->mode->max_mode&&gModeCount<16;m++){
+efi_gop_mode_info_t* info;uint64_t isz;
+if(gop->query_mode(gop,m,&isz,&info)!=EFI_SUCCESS)continue;
+if(info->fmt!=PixelBGRX&&info->fmt!=PixelRGBX)continue;
+if(info->w>bw||info->h>bh||info->w<640)continue;
+int dup=0;for(int k=0;k<gModeCount;k++)if(gModes[k].w==(int32_t)info->w&&gModes[k].h==(int32_t)info->h)dup=1;
+if(dup)continue;
+gModes[gModeCount].idx=m;gModes[gModeCount].w=(int32_t)info->w;gModes[gModeCount].h=(int32_t)info->h;gModeCount++;
+}
+for(int a=0;a<gModeCount;a++)for(int b=a+1;b<gModeCount;b++)if(gModes[b].w*gModes[b].h>gModes[a].w*gModes[a].h){gmode_t t=gModes[a];gModes[a]=gModes[b];gModes[b]=t;}
+ser_puts("GOP best=");ser_dec(bw);ser_puts("x");ser_dec(bh);ser_puts(" cur=");ser_dec(gop->mode->info->w);ser_puts("x");ser_dec(gop->mode->info->h);ser_puts(" selModes=");ser_dec((uint32_t)gModeCount);ser_puts("\r\n");
+for(int a=0;a<gModeCount;a++){ser_puts("  mode[");ser_dec((uint32_t)a);ser_puts("]=");ser_dec((uint32_t)gModes[a].w);ser_puts("x");ser_dec((uint32_t)gModes[a].h);ser_puts(" idx=");ser_dec(gModes[a].idx);ser_puts("\r\n");}
 return gop;
 }
+static void res_label(char*b,int32_t w,int32_t h){int n=0;char t[8];int ti=0;int32_t v=w;if(!v)t[ti++]='0';while(v){t[ti++]=(char)('0'+v%10);v/=10;}while(ti)b[n++]=t[--ti];b[n++]='x';v=h;ti=0;if(!v)t[ti++]='0';while(v){t[ti++]=(char)('0'+v%10);v/=10;}while(ti)b[n++]=t[--ti];b[n]=0;}
+static void apply_resolution(int i){
+if(i<0||i>=gModeCount)return;
+struct efi_gop* g=gG.gop;
+efi_status_t rs=g->set_mode(g,gModes[i].idx);
+ser_puts("RES-SWITCH i=");ser_dec((uint32_t)i);ser_puts(" idx=");ser_dec(gModes[i].idx);ser_puts(" want=");ser_dec((uint32_t)gModes[i].w);ser_puts("x");ser_dec((uint32_t)gModes[i].h);ser_puts(" st=");ser_hex8((uint8_t)rs);ser_puts(" now=");ser_dec(g->mode->info->w);ser_puts("x");ser_dec(g->mode->info->h);ser_puts("\r\n");
+if(rs!=EFI_SUCCESS)return;
+gG.w=g->mode->info->w;gG.h=g->mode->info->h;gG.stride=g->mode->info->stride;
+gG.fb=(uint32_t*)(uint64_t)g->mode->fb_base;gG.is_bgr=(g->mode->info->fmt==PixelBGRX)?1:0;
+gG.wallpaper.w=(int32_t)gG.w;gG.wallpaper.h=(int32_t)gG.h;
+amni_wallpaper_init(&gWallpaper,gG.w,gG.h,gG.wallpaper.d);amni_wallpaper_invalidate();
+for(int k=0;k<gG.win_cnt;k++){win_t*w=&gG.wins[k];
+if(w->w>(int32_t)gG.w-20)w->w=(int32_t)gG.w-20;
+if(w->h>(int32_t)gG.h-GFX_TASKBAR_H-20)w->h=(int32_t)gG.h-GFX_TASKBAR_H-20;
+if(w->x+w->w>(int32_t)gG.w)w->x=(int32_t)gG.w-w->w;if(w->x<0)w->x=0;
+if(w->y+w->h>(int32_t)gG.h-GFX_TASKBAR_H)w->y=(int32_t)gG.h-GFX_TASKBAR_H-w->h;if(w->y<2)w->y=2;}
+if(gG.mx>=(int32_t)gG.w)gG.mx=(int32_t)gG.w-1;if(gG.my>=(int32_t)gG.h)gG.my=(int32_t)gG.h-1;}
 static struct efi_simple_pointer* init_pointer(void){
 struct efi_simple_pointer* best=0;
 efi_guid_t guid=EFI_POINTER_GUID;
@@ -6000,8 +6030,8 @@ for(int j=ti-1;j>=0;j--)rb[ri++]=tmp[j];rb[ri++]='x';ti=0;
 uint32_t hv=c->h;while(hv){tmp[ti++]='0'+(char)(hv%10);hv/=10;}
 for(int j=ti-1;j>=0;j--)rb[ri++]=tmp[j];rb[ri]=0;
 gfx_str(c,cx+12,cy+34,rb,COL_WHT,(col_t){0,0,0,0},1);}
-gfx_str(c,cx+12,cy+48,"Mode: GOP Framebuffer",COL_LGRY,(col_t){0,0,0,0},1);
-gfx_str(c,cx+12,cy+62,"Pixel: BGRX 32bpp",COL_LGRY,(col_t){0,0,0,0},1);
+gfx_str(c,cx+12,cy+48,"Resolution:",COL_LGRY,(col_t){0,0,0,0},1);
+for(int mi=0;mi<gModeCount&&mi<4;mi++){int32_t rbx=cx+12+mi*78,rby=cy+60;char rl[12];res_label(rl,gModes[mi].w,gModes[mi].h);int rcur=((int32_t)c->w==gModes[mi].w&&(int32_t)c->h==gModes[mi].h);int rhov=gfx_hit_btn(rbx,rby,74,15,c->mx,c->my);gfx_button(c,rbx,rby,74,15,rl,rcur?COL(70,100,150):COL(48,50,58),rhov);}
 {int32_t slx=cx+300,sly=cy+40,slw=240,knob=slx+(gGlassMul-40)*slw/120;
 gfx_str_ui(c,cx+300,cy+16,"Appearance",(col_t){255,178,96,0xFF});
 gfx_str_ui(c,cx+300,cy+34,"Glass translucency",(col_t){214,220,232,0xFF});
@@ -7317,6 +7347,7 @@ else if(gScriptShown){int32_t ph=(nw->h-GFX_TITLEBAR_H)*40/100;if(ph<70)ph=70;in
 }else if(gG.wins[hit].app_id==GFX_APP_SETTINGS){
 win_t*sw=&gG.wins[hit];
 int32_t cx=sw->x+8,cy=sw->y+GFX_TITLEBAR_H+8;
+for(int mi=0;mi<gModeCount&&mi<4;mi++){int32_t rbx=cx+12+mi*78,rby=cy+60;if(gfx_hit_btn(rbx,rby,74,15,gG.mx,gG.my)){apply_resolution(mi);break;}}
 /* Theme buttons */
 for(int ti=0;ti<3;ti++){
 int32_t tx=cx+12+ti*80,ty2=cy+164;

@@ -1100,6 +1100,7 @@ p_col(EFI_LGREEN,(efi_char16_t*)L"  Boot complete. Switching to graphical mode..
 stall_ms(800);
 }
 typedef struct{uint32_t idx;int32_t w,h;}gmode_t;static gmode_t gModes[16];static int gModeCount=0;
+static int gWpLoadSeq=0,gWpScaledFor=-1;
 static struct efi_gop* init_gop(void){
 struct efi_gop* gop=0;
 efi_guid_t guid=EFI_GOP_GUID;
@@ -1138,8 +1139,8 @@ ser_puts("RES-SWITCH i=");ser_dec((uint32_t)i);ser_puts(" idx=");ser_dec(gModes[
 if(rs!=EFI_SUCCESS)return;
 gG.w=g->mode->info->w;gG.h=g->mode->info->h;gG.stride=g->mode->info->stride;
 gG.fb=(uint32_t*)(uint64_t)g->mode->fb_base;gG.is_bgr=(g->mode->info->fmt==PixelBGRX)?1:0;
-gG.wallpaper.w=(int32_t)gG.w;gG.wallpaper.h=(int32_t)gG.h;
-amni_wallpaper_init(&gWallpaper,gG.w,gG.h,gG.wallpaper.d);amni_wallpaper_invalidate();
+gG.wallpaper.w=(int32_t)gG.w;gG.wallpaper.h=(int32_t)gG.h-GFX_TASKBAR_H;
+amni_wallpaper_init(&gWallpaper,gG.w,(uint32_t)((int32_t)gG.h-GFX_TASKBAR_H),gG.wallpaper.d);amni_wallpaper_invalidate();gWpScaledFor=-1;
 for(int k=0;k<gG.win_cnt;k++){win_t*w=&gG.wins[k];
 if(w->w>(int32_t)gG.w-20)w->w=(int32_t)gG.w-20;
 if(w->h>(int32_t)gG.h-GFX_TASKBAR_H-20)w->h=(int32_t)gG.h-GFX_TASKBAR_H-20;
@@ -2158,7 +2159,7 @@ if(is_p6){for(int y=0;y<h&&i+2<sz;y++)for(int x=0;x<w&&i+2<sz;x++){
 int pi=(y*w+x)*3;gWpData[pi]=(uint8_t)(data[i]*255/mx);
 gWpData[pi+1]=(uint8_t)(data[i+1]*255/mx);gWpData[pi+2]=(uint8_t)(data[i+2]*255/mx);i+=3;}}
 #undef WPS
-gWpFromFile=1;return 1;
+gWpFromFile=1;gWpLoadSeq++;return 1;
 }
 if(sz>=54&&data[0]=='B'&&data[1]=='M'){
 uint32_t poff=*(uint32_t*)(data+10);
@@ -2172,7 +2173,7 @@ int src_row=flip?(gWpH-1-y):y;
 uint64_t roff=(uint64_t)poff+(uint64_t)src_row*(uint64_t)row_bytes;
 for(int x=0;x<w&&roff+2<sz;x++){
 int pi=(y*w+x)*3;gWpData[pi]=data[roff+2];gWpData[pi+1]=data[roff+1];gWpData[pi+2]=data[roff];roff+=3;}}
-gWpFromFile=1;return 1;
+gWpFromFile=1;gWpLoadSeq++;return 1;
 }
 return 0;
 }
@@ -6604,15 +6605,14 @@ if(!got_tip){gTooltipTimer=0;gTooltipLen=0;}
 amni_anim_tick(&gAnim);
 {extern int gTH_custombg;
 if(gWpFromFile&&gWpW>0&&gWpH>0&&gWpData){
-gTH_custombg=1;
-/* Custom wallpaper — scale/tile to fill screen */
-for(uint32_t y=0;y<c->h-GFX_TASKBAR_H;y++){
-for(uint32_t x=0;x<c->w;x++){
-int sx=(int)(x*gWpW/c->w);int sy=(int)(y*gWpH/(c->h-GFX_TASKBAR_H));
-if(sx>=gWpW)sx=gWpW-1;if(sy>=gWpH)sy=gWpH-1;
-int pi=(sy*gWpW+sx)*3;
-gfx_px(c,(int32_t)x,(int32_t)y,COL(gWpData[pi],gWpData[pi+1],gWpData[pi+2]));
-}}
+gTH_custombg=0;
+/* Custom wallpaper: scale into the cached wallpaper texture ONCE per load/rotation, then gfx_desktop blits it (no per-frame rescale) */
+if(gWpScaledFor!=gWpLoadSeq&&c->wallpaper.d){
+int32_t ww=(int32_t)c->wallpaper.w,hh=(int32_t)c->wallpaper.h;
+for(int32_t y=0;y<hh;y++){int sy=(int)((int64_t)y*gWpH/(hh>0?hh:1));if(sy>=gWpH)sy=gWpH-1;
+for(int32_t x=0;x<ww;x++){int sx=(int)((int64_t)x*gWpW/(ww>0?ww:1));if(sx>=gWpW)sx=gWpW-1;
+int pi=(sy*gWpW+sx)*3;col_t cc=COL(gWpData[pi],gWpData[pi+1],gWpData[pi+2]);c->wallpaper.d[(uint32_t)y*(uint32_t)ww+(uint32_t)x]=*(uint32_t*)&cc;}}
+gWpScaledFor=gWpLoadSeq;ser_puts("WP-SCALE cached (custom wallpaper -> tex)\r\n");}
 }else if(gWallpaperMode==0){
 gTH_custombg=0;
 amni_wallpaper_tick(&gWallpaper);

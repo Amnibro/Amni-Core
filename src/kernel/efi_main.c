@@ -2436,6 +2436,9 @@ __asm__ volatile(
 #define PD_MSG 0x8200u
 #define PD_IAT 0x8400u
 #define PD_WRITTEN 0x8420u
+static uint64_t pe32_out_tee(int fd,const void*buf,uint64_t len){
+if((fd==1||fd==2)&&buf){const char*b=(const char*)buf;ser_puts("[win-out] ");for(uint64_t i=0;i<len;i++)ser_putc(b[i]);}
+return gKernelApi.sys_write?gKernelApi.sys_write(fd,buf,len):len;}
 static void pe32_emit_demo(uint8_t*pg,uint32_t base,uint16_t sel32c,uint16_t cs64){
 amni_win32_set_output(pe32_capture);amni_win32_set_exit(amni_exec_exit);
 g_pe_outlen=0;g_pe_exited=0;g_pe_exitcode=0;
@@ -3566,7 +3569,7 @@ gSyscallCtx.bs=gBS;gSyscallCtx.files=&gFiles;gSyscallCtx.term=(void*)t;
 gSyscallCtx.term_putc=term_putc_wrap;gSyscallCtx.ser_putc=ser_putc;
 gSyscallCtx.heap_base=0;gSyscallCtx.heap_end=0;gSyscallCtx.heap_size=0;
 amni_efi_syscalls_init(&gSyscallCtx,&gKernelApi);amni_efi_set_framebuffer(gG.fb,gG.stride,gG.w,gG.h,gG.is_bgr);
-amni_win32_set_output(gKernelApi.sys_write);
+amni_win32_set_output(pe32_out_tee);
 amni_win32_set_exit(amni_exec_exit);
 amni_win32_set_filewrite(win32_filewrite);amni_win32_set_fileread(win32_fileread);
 g_win_is32=0;int bound=amni_pe_resolve_imports(&pe_img,data,(uint32_t)sz,efi_win_resolve)?(int)pe_img.info.import_count:-1;
@@ -6739,7 +6742,7 @@ if(kind==1){
 if(amni_pe_load(data,(uint32_t)sz,efi_alloc,&img)){
 static amni_nt_ctx_t nctx;amni_nt_init(&nctx,100,img.load_base);
 char acmd[128];int acl=0;for(int i=0;i<flen&&acl<127;i++)acmd[acl++]=fname[i];acmd[acl]=0;amni_win32_set_cmdline(acmd);
-amni_win32_set_output(gKernelApi.sys_write);amni_win32_set_exit(amni_exec_exit);
+amni_win32_set_output(pe32_out_tee);amni_win32_set_exit(amni_exec_exit);
 amni_win32_set_filewrite(win32_filewrite);amni_win32_set_fileread(win32_fileread);
 ser_puts("WIN-LOAD ");ser_puts(acmd);ser_puts(" base=0x");for(int sh=44;sh>=0;sh-=4)ser_putc("0123456789abcdef"[(img.load_base>>sh)&15]);ser_puts("\r\n");
 amni_pe_resolve_imports(&img,data,(uint32_t)sz,efi_win_resolve);

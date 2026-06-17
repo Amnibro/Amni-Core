@@ -1,3 +1,13 @@
+## Version 3.321.0 - EXEC/FUNCTIONALITY: real Windows console .exe output now verifiable; 4 apps run correctly (2026-06-17)
+- /loop: "keep going on functionality". Added pe32_out_tee -- a stdout/stderr sink that mirrors win32 console output (fd 1/2) to SERIAL ("[win-out] ...") as well as the terminal, wired into both real-exec paths (wine command + autorun). Makes real Windows console-app behavior verifiable headless (Defender blocks screenshots).
+- VERIFIED real QEMU boot -- four REAL Windows console .exe binaries load, run, print CORRECT output, exit 0:
+  * hellowin.exe: "Hello from a real Windows .exe running on Amni-Core!"
+  * wincon2.exe: snprintf 17*17=289, strstr, atol -1707, VirtualAlloc buf[0]=23/buf[100]=66, QueryPerformanceFrequency=1000000, fputs/fwrite -> stdout (real CRT file streams)
+  * winenv.exe: GetCommandLineA, env OS=Amni-Core + AMNI_BASE=17, MultiByteToWideChar<->WideCharToMultiByte round-trip, WriteConsoleW
+  * winmsvc.exe: msvcrt strlen/strcmp/strcpy/heap all correct, sum 1..17=153
+- So real Win32 CRT, virtual memory, env, command-line, and wide-char all work end-to-end. Backup efi_main.c.v3.321.bak. Showcase autorun runs all four.
+- (GUI apps like notepad still need real GDI behavior to run; console apps work now.)
+
 ## Version 3.319.0 - PERF/INSTRUMENT: split win timing -> window GLASS is 98%+, app content is nothing (2026-06-17)
 - /loop iter 7. Split the "win" frame phase into gfx_win_draw_all (window chrome glass) vs the render_app loop (app content), to know what to optimize before touching the biggest cost blind.
 - FINDING (rdtsc serial, terminal window open): win(glass)=128M >> desk=44M > flip=38M >> task=4.5M(cached) >> app(content)=1.5M >> part=0.1M. So the window FROSTED-GLASS BODY BLUR is ~98% of the window cost; actual app content rendering (terminal text) is negligible. Confirms the next big win is caching window glass (potential ~120M/frame, ~60%+ of total).

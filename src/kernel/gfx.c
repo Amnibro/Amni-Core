@@ -269,10 +269,12 @@ c->wallpaper.d[y*W+x]=(uint32_t)b|((uint32_t)g<<8)|((uint32_t)r<<16)|0xFF000000u
 }
 }
 }
-static void gfx_shadow_layer(gfx_ctx_t*c,int32_t x,int32_t y,int32_t w,int32_t h,int32_t r,uint8_t a){
+static void gfx_shadow_layer(gfx_ctx_t*c,int32_t x,int32_t y,int32_t w,int32_t h,int32_t r,uint8_t a,int32_t bx,int32_t by,int32_t bw,int32_t bh){
 if(r>w/2)r=w/2;if(r>h/2)r=h/2;
 for(int32_t j=y;j<y+h;j++){if(j<0||(uint32_t)j>=c->h)continue;
+int32_t inby=(j>=by&&j<by+bh);
 for(int32_t i=x;i<x+w;i++){if(i<0||(uint32_t)i>=c->w)continue;
+if(inby&&i>=bx&&i<bx+bw){i=bx+bw-1;continue;}
 int32_t lx=(i<x+r)?(x+r-i):(i>=x+w-r)?(i-(x+w-1-r)):0;
 int32_t ly=(j<y+r)?(y+r-j):(j>=y+h-r)?(j-(y+h-1-r)):0;
 if(lx>0&&ly>0&&lx*lx+ly*ly>r*r)continue;
@@ -280,9 +282,9 @@ c->bb[(uint32_t)j*c->stride+(uint32_t)i]=pk(gfx_blend(gfx_rd(c,i,j),COL_BLK,a));
 }}
 }
 void gfx_shadow(gfx_ctx_t*c,int32_t x,int32_t y,int32_t w,int32_t h){
-gfx_shadow_layer(c,x-3,y+1,w+6,h+8,18,14);
-gfx_shadow_layer(c,x-1,y+3,w+2,h+6,15,20);
-gfx_shadow_layer(c,x+2,y+4,w-4,h+2,13,26);
+gfx_shadow_layer(c,x-3,y+1,w+6,h+8,18,14,x,y,w,h);
+gfx_shadow_layer(c,x-1,y+3,w+2,h+6,15,20,x,y,w,h);
+gfx_shadow_layer(c,x+2,y+4,w-4,h+2,13,26,x,y,w,h);
 }
 void gfx_flip(gfx_ctx_t*c){
 efi_status_t st=c->gop->blt(c->gop,(efi_gop_pixel_t*)c->bb,EfiBltBufferToVideo,0,0,0,0,(uint64_t)c->w,(uint64_t)c->h,(uint64_t)c->stride*4);

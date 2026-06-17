@@ -1,4 +1,7 @@
-## Version 3.308.0 - UI: monochrome modern-glass pass (kill orange, Linux buttons, drop top menubar) (2026-06-16)
+## Version 3.309.0 - PERF: drop-shadow only blends the ring, not the covered interior (2026-06-16)
+- /loop iteration 1. "shadows slay smoothness": gfx_shadow drew 3 layers each filling the ENTIRE window rectangle (w*h) with an alpha blend every frame -- but the window body is drawn opaque on top, so ~95% of those blends were invisible overdraw (x12 desktop icons + every window + menus = millions of wasted blends/frame).
+- FIX: gfx_shadow_layer takes the body rect (bx,by,bw,bh) and skips the covered interior (jumps i past the body span per row), so it only blends the thin shadow RING around each window. ~90% fewer shadow blends/frame, visually identical (interior was always overdrawn).
+- VERIFIED real QEMU boot (build/shd.png): window drop shadow still renders correctly. Backup gfx.c.v3.309.bak. Next loop rungs: screen scaling/resolution, font unification, custom wallpaper, icon picker, then GPU command path + more exe/sh/ELF execution.
 - the maintainer's punch-list (booted, cursor working). This pass = the coherent theming batch:
 - KILL ORANGE: gTH_accent COL(255,140,40)->COL(112,116,126) neutral grey (default theme), so every accent that referenced it (window focus line, taskbar top line + start button + focused-window pill, start-menu header/hover) goes grey -> #333 windows now have matching grey accents. Claude brand orange (icon) untouched.
 - WALLPAPER: the orange mountain ridge rim-light -> cool grey (wallpaper.c), so no more persistent orange lines over the dark UI.

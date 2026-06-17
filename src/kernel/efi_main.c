@@ -6587,6 +6587,25 @@ return ok;}
 static void wp_rotate_next(void){
 if(wp_try_load(gWpRotN+1)){gWpRotN++;ser_puts("Wallpaper: rotate wp");ser_dec((uint32_t)gWpRotN);ser_puts(".bmp\r\n");}
 else if(gWpRotN!=1&&wp_try_load(1)){gWpRotN=1;ser_puts("Wallpaper: rotate wp1.bmp (wrap)\r\n");}}
+/* ---- cooperative kernel threads: real context-switching on the proven amni_sub_coro_switch primitive (same CR3 = shared kernel address space) ---- */
+extern void amni_sub_coro_switch(uint64_t* save_rsp, uint64_t load_rsp, uint64_t load_cr3);
+extern uint64_t amni_sub_seed_stack(uint8_t* stack, uint32_t size, void(*entry)(void));
+#define KTH_MAX 6
+#define KTH_STK 16384
+static struct{uint64_t rsp;int state;}gKth[KTH_MAX];
+static uint8_t gKthStk[KTH_MAX][KTH_STK]__attribute__((aligned(16)));
+static uint64_t gKthMainRsp,gKthCr3;static int gKthCur=-1;
+static int kth_next(int from){for(int k=1;k<=KTH_MAX;k++){int i=(from+k)%KTH_MAX;if(gKth[i].state==1)return i;}return -1;}
+void amni_kth_yield(void){if(gKthCur<0)return;int nx=kth_next(gKthCur);if(nx<0||nx==gKthCur)return;int cur=gKthCur;gKthCur=nx;amni_sub_coro_switch(&gKth[cur].rsp,gKth[nx].rsp,gKthCr3);}
+void amni_kth_exit(void){int cur=gKthCur;gKth[cur].state=3;int nx=kth_next(cur);uint64_t dummy;gKthCur=nx;amni_sub_coro_switch(&dummy,(nx<0)?gKthMainRsp:gKth[nx].rsp,gKthCr3);}
+static int amni_kth_create(void(*fn)(void)){for(int i=0;i<KTH_MAX;i++)if(gKth[i].state==0){gKth[i].rsp=amni_sub_seed_stack(gKthStk[i],KTH_STK,fn);gKth[i].state=1;return i;}return -1;}
+static void amni_kth_run(void){__asm__ volatile("mov %%cr3,%0":"=r"(gKthCr3));int first=kth_next(-1);if(first<0)return;gKthCur=first;__asm__ volatile("cli":::"memory");amni_sub_coro_switch(&gKthMainRsp,gKth[first].rsp,gKthCr3);__asm__ volatile("sti":::"memory");gKthCur=-1;}
+static char gKthOrder[64];static int gKthOrderN=0;
+static void kth_log(char c){if(gKthOrderN<62){gKthOrder[gKthOrderN++]=c;gKthOrder[gKthOrderN]=0;}}
+static void kth_demo_a(void){for(int i=0;i<4;i++){kth_log('A');amni_kth_yield();}amni_kth_exit();}
+static void kth_demo_b(void){for(int i=0;i<4;i++){kth_log('B');amni_kth_yield();}amni_kth_exit();}
+static void kth_demo_c(void){for(int i=0;i<4;i++){kth_log('C');amni_kth_yield();}amni_kth_exit();}
+static void amni_kth_demo(void){for(int i=0;i<KTH_MAX;i++)gKth[i].state=0;gKthOrderN=0;gKthOrder[0]=0;amni_kth_create(kth_demo_a);amni_kth_create(kth_demo_b);amni_kth_create(kth_demo_c);amni_kth_run();ser_puts("KTHREADS: 3 threads x4 yields, interleave order=");ser_puts(gKthOrder);ser_puts("\r\n");}
 static void frame(gfx_ctx_t*c){
 efi_time_t tm={0,0,0,0,0,0,0,0,0,0,0};
 if(c->rt)c->rt->get_time(&tm,0);
@@ -6946,6 +6965,7 @@ if(amni_efi_file_read(&gFiles,(efi_char16_t*)wbmp,&wd,&wsz)&&wd){if(wp_load(wd,w
 else if(amni_efi_file_read(&gFiles,(efi_char16_t*)wppm,&wd,&wsz)&&wd){if(wp_load(wd,wsz))ser_puts("Wallpaper: custom wallpaper.ppm loaded\r\n");amni_efi_file_free(&gFiles,wd);}}}
 frame(&gG);
 autorun_boot();
+amni_kth_demo();
 while(1){
 {uint64_t idx=0;gBS->wait_for_event(1,&frame_evt,&idx);}
 poll_mouse(&gG);

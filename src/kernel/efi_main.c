@@ -2549,6 +2549,7 @@ int idx=gfx_win_open(&gG,hw->title,x,y,w,h,(uint8_t)AMNI_APP_WIN32,(col_t){70,12
 if(idx<0)return 0;
 hw->gfx_idx=idx;hw->cw=w;hw->ch=h;hw->ncmd=0;hw->textcol=0;hw->paintbuf=0;hw->curx=0;hw->cury=0;hw->pencol=0;hw->dib=0;hw->dibw=0;hw->dibh=0;
 g_whwnd_n++;gG.focus_idx=idx;
+ser_puts("WIN-GUI CreateWindow '");ser_puts(hw->title);ser_puts("' ");ser_dec((uint64_t)w);ser_puts("x");ser_dec((uint64_t)h);ser_puts("\r\n");
 return (void*)(uint64_t)(0x4000u+(uint32_t)(g_whwnd_n-1));
 }
 static int win_ShowWindow(void*h,int cmd){(void)cmd;win32hwnd_t*hw=hwnd_get(h);if(hw){gG.focus_idx=hw->gfx_idx;msg_post(h,0x000Fu,0,0);msg_post(h,0x0002u,0,0);}return 1;}
@@ -2568,7 +2569,7 @@ static uint32_t win_SetTextColor(void*hdc,uint32_t c){win32hwnd_t*hw=hdc_hwnd(hd
 static int win_SetBkMode(void*hdc,int m){(void)hdc;(void)m;return 1;}
 static void*win_GetStockObject(int i){return (void*)(uint64_t)(0x7B00u+(uint32_t)(i&0xFF));}
 static uint32_t stock_color(void*b){uint64_t v=(uint64_t)(uintptr_t)b;if((v&0xFF000000ull)==0x7C000000ull)return (uint32_t)(v&0xFFFFFFu);if(v>=0x7B00ull&&v<0x7B00ull+256){int i=(int)(v-0x7B00ull);return i==0?0xFFFFFFu:i==1?0xC0C0C0u:i==2?0x808080u:i==3?0x404040u:i==4?0x000000u:0xFFFFFFu;}return (uint32_t)(v&0xFFFFFFu);}
-static int win_TextOutA(void*hdc,int x,int y,const char*s,int len){win32hwnd_t*hw=hdc_hwnd(hdc);if(!hw||hw->ncmd>=32)return 0;gdicmd_t*c=&hw->cmds[hw->ncmd++];c->type=1;c->x=(int16_t)x;c->y=(int16_t)y;c->col=hw->textcol;int i=0;if(s)for(;i<len&&i<47&&s[i];i++)c->text[i]=s[i];c->text[i]=0;return 1;}
+static int win_TextOutA(void*hdc,int x,int y,const char*s,int len){win32hwnd_t*hw=hdc_hwnd(hdc);if(!hw||hw->ncmd>=32)return 0;gdicmd_t*c=&hw->cmds[hw->ncmd++];c->type=1;c->x=(int16_t)x;c->y=(int16_t)y;c->col=hw->textcol;int i=0;if(s)for(;i<len&&i<47&&s[i];i++)c->text[i]=s[i];c->text[i]=0;ser_puts("WIN-GUI TextOut @");ser_dec((uint64_t)x);ser_puts(",");ser_dec((uint64_t)y);ser_puts(": \"");ser_puts(c->text);ser_puts("\"\r\n");return 1;}
 static int win_FillRect(void*hdc,const int32_t*r,void*br){win32hwnd_t*hw=hdc_hwnd(hdc);if(!hw||hw->ncmd>=32||!r)return 0;gdicmd_t*c=&hw->cmds[hw->ncmd++];c->type=2;c->x=(int16_t)r[0];c->y=(int16_t)r[1];c->w=(int16_t)(r[2]-r[0]);c->h=(int16_t)(r[3]-r[1]);c->col=stock_color(br);return 1;}
 static int win_Rectangle(void*hdc,int l,int t,int rr,int b){win32hwnd_t*hw=hdc_hwnd(hdc);if(!hw||hw->ncmd>=32)return 0;gdicmd_t*c=&hw->cmds[hw->ncmd++];c->type=3;c->x=(int16_t)l;c->y=(int16_t)t;c->w=(int16_t)(rr-l);c->h=(int16_t)(b-t);c->col=0x000000u;return 1;}
 static int win_InvalidateRect(void*h,const void*r,int e){(void)h;(void)r;(void)e;return 1;}

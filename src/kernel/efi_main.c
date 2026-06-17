@@ -316,8 +316,9 @@ memcpy(out_ip,dh+16,4);
 /* Parse DHCP options starting at offset 240 */
 if(dh[236]!=99||dh[237]!=130||dh[238]!=83||dh[239]!=99)goto next;
 int off=240;*msg_type=0;
-while(off<(int)(rlen-42)&&dh[off]!=255){
+while(off+2<=(int)(rlen-42)&&dh[off]!=255){
 uint8_t opt=dh[off];uint8_t olen=dh[off+1];
+if(off+2+(int)olen>(int)(rlen-42))break; /* option data overruns the packet -> avoid OOB read */
 if(opt==53&&olen>=1)*msg_type=dh[off+2];
 else if(opt==1&&olen>=4)memcpy(out_mask,dh+off+2,4);
 else if(opt==3&&olen>=4)memcpy(out_gw,dh+off+2,4);

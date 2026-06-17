@@ -2603,6 +2603,22 @@ g_whwnd_n++;gG.focus_idx=idx;
 ser_puts("WIN-GUI CreateWindow '");ser_puts(hw->title);ser_puts("' ");ser_dec((uint64_t)w);ser_puts("x");ser_dec((uint64_t)h);ser_puts("\r\n");
 return (void*)(uint64_t)(0x4000u+(uint32_t)(g_whwnd_n-1));
 }
+static uint64_t win_RegisterClassW(const void*wcp){
+if(!wcp||g_wclass_n>=8)return 0;
+const uint8_t*p=(const uint8_t*)wcp;win32class_t*c=&g_wclasses[g_wclass_n];const uint16_t*cls;
+if(g_win_is32){c->wndproc=(uint64_t)*(const uint32_t*)(p+4);cls=(const uint16_t*)(uint64_t)*(const uint32_t*)(p+36);}
+else{c->wndproc=*(const uint64_t*)(p+8);cls=(const uint16_t*)*(const uint64_t*)(p+64);}
+int i=0;if(cls&&(uint64_t)(uintptr_t)cls>=0x10000ull)while(cls[i]&&i<63){c->clsname[i]=(char)(cls[i]&0xFF);i++;}c->clsname[i]=0;
+return (uint64_t)(++g_wclass_n);
+}
+static void*win_CreateWindowExW(uint32_t ex,const uint16_t*clsW,const uint16_t*nameW,uint32_t style,int x,int y,int w,int h,void*par,void*menu,void*inst,void*lp){
+static char cls8[64];static char name8[96];
+int i=0;if(clsW&&(uint64_t)(uintptr_t)clsW>=0x10000ull)while(clsW[i]&&i<63){cls8[i]=(char)(clsW[i]&0xFF);i++;}cls8[i]=0;
+int j=0;if(nameW&&(uint64_t)(uintptr_t)nameW>=0x10000ull)while(nameW[j]&&j<95){name8[j]=(char)(nameW[j]&0xFF);j++;}name8[j]=0;
+return win_CreateWindowExA(ex,cls8[0]?cls8:0,name8[0]?name8:0,style,x,y,w,h,par,menu,inst,lp);
+}
+static int win_SetWindowTextW(void*h,const uint16_t*s){win32hwnd_t*hw=hwnd_get(h);if(hw&&s&&(uint64_t)(uintptr_t)s>=0x10000ull){int i=0;while(s[i]&&i<94){hw->title[i]=(char)(s[i]&0xFF);i++;}hw->title[i]=0;}return 1;}
+static int win_SetWindowTextA(void*h,const char*s){win32hwnd_t*hw=hwnd_get(h);if(hw&&s){int i=0;while(s[i]&&i<94){hw->title[i]=s[i];i++;}hw->title[i]=0;}return 1;}
 static int win_ShowWindow(void*h,int cmd){(void)cmd;win32hwnd_t*hw=hwnd_get(h);if(hw){gG.focus_idx=hw->gfx_idx;msg_post(h,0x000Fu,0,0);if(!amni_kth_in_thread())msg_post(h,0x0002u,0,0);}return 1;}
 static int win_UpdateWindow(void*h){(void)h;return 1;}
 static int64_t win_DefWindowProcA(void*h,uint32_t m,uint64_t wp,uint64_t lp){(void)h;(void)m;(void)wp;(void)lp;return 0;}
@@ -2726,9 +2742,12 @@ pe_streq(f,"CreatePen")?(uint64_t)(uintptr_t)win_CreatePen:
 pe_streq(f,"SelectObject")?(uint64_t)(uintptr_t)win_SelectObject:
 pe_streq(f,"SetDIBitsToDevice")?(uint64_t)(uintptr_t)win_SetDIBitsToDevice:
 pe_streq(f,"StretchDIBits")?(uint64_t)(uintptr_t)win_StretchDIBits:
-pe_streq(f,"RegisterClassExW")?(uint64_t)(uintptr_t)win_RegisterClassA:
-pe_streq(f,"RegisterClassW")?(uint64_t)(uintptr_t)win_RegisterClassA:
-pe_streq(f,"CreateWindowExW")?(uint64_t)(uintptr_t)win_CreateWindowExA:
+pe_streq(f,"RegisterClassExW")?(uint64_t)(uintptr_t)win_RegisterClassW:
+pe_streq(f,"RegisterClassW")?(uint64_t)(uintptr_t)win_RegisterClassW:
+pe_streq(f,"SetWindowTextW")?(uint64_t)(uintptr_t)win_SetWindowTextW:
+pe_streq(f,"SetWindowTextA")?(uint64_t)(uintptr_t)win_SetWindowTextA:
+pe_streq(f,"CreateWindowExW")?(uint64_t)(uintptr_t)win_CreateWindowExW:
+pe_streq(f,"CreateWindowW")?(uint64_t)(uintptr_t)win_CreateWindowExW:
 pe_streq(f,"DefWindowProcW")?(uint64_t)(uintptr_t)win_DefWindowProcA:
 pe_streq(f,"GetMessageW")?(uint64_t)(uintptr_t)win_GetMessageA:
 pe_streq(f,"PeekMessageW")?(uint64_t)(uintptr_t)win_PeekMessageA:

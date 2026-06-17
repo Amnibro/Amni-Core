@@ -100,6 +100,9 @@ void amni_win32_set_cmdline(const char* s) {
 static char* win_GetCommandLineA(void) { return g_cmdline; }
 static uint16_t* win_GetCommandLineW(void) { return g_cmdlineW; }
 uint16_t* amni_win32_cmdlineW(void) { return g_cmdlineW; }
+/* DATA imports: msvcrt _acmdln/_wcmdln are `char*`/`wchar_t*` VARIABLES (the CRT command line). The IAT slot must point to a pointer-variable, not a function -- else apps deref code bytes as the cmdline (#GP). */
+char* g_acmdln_var = g_cmdline;
+uint16_t* g_wcmdln_var = g_cmdlineW;
 typedef struct { const char* k; const char* v; } envpair_t;
 static const envpair_t g_env[] = { { "OS", "Amni-Core" }, { "COMPUTERNAME", "amni-core" }, { "PROCESSOR_ARCHITECTURE", "AMD64" }, { "PATH", "\\EFI\\amni\\programs" }, { "AMNI_BASE", "17" }, { "PROMPT", "root@amni-core" } };
 #define NENV (sizeof(g_env) / sizeof(g_env[0]))
@@ -538,7 +541,9 @@ uint64_t amni_win32_resolve(const char* dll, const char* func) {
     (func[0]=='_'&&func[1]=='o'&&func[2]=='_')?(void)(func+=3):(void)0;
     uint64_t uc=amni_ucrt_resolve(func); if(uc) return uc;
     uint64_t k2=amni_kern2_resolve(func); if(k2) return k2;
-    return streq(func, "RegOpenKeyExA")?(uint64_t)(uintptr_t)win_RegOpenKeyExA:
+    return streq(func, "_acmdln")?(uint64_t)(uintptr_t)&g_acmdln_var:
+           streq(func, "_wcmdln")?(uint64_t)(uintptr_t)&g_wcmdln_var:
+           streq(func, "RegOpenKeyExA")?(uint64_t)(uintptr_t)win_RegOpenKeyExA:
            streq(func, "RegOpenKeyExW")?(uint64_t)(uintptr_t)win_RegOpenKeyExW:
            streq(func, "RegQueryValueExA")?(uint64_t)(uintptr_t)win_RegQueryValueExA:
            streq(func, "RegQueryValueExW")?(uint64_t)(uintptr_t)win_RegQueryValueExW:

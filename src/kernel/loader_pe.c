@@ -163,9 +163,11 @@ int amni_pe_load(const uint8_t* data, uint32_t size, amni_alloc_fn alloc, amni_l
     /* Copy sections */
     for (uint32_t i = 0; i < out->info.section_count; i++) {
         amni_section_t* s = &out->info.sections[i];
-        if (s->file_size > 0 && s->file_offset + s->file_size <= size) {
-            uint8_t* dest = mem + (s->vaddr - base_offset);
-            memcpy(dest, data + s->file_offset, s->file_size);
+        uint64_t dest_off = s->vaddr - base_offset;
+        if (s->file_size > 0 && s->file_offset + s->file_size <= size && dest_off < total_size) {
+            uint64_t avail = total_size - dest_off; /* clamp to the allocated image: a malicious SizeOfRawData > VirtualSize must not overflow mem */
+            uint32_t cpy = (uint64_t)s->file_size > avail ? (uint32_t)avail : s->file_size;
+            memcpy(mem + dest_off, data + s->file_offset, cpy);
         }
     }
 

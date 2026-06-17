@@ -1147,6 +1147,8 @@ if(s==EFI_SUCCESS){for(uint64_t i=0;i<cnt;i++)gBS->connect_controller(h[i],0,0,1
 static struct efi_usb_io* g_usbm=0;
 static uint8_t g_usbm_active=0,g_usbm_ep=0;
 static volatile int32_t g_usbm_dx=0,g_usbm_dy=0;
+static volatile int32_t g_usbm_absx=0,g_usbm_absy=0;
+static volatile uint8_t g_usbm_hasabs=0;
 static volatile int32_t g_usbm_wheel=0;
 static volatile uint8_t g_usbm_btn=0;
 static volatile uint32_t g_usbm_rx=0;
@@ -1155,8 +1157,10 @@ static uint32_t dbg_click_edges=0;
 static efi_status_t usb_mouse_cb(void*data,uint64_t len,void*ctx,uint32_t status){
 (void)ctx;
 if(status==0&&data&&len>=3){uint8_t*b=(uint8_t*)data;
-g_usbm_btn=b[0];g_usbm_dx+=(int8_t)b[1];g_usbm_dy+=(int8_t)b[2];
-if(len>=4)g_usbm_wheel+=(int8_t)b[3];g_usbm_rx++;}
+g_usbm_btn=b[0];
+if(len>=6){g_usbm_absx=(int32_t)(uint16_t)(b[1]|(b[2]<<8));g_usbm_absy=(int32_t)(uint16_t)(b[3]|(b[4]<<8));g_usbm_hasabs=1;g_usbm_wheel+=(int8_t)b[5];}
+else{g_usbm_dx+=(int8_t)b[1];g_usbm_dy+=(int8_t)b[2];if(len>=4)g_usbm_wheel+=(int8_t)b[3];}
+g_usbm_rx++;}
 return 0;}
 static int usbm_bind(struct efi_usb_io* uio,efi_usb_iface_desc_t* id){
 uint8_t ep=0;uint64_t mp=8;
@@ -1196,6 +1200,13 @@ ps2_poll(c);
 c->ml_prev=c->ml;c->mr_prev=c->mr;
 dbg_poll_cnt++;
 if(g_usbm_active){
+if(g_usbm_hasabs){int32_t ax=g_usbm_absx,ay=g_usbm_absy;g_usbm_hasabs=0;
+c->mx=(int32_t)(((int64_t)ax*((int64_t)c->w-1))/32767);
+c->my=(int32_t)(((int64_t)ay*((int64_t)c->h-1))/32767);
+(c->mx<0)?(c->mx=0):(void)0;(c->my<0)?(c->my=0):(void)0;
+(c->mx>=(int32_t)c->w)?(c->mx=(int32_t)c->w-1):(void)0;
+(c->my>=(int32_t)c->h)?(c->my=(int32_t)c->h-1):(void)0;
+mouse_active=5;}
 int32_t udx=g_usbm_dx,udy=g_usbm_dy;g_usbm_dx=0;g_usbm_dy=0;
 if(udx||udy){c->mx+=udx;c->my+=udy;
 (c->mx<0)?(c->mx=0):(void)0;(c->my<0)?(c->my=0):(void)0;

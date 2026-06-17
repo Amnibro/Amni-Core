@@ -496,12 +496,85 @@ streq(f,"CharNextW")?(uint64_t)(uintptr_t)k_CharNextW:streq(f,"CharUpperW")?(uin
 }
 static uint64_t win_unimpl(void) { return 0; }
 uint64_t amni_win32_unimpl_addr(void) { return (uint64_t)(uintptr_t)win_unimpl; }
+/* --- real-app (7zFM) startup batch: registry fails gracefully -> app uses defaults; comctl32/security benign --- */
+static long win_RegOpenKeyExA(void*h,const char*s,uint32_t o,uint32_t a,void*out){(void)h;(void)s;(void)o;(void)a;if(out)*(void**)out=0;return 2;}
+static long win_RegOpenKeyExW(void*h,const void*s,uint32_t o,uint32_t a,void*out){(void)h;(void)s;(void)o;(void)a;if(out)*(void**)out=0;return 2;}
+static long win_RegQueryValueExA(void*h,const char*n,void*r,void*t,void*d,void*c){(void)h;(void)n;(void)r;(void)t;(void)d;(void)c;return 2;}
+static long win_RegQueryValueExW(void*h,const void*n,void*r,void*t,void*d,void*c){(void)h;(void)n;(void)r;(void)t;(void)d;(void)c;return 2;}
+static long win_RegCloseKey(void*h){(void)h;return 0;}
+static long win_RegEnumKeyExW(void*h,uint32_t i,void*n,void*cn,void*r,void*c,void*cc,void*ft){(void)h;(void)i;(void)n;(void)cn;(void)r;(void)c;(void)cc;(void)ft;return 259;}
+static long win_RegEnumValueW(void*h,uint32_t i,void*n,void*cn,void*r,void*t,void*d,void*cd){(void)h;(void)i;(void)n;(void)cn;(void)r;(void)t;(void)d;(void)cd;return 259;}
+static long win_RegCreateKeyExW(void*h,const void*s,uint32_t r,void*c,uint32_t o,uint32_t a,void*sa,void*out,void*disp){(void)h;(void)s;(void)r;(void)c;(void)o;(void)a;(void)sa;(void)disp;if(out)*(void**)out=0;return 5;}
+static long win_RegSetValueExW(void*h,const void*n,uint32_t r,uint32_t t,const void*d,uint32_t cb){(void)h;(void)n;(void)r;(void)t;(void)d;(void)cb;return 0;}
+static long win_RegDeleteKeyW(void*h,const void*s){(void)h;(void)s;return 0;}
+static long win_RegDeleteValueW(void*h,const void*s){(void)h;(void)s;return 0;}
+static long win_RegFlushKey(void*h){(void)h;return 0;}
+static int win_InitCommonControlsEx(const void*x){(void)x;return 1;}
+static void win_InitCommonControls(void){}
+static uint64_t g_il_seq=0x49A00000ull;
+static void* win_ImageList_Create(int cx,int cy,uint32_t f,int n,int g){(void)cx;(void)cy;(void)f;(void)n;(void)g;return (void*)(uintptr_t)(g_il_seq++);}
+static int win_ImageList_Add(void*il,void*b,void*m){(void)il;(void)b;(void)m;return 0;}
+static int win_ImageList_AddMasked(void*il,void*b,uint32_t c){(void)il;(void)b;(void)c;return 0;}
+static int win_ImageList_ReplaceIcon(void*il,int i,void*ic){(void)il;(void)ic;return i;}
+static int win_ImageList_Destroy(void*il){(void)il;return 1;}
+static uint32_t win_ImageList_SetBkColor(void*il,uint32_t c){(void)il;(void)c;return 0xFFFFFFFFu;}
+static int win_ImageList_Draw(void*il,int i,void*hdc,int x,int y,uint32_t s){(void)il;(void)i;(void)hdc;(void)x;(void)y;(void)s;return 1;}
+static int win_ImageList_GetIconSize(void*il,int*cx,int*cy){(void)il;if(cx)*cx=16;if(cy)*cy=16;return 1;}
+static int win_ImageList_GetImageCount(void*il){(void)il;return 0;}
+static int win_GetUserNameW(void*buf,uint32_t*sz){if(buf&&sz&&*sz>=5){uint16_t*b=(uint16_t*)buf;b[0]='u';b[1]='s';b[2]='e';b[3]='r';b[4]=0;*sz=5;}else if(sz)*sz=5;return 1;}
+static int win_AdjustTokenPrivileges(void*t,int d,void*n,uint32_t l,void*p,void*r){(void)t;(void)d;(void)n;(void)l;(void)p;(void)r;return 1;}
+static int win_OpenProcessToken(void*p,uint32_t a,void*out){(void)p;(void)a;if(out)*(void**)out=(void*)(uintptr_t)0x70CE0001ull;return 1;}
+static int win_LookupPrivilegeValueW(const void*s,const void*n,void*l){(void)s;(void)n;if(l)*(uint64_t*)l=0;return 1;}
+static long win_LsaOpenPolicy(void*s,void*a,uint32_t acc,void*out){(void)s;(void)a;(void)acc;if(out)*(void**)out=(void*)(uintptr_t)0x70CE0002ull;return 0;}
+static long win_LsaClose(void*h){(void)h;return 0;}
+static long win_GenericLsaOk(void){return 0;}
+static int win_GetFileSecurityW(const void*f,uint32_t si,void*sd,uint32_t l,uint32_t*n){(void)f;(void)si;(void)sd;(void)l;if(n)*n=0;return 0;}
+static int win_GenericBoolOk(void){return 1;}
+static int win_GenericBoolFalse(void){return 0;}
+static long win_CompareFileTime(const void*a,const void*b){if(!a||!b)return 0;uint64_t x=*(const uint64_t*)a,y=*(const uint64_t*)b;return x<y?-1:(x>y?1:0);}
 uint64_t amni_win32_resolve(const char* dll, const char* func) {
     (void)dll;
     (func[0]=='_'&&func[1]=='o'&&func[2]=='_')?(void)(func+=3):(void)0;
     uint64_t uc=amni_ucrt_resolve(func); if(uc) return uc;
     uint64_t k2=amni_kern2_resolve(func); if(k2) return k2;
-    return streq(func, "GetStdHandle")  ? (uint64_t)(uintptr_t)win_GetStdHandle :
+    return streq(func, "RegOpenKeyExA")?(uint64_t)(uintptr_t)win_RegOpenKeyExA:
+           streq(func, "RegOpenKeyExW")?(uint64_t)(uintptr_t)win_RegOpenKeyExW:
+           streq(func, "RegQueryValueExA")?(uint64_t)(uintptr_t)win_RegQueryValueExA:
+           streq(func, "RegQueryValueExW")?(uint64_t)(uintptr_t)win_RegQueryValueExW:
+           streq(func, "RegCloseKey")?(uint64_t)(uintptr_t)win_RegCloseKey:
+           streq(func, "RegEnumKeyExW")?(uint64_t)(uintptr_t)win_RegEnumKeyExW:
+           streq(func, "RegEnumValueW")?(uint64_t)(uintptr_t)win_RegEnumValueW:
+           streq(func, "RegCreateKeyExW")?(uint64_t)(uintptr_t)win_RegCreateKeyExW:
+           streq(func, "RegSetValueExW")?(uint64_t)(uintptr_t)win_RegSetValueExW:
+           streq(func, "RegDeleteKeyW")?(uint64_t)(uintptr_t)win_RegDeleteKeyW:
+           streq(func, "RegDeleteValueW")?(uint64_t)(uintptr_t)win_RegDeleteValueW:
+           streq(func, "RegFlushKey")?(uint64_t)(uintptr_t)win_RegFlushKey:
+           streq(func, "InitCommonControlsEx")?(uint64_t)(uintptr_t)win_InitCommonControlsEx:
+           streq(func, "InitCommonControls")?(uint64_t)(uintptr_t)win_InitCommonControls:
+           streq(func, "ImageList_Create")?(uint64_t)(uintptr_t)win_ImageList_Create:
+           streq(func, "ImageList_Add")?(uint64_t)(uintptr_t)win_ImageList_Add:
+           streq(func, "ImageList_AddMasked")?(uint64_t)(uintptr_t)win_ImageList_AddMasked:
+           streq(func, "ImageList_ReplaceIcon")?(uint64_t)(uintptr_t)win_ImageList_ReplaceIcon:
+           streq(func, "ImageList_Destroy")?(uint64_t)(uintptr_t)win_ImageList_Destroy:
+           streq(func, "ImageList_SetBkColor")?(uint64_t)(uintptr_t)win_ImageList_SetBkColor:
+           streq(func, "ImageList_Draw")?(uint64_t)(uintptr_t)win_ImageList_Draw:
+           streq(func, "ImageList_GetIconSize")?(uint64_t)(uintptr_t)win_ImageList_GetIconSize:
+           streq(func, "ImageList_GetImageCount")?(uint64_t)(uintptr_t)win_ImageList_GetImageCount:
+           streq(func, "GetUserNameW")?(uint64_t)(uintptr_t)win_GetUserNameW:
+           streq(func, "AdjustTokenPrivileges")?(uint64_t)(uintptr_t)win_AdjustTokenPrivileges:
+           streq(func, "OpenProcessToken")?(uint64_t)(uintptr_t)win_OpenProcessToken:
+           streq(func, "LookupPrivilegeValueW")?(uint64_t)(uintptr_t)win_LookupPrivilegeValueW:
+           streq(func, "LsaOpenPolicy")?(uint64_t)(uintptr_t)win_LsaOpenPolicy:
+           streq(func, "LsaClose")?(uint64_t)(uintptr_t)win_LsaClose:
+           streq(func, "LsaAddAccountRights")?(uint64_t)(uintptr_t)win_GenericLsaOk:
+           streq(func, "LsaRemoveAccountRights")?(uint64_t)(uintptr_t)win_GenericLsaOk:
+           streq(func, "LsaEnumerateAccountRights")?(uint64_t)(uintptr_t)win_GenericLsaOk:
+           streq(func, "LookupAccountNameW")?(uint64_t)(uintptr_t)win_GenericBoolFalse:
+           streq(func, "LookupAccountSidW")?(uint64_t)(uintptr_t)win_GenericBoolFalse:
+           streq(func, "GetFileSecurityW")?(uint64_t)(uintptr_t)win_GetFileSecurityW:
+           streq(func, "SetFileSecurityW")?(uint64_t)(uintptr_t)win_GenericBoolOk:
+           streq(func, "CompareFileTime")?(uint64_t)(uintptr_t)win_CompareFileTime:
+           streq(func, "GetStdHandle")  ? (uint64_t)(uintptr_t)win_GetStdHandle :
            streq(func, "WriteFile")     ? (uint64_t)(uintptr_t)win_WriteFile :
            streq(func, "CreateFileA")   ? (uint64_t)(uintptr_t)win_CreateFileA :
            streq(func, "CreateFileW")   ? (uint64_t)(uintptr_t)win_CreateFileW :

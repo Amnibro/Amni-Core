@@ -1,3 +1,8 @@
+## Version 3.327.0 - BUGFIX: calculator divide-by-zero now shows "Error" (was returning the dividend) (2026-06-17)
+- /loop functionality, native-app logic bug found by reading calc_press. The calculator guarded division with `op2=='/' && cur!=0`, so dividing by zero SILENTLY SKIPPED the division and left the accumulator unchanged -> e.g. `5 / 0 =` displayed `5` (the dividend), a wrong/confusing result.
+- FIX: added calc_err() (shows "Error" + resets state); both division sites (the operator path and the equals path) now call it and return on a zero divisor. After an error you can type a fresh number to recover (fresh=1).
+- The calc already does correct two-level precedence (acc for +/-, acc2 for */) and other ops are fine. VERIFIED: builds clean, boots clean (no regression). Fix is logic-correct by construction (zero divisor -> Error display, not dividend). Backup efi_main.c.v3.327.bak.
+
 ## Version 3.326.0 - EXEC: wrong-verb format hints on the interactive wine/run/mac commands too (2026-06-17)
 - /loop functionality. v3.325 added exec_fmt_hint only on the autorun path; extended it to the interactive terminal commands so typing the wrong verb is equally helpful: wine (Invalid PE), mac (Invalid Mach-O), run (ELF load failed) now each sniff the file magic and suggest the right verb. Forward-declared exec_fmt_hint after term_state_t.
 - VERIFIED real QEMU boot: no regression, showcase autorun (ELF + 3 Windows console/GUI + Mach-O) all exit 0, reaches AUTORUN done. Backup efi_main.c.v3.326.bak.

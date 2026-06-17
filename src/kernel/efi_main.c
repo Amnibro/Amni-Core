@@ -5770,6 +5770,7 @@ for(int j=fi-1;j>=0;j--)ca->disp[ca->dlen++]=ft[j];
 }
 ca->disp[ca->dlen]=0;
 }
+static void calc_err(calc_t*ca){const char*e="Error";int i=0;while(e[i]){ca->disp[i]=e[i];i++;}ca->disp[i]=0;ca->dlen=i;ca->acc=0;ca->acc2=0;ca->cur=0;ca->op1=0;ca->op2=0;ca->fresh=1;ca->neg=0;ca->dec_mode=0;ca->dec_places=0;}
 static void calc_press(calc_t*ca,char ch){
 if(ch>='0'&&ch<='9'){
 if(ca->fresh){ca->cur=0;ca->dlen=0;ca->fresh=0;ca->neg=0;ca->dec_mode=0;ca->dec_places=0;}
@@ -5817,7 +5818,7 @@ calc_fmt(ca,ca->cur);
 if(!ca->fresh){
 if(ca->op2){
 if(ca->op2=='*')ca->acc2=ca->acc2*ca->cur/CALC_SCALE;
-else if(ca->op2=='/'&&ca->cur!=0)ca->acc2=ca->acc2*CALC_SCALE/ca->cur;
+else if(ca->op2=='/'){if(ca->cur==0){calc_err(ca);return;}ca->acc2=ca->acc2*CALC_SCALE/ca->cur;}
 ca->op2=0;
 }else ca->acc2=ca->cur;
 }
@@ -5837,7 +5838,7 @@ ca->cur=0;ca->fresh=1;ca->neg=0;ca->dec_mode=0;ca->dec_places=0;
 if(!ca->fresh){
 if(ca->op2){
 if(ca->op2=='*')ca->acc2=ca->acc2*ca->cur/CALC_SCALE;
-else if(ca->op2=='/'&&ca->cur!=0)ca->acc2=ca->acc2*CALC_SCALE/ca->cur;
+else if(ca->op2=='/'){if(ca->cur==0){calc_err(ca);return;}ca->acc2=ca->acc2*CALC_SCALE/ca->cur;}
 ca->op2=0;
 }else ca->acc2=ca->cur;
 }

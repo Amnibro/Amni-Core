@@ -6696,7 +6696,11 @@ int amni_kth_in_thread(void){return gKthCur>=0;}
 /* A3 interactive GUI: run a Win32 GUI app's WinMain on a kthread so win_GetMessageA parks (yields) instead of exiting -> the window stays live, the desktop ticks it, routed clicks reach its WndProc */
 static amni_loaded_image_t g_iapp_img;static amni_nt_ctx_t g_iapp_ctx;
 static void gui_app_trampoline(void){int ec=amni_exec_pe(&g_iapp_img,&g_iapp_ctx);g_iapp_on_thread=0;ser_puts("GUI-THREAD: app exited code=");ser_dec((uint32_t)ec);ser_puts("\r\n");amni_kth_exit();}
+static void* efi_pool_alloc(uint64_t n){ void* p=0; if(gBS->allocate_pool(4,(uint64_t)n,&p)!=EFI_SUCCESS) return 0; return p; }
+static void efi_pool_free(void* p){ if(p) gBS->free_pool(p); }
+extern void amni_win32_set_pool(void* (*a)(uint64_t), void (*f)(void*));
 static int amni_gui_launch_threaded(const char* fname){
+amni_win32_set_pool(efi_pool_alloc, efi_pool_free);
 int namelen=0;while(fname[namelen])namelen++;
 efi_char16_t wpath[128];efi_char16_t prefix[]={'\\','E','F','I','\\','a','m','n','i','\\','p','r','o','g','r','a','m','s','\\',0};
 int pi=0;while(prefix[pi]){wpath[pi]=prefix[pi];pi++;}for(int i=0;i<namelen&&pi<126;i++)wpath[pi++]=(efi_char16_t)fname[i];wpath[pi]=0;

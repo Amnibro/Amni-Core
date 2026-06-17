@@ -80,17 +80,23 @@ static void win_SetLastError(uint32_t e) { g_last_error = e; }
 static uint8_t g_heap[1u << 26];
 static uint8_t* g_last_ptr = 0; static uint64_t g_last_size = 0;
 static uint64_t g_heap_off = 0;
+/* Real malloc/free via the UEFI pool allocator (no custom heap bookkeeping). 16-aligned, 16-byte prefix: [raw ptr][size]. Falls back to the bump heap if the pool isn't wired. */
+static void* (*g_pool_alloc)(uint64_t) = 0; static void (*g_pool_free)(void*) = 0;
+void amni_win32_set_pool(void* (*a)(uint64_t), void (*f)(void*)) { g_pool_alloc = a; g_pool_free = f; }
+static uint8_t* heap_bump(uint64_t size, int zero);
+static void* xmalloc(uint64_t n) {
+    if (g_pool_alloc) { uint8_t* raw = (uint8_t*)g_pool_alloc(n + 32); if (!raw) return 0; uint8_t* al = (uint8_t*)((((uint64_t)(uintptr_t)raw) + 16u + 15u) & ~15ull); *(void**)(al - 16) = raw; *(uint64_t*)(al - 8) = n; return al; }
+    return heap_bump(n, 0);
+}
+static void xfree(void* p) { if (!p || !g_pool_alloc) return; void* raw = *(void**)((uint8_t*)p - 16); if (g_pool_free) g_pool_free(raw); }
+static uint64_t xsize(void* p) { if (g_pool_alloc && p) return *(uint64_t*)((uint8_t*)p - 8); return 0; }
 static void* win_GetProcessHeap(void) { return (void*)g_heap; }
 static void* win_HeapAlloc(void* heap, uint32_t flags, uint64_t size) {
-    (void)heap;
-    uint64_t a = (g_heap_off + 15u) & ~15ull;
-    if (a + size > sizeof(g_heap)) return 0;
-    g_heap_off = a + size;
-    uint8_t* p = g_heap + a;
-    if (flags & 0x8u) for (uint64_t i = 0; i < size; i++) p[i] = 0;
+    (void)heap; uint8_t* p = (uint8_t*)xmalloc(size);
+    if (p && (flags & 0x8u)) for (uint64_t i = 0; i < size; i++) p[i] = 0;
     return p;
 }
-static int win_HeapFree(void* heap, uint32_t flags, void* mem) { (void)heap; (void)flags; (void)mem; return 1; }
+static int win_HeapFree(void* heap, uint32_t flags, void* mem) { (void)heap; (void)flags; xfree(mem); return 1; }
 static uint32_t win_lstrlenA(const char* s) { uint32_t n = 0; if (s) while (s[n]) n++; return n; }
 static char g_cmdline[256] = "amni.exe";
 static uint16_t g_cmdlineW[256] = { 'a', 'm', 'n', 'i', '.', 'e', 'x', 'e', 0 };
@@ -204,16 +210,17 @@ static int win_sprintf(char* dst, const char* fmt, ...) { __builtin_va_list ap; 
 static int win_snprintf(char* dst, uint64_t cap, const char* fmt, ...) { __builtin_va_list ap; __builtin_va_start(ap, fmt); int n = crt_vsnfmt(dst, cap, fmt, ap); __builtin_va_end(ap); return n; }
 static int win_puts(const char* s) { if (g_write && s) { uint64_t n = 0; while (s[n]) n++; g_write(1, s, n); g_write(1, "\n", 1); } return 0; }
 static int win_putchar(int c) { char ch = (char)c; if (g_write) g_write(1, &ch, 1); return c; }
-static void* win_malloc(uint64_t size) { return heap_bump(size, 0); }
-static void* win_calloc(uint64_t cnt, uint64_t size) { return heap_bump(cnt * size, 1); }
-static void win_free(void* p) { (void)p; }
+static void* win_malloc(uint64_t size) { return xmalloc(size); }
+static void* win_calloc(uint64_t cnt, uint64_t size) { uint64_t t = cnt * size; uint8_t* p = (uint8_t*)xmalloc(t); if (p) for (uint64_t i = 0; i < t; i++) p[i] = 0; return p; }
+static void win_free(void* p) { xfree(p); }
 static void* win_memcpy(void* d, const void* s, uint64_t n) { uint8_t* a = (uint8_t*)d; const uint8_t* b = (const uint8_t*)s; for (uint64_t i = 0; i < n; i++) a[i] = b[i]; return d; }
 static void* win_memmove(void* d, const void* s, uint64_t n) { uint8_t* a = (uint8_t*)d; const uint8_t* b = (const uint8_t*)s; if (a < b) for (uint64_t i = 0; i < n; i++) a[i] = b[i]; else for (uint64_t i = n; i; i--) a[i - 1] = b[i - 1]; return d; }
 static void* win_memset(void* d, int c, uint64_t n) { uint8_t* a = (uint8_t*)d; for (uint64_t i = 0; i < n; i++) a[i] = (uint8_t)c; return d; }
 static void* win_realloc(void* p, uint64_t size) {
-    if (!p) return heap_bump(size, 0);
+    if (!p) return xmalloc(size);
+    if (g_pool_alloc) { uint64_t old = xsize(p); uint8_t* q = (uint8_t*)xmalloc(size); if (q) { uint64_t cpy = old < size ? old : size; for (uint64_t i = 0; i < cpy; i++) q[i] = ((uint8_t*)p)[i]; xfree(p); } return q; }
     if ((uint8_t*)p == g_last_ptr) { uint64_t a = (uint8_t*)p - g_heap; if (a + size <= sizeof(g_heap)) { g_heap_off = a + size; g_last_size = size; return p; } return 0; }
-    uint64_t old = g_last_size; uint8_t* q = heap_bump(size, 0); if (q) { uint64_t cpy = size; (void)old; for (uint64_t i = 0; i < cpy; i++) q[i] = ((uint8_t*)p)[i]; } return q;
+    uint8_t* q = heap_bump(size, 0); if (q) for (uint64_t i = 0; i < size; i++) q[i] = ((uint8_t*)p)[i]; return q;
 }
 static uint64_t win_strlen(const char* s) { uint64_t n = 0; if (s) while (s[n]) n++; return n; }
 static int win_strcmp(const char* a, const char* b) { while (*a && *a == *b) { a++; b++; } return (int)(uint8_t)*a - (int)(uint8_t)*b; }
@@ -249,7 +256,7 @@ static int win_fprintf(void* f, const char* fmt, ...) { char b[2048]; __builtin_
 static void* win_fopen(const char* name, const char* mode) { int wr = (mode && (mode[0] == 'w' || mode[0] == 'a')); return wf_open(name, wr ? 0x40000000u : 0x80000000u, wr ? 2u : 3u); }
 static int win_fclose(void* f) { winfile_t* wf = wf_get(f); if (wf) { if (wf->wmode && g_filewrite) g_filewrite(wf->name, wf->buf, wf->len); wf->used = 0; } return 0; }
 static uint64_t win_fread(void* p, uint64_t size, uint64_t nmemb, void* f) { winfile_t* wf = wf_get(f); if (wf && !wf->wmode) { uint64_t want = size * nmemb, avail = wf->len - wf->pos, n = want < avail ? want : avail; for (uint64_t i = 0; i < n; i++) ((uint8_t*)p)[i] = wf->buf[wf->pos + i]; wf->pos += (uint32_t)n; return size ? n / size : 0; } return 0; }
-static void* win_VirtualAlloc(void* addr, uint64_t size, uint32_t type, uint32_t protect) { (void)addr; (void)type; (void)protect; return heap_bump(size, 1); }
+static void* win_VirtualAlloc(void* addr, uint64_t size, uint32_t type, uint32_t protect) { (void)addr; (void)type; (void)protect; uint8_t* p = (uint8_t*)xmalloc(size); if (p) for (uint64_t i = 0; i < size; i++) p[i] = 0; return p; }
 static int win_VirtualFree(void* p, uint64_t size, uint32_t type) { (void)p; (void)size; (void)type; return 1; }
 static void* win_GetCurrentProcess(void) { return (void*)~0ull; }
 static void* win_GetCurrentThread(void) { return (void*)(~0ull - 1); }

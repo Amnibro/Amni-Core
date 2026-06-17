@@ -190,8 +190,32 @@ int amni_exec_pe(amni_loaded_image_t* image, amni_nt_ctx_t* ctx) {
     uint64_t new_sp = (uint64_t)stack_top;
     uint64_t ctx_ptr = (uint64_t)ctx;
 
-    /* In a real Windows environment we would set up the PEB pointer in GS register.
-       For this bare metal proof of concept, we just jump to the entry point and pass ctx in RCX. */
+    /* Set up a TEB+PEB so a real MSVC-CRT app can read its command line via
+       GS:[0x60]->PEB->ProcessParameters->CommandLine (real apps need this, not just imports). */
+    extern uint16_t* amni_win32_cmdlineW(void);
+    static uint8_t s_teb[0x2000] __attribute__((aligned(64)));
+    static uint8_t s_peb[0x400] __attribute__((aligned(64)));
+    static uint8_t s_rupp[0x400] __attribute__((aligned(64)));
+    for (int i=0;i<0x2000;i++) s_teb[i]=0;
+    for (int i=0;i<0x400;i++) { s_peb[i]=0; s_rupp[i]=0; }
+    *(uint64_t*)(s_teb+0x08) = new_sp;
+    *(uint64_t*)(s_teb+0x10) = (uint64_t)(uintptr_t)image->stack_base;
+    *(uint64_t*)(s_teb+0x30) = (uint64_t)(uintptr_t)s_teb;
+    *(uint64_t*)(s_teb+0x60) = (uint64_t)(uintptr_t)s_peb;
+    *(uint64_t*)(s_peb+0x10) = (uint64_t)(uintptr_t)image->load_base;
+    *(uint64_t*)(s_peb+0x20) = (uint64_t)(uintptr_t)s_rupp;
+    uint16_t* cmdw = amni_win32_cmdlineW();
+    int cl=0; while (cmdw && cmdw[cl]) cl++;
+    *(uint32_t*)(s_rupp+0x00) = 0x400;
+    *(uint32_t*)(s_rupp+0x04) = 0x400;
+    *(uint16_t*)(s_rupp+0x60) = (uint16_t)(cl*2);
+    *(uint16_t*)(s_rupp+0x62) = (uint16_t)(cl*2+2);
+    *(uint64_t*)(s_rupp+0x68) = (uint64_t)(uintptr_t)cmdw;
+    *(uint16_t*)(s_rupp+0x70) = (uint16_t)(cl*2);
+    *(uint16_t*)(s_rupp+0x72) = (uint16_t)(cl*2+2);
+    *(uint64_t*)(s_rupp+0x78) = (uint64_t)(uintptr_t)cmdw;
+    { uint64_t tebA=(uint64_t)(uintptr_t)s_teb; uint32_t lo=(uint32_t)tebA, hi=(uint32_t)(tebA>>32);
+      __asm__ volatile("wrmsr"::"c"(0xC0000101u),"a"(lo),"d"(hi)); }
     __asm__ volatile(
         "movq %0, %%rsp\n"
         "movq %1, %%rcx\n"     /* RCX = arg 1 */

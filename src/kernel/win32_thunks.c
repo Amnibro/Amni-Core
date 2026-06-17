@@ -99,6 +99,7 @@ void amni_win32_set_cmdline(const char* s) {
 }
 static char* win_GetCommandLineA(void) { return g_cmdline; }
 static uint16_t* win_GetCommandLineW(void) { return g_cmdlineW; }
+uint16_t* amni_win32_cmdlineW(void) { return g_cmdlineW; }
 typedef struct { const char* k; const char* v; } envpair_t;
 static const envpair_t g_env[] = { { "OS", "Amni-Core" }, { "COMPUTERNAME", "amni-core" }, { "PROCESSOR_ARCHITECTURE", "AMD64" }, { "PATH", "\\EFI\\amni\\programs" }, { "AMNI_BASE", "17" }, { "PROMPT", "root@amni-core" } };
 #define NENV (sizeof(g_env) / sizeof(g_env[0]))

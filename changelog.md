@@ -1,3 +1,9 @@
+## Version 3.318.0 - PERF: cache the taskbar frosted-glass strip (task 34M -> 2.9M cyc/frame) (2026-06-17)
+- /loop iter 6, data-driven from v3.317 timing (task=34M was glass blur every frame). The taskbar's frosted glass blurs the STATIC wallpaper behind it -> identical frame to frame.
+- FIX: cache the blurred taskbar strip (gTaskGlassCache, allocated w x GFX_TASKBAR_H in gfx_init). gfx_taskbar re-blurs only when stale: every 30 frames (self-correcting <=0.5s for wallpaper rotation etc.), OR width change, OR gGlassMul change (so the translucency slider stays responsive). Other frames blit the cached strip. Dynamic elements (start button, window buttons, clock, status icons) still redraw live on top -- no staleness there.
+- VERIFIED real QEMU boot (rdtsc serial): task 34M -> 2.9M cyc/frame (~11.5x; remainder = live dynamic elements + amortized 1/30 reblur). FLIP strips=2/60 -> renders correctly, no corruption. ~31M cyc/frame saved (~16% of total). Backup gfx.c.v3.318.bak.
+- No fragile per-event invalidation: the 30-frame periodic reblur + gGlassMul check covers all backdrop changes within 0.5s. Template for caching dock-icon glass (desk=33M) and window-frame glass (win=94M) next.
+
 ## Version 3.317.0 - PERF/INSTRUMENT: per-frame phase timing (rdtsc) -> bottleneck = chrome glass (2026-06-17)
 - /loop iter 5. Added rdtsc timing around each render phase in frame() (desk/task/win/part/flip), accumulated + printed avg cycles/frame to serial every 600 frames, so perf work is data-driven not guesswork. Measurement-only, no behavior change.
 - FINDINGS (real QEMU boot, relative cycles/frame; autorun terminal open): win=94M (gfx_win_draw_all + render_app: window chrome glass + app content) >> task=34M (taskbar glass+clock) ~= desk=33M (wallpaper blit + 12 dock glass icons) > flip=28M (dirty-rect compare scan) >> part=0.1M (particles negligible).

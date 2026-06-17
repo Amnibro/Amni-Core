@@ -6682,6 +6682,29 @@ g_win_is32=0;int bound=amni_pe_resolve_imports(&g_iapp_img,data,(uint32_t)sz,efi
 ser_puts("GUI-THREAD: launching ");ser_puts(fname);ser_puts(" on a kthread, imports=");ser_dec((uint32_t)(bound<0?0:bound));ser_puts("\r\n");
 g_iapp_on_thread=1;amni_kth_create(gui_app_trampoline);return 1;
 }
+/* virtio-gpu B1: reset + feature-negotiate on common-cfg via EFI PciIo Mem access (firmware-mediated -> no MMIO fault for the high BAR). The display still scans out on the std-VGA OVMF GOP; the virtio-gpu is otherwise idle. */
+static void amni_virtio_gpu_init(void){
+if(g_vgpu_dev==0xFF)return;
+efi_guid_t pci_guid={0x4CF5B200,0x68B8,0x4CA5,{0x9E,0xEC,0xB2,0x3E,0x3F,0x50,0x02,0x9A}};
+uint64_t pcnt=0;efi_handle_t*ph=0;
+if(gBS->locate_handle_buffer(2,&pci_guid,0,&pcnt,&ph)!=EFI_SUCCESS||!pcnt){ser_puts("VIRTIO-GPU init: no PciIo handles\r\n");return;}
+typedef efi_status_t(*pcfg_fn)(void*,int,uint32_t,uint64_t,void*);
+typedef efi_status_t(*pmem_fn)(void*,int,uint8_t,uint64_t,uint64_t,void*);
+void*pio=0;
+for(uint64_t i=0;i<pcnt;i++){void*p=0;if(gBS->handle_protocol(ph[i],&pci_guid,&p)!=EFI_SUCCESS||!p)continue;void**vt=(void**)p;pcfg_fn pr=(pcfg_fn)vt[6];uint32_t id=0;if(pr(p,2,0,1,&id)!=EFI_SUCCESS)continue;if((id&0xFFFFu)==0x1AF4u&&((id>>16)&0xFFFFu)==0x1050u){pio=p;break;}}
+if(!pio){ser_puts("VIRTIO-GPU init: PciIo handle not found\r\n");return;}
+void**vt=(void**)pio;pmem_fn mr=(pmem_fn)vt[2];pmem_fn mw=(pmem_fn)vt[3];uint64_t co=g_vgpu_common_off;
+uint8_t b;uint16_t hh;uint32_t w;
+b=0;mw(pio,0,4,co+0x14,1,&b);
+b=1;mw(pio,0,4,co+0x14,1,&b);b=3;mw(pio,0,4,co+0x14,1,&b);
+w=0;mw(pio,2,4,co+0x0,1,&w);uint32_t flo=0;mr(pio,2,4,co+0x4,1,&flo);
+w=1;mw(pio,2,4,co+0x0,1,&w);uint32_t fhi=0;mr(pio,2,4,co+0x4,1,&fhi);
+w=0;mw(pio,2,4,co+0x8,1,&w);w=0;mw(pio,2,4,co+0xC,1,&w);
+w=1;mw(pio,2,4,co+0x8,1,&w);w=(fhi&1u);mw(pio,2,4,co+0xC,1,&w);
+b=3|8;mw(pio,0,4,co+0x14,1,&b);uint8_t ds=0;mr(pio,0,4,co+0x14,1,&ds);
+uint16_t nq=0;mr(pio,1,4,co+0x12,1,&nq);(void)hh;
+ser_puts("VIRTIO-GPU init: status=0x");ser_hex8(ds);ser_puts(" feat_lo=0x");ser_hex32(flo);ser_puts(" feat_hi=0x");ser_hex32(fhi);ser_puts(" num_queues=");ser_dec(nq);ser_puts((ds&8u)?" FEATURES_OK\r\n":" FEATURES_REJECTED\r\n");
+}
 static void frame(gfx_ctx_t*c){
 efi_time_t tm={0,0,0,0,0,0,0,0,0,0,0};
 if(c->rt)c->rt->get_time(&tm,0);
@@ -7043,6 +7066,7 @@ frame(&gG);
 autorun_boot();
 amni_kth_demo();
 amni_virtio_gpu_probe();
+amni_virtio_gpu_init();
 amni_kth_start_live();
 amni_gui_launch_threaded("winmsg_gui.exe");
 while(1){

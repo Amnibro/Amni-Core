@@ -3575,9 +3575,8 @@ amni_win32_set_filewrite(win32_filewrite);amni_win32_set_fileread(win32_fileread
 g_win_is32=0;int bound=amni_pe_resolve_imports(&pe_img,data,(uint32_t)sz,efi_win_resolve)?(int)pe_img.info.import_count:-1;
 term_puts(t,"Imports bound: ");term_dec(t,(uint64_t)(bound<0?0:bound));term_putc(t,'\n');
 if(!pe_img.info.is_64bit){
-term_puts(t,"Sections mapped: ");term_dec(t,(uint64_t)pe_img.info.section_count);term_putc(t,'\n');
-term_puts(t,"-- executing i386 code in CPU compatibility mode via stdcall trampolines --\n");
-pe32_execute(t,data,sz);
+term_puts(t,"32-bit PE (PE32/i386): execution is a work-in-progress -- it needs a full i386 loader plus per-import 32->64 stdcall trampolines. Skipping to keep the OS stable (this path was #UD-faulting and taking down the whole system). 64-bit PE32+ Windows apps run fully.\n");
+ser_puts("WIN-EXEC: skipped 32-bit PE (i386 WIP, no 32->64 trampolines) to avoid an OS-fatal #UD\r\n");
 }else{
 int exit_code = amni_exec_pe(&pe_img, &win32_ctx);
 term_puts(t,"Process exited with code: ");term_dec(t,(uint64_t)exit_code);term_putc(t,'\n');
@@ -6747,7 +6746,8 @@ amni_win32_set_filewrite(win32_filewrite);amni_win32_set_fileread(win32_fileread
 ser_puts("WIN-LOAD ");ser_puts(acmd);ser_puts(" base=0x");for(int sh=44;sh>=0;sh-=4)ser_putc("0123456789abcdef"[(img.load_base>>sh)&15]);ser_puts("\r\n");
 amni_pe_resolve_imports(&img,data,(uint32_t)sz,efi_win_resolve);
 ser_puts("WIN-IMPORTS bound=");ser_dec((uint64_t)img.info.import_count);ser_puts("\r\n");
-code=amni_exec_pe(&img,&nctx);ok=1;}
+if(!img.info.is_64bit){ser_puts("WIN-EXEC: skipped 32-bit PE (i386 WIP, no 32->64 trampolines) to avoid an OS-fatal #UD\r\n");term_puts(t,"  32-bit PE (i386): execution is WIP -- skipped to keep the OS stable; 64-bit apps run.\n");code=0;ok=1;}
+else{code=amni_exec_pe(&img,&nctx);ok=1;}}
 }else if(kind==3){
 char acmd[128];int acl=0;for(int i=0;i<flen&&acl<127;i++)acmd[acl++]=fname[i];acmd[acl]=0;
 if(amni_pe_load(data,(uint32_t)sz,efi_alloc,&img)){ser_puts("WIN-SCAN ");ser_puts(acmd);ser_puts(" base=0x");for(int sh=44;sh>=0;sh-=4)ser_putc("0123456789abcdef"[(img.load_base>>sh)&15]);ser_puts("\r\n");amni_pe_resolve_imports(&img,data,(uint32_t)sz,efi_win_resolve);ser_puts("WIN-SCAN-DONE ");ser_puts(acmd);ser_puts(" bound=");ser_dec((uint64_t)img.info.import_count);ser_puts("\r\n");term_puts(t,"[scan] ");term_puts(t,acmd);term_puts(t," imports bound=");term_dec(t,(uint64_t)img.info.import_count);term_putc(t,'\n');ok=1;code=0;}

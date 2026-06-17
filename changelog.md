@@ -1,3 +1,10 @@
+## Version 3.322.0 - ROBUSTNESS: a 32-bit PE no longer crashes the whole OS (fail-safe skip) (2026-06-17)
+- /loop functionality: exercising more console apps, win32hi.exe (+win32gui.exe) HUNG/crashed the whole boot with #UD (Invalid Opcode) at RIP 0xA0002 (jumped into legacy VGA memory).
+- DIAGNOSIS (offline PE parse): every WORKING console app (hellowin/wincon2/winenv/winmsvc/etc.) is PE32+ (64-bit, imagebase 0x140000000, no relocs). The crashers win32hi/win32gui are PE32 (32-bit i386, imagebase 0x400000, with .reloc). The 32-bit exec path lacks working per-import 32->64 stdcall trampolines, so a 32-bit app calls our 64-bit handlers / runs i386 code in long mode -> #UD -> UEFI exception handler halts the SYSTEM. Daily-driver killer: one bad app took down the OS.
+- FIX: both win32 exec paths (interactive `wine` cmd + autorun) now check img.info.is_64bit; 32-bit PEs are skipped with a clear message ("32-bit PE i386 execution is WIP -- needs full i386 loader + 32->64 trampolines") instead of executing into a fault. The OS stays up. pe32_execute left in place (unused for now) for the future real i386 path.
+- VERIFIED real QEMU boot: autorun runs hellowin(64,ok)->win32hi(32,SKIPPED no-crash)->win32gui(32,SKIPPED)->winmsvc(64,ok) and REACHES "AUTORUN: done" -- no #UD, OS survives. Backup efi_main.c.v3.322.bak.
+- Real i386 PE execution (32->64 trampolines) is now a clean documented TODO = the i386/Steam track, not a crash. Future: also add fault isolation so ANY app fault returns to the desktop instead of halting.
+
 ## Version 3.321.0 - EXEC/FUNCTIONALITY: real Windows console .exe output now verifiable; 4 apps run correctly (2026-06-17)
 - /loop: "keep going on functionality". Added pe32_out_tee -- a stdout/stderr sink that mirrors win32 console output (fd 1/2) to SERIAL ("[win-out] ...") as well as the terminal, wired into both real-exec paths (wine command + autorun). Makes real Windows console-app behavior verifiable headless (Defender blocks screenshots).
 - VERIFIED real QEMU boot -- four REAL Windows console .exe binaries load, run, print CORRECT output, exit 0:

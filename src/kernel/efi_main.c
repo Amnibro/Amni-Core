@@ -7604,6 +7604,7 @@ paint_dot(px,py,pal_r[gPaintColor],pal_g[gPaintColor],pal_b[gPaintColor],gPaintB
 }
 if(ml_release(&gG)){
 gNpSelecting=0;
+gGlassDrag=0;
 /* Icon drag release */
 if(gG.icon_drag>=0){
 int id=gG.icon_drag;gG.icon_drag=-1;
@@ -7619,7 +7620,6 @@ if(gG.icon_y[id]<0)gG.icon_y[id]=0;
 if(gG.icon_x[id]>(int32_t)gG.w-GFX_ICON_SZ)gG.icon_x[id]=(int32_t)gG.w-GFX_ICON_SZ;
 if(gG.icon_y[id]>(int32_t)gG.h-GFX_TASKBAR_H-GFX_ICON_SZ)gG.icon_y[id]=(int32_t)gG.h-GFX_TASKBAR_H-GFX_ICON_SZ;
 }
-gGlassDrag=0;
 }
 for(int i=0;i<gG.win_cnt;i++){
 if(gG.wins[i].dragging&&!gG.wins[i].maximized){

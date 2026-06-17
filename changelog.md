@@ -1,4 +1,8 @@
-## Version 3.312.0 - UI: 4K wallpapers + rotating photo backgrounds (2026-06-16)
+## Version 3.313.0 - BUGFIX: glass translucency slider stuck to the cursor (2026-06-17)
+- the maintainer: the Settings glass slider keeps following the cursor after you let go.
+- ROOT CAUSE: in the ml_release handler, `gGlassDrag=0;` was nested INSIDE the `if(gG.icon_drag>=0)` block, so the slider-drag flag only cleared when releasing an ICON drag. Releasing the slider (icon_drag==-1) skipped the reset -> gGlassDrag stayed 1 -> the per-frame drag-update kept slewing gGlassMul to the cursor X forever.
+- FIX: moved `gGlassDrag=0;` to the top of the ml_release block (next to gNpSelecting=0), so it clears on ANY mouse-up regardless of what was being dragged. Removed the misplaced copy.
+- VERIFIED: builds clean, boots clean (no regression) on real QEMU. Logic-correct (reset now unconditional on release). Backup efi_main.c.v3.313.bak. /loop iter 1.
 - the maintainer: 1024x768 wallpaper cap looks mushy on 4K displays; wants a rotation of his own people-free travel photos.
 - 4K: WP_MAX_W/H 1024x768 -> 3840x2160; gWpData is now a heap pointer (allocate_pool ~24MB at boot, was a fixed static) so big images load crisp on any display up to 4K. Guards added (wp_load/bgset/render no-op if buffer null). bg_gen procedural stays 640x480 (unaffected).
 - ROTATION: numbered convention \EFI\amni\wallpapers\wp1.bmp, wp2.bmp, ... At boot, if wp1.bmp exists it loads + enables photo rotation; wp_rotate_next() cycles to the next number every 1800 frames (~5 min), wrapping at the end (one image in the 4K buffer at a time -> reloaded from disk each rotation, so RAM stays flat). Falls back to single wallpaper.bmp, then the procedural sunset.

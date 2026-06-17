@@ -462,6 +462,7 @@ for(int a=0;a<(int)ancount&&off+12<=(int)(rlen-42);a++){
 /* Skip name (may be pointer) */
 if((dns[off]&0xC0)==0xC0)off+=2;
 else{while(off<(int)(rlen-42)&&dns[off]!=0)off+=1+dns[off];off++;}
+if(off<0||off+14>(int)(rlen-42))break; /* malformed: name/RR overran the packet -> avoid OOB read */
 uint16_t atype=(uint16_t)(dns[off]<<8|dns[off+1]);
 uint16_t rdlen=(uint16_t)(dns[off+8]<<8|dns[off+9]);
 if(atype==1&&rdlen==4){

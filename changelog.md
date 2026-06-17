@@ -1,3 +1,8 @@
+## Version 3.330.0 - SECURITY: DNS response parser out-of-bounds read on malicious packets (2026-06-17)
+- /loop audit broadened to network protocol parsers (untrusted input). net_check_dns parses a raw DNS response into the resolved IP. In the answer loop the bounds guard `off+12<=(rlen-42)` is checked BEFORE the name-skip (lines 463-464) advances off. A malicious response with a crafted label length can make the name-skip overshoot off by up to ~256, after which atype/rdlen reads and `memcpy(out_ip, dns+off+10, 4)` read PAST the rbuf[1536] buffer -- an out-of-bounds read on attacker-controlled network data.
+- FIX: re-check `off<0 || off+14>(rlen-42)` AFTER the name-skip and before reading the RR fields/rdata; break out (treat as malformed) instead of reading OOB. Covers atype@off, rdlen@off+8, and the 4-byte A-record memcpy@off+10.
+- The question-skip loop is protected by the answer-loop entry guard. VERIFIED builds + boots clean, showcase exits 0, no regression. Network-parser audit vein is richer than native apps (handles untrusted input) -> continue. Backup efi_main.c.v3.330.bak.
+
 ## Version 3.329.0 - BUGFIX: systemic terminal cmd[128] buffer overflow (3 sites assumed 254) (2026-06-17)
 - /loop native-app logic audit. The terminal command buffer is `char cmd[128]` (interactive typing correctly bounds to <126), but THREE writers assumed a ~254-byte buffer and could overflow it by up to ~126 bytes (memory corruption, reachable input):
   * script-line exec (the per-line "copy into cmd & execute" path): copy loop bounded `cl<254` -> a script line >126 chars overflowed. Also cascaded into hist[][128] overflow (cmd is snapshotted to history). FIXED -> cl<126.

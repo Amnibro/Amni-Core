@@ -1,7 +1,30 @@
 # Amni-Core native-code hardening audit (2026-06-17)
 
-A logic audit of the native apps and buffer-handling code (verifiable by reasoning + clean boot, since
-headless screenshot automation is blocked). Found and fixed 3 real bugs; verified the rest bounded.
+A logic audit of native apps, buffer handling, and especially UNTRUSTED-INPUT parsers (verifiable by
+reasoning + clean boot, since headless screenshot automation is blocked). Found and fixed **10 real
+bugs** (v3.327-v3.335), including two heap OUT-OF-BOUNDS WRITES. Dominant root cause across the network/
+loader bugs: **a length or offset from an untrusted source (packet, cert, binary header) used to copy/
+index without validating it against BOTH the input size AND the destination buffer.** The remaining
+parsers were verified correctly bounded.
+
+## Untrusted-input bugs (network / TLS / loaders)
+- **v3.330 — DNS response parser OOB read**: answer-loop bounds checked before the name-skip advanced
+  the offset; a crafted label could overshoot -> read past rbuf[1536].
+- **v3.331 — DHCP option parser OOB read**: option data length not validated vs received packet.
+- **v3.332 — TCP & UDP recv OOB read**: payload length taken from the attacker-controlled IP/UDP header
+  length field instead of actual bytes received (rlen). On every packet. Clamped to rlen-headers.
+- **v3.333 — X.509 SAN parser OOB read**: SAN entry length not checked to fit before copy (cert parsed
+  on every HTTPS handshake).
+- **v3.334 — PE loader heap OOB WRITE**: section copy validated source (file_offset+file_size<=size) but
+  not dest; SizeOfRawData>VirtualSize wrote past the allocated image. Attacker-controlled bytes.
+- **v3.335 — ELF loader heap OOB WRITE**: same, both 32 & 64-bit segment copies (p_filesz>p_memsz).
+- AUDITED SAFE: ARP/ICMP (fixed offsets in rlen>=42 guard); ALL of tls.c (record/handshake/cert parse --
+  every wire length validated vs its buffer); x509 read_len/der_field/find_cn_in_name/parse_utc;
+  **Mach-O loader (already validates source + underflow + dest -- the correctly-written one)**;
+  HTTP/TLS response path (bl vs fullrec, unwrap clamps to pt, out copy clamps to outcap); PE/ELF header
+  + section-header + reloc bounds.
+
+## Native-app bugs (logic / buffer)
 
 ## Bugs found & fixed
 - **v3.327 — calculator divide-by-zero**: `op2=='/' && cur!=0` silently SKIPPED division by zero, so
@@ -31,8 +54,13 @@ headless screenshot automation is blocked). Found and fixed 3 real bugs; verifie
 - Task manager: `gProcs[PROC_MAX=8]`, all loops `< PROC_MAX`, index access guarded.
 
 ## Conclusion
-The native-app and buffer-handling layer is now hardened; the bug-finding vein is largely exhausted
-(the code is consistently careful). The remaining high-value functionality is architectural and best
-landed in a live session with visual verification — see docs/exec_functionality_roadmap.md:
-**interactive GUI** (app-as-coroutine + GetMessage yield + click routing), **fault isolation** (needs
-owning the IDT, which firmware holds under Boot Services), and the **window-glass cache** (perf, visual).
+Both the native-app/buffer layer AND the untrusted-input parser surface (network stack, TLS, X.509,
+HTTP, the PE/ELF/Mach-O loaders) are now hardened. **10 real bugs fixed** (v3.327-v3.335), two of them
+heap OOB writes (PE/ELF loaders). The final iteration (Mach-O loader + HTTP response path) found NO new
+bug -- both were already correctly bounded -- confirming the bug-finding vein is exhausted; the remaining
+parsers consistently validate untrusted lengths against both input and destination.
+
+The remaining high-value functionality is ARCHITECTURAL and best landed in a live session with visual
+verification (see docs/exec_functionality_roadmap.md): **interactive GUI** (app-as-coroutine + GetMessage
+yield + click routing), **fault isolation** (needs owning the IDT, which firmware holds under Boot
+Services), and the **window-glass cache** (perf, visual). Recommendation: pair on one of these next.

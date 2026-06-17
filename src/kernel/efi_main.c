@@ -2109,6 +2109,27 @@ static uint32_t inl(uint16_t port){ uint32_t v; __asm__ volatile("inl %1,%0":"=a
 static uint32_t pci_cfg_read(uint8_t bus,uint8_t dev,uint8_t fn,uint8_t reg){ outl(0xCF8,amni_pci_cfg_addr(bus,dev,fn,reg)); return inl(0xCFC); }
 static void ser_hex16(uint16_t v){ ser_hex8((uint8_t)(v>>8)); ser_hex8((uint8_t)v); }
 static void ser_hex32(uint32_t v){ ser_hex16((uint16_t)(v>>16)); ser_hex16((uint16_t)v); }
+/* virtio-gpu (B1) groundwork: scan PCI config space for the device (vendor 0x1AF4, modern virtio-gpu device 0x1050). Additive/read-only -- the display still runs on the OVMF GOP. */
+uint32_t g_vgpu_bus=0xFF,g_vgpu_dev=0xFF,g_vgpu_bar0=0,g_vgpu_bar4=0;
+static void amni_virtio_gpu_probe(void){
+g_vgpu_bus=0xFF;g_vgpu_dev=0xFF;
+for(int bus=0;bus<16;bus++)for(int dev=0;dev<32;dev++){
+uint32_t id=pci_cfg_read((uint8_t)bus,(uint8_t)dev,0,0);
+uint16_t ven=(uint16_t)(id&0xFFFF),devid=(uint16_t)(id>>16);
+if(ven==0xFFFF||id==0)continue;
+if(ven==0x1AF4){
+ser_puts("VIRTIO: bus");ser_dec((uint32_t)bus);ser_puts(" dev");ser_dec((uint32_t)dev);ser_puts(" devid=0x");ser_hex16(devid);
+if(devid==0x1050u||devid==0x1010u){
+g_vgpu_bus=(uint32_t)bus;g_vgpu_dev=(uint32_t)dev;
+g_vgpu_bar0=pci_cfg_read((uint8_t)bus,(uint8_t)dev,0,0x10);
+g_vgpu_bar4=pci_cfg_read((uint8_t)bus,(uint8_t)dev,0,0x20);
+ser_puts(" => VIRTIO-GPU bar0=0x");ser_hex32(g_vgpu_bar0);ser_puts(" bar4=0x");ser_hex32(g_vgpu_bar4);
+}
+ser_puts("\r\n");
+}
+}
+ser_puts((g_vgpu_dev!=0xFF)?"VIRTIO-GPU: DETECTED (B1 groundwork; display still on OVMF GOP)\r\n":"VIRTIO-GPU: not present (VM booted without -device virtio-gpu-pci)\r\n");
+}
 static efi_status_t kgo_takeover(void){
 uint32_t* fb=gG.fb; uint32_t stride=gG.stride,W=gG.w,H=gG.h; int bgr=gG.is_bgr;
 ser_puts("\r\nKGO: prepare + final memory map + exit_boot_services...\r\n");
@@ -6971,6 +6992,7 @@ else if(amni_efi_file_read(&gFiles,(efi_char16_t*)wppm,&wd,&wsz)&&wd){if(wp_load
 frame(&gG);
 autorun_boot();
 amni_kth_demo();
+amni_virtio_gpu_probe();
 amni_kth_start_live();
 while(1){
 {uint64_t idx=0;gBS->wait_for_event(1,&frame_evt,&idx);}

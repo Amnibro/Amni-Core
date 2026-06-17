@@ -1,3 +1,8 @@
+## Version 3.326.0 - EXEC: wrong-verb format hints on the interactive wine/run/mac commands too (2026-06-17)
+- /loop functionality. v3.325 added exec_fmt_hint only on the autorun path; extended it to the interactive terminal commands so typing the wrong verb is equally helpful: wine (Invalid PE), mac (Invalid Mach-O), run (ELF load failed) now each sniff the file magic and suggest the right verb. Forward-declared exec_fmt_hint after term_state_t.
+- VERIFIED real QEMU boot: no regression, showcase autorun (ELF + 3 Windows console/GUI + Mach-O) all exit 0, reaches AUTORUN done. Backup efi_main.c.v3.326.bak.
+- NOTE: the loop has now largely exhausted safe headless-verifiable exec wins. The remaining big functionality -- INTERACTIVE GUI (app coroutine + GetMessage yield + click routing) and FAULT ISOLATION (needs owning the IDT; firmware owns it under Boot Services) -- are architectural and best landed in a focused session with live visual verification (docs/exec_functionality_roadmap.md).
+
 ## Version 3.325.0 - EXEC: robustness verified + wrong-verb format hints (2026-06-17)
 - /loop functionality. Verified the exec layer is robust to bad input (no OS crash): missing file -> "file not found"; wrong format (ELF via wine, PE via run, ELF via mac) -> rejected at load; bare verb -> skipped; boot still reaches AUTORUN done.
 - ADDED: exec_fmt_hint() sniffs the file magic on a load failure and suggests the right verb -- ELF (0x7F454C46)->"use 'run'", PE ('MZ')->"use 'wine'", Mach-O (0xFEEDFACE/CF)->"use 'mac'", universal (0xCAFEBABE)->"use 'mac'". Daily-driver UX: a wrong-verb mistake now tells you the correct command.

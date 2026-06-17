@@ -1323,6 +1323,7 @@ int scroll_off; /* scroll offset for terminal scrollback (0=bottom) */
 int cmd_pos; /* cursor position within cmd buffer */
 }term_state_t;
 static term_state_t gTerm;
+static void exec_fmt_hint(term_state_t*t,const uint8_t*d,uint64_t sz);
 #define NP_BUF_SZ 4097
 static char gNotepad[NP_BUF_SZ];
 static int gNpLen=0;
@@ -3462,7 +3463,7 @@ term_puts(t,"File not found: ");for(int fi=0;fi<flen;fi++)term_putc(t,fname[fi])
 term_dec(t,elf_size);term_puts(t," bytes loaded\n");
 amni_loaded_image_t img;
 if(!amni_elf_load(elf_data,(uint32_t)elf_size,efi_alloc,&img)){
-term_puts(t,"ELF load failed (not a valid x86_64 ELF)\n");
+term_puts(t,"ELF load failed (not a valid x86_64 ELF)");exec_fmt_hint(t,elf_data,elf_size);term_putc(t,'\n');
 }else{
 term_puts(t,"ELF64 x86_64, entry=");term_hex(t,img.entry_addr);
 term_puts(t,", ");term_dec(t,img.info.section_count);term_puts(t," segments\n");
@@ -3558,7 +3559,7 @@ term_puts(t,"Cannot read file: ");for(int i=0;i<namelen;i++)term_putc(t,fname[i]
 }else{
 amni_loaded_image_t pe_img;
 if(!amni_pe_load(data, (uint32_t)sz, efi_alloc, &pe_img)){
-term_puts(t,"Invalid PE/Win32 executable\n");
+term_puts(t,"Invalid PE/Win32 executable");exec_fmt_hint(t,data,sz);term_putc(t,'\n');
 }else{
 term_puts(t,"Loaded Win32 Executable: ");
 for(int i=0;i<namelen;i++)term_putc(t,fname[i]);term_putc(t,'\n');
@@ -3608,7 +3609,7 @@ term_puts(t,"Cannot read file: ");for(int i=0;i<flen;i++)term_putc(t,fname[i]);t
 }else{
 amni_loaded_image_t mimg;
 if(!amni_macho_load(data,(uint32_t)sz,efi_alloc,&mimg)){
-term_puts(t,"Invalid Mach-O executable (need x86_64 MH_EXECUTE)\n");
+term_puts(t,"Invalid Mach-O executable (need x86_64 MH_EXECUTE)");exec_fmt_hint(t,data,sz);term_putc(t,'\n');
 }else{
 term_puts(t,"Loaded macOS Mach-O: ");for(int i=0;i<flen;i++)term_putc(t,fname[i]);term_putc(t,'\n');
 term_puts(t,"Architecture: x86_64 (SysV ABI)\n");

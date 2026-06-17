@@ -2254,10 +2254,10 @@ gFsUseReal=1;gFsScroll=0;
 }
 static void fs_navigate(const efi_char16_t*name){
 int pl=fs_wlen(gFsEfiPath);
-if(pl>1){gFsEfiPath[pl]='\\';pl++;}
+if(pl>1&&pl<126){gFsEfiPath[pl]='\\';pl++;}
 int nl=fs_wlen(name);
-for(int i=0;i<nl&&pl+i<126;i++)gFsEfiPath[pl+i]=name[i];
-gFsEfiPath[pl+nl]=0;
+for(int i=0;i<nl&&pl<127;i++)gFsEfiPath[pl++]=name[i];
+gFsEfiPath[pl]=0;
 fs_refresh_dir();
 }
 static void fs_go_up(void){

@@ -1,3 +1,8 @@
+## Version 3.328.0 - BUGFIX: files-app path buffer overflow on deep navigation (2026-06-17)
+- /loop native-app logic audit. fs_navigate() (Files app, append a dir name to the current path) clamped the COPY loop to `pl+i<126` but wrote the NUL at the UNCLAMPED `gFsEfiPath[pl+nl]` -- on a deep path where pl+nl >= 128, that NUL write lands PAST the 128-wchar buffer = out-of-bounds memory corruption. The separator write `gFsEfiPath[pl]='\\'` was also unguarded when pl was already at the end.
+- FIX: rewrote with a single running, clamped index -- guard the separator (`pl>1 && pl<126`), copy while `pl<127`, then NUL at `gFsEfiPath[pl]` (pl<=127, always in bounds). Reachable by navigating into deeply-nested directories with long names.
+- Audited the rest: notepad text ops (backspace checks gNpLen>0, typing/newline/paste all clamp to NP_BUF_SZ-1) and fs_go_up (clamps to existing length) are SAFE. VERIFIED builds + boots clean, no regression. Backup efi_main.c.v3.328.bak.
+
 ## Version 3.327.0 - BUGFIX: calculator divide-by-zero now shows "Error" (was returning the dividend) (2026-06-17)
 - /loop functionality, native-app logic bug found by reading calc_press. The calculator guarded division with `op2=='/' && cur!=0`, so dividing by zero SILENTLY SKIPPED the division and left the accumulator unchanged -> e.g. `5 / 0 =` displayed `5` (the dividend), a wrong/confusing result.
 - FIX: added calc_err() (shows "Error" + resets state); both division sites (the operator path and the equals path) now call it and return on a zero divisor. After an error you can type a fresh number to recover (fresh=1).

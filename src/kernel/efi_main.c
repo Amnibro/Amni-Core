@@ -2575,6 +2575,7 @@ static volatile uint32_t g_win_quit,g_win_quitcode;
 typedef struct{void*hwnd;uint32_t msg;uint64_t wp,lp;}winmsg_t;
 static winmsg_t g_msgq[32];static int g_msgq_head,g_msgq_tail;
 static void msg_post(void*hwnd,uint32_t msg,uint64_t wp,uint64_t lp);
+void amni_kth_yield(void);int amni_kth_in_thread(void);volatile int g_iapp_on_thread=0;volatile uint32_t g_iapp_gm_yields=0;
 static uint64_t win_RegisterClassA(const void*wcp){
 if(!wcp||g_wclass_n>=8)return 0;
 const uint8_t*p=(const uint8_t*)wcp;
@@ -2602,7 +2603,7 @@ g_whwnd_n++;gG.focus_idx=idx;
 ser_puts("WIN-GUI CreateWindow '");ser_puts(hw->title);ser_puts("' ");ser_dec((uint64_t)w);ser_puts("x");ser_dec((uint64_t)h);ser_puts("\r\n");
 return (void*)(uint64_t)(0x4000u+(uint32_t)(g_whwnd_n-1));
 }
-static int win_ShowWindow(void*h,int cmd){(void)cmd;win32hwnd_t*hw=hwnd_get(h);if(hw){gG.focus_idx=hw->gfx_idx;msg_post(h,0x000Fu,0,0);msg_post(h,0x0002u,0,0);}return 1;}
+static int win_ShowWindow(void*h,int cmd){(void)cmd;win32hwnd_t*hw=hwnd_get(h);if(hw){gG.focus_idx=hw->gfx_idx;msg_post(h,0x000Fu,0,0);if(!amni_kth_in_thread())msg_post(h,0x0002u,0,0);}return 1;}
 static int win_UpdateWindow(void*h){(void)h;return 1;}
 static int64_t win_DefWindowProcA(void*h,uint32_t m,uint64_t wp,uint64_t lp){(void)h;(void)m;(void)wp;(void)lp;return 0;}
 static int win_GetClientRect(void*h,int32_t*r){win32hwnd_t*hw=hwnd_get(h);if(hw&&r){r[0]=0;r[1]=0;r[2]=hw->cw;r[3]=hw->ch-GFX_TITLEBAR_H;}return 1;}
@@ -2648,7 +2649,9 @@ static int win_StretchDIBits(void*hdc,int dx,int dy,int dw,int dh,int sx,int sy,
 static void msg_post(void*hwnd,uint32_t msg,uint64_t wp,uint64_t lp){int n=(g_msgq_tail+1)%32;if(n==g_msgq_head)return;g_msgq[g_msgq_tail]=(winmsg_t){hwnd,msg,wp,lp};g_msgq_tail=n;}
 static void msg_write(void*m,void*hwnd,uint32_t msg,uint64_t wp,uint64_t lp){uint8_t*p=(uint8_t*)m;*(uint64_t*)(p+0)=(uint64_t)(uintptr_t)hwnd;*(uint32_t*)(p+8)=msg;*(uint64_t*)(p+16)=wp;*(uint64_t*)(p+24)=lp;}
 static int win_GetMessageA(void*m,void*hwnd,uint32_t mn,uint32_t mx){(void)hwnd;(void)mn;(void)mx;
-if(g_msgq_head==g_msgq_tail){if(m)msg_write(m,0,0x0012,0,0);return 0;}
+while(g_msgq_head==g_msgq_tail){
+if(g_iapp_on_thread&&amni_kth_in_thread()){g_iapp_gm_yields++;amni_kth_yield();continue;}
+if(m)msg_write(m,0,0x0012,0,0);return 0;}
 winmsg_t e=g_msgq[g_msgq_head];g_msgq_head=(g_msgq_head+1)%32;
 if(m)msg_write(m,e.hwnd,e.msg,e.wp,e.lp);
 return (e.msg==0x0012u)?0:1;
@@ -6657,6 +6660,28 @@ static void amni_kth_demo(void){for(int i=0;i<KTH_MAX;i++)gKth[i].state=0;gKthOr
 volatile uint32_t gKthHeartbeat=0;
 static void kth_heartbeat(void){for(;;){gKthHeartbeat++;amni_kth_yield();}}
 static void amni_kth_start_live(void){for(int i=0;i<KTH_MAX;i++)gKth[i].state=0;gKthRR=-1;gKthCr3=0;amni_kth_create(kth_heartbeat);}
+int amni_kth_in_thread(void){return gKthCur>=0;}
+/* A3 interactive GUI: run a Win32 GUI app's WinMain on a kthread so win_GetMessageA parks (yields) instead of exiting -> the window stays live, the desktop ticks it, routed clicks reach its WndProc */
+static amni_loaded_image_t g_iapp_img;static amni_nt_ctx_t g_iapp_ctx;
+static void gui_app_trampoline(void){amni_exec_pe(&g_iapp_img,&g_iapp_ctx);g_iapp_on_thread=0;ser_puts("GUI-THREAD: app exited\r\n");amni_kth_exit();}
+static int amni_gui_launch_threaded(const char* fname){
+int namelen=0;while(fname[namelen])namelen++;
+efi_char16_t wpath[128];efi_char16_t prefix[]={'\\','E','F','I','\\','a','m','n','i','\\','p','r','o','g','r','a','m','s','\\',0};
+int pi=0;while(prefix[pi]){wpath[pi]=prefix[pi];pi++;}for(int i=0;i<namelen&&pi<126;i++)wpath[pi++]=(efi_char16_t)fname[i];wpath[pi]=0;
+uint8_t*data=0;uint64_t sz=0;
+if(!gFiles.initialized||!amni_efi_file_read(&gFiles,wpath,&data,&sz)){ser_puts("GUI-THREAD: cannot read ");ser_puts(fname);ser_puts("\r\n");return 0;}
+amni_win32_set_cmdline(fname);
+if(!amni_pe_load(data,(uint32_t)sz,efi_alloc,&g_iapp_img)){ser_puts("GUI-THREAD: PE load failed\r\n");return 0;}
+if(!g_iapp_img.info.is_64bit){ser_puts("GUI-THREAD: 32-bit PE skipped\r\n");return 0;}
+amni_nt_init(&g_iapp_ctx,100,g_iapp_img.load_base);
+gSyscallCtx.bs=gBS;gSyscallCtx.files=&gFiles;gSyscallCtx.term=(void*)&gTerm;gSyscallCtx.term_putc=term_putc_wrap;gSyscallCtx.ser_putc=ser_putc;
+gSyscallCtx.heap_base=0;gSyscallCtx.heap_end=0;gSyscallCtx.heap_size=0;
+amni_efi_syscalls_init(&gSyscallCtx,&gKernelApi);amni_efi_set_framebuffer(gG.fb,gG.stride,gG.w,gG.h,gG.is_bgr);
+amni_win32_set_output(pe32_out_tee);amni_win32_set_exit(amni_exec_exit);amni_win32_set_filewrite(win32_filewrite);amni_win32_set_fileread(win32_fileread);
+g_win_is32=0;int bound=amni_pe_resolve_imports(&g_iapp_img,data,(uint32_t)sz,efi_win_resolve)?(int)g_iapp_img.info.import_count:-1;
+ser_puts("GUI-THREAD: launching ");ser_puts(fname);ser_puts(" on a kthread, imports=");ser_dec((uint32_t)(bound<0?0:bound));ser_puts("\r\n");
+g_iapp_on_thread=1;amni_kth_create(gui_app_trampoline);return 1;
+}
 static void frame(gfx_ctx_t*c){
 efi_time_t tm={0,0,0,0,0,0,0,0,0,0,0};
 if(c->rt)c->rt->get_time(&tm,0);
@@ -7019,12 +7044,13 @@ autorun_boot();
 amni_kth_demo();
 amni_virtio_gpu_probe();
 amni_kth_start_live();
+amni_gui_launch_threaded("winmsg_gui.exe");
 while(1){
 {uint64_t idx=0;gBS->wait_for_event(1,&frame_evt,&idx);}
 poll_mouse(&gG);
 amni_kth_tick();
 {extern uint32_t gFlipStrips,gFlipStripTotal;if(gG.frame_cnt>0&&gG.frame_cnt%600==0){ser_puts("FLIP strips=");ser_dec(gFlipStrips);ser_puts("/");ser_dec(gFlipStripTotal);ser_puts(" (dirty-rect)\r\n");
-ser_puts("FRAME cyc/frame desk=");ser_dec((uint32_t)(gT_desk/600));ser_puts(" task=");ser_dec((uint32_t)(gT_task/600));ser_puts(" win=");ser_dec((uint32_t)(gT_win/600));ser_puts(" app=");ser_dec((uint32_t)(gT_app/600));ser_puts(" part=");ser_dec((uint32_t)(gT_part/600));ser_puts(" flip=");ser_dec((uint32_t)(gT_flip/600));ser_puts(" hb=");ser_dec(gKthHeartbeat);ser_puts("\r\n");gT_desk=gT_task=gT_win=gT_app=gT_part=gT_flip=0;}}
+ser_puts("FRAME cyc/frame desk=");ser_dec((uint32_t)(gT_desk/600));ser_puts(" task=");ser_dec((uint32_t)(gT_task/600));ser_puts(" win=");ser_dec((uint32_t)(gT_win/600));ser_puts(" app=");ser_dec((uint32_t)(gT_app/600));ser_puts(" part=");ser_dec((uint32_t)(gT_part/600));ser_puts(" flip=");ser_dec((uint32_t)(gT_flip/600));ser_puts(" hb=");ser_dec(gKthHeartbeat);ser_puts(" guiYield=");ser_dec(g_iapp_gm_yields);ser_puts("\r\n");gT_desk=gT_task=gT_win=gT_app=gT_part=gT_flip=0;}}
 if(gSerialDebug&&gG.frame_cnt%60==0){
     ser_puts("F=");ser_dec(gG.frame_cnt);ser_puts(" m=");ser_dec(mouse_active);
     ser_puts(" tot=");ser_dec(dbg_ps2_total);ser_puts(" aux=");ser_dec(dbg_ps2_aux);

@@ -1,6 +1,7 @@
 #include <stdint.h>
 #include "amni_core/win32_thunks.h"
 static uint64_t (*g_write)(int, const void*, uint64_t) = 0;
+static void win_OutputDebugStringA(const char*); static void win_OutputDebugStringW(const uint16_t*);
 static void (*g_exit)(int) = 0;
 static int (*g_filewrite)(const char*, const void*, uint64_t) = 0;
 static int (*g_fileread)(const char*, void*, uint32_t) = 0;
@@ -457,7 +458,9 @@ streq(f,"GlobalAlloc")||streq(f,"LocalAlloc")?(uint64_t)(uintptr_t)k_galloc:
 streq(f,"GlobalFree")||streq(f,"LocalFree")||streq(f,"LocalSize")?(uint64_t)(uintptr_t)ucrt_ret0:
 streq(f,"GlobalLock")||streq(f,"LocalLock")||streq(f,"LocalReAlloc")?(uint64_t)(uintptr_t)k_ident:
 streq(f,"GlobalUnlock")||streq(f,"LocalUnlock")||streq(f,"HeapSetInformation")?(uint64_t)(uintptr_t)k_ret1:
-streq(f,"RaiseException")||streq(f,"DebugBreak")||streq(f,"OutputDebugStringW")||streq(f,"OutputDebugStringA")?(uint64_t)(uintptr_t)ucrt_void:
+streq(f,"OutputDebugStringA")?(uint64_t)(uintptr_t)win_OutputDebugStringA:
+streq(f,"OutputDebugStringW")?(uint64_t)(uintptr_t)win_OutputDebugStringW:
+streq(f,"RaiseException")||streq(f,"DebugBreak")?(uint64_t)(uintptr_t)ucrt_void:
 streq(f,"GetStringTypeW")?(uint64_t)(uintptr_t)k_ret1:
 streq(f,"LCMapStringEx")||streq(f,"GetLocaleInfoW")||streq(f,"setlocale")?(uint64_t)(uintptr_t)ucrt_ret0:
 streq(f,"___lc_codepage_func")?(uint64_t)(uintptr_t)k_GetACP:
@@ -574,6 +577,8 @@ static void win_SwitchToFiber(void*f){(void)f;}
 static void win_DeleteFiber(void*f){(void)f;}
 static uint32_t win_GetVersion(void){return 0x23F00206u;}
 static int win_CopyFileExW(const void*a,const void*b,void*c,void*d,void*e,uint32_t f){(void)a;(void)b;(void)c;(void)d;(void)e;(void)f;return 1;}
+static void win_OutputDebugStringA(const char*s){if(g_write&&s){uint64_t n=0;while(s[n])n++;if(n){g_write(2,"[dbg] ",6);g_write(2,s,n);if(s[n-1]!='\n')g_write(2,"\n",1);}}}
+static void win_OutputDebugStringW(const uint16_t*s){if(g_write&&s){char b[256];int o=0;while(s[o]&&o<255){b[o]=(char)(s[o]&0xFF);o++;}if(o){g_write(2,"[dbg] ",6);g_write(2,b,(uint64_t)o);g_write(2,"\n",1);}}}
 uint64_t amni_win32_resolve(const char* dll, const char* func) {
     (void)dll;
     (func[0]=='_'&&func[1]=='o'&&func[2]=='_')?(void)(func+=3):(void)0;

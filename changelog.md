@@ -1,3 +1,8 @@
+## Version 3.333.0 - SECURITY: X.509 SAN parser out-of-bounds read on malicious certificate (2026-06-17)
+- /loop untrusted-input audit, the X.509/ASN.1 cert parser (runs on every HTTPS handshake -> attacker/MITM-controlled). In find_sans (x509.c), the GeneralNames loop decodes each SAN entry's length `nl` via read_len but did NOT verify those nl bytes are present before `copy_str(dst, AMNI_X509_CN_MAX, p+g+1+nc, nl)`. copy_str clamps the DEST to cap-1 but still reads min(nl,cap-1) SOURCE bytes; a SAN entry near the buffer end claiming a large length read past p+len -> OOB read on a malicious cert.
+- FIX: `if(g+1+nc+nl>gend)break;` before the copy (the SAN value must fit within the GeneralNames sequence, which is itself clamped to len). Mirrors the existing `i+6+vc+vl>len` guard in find_cn_in_name (which was already safe).
+- AUDITED SAFE in x509.c: read_len (validates nbytes 1-4 + availability), der_field (checks 1+h+l>rem), find_cn_in_name (length-validated), parse_utc (len==13). VERIFIED builds + boots clean, no regression. Backup x509.c.v3.333.bak.
+
 ## Version 3.332.0 - SECURITY: TCP & UDP recv OOB read (trusted IP/UDP length over actual rlen) (2026-06-17)
 - /loop network-parser audit, the core packet receive paths (hit on EVERY received packet). Both computed the payload length from an ATTACKER-CONTROLLED header field, not the bytes actually received:
   * net_sock_demux (TCP reassembly): `pll = iptot - ihl - doff` where iptot = the IP total-length field. A short packet claiming a large iptot made pll large; the copy `rx[..]=pl[k]` then read `pl[0..n-1]` past the rb[1600] recv buffer (n bounded by socket room, not rlen) -> OOB read of attacker-influenced length.

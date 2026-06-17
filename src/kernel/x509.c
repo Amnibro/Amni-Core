@@ -68,6 +68,7 @@ static void find_sans(const uint8_t* p, uint32_t len, amni_x509_cert_t* out){
                     uint32_t gl=0u,gc=0u;if(!read_len(p+j+1,len-j-1,&gl,&gc))return;uint32_t g=j+1u+gc;uint32_t gend=g+gl;if(gend>len)gend=len;
                     while(g+1u<gend&&out->san_count<AMNI_X509_SAN_MAX){
                         uint8_t t=p[g];uint32_t nl=0u,nc=0u;if(!read_len(p+g+1,gend-g-1,&nl,&nc))break;
+                        if(g+1u+nc+nl>gend)break; /* SAN value overruns the GeneralNames sequence -> avoid OOB read */
                         if(t==0x82u)copy_str(out->sans[out->san_count++],AMNI_X509_CN_MAX,p+g+1u+nc,nl);
                         g+=1u+nc+nl;
                     }

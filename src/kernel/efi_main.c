@@ -6901,6 +6901,11 @@ efi_event_t frame_evt=0;
 gBS->create_event(EVT_TIMER,0,0,0,&frame_evt);
 gBS->set_timer(frame_evt,TimerPeriodic,160000);
 kb_init();
+if(gFiles.initialized){uint8_t*wd=0;uint64_t wsz=0;
+const efi_char16_t wbmp[]={'\\','E','F','I','\\','a','m','n','i','\\','w','a','l','l','p','a','p','e','r','.','b','m','p',0};
+const efi_char16_t wppm[]={'\\','E','F','I','\\','a','m','n','i','\\','w','a','l','l','p','a','p','e','r','.','p','p','m',0};
+if(amni_efi_file_read(&gFiles,(efi_char16_t*)wbmp,&wd,&wsz)&&wd){if(wp_load(wd,wsz))ser_puts("Wallpaper: custom wallpaper.bmp loaded\r\n");amni_efi_file_free(&gFiles,wd);}
+else if(amni_efi_file_read(&gFiles,(efi_char16_t*)wppm,&wd,&wsz)&&wd){if(wp_load(wd,wsz))ser_puts("Wallpaper: custom wallpaper.ppm loaded\r\n");amni_efi_file_free(&gFiles,wd);}}
 frame(&gG);
 autorun_boot();
 while(1){

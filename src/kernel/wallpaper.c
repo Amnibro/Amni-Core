@@ -152,7 +152,7 @@ static void wp_render_aurora(amni_wallpaper_ctx_t* ctx) {
             for (int L = 0; L < 3; L++) {
                 int32_t rg = ridge[L][xi];
                 if (y >= rg) {
-                    if (y < rg + 2) { r = 255; g = 190 + L * 12; b = 150; }
+                    if (y < rg + 2) { r = 150 + L * 8; g = 156 + L * 8; b = 168 + L * 8; }
                     else {
                         int32_t shd = 100 - (y - rg) * 26 / (h / 4 + 1);
                         if (shd < 62) shd = 62;

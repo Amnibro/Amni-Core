@@ -6045,13 +6045,12 @@ gfx_str(c,cx+12,cy+340,"GPU-powered OS | 804 tests",COL_LGRY,(col_t){0,0,0,0},1)
 gfx_str(c,cx+12,cy+354,"Built with LLVM/Clang",COL_LGRY,(col_t){0,0,0,0},1);
 break;
 case GFX_APP_NOTEPAD:{
-gfx_fill(c,cx-4,cy-4,w->w-12,w->h-GFX_TITLEBAR_H-12,COL(28,28,32));
 int32_t fh=gfx_font_h(),lh=fh+2; /* line height = font height + 2px padding */
 int32_t np_maxh=w->h-GFX_TITLEBAR_H-16,np_max_rows=np_maxh/lh;
 int32_t np_lines=0;for(int i=0;i<gNpLen;i++)if(gNotepad[i]=='\n')np_lines++;
 if(gNpScroll>np_lines)gNpScroll=np_lines;
 int32_t lnum_w=gNpLineNums?32:0;
-if(gNpLineNums){gfx_fill(c,cx-4,cy-4,lnum_w,w->h-GFX_TITLEBAR_H-12,COL(22,22,26));}
+if(gNpLineNums){gfx_fill(c,cx-4+lnum_w-1,cy-4,1,w->h-GFX_TITLEBAR_H-12,COL(92,92,100));}
 int32_t np_skip=gNpScroll,np_row=0,np_col=0,np_cur_line=0;
 int32_t last_drawn_line=-1;
 for(int i=0;i<gNpLen;i++){
@@ -6147,13 +6146,14 @@ gfx_str(c,cx,cy+18,"Running Windows:",COL_ACCENT,(col_t){0,0,0,0},1);
 {int32_t ty=cy+34;
 for(int i=0;i<c->win_cnt;i++){
 if(!c->wins[i].active)continue;
+if(ty+14>w->y+w->h-8)break;
 col_t sc=c->wins[i].minimized?COL_YEL:COL_GRN;
 gfx_fill(c,cx,ty,8,8,sc);
-gfx_str(c,cx+14,ty,c->wins[i].title,COL_WHT,(col_t){0,0,0,0},1);
-gfx_str(c,cx+160,ty,c->wins[i].minimized?"[min]":"[run]",COL_LGRY,(col_t){0,0,0,0},1);
 int32_t cbx=cx+w->w-60,cby=ty-2;
+gfx_str(c,cx+14,ty,c->wins[i].title,COL_WHT,(col_t){0,0,0,0},1);
+gfx_str(c,cbx-44,ty,c->wins[i].minimized?"[min]":"[run]",COL_LGRY,(col_t){0,0,0,0},1);
 int hov=gfx_hit_btn(cbx,cby,40,14,c->mx,c->my);
-gfx_button(c,cbx,cby,40,14,"Close",COL(80,30,30),hov);
+gfx_button(c,cbx,cby,40,14,"Close",COL(58,58,64),hov);
 ty+=16;
 }}
 {int active=0;for(int i=0;i<c->win_cnt;i++)if(c->wins[i].active)active++;
@@ -6579,7 +6579,6 @@ render_bg(c);
 amni_particles_tick(&gParticles,c->w,c->h);
 gfx_desktop(c);
 gfx_taskbar(c,gSetClock?&tm:0);
-gfx_topbar(c,gSetClock?&tm:0);
 gfx_win_draw_all(c);
 for(int zi=0;zi<c->win_cnt;zi++){
 int i=c->z_order[zi];

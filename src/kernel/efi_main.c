@@ -6725,6 +6725,12 @@ c->frame_cnt++;
 /* Startup script: run programs listed in \EFI\amni\autorun.txt at boot.
    Each non-empty, non-'#' line is "run <elf>" / "wine <exe>" / "mac <macho>"
    resolved from \EFI\amni\programs\. Output goes to the terminal + serial. */
+static void exec_fmt_hint(term_state_t*t,const uint8_t*d,uint64_t sz){
+if(!d||sz<4)return;
+if(d[0]==0x7F&&d[1]=='E'&&d[2]=='L'&&d[3]=='F')term_puts(t," (this is a Linux ELF -- use 'run')");
+else if(d[0]=='M'&&d[1]=='Z')term_puts(t," (this is a Windows PE -- use 'wine')");
+else if((d[0]==0xCE||d[0]==0xCF)&&d[1]==0xFA&&d[2]==0xED&&d[3]==0xFE)term_puts(t," (this is a macOS Mach-O -- use 'mac')");
+else if(d[0]==0xCA&&d[1]==0xFE&&d[2]==0xBA&&d[3]==0xBE)term_puts(t," (this is a macOS universal binary -- use 'mac')");}
 static void autorun_one(term_state_t*t,int kind,char*fname,int flen){
 efi_char16_t wpath[128];
 efi_char16_t prefix[]={'\\','E','F','I','\\','a','m','n','i','\\','p','r','o','g','r','a','m','s','\\',0};
@@ -6757,7 +6763,7 @@ else{ser_puts("WIN-SCAN load-failed ");ser_puts(acmd);ser_puts("\r\n");term_puts
 int loaded=(kind==2)?amni_macho_load(data,(uint32_t)sz,efi_alloc,&img):amni_elf_load(data,(uint32_t)sz,efi_alloc,&img);
 if(loaded){code=amni_exec_elf(&img,&gKernelApi);ok=1;}}
 if(ok){term_puts(t,"[autorun] exit code ");term_dec(t,(uint64_t)(code<0?-code:code));term_putc(t,'\n');}
-else term_puts(t,"autorun: not a valid executable\n");
+else{term_puts(t,"autorun: not a valid executable");exec_fmt_hint(t,data,sz);term_putc(t,'\n');}
 amni_efi_file_free(&gFiles,data);
 }
 static void autorun_boot(void){

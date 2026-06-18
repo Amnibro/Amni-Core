@@ -2825,7 +2825,7 @@ pe_streq(f,"TextOutW")?(uint64_t)(uintptr_t)win_TextOutA:0;
 static int amni_is_system_dll(const char* d){
 if(!d)return 1;char b[28];int i=0;for(;d[i]&&i<27;i++){char c=d[i];b[i]=(c>='A'&&c<='Z')?(char)(c+32):c;}b[i]=0;
 if(b[0]=='a'&&b[1]=='p'&&b[2]=='i'&&b[3]=='-')return 1; if(b[0]=='e'&&b[1]=='x'&&b[2]=='t'&&b[3]=='-')return 1;
-static const char* sys[]={"kernel32","kernelbase","ntdll","user32","gdi32","advapi32","ole32","oleaut32","shell32","ws2_32","crypt32","bcrypt","bcryptprimitives","winmm","shlwapi","comctl32","comdlg32","gdiplus","dbghelp","imm32","setupapi","version","userenv","secur32","rpcrt4","msvcrt",0};
+static const char* sys[]={"kernel32","kernelbase","ntdll","user32","gdi32","advapi32","ole32","oleaut32","shell32","ws2_32","crypt32","bcrypt","bcryptprimitives","winmm","shlwapi","comctl32","comdlg32","gdiplus","dbghelp","imm32","setupapi","version","userenv","secur32","rpcrt4","msvcrt","psapi","powrprof","dwmapi","uxtheme","iphlpapi","ntdll","wininet",0};
 for(int k=0;sys[k];k++){int m=1;for(int j=0;sys[k][j];j++){if(b[j]!=sys[k][j]){m=0;break;}}if(m){int el=0;while(sys[k][el])el++;if(b[el]==0||b[el]=='.')return 1;}}
 return 0;}
 #define AMNI_DLL_MAX 48

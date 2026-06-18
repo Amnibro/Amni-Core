@@ -264,8 +264,8 @@ static void* win_GetCurrentThread(void) { return (void*)(~0ull - 1); }
 static uint32_t win_GetCurrentProcessId(void) { return 0x1717u; }
 static uint32_t win_GetCurrentThreadId(void) { return 0x17u; }
 static uint64_t win_GetTickCount64(void) { return (uint64_t)(g_tick += 16u); }
-static int win_QueryPerformanceCounter(uint64_t* p) { static uint64_t c = 0; c += 1000; if (p) *p = c; return 1; }
-static int win_QueryPerformanceFrequency(uint64_t* p) { if (p) *p = 1000000ull; return 1; }
+static int win_QueryPerformanceCounter(uint64_t* p) { uint32_t lo,hi; __asm__ volatile("rdtsc":"=a"(lo),"=d"(hi)); if (p) *p = ((uint64_t)hi<<32)|lo; return 1; }
+static int win_QueryPerformanceFrequency(uint64_t* p) { if (p) *p = 1000000000ull; return 1; }
 static void win_GetSystemTimeAsFileTime(uint64_t* ft) { static uint64_t t = 0x01D0000000000000ull; t += 10000; if (ft) *ft = t; }
 static uint32_t win_GetModuleFileNameA(void* h, char* buf, uint32_t sz) { (void)h; const char* p = g_cmdline; uint32_t i = 0; if (buf) for (; p[i] && i + 1 < sz; i++) buf[i] = p[i]; if (buf && sz) buf[i] = 0; return i; }
 typedef void(*pvfv_t)(void);
@@ -344,7 +344,7 @@ streq(f,"_seh_filter_exe")?(uint64_t)(uintptr_t)ucrt_seh_filter:
 streq(f,"_invalid_parameter_noinfo")?(uint64_t)(uintptr_t)ucrt_invalid_param:
 streq(f,"_invalid_parameter_noinfo_noreturn")?(uint64_t)(uintptr_t)ucrt_invalid_param:
 streq(f,"_callnewh")?(uint64_t)(uintptr_t)ucrt_callnewh:
-streq(f,"_purecall")?(uint64_t)(uintptr_t)ucrt_ret0:
+streq(f,"_purecall")?(uint64_t)(uintptr_t)ucrt_exit:
 streq(f,"_get_wide_winmain_command_line")?(uint64_t)(uintptr_t)ucrt_wide_cmdline:
 streq(f,"_get_narrow_winmain_command_line")?(uint64_t)(uintptr_t)ucrt_narrow_cmdline:
 streq(f,"_initialize_wide_environment")?(uint64_t)(uintptr_t)ucrt_ret0:
@@ -356,7 +356,7 @@ streq(f,"_c_exit")?(uint64_t)(uintptr_t)ucrt_void:
 streq(f,"_exit")?(uint64_t)(uintptr_t)ucrt_exit:
 streq(f,"exit")?(uint64_t)(uintptr_t)ucrt_exit:
 streq(f,"quick_exit")?(uint64_t)(uintptr_t)ucrt_exit:
-streq(f,"terminate")?(uint64_t)(uintptr_t)ucrt_void:
+streq(f,"terminate")||streq(f,"_invoke_watson")||streq(f,"_amsg_exit")||streq(f,"__std_terminate")||streq(f,"RaiseFailFastException")||streq(f,"__fastfail")?(uint64_t)(uintptr_t)ucrt_exit:
 streq(f,"_errno")?(uint64_t)(uintptr_t)ucrt_errno:
 streq(f,"__C_specific_handler")?(uint64_t)(uintptr_t)ucrt_c_spec_handler:
 streq(f,"__CxxFrameHandler3")?(uint64_t)(uintptr_t)ucrt_c_spec_handler:

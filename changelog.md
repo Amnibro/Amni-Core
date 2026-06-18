@@ -2,6 +2,7 @@
 
 A from-scratch, GPU-native UEFI operating system. Condensed release history (one line per version).
 
+- v3.359.0 — Win32 correctness: QueryPerformanceCounter now reads real rdtsc (was a fixed +1000/call, zero jitter); abort family (terminate/_purecall/_invoke_watson/_amsg_exit/RaiseFailFastException/__fastfail) now cleanly exits the app instead of returning -> an aborting program terminates gracefully not crash the OS. Amni-Browse still walls at aws-lc entropy self-test (jent needs real threading/timing) (2026-06-17)
 - v3.358.0 — SHUNT: `shunt <url>` downloads ANY Win/Linux/Mac binary, auto-detects PE/ELF/Mach-O by magic, dispatches to the matching personality (PE auto-launch, ELF->run, Mach-O->mac); detection verified on all 3 formats (2026-06-17)
 - v3.357.0 — Win32 import batch (InitOnce/ProcessPrng/lstrlenW/HeapReAlloc/CreateMutex/GetSystemTimeAdjustment): real Amni-Browse.exe loads + runs Rust init past its first panic into aws-lc crypto init; WIN-MISS 642->634 (2026-06-17)
 - v3.356.0 — DOWNLOAD to file: HTTPS GET -> save to FS -> readback (the installer path) (2026-06-17)

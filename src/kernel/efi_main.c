@@ -2166,6 +2166,7 @@ static void ser_hex32(uint32_t v){ ser_hex16((uint16_t)(v>>16)); ser_hex16((uint
 /* virtio-gpu (B1) groundwork: scan PCI config space for the device (vendor 0x1AF4, modern virtio-gpu device 0x1050). Additive/read-only -- the display still runs on the OVMF GOP. */
 uint32_t g_vgpu_bus=0xFF,g_vgpu_dev=0xFF,g_vgpu_bar0=0,g_vgpu_bar4=0;
 uint64_t g_vgpu_mmio=0;uint32_t g_vgpu_common_off=0,g_vgpu_notify_off=0,g_vgpu_isr_off=0,g_vgpu_device_off=0;
+uint64_t g_vgpu_ringphys=0;uint16_t g_vgpu_qsize=0;
 static void amni_virtio_gpu_probe(void){
 g_vgpu_bus=0xFF;g_vgpu_dev=0xFF;
 for(int bus=0;bus<16;bus++)for(int dev=0;dev<32;dev++){
@@ -6925,6 +6926,21 @@ w=1;mw(pio,2,4,co+0x8,1,&w);w=(fhi&1u);mw(pio,2,4,co+0xC,1,&w);
 b=3|8;mw(pio,0,4,co+0x14,1,&b);uint8_t ds=0;mr(pio,0,4,co+0x14,1,&ds);
 uint16_t nq=0;mr(pio,1,4,co+0x12,1,&nq);(void)hh;
 ser_puts("VIRTIO-GPU init: status=0x");ser_hex8(ds);ser_puts(" feat_lo=0x");ser_hex32(flo);ser_puts(" feat_hi=0x");ser_hex32(fhi);ser_puts(" num_queues=");ser_dec(nq);ser_puts((ds&8u)?" FEATURES_OK\r\n":" FEATURES_REJECTED\r\n");
+if(ds&8u){ uint16_t qsel=0;mw(pio,1,4,co+0x16,1,&qsel); uint16_t qs0=0;mr(pio,1,4,co+0x18,1,&qs0);
+  if(qs0>0&&qs0<=1024){ uint64_t ringphys=0;
+    if(gBS->allocate_pages(0,EfiLoaderData,4,&ringphys)==EFI_SUCCESS&&ringphys){
+      for(uint64_t i=0;i<4*4096;i++)((uint8_t*)(uintptr_t)ringphys)[i]=0;
+      uint64_t desc_p=ringphys, avail_p=ringphys+(uint64_t)qs0*16, used_p=(avail_p+6+(uint64_t)qs0*2+3)&~3ull;
+      uint32_t lo,hi;
+      lo=(uint32_t)desc_p;hi=(uint32_t)(desc_p>>32);mw(pio,2,4,co+0x20,1,&lo);mw(pio,2,4,co+0x24,1,&hi);
+      lo=(uint32_t)avail_p;hi=(uint32_t)(avail_p>>32);mw(pio,2,4,co+0x28,1,&lo);mw(pio,2,4,co+0x2C,1,&hi);
+      lo=(uint32_t)used_p;hi=(uint32_t)(used_p>>32);mw(pio,2,4,co+0x30,1,&lo);mw(pio,2,4,co+0x34,1,&hi);
+      uint16_t en=1;mw(pio,1,4,co+0x1C,1,&en);uint16_t enrb=0;mr(pio,1,4,co+0x1C,1,&enrb);
+      g_vgpu_ringphys=ringphys;g_vgpu_qsize=qs0;
+      ser_puts("VIRTIO-GPU: controlq queue_size=");ser_dec(qs0);ser_puts(" ring@0x");ser_hex32((uint32_t)ringphys);ser_puts(enrb==1?" ENABLED\r\n":" enable-readback=");ser_dec(enrb);if(enrb!=1)ser_puts("\r\n");
+    } else ser_puts("VIRTIO-GPU: controlq ring alloc FAILED\r\n");
+  } else { ser_puts("VIRTIO-GPU: controlq queue_size invalid=");ser_dec(qs0);ser_puts("\r\n"); }
+}
 }
 static void frame(gfx_ctx_t*c){
 efi_time_t tm={0,0,0,0,0,0,0,0,0,0,0};

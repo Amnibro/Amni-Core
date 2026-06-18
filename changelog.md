@@ -2,6 +2,7 @@
 
 A from-scratch, GPU-native UEFI operating system. Condensed release history (one line per version).
 
+- v3.362.0 — DLL LOADER wired into the resolver: amni_dll_get (cache: load programs/<dll> + recursively resolve its imports) + amni_is_system_dll filter; efi_win_resolve now falls through to bundled non-system DLLs. Verified: testapp.exe imports testlib.dll!amni_dll_add -> "DLL: loaded testlib.dll", 0 WIN-MISS, resolved to the real export -- the compat-layer mechanism (2026-06-17)
 - v3.361.0 — DLL LOADER core: amni_pe_get_export parses a loaded PE's export directory (by-name lookup) + amni_pe_export_count; boot test loads testlib.dll, resolves amni_dll_answer/amni_dll_add by name and CALLS them (=42, =42) -- the foundation for resolving bundled-DLL imports (GStreamer etc.) (2026-06-17)
 - v3.360.0 — SHUNT end-to-end PROVEN: amni_download gains plain-HTTP (amni_net_tcp_fetch) + IP-literal hosts; boot demo downloaded a real Windows .exe over HTTP from a host server, auto-detected Windows PE, and RAN it to a live window (screenshot) -- download-any-software-and-run, demonstrated (2026-06-17)
 - v3.359.0 — Win32 correctness: QueryPerformanceCounter now reads real rdtsc (was a fixed +1000/call, zero jitter); abort family (terminate/_purecall/_invoke_watson/_amsg_exit/RaiseFailFastException/__fastfail) now cleanly exits the app instead of returning -> an aborting program terminates gracefully not crash the OS. Amni-Browse still walls at aws-lc entropy self-test (jent needs real threading/timing) (2026-06-17)

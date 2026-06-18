@@ -2822,7 +2822,34 @@ pe_streq(f,"LoadCursorW")?(uint64_t)(uintptr_t)win_LoadDummy:
 pe_streq(f,"LoadIconW")?(uint64_t)(uintptr_t)win_LoadDummy:
 pe_streq(f,"TextOutW")?(uint64_t)(uintptr_t)win_TextOutA:0;
 }
-static uint64_t efi_win_resolve(const char*dll,const char*func){uint64_t g=gui_resolve(func);if(g)return g;uint64_t a=amni_win32_resolve(dll,func);a==amni_win32_unimpl_addr()?(ser_puts("WIN-MISS "),ser_puts(dll&&dll[0]?dll:"?"),ser_putc('!'),ser_puts(func&&func[0]?func:"<ordinal>"),ser_puts("\r\n")):(void)0;return a;}
+static int amni_is_system_dll(const char* d){
+if(!d)return 1;char b[28];int i=0;for(;d[i]&&i<27;i++){char c=d[i];b[i]=(c>='A'&&c<='Z')?(char)(c+32):c;}b[i]=0;
+if(b[0]=='a'&&b[1]=='p'&&b[2]=='i'&&b[3]=='-')return 1; if(b[0]=='e'&&b[1]=='x'&&b[2]=='t'&&b[3]=='-')return 1;
+static const char* sys[]={"kernel32","kernelbase","ntdll","user32","gdi32","advapi32","ole32","oleaut32","shell32","ws2_32","crypt32","bcrypt","bcryptprimitives","winmm","shlwapi","comctl32","comdlg32","gdiplus","dbghelp","imm32","setupapi","version","userenv","secur32","rpcrt4","msvcrt",0};
+for(int k=0;sys[k];k++){int m=1;for(int j=0;sys[k][j];j++){if(b[j]!=sys[k][j]){m=0;break;}}if(m){int el=0;while(sys[k][el])el++;if(b[el]==0||b[el]=='.')return 1;}}
+return 0;}
+#define AMNI_DLL_MAX 48
+static struct { char name[80]; amni_loaded_image_t img; int state; } g_dllc[AMNI_DLL_MAX];
+static int g_dllc_n=0;
+static amni_loaded_image_t* amni_dll_get(const char* dll){
+if(!dll)return 0;
+for(int i=0;i<g_dllc_n;i++){int m=1;for(int j=0;j<80;j++){if(g_dllc[i].name[j]!=dll[j]){m=0;break;}if(!dll[j])break;}if(m)return g_dllc[i].state==2?&g_dllc[i].img:0;}
+if(g_dllc_n>=AMNI_DLL_MAX)return 0;
+int idx=g_dllc_n++;int n=0;for(;dll[n]&&n<79;n++)g_dllc[idx].name[n]=dll[n];g_dllc[idx].name[n]=0;g_dllc[idx].state=1;
+efi_char16_t wp[220];efi_char16_t pfx[]={'\\','E','F','I','\\','a','m','n','i','\\','p','r','o','g','r','a','m','s','\\',0};int wi=0;while(pfx[wi]){wp[wi]=pfx[wi];wi++;}for(int i=0;dll[i]&&wi<218;i++)wp[wi++]=(efi_char16_t)dll[i];wp[wi]=0;
+uint8_t* data=0;uint64_t sz=0;
+if(!amni_efi_file_read(&gFiles,wp,&data,&sz)||!data){ser_puts("DLL: NOT FOUND ");ser_puts(dll);ser_puts("\r\n");g_dllc[idx].state=3;return 0;}
+if(!amni_pe_load(data,(uint32_t)sz,efi_alloc,&g_dllc[idx].img)){g_dllc[idx].state=3;return 0;}
+amni_pe_resolve_imports(&g_dllc[idx].img,data,(uint32_t)sz,efi_win_resolve);
+ser_puts("DLL: loaded ");ser_puts(dll);ser_puts("\r\n");
+g_dllc[idx].state=2;
+return &g_dllc[idx].img;}
+static uint64_t efi_win_resolve(const char*dll,const char*func){
+uint64_t g=gui_resolve(func);if(g)return g;
+uint64_t a=amni_win32_resolve(dll,func);
+if(a!=amni_win32_unimpl_addr())return a;
+if(dll&&func&&func[0]&&!amni_is_system_dll(dll)){amni_loaded_image_t* di=amni_dll_get(dll);if(di){uint64_t e=amni_pe_get_export(di,func);if(e)return e;}}
+ser_puts("WIN-MISS "),ser_puts(dll&&dll[0]?dll:"?"),ser_putc('!'),ser_puts(func&&func[0]?func:"<ordinal>"),ser_puts("\r\n");return a;}
 static void term_prompt(term_state_t*t){
 term_color(t,32);term_puts(t,"root");term_reset(t);term_putc(t,'@');
 term_color(t,36);term_puts(t,gHostname);term_reset(t);term_puts(t,":/> ");

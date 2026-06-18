@@ -7272,6 +7272,15 @@ autorun_boot();
       ser_puts(m16==0x5A4D?"Windows PE":(m32==0x464C457F?"Linux ELF":((m32==0xFEEDFACF||m32==0xFEEDFACE||m32==0xBEBAFECA||m32==0xCEFAEDFE||m32==0xCFFAEDFE)?"macOS Mach-O":"unknown")));
       ser_puts("\r\n");amni_efi_file_free(&gFiles,md);} }
 }
+{ efi_char16_t wp[]={'\\','E','F','I','\\','a','m','n','i','\\','p','r','o','g','r','a','m','s','\\','t','e','s','t','l','i','b','.','d','l','l',0}; uint8_t*dd=0;uint64_t dsz=0;
+  if(amni_efi_file_read(&gFiles,wp,&dd,&dsz)&&dd){ static amni_loaded_image_t dimg;
+    if(amni_pe_load(dd,(uint32_t)dsz,efi_alloc,&dimg)){ const char* fn=0; uint32_t ec=amni_pe_export_count(&dimg,&fn);
+      ser_puts("DLL-TEST: testlib.dll loaded, exports=");ser_dec(ec);ser_puts(" first=");ser_puts(fn?fn:"?");ser_puts("\r\n");
+      uint64_t a1=amni_pe_get_export(&dimg,"amni_dll_answer"); uint64_t a2=amni_pe_get_export(&dimg,"amni_dll_add");
+      if(a1){int(*f1)(void)=(int(*)(void))(uintptr_t)a1;ser_puts("DLL-TEST: called amni_dll_answer() = ");ser_dec((uint32_t)f1());ser_puts(" (expect 42)\r\n");} else ser_puts("DLL-TEST: amni_dll_answer NOT FOUND\r\n");
+      if(a2){int(*f2)(int,int)=(int(*)(int,int))(uintptr_t)a2;ser_puts("DLL-TEST: called amni_dll_add(40,2) = ");ser_dec((uint32_t)f2(40,2));ser_puts(" (expect 42)\r\n");}
+    } else ser_puts("DLL-TEST: amni_pe_load(testlib.dll) failed\r\n"); }
+}
 amni_kth_demo();
 amni_virtio_gpu_probe();
 amni_virtio_gpu_init();

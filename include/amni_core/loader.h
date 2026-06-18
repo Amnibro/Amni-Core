@@ -101,5 +101,7 @@ int amni_macho_load(const uint8_t* data, uint32_t size, amni_alloc_fn alloc, amn
    Returns 1 on success; sets out->info.import_count to the number bound. */
 typedef uint64_t (*amni_pe_resolver_fn)(const char* dll, const char* func);
 int amni_pe_resolve_imports(amni_loaded_image_t* img, const uint8_t* data, uint32_t size, amni_pe_resolver_fn resolve);
+uint64_t amni_pe_get_export(amni_loaded_image_t* img, const char* name);
+uint32_t amni_pe_export_count(amni_loaded_image_t* img, const char** first_name);
 
 #endif

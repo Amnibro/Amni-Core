@@ -277,3 +277,62 @@ int amni_pe_resolve_imports(amni_loaded_image_t* img, const uint8_t* data, uint3
     img->info.import_count = bound;
     return 1;
 }
+
+static int amni_streq_l(const char* a, const char* b) { uint32_t i = 0; for (; a[i] && b[i]; i++) if (a[i] != b[i]) return 0; return a[i] == b[i]; }
+/* Parse a loaded PE's export directory; return the address of the named export, or 0. */
+uint64_t amni_pe_get_export(amni_loaded_image_t* img, const char* name) {
+    if (!img || !img->memory_base || !name) return 0;
+    uint8_t* mem = img->memory_base; uint64_t total = img->memory_size;
+    if (total < 64 || read16(mem) != PE_DOS_MAGIC) return 0;
+    uint32_t pe_off = read32(mem + PE_LFANEW_OFFSET);
+    if ((uint64_t)pe_off + 24 > total) return 0;
+    const uint8_t* opt = mem + pe_off + 4 + 20;
+    int pe32p = (read16(opt + PE_OPT_MAGIC_OFF) == PE32P_MAGIC);
+    uint32_t ddoff = pe32p ? PE_OPT_DATA_DIR64 : PE_OPT_DATA_DIR32;
+    uint32_t exp_rva = read32(opt + ddoff + 0);
+    if (!exp_rva || (uint64_t)exp_rva + 40 > total) return 0;
+    const uint8_t* ed = mem + exp_rva;
+    uint32_t base = read32(ed + 0x10);
+    uint32_t nfuncs = read32(ed + 0x14);
+    uint32_t nnames = read32(ed + 0x18);
+    uint32_t funcs_rva = read32(ed + 0x1C);
+    uint32_t names_rva = read32(ed + 0x20);
+    uint32_t ords_rva = read32(ed + 0x24);
+    if ((uint64_t)funcs_rva + (uint64_t)nfuncs * 4 > total) return 0;
+    if ((uint64_t)names_rva + (uint64_t)nnames * 4 > total) return 0;
+    for (uint32_t i = 0; i < nnames; i++) {
+        uint32_t nm_rva = read32(mem + names_rva + i * 4);
+        if ((uint64_t)nm_rva >= total) continue;
+        const char* en = (const char*)(mem + nm_rva);
+        if (amni_streq_l(en, name)) {
+            uint16_t ord = read16(mem + ords_rva + i * 2);
+            (void)base;
+            if ((uint64_t)ord >= nfuncs) return 0;
+            uint32_t frva = read32(mem + funcs_rva + ord * 4);
+            if (!frva || (uint64_t)frva >= total) return 0;
+            return (uint64_t)(uintptr_t)(mem + frva);
+        }
+    }
+    return 0;
+}
+/* Count of named exports + write the i-th export name pointer (for diagnostics). */
+uint32_t amni_pe_export_count(amni_loaded_image_t* img, const char** first_name) {
+    if (!img || !img->memory_base) return 0;
+    uint8_t* mem = img->memory_base; uint64_t total = img->memory_size;
+    if (total < 64 || read16(mem) != PE_DOS_MAGIC) return 0;
+    uint32_t pe_off = read32(mem + PE_LFANEW_OFFSET);
+    if ((uint64_t)pe_off + 24 > total) return 0;
+    const uint8_t* opt = mem + pe_off + 4 + 20;
+    int pe32p = (read16(opt + PE_OPT_MAGIC_OFF) == PE32P_MAGIC);
+    uint32_t ddoff = pe32p ? PE_OPT_DATA_DIR64 : PE_OPT_DATA_DIR32;
+    uint32_t exp_rva = read32(opt + ddoff + 0);
+    if (!exp_rva || (uint64_t)exp_rva + 40 > total) return 0;
+    const uint8_t* ed = mem + exp_rva;
+    uint32_t nnames = read32(ed + 0x18);
+    uint32_t names_rva = read32(ed + 0x20);
+    if (first_name && nnames && (uint64_t)names_rva + 4 <= total) {
+        uint32_t nm_rva = read32(mem + names_rva);
+        if ((uint64_t)nm_rva < total) *first_name = (const char*)(mem + nm_rva);
+    }
+    return nnames;
+}

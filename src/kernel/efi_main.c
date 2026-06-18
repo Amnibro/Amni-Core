@@ -2167,6 +2167,21 @@ static void ser_hex32(uint32_t v){ ser_hex16((uint16_t)(v>>16)); ser_hex16((uint
 uint32_t g_vgpu_bus=0xFF,g_vgpu_dev=0xFF,g_vgpu_bar0=0,g_vgpu_bar4=0;
 uint64_t g_vgpu_mmio=0;uint32_t g_vgpu_common_off=0,g_vgpu_notify_off=0,g_vgpu_isr_off=0,g_vgpu_device_off=0;
 uint64_t g_vgpu_ringphys=0;uint16_t g_vgpu_qsize=0;uint32_t g_vgpu_notify_mult=0;uint64_t g_vgpu_avail_p=0,g_vgpu_used_p=0;
+typedef efi_status_t(*amni_pmem_fn)(void*,int,uint8_t,uint64_t,uint64_t,void*);
+static uint16_t g_vgpu_last_used=0;
+static uint32_t amni_vgpu_cmd(void* pio,amni_pmem_fn mr,amni_pmem_fn mw,uint64_t cmd_p,uint32_t cmd_len,uint64_t resp_p,uint32_t resp_len){
+uint8_t* dq=(uint8_t*)(uintptr_t)g_vgpu_ringphys;
+*(uint64_t*)(dq+0)=cmd_p;*(uint32_t*)(dq+8)=cmd_len;*(uint16_t*)(dq+12)=1;*(uint16_t*)(dq+14)=1;
+*(uint64_t*)(dq+16)=resp_p;*(uint32_t*)(dq+24)=resp_len;*(uint16_t*)(dq+28)=2;*(uint16_t*)(dq+30)=0;
+uint8_t* av=(uint8_t*)(uintptr_t)g_vgpu_avail_p;uint16_t aidx=*(uint16_t*)(av+2);
+*(uint16_t*)(av+4+(aidx%g_vgpu_qsize)*2)=0;
+__asm__ volatile("mfence":::"memory");*(uint16_t*)(av+2)=(uint16_t)(aidx+1);__asm__ volatile("mfence":::"memory");
+uint16_t qsel=0;mw(pio,1,4,g_vgpu_common_off+0x16,1,&qsel);uint16_t qno=0;mr(pio,1,4,g_vgpu_common_off+0x1E,1,&qno);
+uint64_t na=(uint64_t)g_vgpu_notify_off+(uint64_t)qno*(uint64_t)g_vgpu_notify_mult;uint16_t qidx=0;mw(pio,1,4,na,1,&qidx);
+uint8_t* us=(uint8_t*)(uintptr_t)g_vgpu_used_p;uint16_t target=(uint16_t)(g_vgpu_last_used+1);uint32_t spins=0;
+while(spins++<30000000u){ if(*(volatile uint16_t*)(us+2)==target)break; }
+g_vgpu_last_used=target;
+return *(uint32_t*)(uintptr_t)resp_p;}
 static void amni_virtio_gpu_probe(void){
 g_vgpu_bus=0xFF;g_vgpu_dev=0xFF;
 for(int bus=0;bus<16;bus++)for(int dev=0;dev<32;dev++){
@@ -6942,20 +6957,28 @@ if(ds&8u){ uint16_t qsel=0;mw(pio,1,4,co+0x16,1,&qsel); uint16_t qs0=0;mr(pio,1,
       if(enrb==1){ uint64_t cmdphys=0;
         if(gBS->allocate_pages(0,EfiLoaderData,1,&cmdphys)==EFI_SUCCESS&&cmdphys){
           uint8_t* cb=(uint8_t*)(uintptr_t)cmdphys;for(int i=0;i<4096;i++)cb[i]=0;
-          uint64_t cmd_p=cmdphys,resp_p=cmdphys+256; *(uint32_t*)(cb+0)=0x0100u;
-          uint8_t* dq=(uint8_t*)(uintptr_t)desc_p;
-          *(uint64_t*)(dq+0)=cmd_p;*(uint32_t*)(dq+8)=24;*(uint16_t*)(dq+12)=1;*(uint16_t*)(dq+14)=1;
-          *(uint64_t*)(dq+16)=resp_p;*(uint32_t*)(dq+24)=24+16*24;*(uint16_t*)(dq+28)=2;*(uint16_t*)(dq+30)=0;
-          uint8_t* av=(uint8_t*)(uintptr_t)avail_p; *(uint16_t*)(av+4)=0;
-          __asm__ volatile("mfence":::"memory"); *(uint16_t*)(av+2)=1; __asm__ volatile("mfence":::"memory");
-          uint16_t qno=0;mr(pio,1,4,co+0x1E,1,&qno);
-          uint64_t notify_addr=(uint64_t)g_vgpu_notify_off+(uint64_t)qno*(uint64_t)g_vgpu_notify_mult;
-          uint16_t qidx=0;mw(pio,1,4,notify_addr,1,&qidx);
-          uint8_t* us=(uint8_t*)(uintptr_t)used_p;uint32_t spins=0;uint16_t uidx=0;
-          while(spins++<30000000u){ uidx=*(volatile uint16_t*)(us+2); if(uidx!=0)break; }
-          if(uidx!=0){ uint32_t rtype=*(uint32_t*)(cb+256),dw=*(uint32_t*)(cb+256+24+8),dh=*(uint32_t*)(cb+256+24+12);
-            ser_puts("VIRTIO-GPU: GET_DISPLAY_INFO resp=0x");ser_hex32(rtype);ser_puts(" display=");ser_dec(dw);ser_puts("x");ser_dec(dh);ser_puts(" notify_mult=");ser_dec(g_vgpu_notify_mult);ser_puts("\r\n");
-          } else ser_puts("VIRTIO-GPU: GET_DISPLAY_INFO TIMEOUT (notify_off=0x"),ser_hex32((uint32_t)((uint64_t)g_vgpu_notify_off+(uint64_t)qno*(uint64_t)g_vgpu_notify_mult)),ser_puts(")\r\n");
+          uint64_t cmd_p=cmdphys,resp_p=cmdphys+512;
+          *(uint32_t*)(cb+0)=0x0100u;
+          uint32_t r0=amni_vgpu_cmd(pio,mr,mw,cmd_p,24,resp_p,24+16*24);
+          uint32_t dw=*(uint32_t*)(uintptr_t)(resp_p+24+8),dh=*(uint32_t*)(uintptr_t)(resp_p+24+12);
+          ser_puts("VIRTIO-GPU: GET_DISPLAY_INFO resp=0x");ser_hex32(r0);ser_puts(" display=");ser_dec(dw);ser_puts("x");ser_dec(dh);ser_puts("\r\n");
+          if(dw<16||dw>4096)dw=1280; if(dh<16||dh>4096)dh=800;
+          uint64_t bbpages=((uint64_t)dw*(uint64_t)dh*4+4095)/4096,bbphys=0;
+          if(gBS->allocate_pages(0,EfiLoaderData,bbpages,&bbphys)==EFI_SUCCESS&&bbphys){
+            uint32_t* px=(uint32_t*)(uintptr_t)bbphys;
+            for(uint32_t y=0;y<dh;y++)for(uint32_t x=0;x<dw;x++){uint8_t rr=(uint8_t)(x*255u/dw),gg=(uint8_t)(y*255u/dh);px[y*dw+x]=0xFF000000u|((uint32_t)rr<<16)|((uint32_t)gg<<8)|0x80u;}
+            for(int i=0;i<256;i++)cb[i]=0;*(uint32_t*)(cb+0)=0x0101u;*(uint32_t*)(cb+24)=1;*(uint32_t*)(cb+28)=2;*(uint32_t*)(cb+32)=dw;*(uint32_t*)(cb+36)=dh;
+            uint32_t r1=amni_vgpu_cmd(pio,mr,mw,cmd_p,40,resp_p,24);
+            for(int i=0;i<256;i++)cb[i]=0;*(uint32_t*)(cb+0)=0x0106u;*(uint32_t*)(cb+24)=1;*(uint32_t*)(cb+28)=1;*(uint64_t*)(cb+32)=bbphys;*(uint32_t*)(cb+40)=(uint32_t)(dw*dh*4);
+            uint32_t r2=amni_vgpu_cmd(pio,mr,mw,cmd_p,48,resp_p,24);
+            for(int i=0;i<256;i++)cb[i]=0;*(uint32_t*)(cb+0)=0x0103u;*(uint32_t*)(cb+32)=dw;*(uint32_t*)(cb+36)=dh;*(uint32_t*)(cb+40)=0;*(uint32_t*)(cb+44)=1;
+            uint32_t r3=amni_vgpu_cmd(pio,mr,mw,cmd_p,48,resp_p,24);
+            for(int i=0;i<256;i++)cb[i]=0;*(uint32_t*)(cb+0)=0x0105u;*(uint32_t*)(cb+32)=dw;*(uint32_t*)(cb+36)=dh;*(uint64_t*)(cb+40)=0;*(uint32_t*)(cb+48)=1;
+            uint32_t r4=amni_vgpu_cmd(pio,mr,mw,cmd_p,56,resp_p,24);
+            for(int i=0;i<256;i++)cb[i]=0;*(uint32_t*)(cb+0)=0x0104u;*(uint32_t*)(cb+32)=dw;*(uint32_t*)(cb+36)=dh;*(uint32_t*)(cb+40)=1;
+            uint32_t r5=amni_vgpu_cmd(pio,mr,mw,cmd_p,48,resp_p,24);
+            ser_puts("VIRTIO-GPU: present create=0x");ser_hex32(r1);ser_puts(" attach=0x");ser_hex32(r2);ser_puts(" scanout=0x");ser_hex32(r3);ser_puts(" xfer=0x");ser_hex32(r4);ser_puts(" flush=0x");ser_hex32(r5);ser_puts((r1==0x1100u&&r2==0x1100u&&r3==0x1100u&&r4==0x1100u&&r5==0x1100u)?" ALL-OK PRESENTED\r\n":" (not all OK)\r\n");
+          } else ser_puts("VIRTIO-GPU: backbuffer alloc FAILED\r\n");
         } }
     } else ser_puts("VIRTIO-GPU: controlq ring alloc FAILED\r\n");
   } else { ser_puts("VIRTIO-GPU: controlq queue_size invalid=");ser_dec(qs0);ser_puts("\r\n"); }

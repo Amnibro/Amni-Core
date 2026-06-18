@@ -6964,7 +6964,7 @@ ser_puts("GUI-THREAD: launching ");ser_puts(fname);ser_puts(" on a kthread, impo
 g_iapp_on_thread=1;amni_kth_create(gui_app_trampoline);return 1;
 }
 /* virtio-gpu B1: reset + feature-negotiate on common-cfg via EFI PciIo Mem access (firmware-mediated -> no MMIO fault for the high BAR). The display still scans out on the std-VGA OVMF GOP; the virtio-gpu is otherwise idle. */
-uint64_t g_tick=0;int g_kgo2_boottest=0;int g_desktop_ebs_test=0;int g_substrate_active=0;int g_pe_app_test=0;
+uint64_t g_tick=0;int g_kgo2_boottest=0;int g_desktop_ebs_test=0;int g_substrate_active=0;int g_pe_app_test=0;int g_dx_test=0;
 __attribute__((naked,used)) static void tick_isr(void){__asm__ volatile("incq g_tick(%rip)\n\tiretq");}
 static void amni_preempt_seed(void){
 struct{uint16_t limit;uint64_t base;}__attribute__((packed)) idtr;
@@ -7532,6 +7532,13 @@ amni_sub_start_preempt(sub_app_thread,sub_app_thread);__asm__ volatile("sti":::"
 ser_puts("SUB-PREEMPT: desktop=caller, apps spin B/C, fault-loggers armed\r\n");
 {uint32_t _lc=0;for(;;){gG.frame_cnt++;ps2_poll(&gG);if(g_pe_app_test)amni_kth_tick();frame(&gG);gfx_flip(&gG);kgo2_line(820,"PREEMPTIVE APP THREAD: ",g_app_counter,amni_sub_pack_pixel(80,255,120,g_kgo_bgr));if((++_lc&0x07)==0){ser_puts("SUB desk-frame=");ser_dec(_lc);ser_puts(" winmsg-on=");ser_dec((uint32_t)g_iapp_on_thread);ser_puts(" app=");ser_dec((uint32_t)(g_app_counter>>20));ser_puts("M\r\n");}}}}
 else ser_puts("DESKTOP-EBS: exit_boot_services FAILED\r\n");}
+if(g_dx_test){ser_puts("DX-TEST: loading the real DirectX DLLs via the DLL loader (shunt-pulled from System32)...\r\n");
+amni_loaded_image_t* dx=amni_dll_get("d3d11.dll");
+if(dx){uint64_t e=amni_pe_get_export(dx,"D3D11CreateDevice");ser_puts("DX-TEST: d3d11.dll LOADED; D3D11CreateDevice=0x");ser_hex32((uint32_t)(e>>32));ser_hex32((uint32_t)e);ser_puts("\r\n");}
+else ser_puts("DX-TEST: d3d11.dll FAILED to load\r\n");
+amni_loaded_image_t* dg=amni_dll_get("dxgi.dll");ser_puts(dg?"DX-TEST: dxgi.dll LOADED\r\n":"DX-TEST: dxgi.dll FAILED\r\n");
+amni_loaded_image_t* dw=amni_dll_get("d3d10warp.dll");ser_puts(dw?"DX-TEST: d3d10warp.dll (WARP software rasterizer) LOADED\r\n":"DX-TEST: d3d10warp.dll FAILED\r\n");
+ser_puts("DX-TEST: done (any WIN-MISS lines above = d3d11's dependency gap to path onto Amni-Core)\r\n");}
 amni_kth_start_live();
 amni_gui_launch_threaded("winmsg_gui.exe");
 while(1){

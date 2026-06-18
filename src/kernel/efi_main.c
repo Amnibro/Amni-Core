@@ -2166,7 +2166,7 @@ static void ser_hex32(uint32_t v){ ser_hex16((uint16_t)(v>>16)); ser_hex16((uint
 /* virtio-gpu (B1) groundwork: scan PCI config space for the device (vendor 0x1AF4, modern virtio-gpu device 0x1050). Additive/read-only -- the display still runs on the OVMF GOP. */
 uint32_t g_vgpu_bus=0xFF,g_vgpu_dev=0xFF,g_vgpu_bar0=0,g_vgpu_bar4=0;
 uint64_t g_vgpu_mmio=0;uint32_t g_vgpu_common_off=0,g_vgpu_notify_off=0,g_vgpu_isr_off=0,g_vgpu_device_off=0;
-uint64_t g_vgpu_ringphys=0;uint16_t g_vgpu_qsize=0;
+uint64_t g_vgpu_ringphys=0;uint16_t g_vgpu_qsize=0;uint32_t g_vgpu_notify_mult=0;uint64_t g_vgpu_avail_p=0,g_vgpu_used_p=0;
 static void amni_virtio_gpu_probe(void){
 g_vgpu_bus=0xFF;g_vgpu_dev=0xFF;
 for(int bus=0;bus<16;bus++)for(int dev=0;dev<32;dev++){
@@ -2202,6 +2202,7 @@ uint32_t off=pci_cfg_read(bus,dev,0,(uint8_t)(cap+8)),len=pci_cfg_read(bus,dev,0
 const char*tn=(cfgtype==1)?"common":(cfgtype==2)?"notify":(cfgtype==3)?"isr":(cfgtype==4)?"device":(cfgtype==5)?"pci":"?";
 ser_puts("VIRTIO-GPU cap ");ser_puts(tn);ser_puts(" bar");ser_dec(capbar);ser_puts(" off=0x");ser_hex32(off);ser_puts(" len=0x");ser_hex32(len);ser_puts("\r\n");
 cfgtype==1?(g_vgpu_common_off=off):cfgtype==2?(g_vgpu_notify_off=off):cfgtype==3?(g_vgpu_isr_off=off):cfgtype==4?(g_vgpu_device_off=off):0;
+if(cfgtype==2)g_vgpu_notify_mult=pci_cfg_read(bus,dev,0,(uint8_t)(cap+0x10));
 }
 cap=next;
 }
@@ -6936,8 +6937,26 @@ if(ds&8u){ uint16_t qsel=0;mw(pio,1,4,co+0x16,1,&qsel); uint16_t qs0=0;mr(pio,1,
       lo=(uint32_t)avail_p;hi=(uint32_t)(avail_p>>32);mw(pio,2,4,co+0x28,1,&lo);mw(pio,2,4,co+0x2C,1,&hi);
       lo=(uint32_t)used_p;hi=(uint32_t)(used_p>>32);mw(pio,2,4,co+0x30,1,&lo);mw(pio,2,4,co+0x34,1,&hi);
       uint16_t en=1;mw(pio,1,4,co+0x1C,1,&en);uint16_t enrb=0;mr(pio,1,4,co+0x1C,1,&enrb);
-      g_vgpu_ringphys=ringphys;g_vgpu_qsize=qs0;
-      ser_puts("VIRTIO-GPU: controlq queue_size=");ser_dec(qs0);ser_puts(" ring@0x");ser_hex32((uint32_t)ringphys);ser_puts(enrb==1?" ENABLED\r\n":" enable-readback=");ser_dec(enrb);if(enrb!=1)ser_puts("\r\n");
+      g_vgpu_ringphys=ringphys;g_vgpu_qsize=qs0;g_vgpu_avail_p=avail_p;g_vgpu_used_p=used_p;
+      ser_puts("VIRTIO-GPU: controlq queue_size=");ser_dec(qs0);ser_puts(" ring@0x");ser_hex32((uint32_t)ringphys);if(enrb==1)ser_puts(" ENABLED\r\n");else{ser_puts(" enable-readback=");ser_dec(enrb);ser_puts("\r\n");}
+      if(enrb==1){ uint64_t cmdphys=0;
+        if(gBS->allocate_pages(0,EfiLoaderData,1,&cmdphys)==EFI_SUCCESS&&cmdphys){
+          uint8_t* cb=(uint8_t*)(uintptr_t)cmdphys;for(int i=0;i<4096;i++)cb[i]=0;
+          uint64_t cmd_p=cmdphys,resp_p=cmdphys+256; *(uint32_t*)(cb+0)=0x0100u;
+          uint8_t* dq=(uint8_t*)(uintptr_t)desc_p;
+          *(uint64_t*)(dq+0)=cmd_p;*(uint32_t*)(dq+8)=24;*(uint16_t*)(dq+12)=1;*(uint16_t*)(dq+14)=1;
+          *(uint64_t*)(dq+16)=resp_p;*(uint32_t*)(dq+24)=24+16*24;*(uint16_t*)(dq+28)=2;*(uint16_t*)(dq+30)=0;
+          uint8_t* av=(uint8_t*)(uintptr_t)avail_p; *(uint16_t*)(av+4)=0;
+          __asm__ volatile("mfence":::"memory"); *(uint16_t*)(av+2)=1; __asm__ volatile("mfence":::"memory");
+          uint16_t qno=0;mr(pio,1,4,co+0x1E,1,&qno);
+          uint64_t notify_addr=(uint64_t)g_vgpu_notify_off+(uint64_t)qno*(uint64_t)g_vgpu_notify_mult;
+          uint16_t qidx=0;mw(pio,1,4,notify_addr,1,&qidx);
+          uint8_t* us=(uint8_t*)(uintptr_t)used_p;uint32_t spins=0;uint16_t uidx=0;
+          while(spins++<30000000u){ uidx=*(volatile uint16_t*)(us+2); if(uidx!=0)break; }
+          if(uidx!=0){ uint32_t rtype=*(uint32_t*)(cb+256),dw=*(uint32_t*)(cb+256+24+8),dh=*(uint32_t*)(cb+256+24+12);
+            ser_puts("VIRTIO-GPU: GET_DISPLAY_INFO resp=0x");ser_hex32(rtype);ser_puts(" display=");ser_dec(dw);ser_puts("x");ser_dec(dh);ser_puts(" notify_mult=");ser_dec(g_vgpu_notify_mult);ser_puts("\r\n");
+          } else ser_puts("VIRTIO-GPU: GET_DISPLAY_INFO TIMEOUT (notify_off=0x"),ser_hex32((uint32_t)((uint64_t)g_vgpu_notify_off+(uint64_t)qno*(uint64_t)g_vgpu_notify_mult)),ser_puts(")\r\n");
+        } }
     } else ser_puts("VIRTIO-GPU: controlq ring alloc FAILED\r\n");
   } else { ser_puts("VIRTIO-GPU: controlq queue_size invalid=");ser_dec(qs0);ser_puts("\r\n"); }
 }

@@ -35,7 +35,8 @@ extern int mouse_active;
 #define GFX_APP_DEVMGR 9
 #define GFX_APP_PAINT 10
 #define GFX_APP_CLAUDE 11
-#define GFX_APP_COUNT 12
+#define GFX_APP_BROWSER 12
+#define GFX_APP_COUNT 13
 #define EVT_LOG_SZ 32
 #define EVT_APP_OPEN 1
 #define EVT_APP_CLOSE 2

@@ -98,6 +98,11 @@ static int gClaudePending=0;
 static int gClaudeAsked=0;
 static char gClaudePrompt[512]="";
 static int gClaudePromptLen=0;
+static char gBrowseText[16384]="Amni Browser. Type a URL and press Enter (e.g. example.com). Opening example.com ...";
+static char gBrowseUrl[256]="example.com";
+static int gBrowseUrlLen=11;
+static int gBrowsePending=0;
+static int gBrowseScroll=0;
 static int gClaudeKeySet=0;
 static int gClaudeShownThinking=0;
 /* Notepad line numbers */
@@ -1996,6 +2001,32 @@ static uint8_t resp[16384];int got=amni_net_https_req(ip,443,"api.anthropic.com"
 if(got<0){const char*m=(got==-5)?"TLS chain REJECTED (fail-closed)":(got==-2)?"gateway ARP failed":(got==-3)?"no SYN-ACK":"request failed";int n=0;while(m[n]&&n<cap-1){out[n]=m[n];n++;}out[n]=0;return got;}
 resp[(got<(int)sizeof(resp))?got:(int)sizeof(resp)-1]=0;
 return claude_extract((const char*)resp,out,cap);
+}
+static void amni_browse_fetch(void){
+char*p=gBrowseUrl;int rem=gBrowseUrlLen;int port=443;
+if(rem>7&&p[0]=='h'&&p[1]=='t'&&p[2]=='t'&&p[3]=='p'){if(p[4]=='s'&&p[5]==':'&&p[6]=='/'&&p[7]=='/'){p+=8;rem-=8;}else if(p[4]==':'&&p[5]=='/'&&p[6]=='/'){p+=7;rem-=7;port=80;}}
+char host[128];int hi=0;while(rem>0&&*p!='/'&&*p!=' '&&*p!=':'&&hi<127){host[hi++]=*p++;rem--;}host[hi]=0;
+if(rem>0&&*p==':'){p++;rem--;int pp=0;while(rem>0&&*p>='0'&&*p<='9'){pp=pp*10+(*p-'0');p++;rem--;}if(pp)port=pp;}
+char path[256];int pi=0;if(rem>0&&*p=='/'){while(rem>0&&*p!=' '&&pi<255){path[pi++]=*p++;rem--;}}else{path[pi++]='/';}path[pi]=0;
+int o=0;gBrowseScroll=0;
+if(!gNetUp){const char*m="Network not up (no NIC attached).";while(*m&&o<16000)gBrowseText[o++]=*m++;gBrowseText[o]=0;return;}
+if(hi==0){const char*m="Bad URL.";while(*m&&o<16000)gBrowseText[o++]=*m++;gBrowseText[o]=0;return;}
+uint8_t ip[4];
+if(amni_net_dns_resolve(host,ip)!=0){const char*m="DNS resolve failed for ";while(*m&&o<16000)gBrowseText[o++]=*m++;for(int i=0;host[i]&&o<16000;i++)gBrowseText[o++]=host[i];gBrowseText[o]=0;return;}
+static uint8_t br[49152];int got=amni_net_https_req(ip,(uint16_t)port,host,path,"GET",0,0,0,0,br,sizeof(br)-1);
+if(got<=0){const char*m="Fetch failed (no response).";while(*m&&o<16000)gBrowseText[o++]=*m++;gBrowseText[o]=0;return;}
+if(got>=(int)sizeof(br))got=(int)sizeof(br)-1;br[got]=0;
+int bs=0;for(int i=0;i+3<got;i++)if(br[i]=='\r'&&br[i+1]=='\n'&&br[i+2]=='\r'&&br[i+3]=='\n'){bs=i+4;break;}
+int intag=0,lastsp=1,skip=0;
+for(int i=bs;i<got&&o<16000;i++){char ch=(char)br[i];
+if(ch=='<'){intag=1;if(i+6<got&&((br[i+1]|32)=='s')&&(((br[i+2]|32)=='c')||((br[i+2]|32)=='t')))skip=1;if(i+1<got&&br[i+1]=='/')skip=0;continue;}
+if(ch=='>'){intag=0;continue;}
+if(intag||skip)continue;
+if(ch=='\n'){if(!lastsp){gBrowseText[o++]='\n';lastsp=1;}}
+else if(ch=='\r'||ch=='\t'||ch==' '){if(!lastsp){gBrowseText[o++]=' ';lastsp=1;}}
+else if((uint8_t)ch>=32){gBrowseText[o++]=ch;lastsp=0;}
+}
+gBrowseText[o]=0;
 }
 static void claude_chat_append(const char*q,const char*a){
 static char turn[4608];int n=0;const char*y="You: ";for(int i=0;y[i];i++)turn[n++]=y[i];
@@ -6016,6 +6047,22 @@ int32_t clrx=abx+116;
 gfx_button(c,clrx,aby,70,24,"Clear",(col_t){70,64,72,0xFF},(c->mx>=clrx&&c->mx<clrx+70&&c->my>=aby&&c->my<aby+24));
 gfx_str_ui(c,clrx+82,aby+5,gClaudePending?"contacting api.anthropic.com...":(gClaudeKeySet?"key SET -- Enter to send":"no key -- type /key sk-ant-..."),gClaudePending?(col_t){255,200,120,0xFF}:(gClaudeKeySet?(col_t){120,210,140,0xFF}:(col_t){235,180,90,0xFF}));
 break;}
+case GFX_APP_BROWSER:{
+int32_t bx0=w->x+10;int32_t ubx=w->x+10,uby=w->y+GFX_TITLEBAR_H+8,ubw=w->w-20;
+gfx_fill_round(c,ubx,uby,ubw,22,5,(col_t){248,249,251,0xFF},RC_ALL);
+gfx_rect_round(c,ubx,uby,ubw,22,5,gTH_accent,RC_ALL);
+{char ub[160];int un=0;const char*pf="https://";for(int i=0;pf[i]&&un<159;i++)ub[un++]=pf[i];int st=gBrowseUrlLen>120?gBrowseUrlLen-120:0;for(int i=st;gBrowseUrl[i]&&un<158;i++)ub[un++]=gBrowseUrl[i];if((c->frame_cnt/15)%2==0&&un<159)ub[un++]='_';ub[un]=0;gfx_str(c,ubx+8,uby+7,ub,(col_t){25,28,38,0xFF},(col_t){0,0,0,0},1);}
+gfx_str_ui(c,ubx,uby+26,gBrowsePending?"Loading...":"Amni Browser - type a URL + press Enter",gBrowsePending?(col_t){255,200,120,0xFF}:(col_t){150,160,180,0xFF});
+int32_t maxc=(w->w-28)/8;if(maxc<8)maxc=8;if(maxc>220)maxc=220;
+int32_t ty=uby+44;int32_t maxrows=(w->y+w->h-ty-10)/13;if(maxrows<1)maxrows=1;
+int total=0;{int tc=0;for(int i=0;gBrowseText[i];i++){char ch=gBrowseText[i];if(ch=='\n'||tc>=maxc){total++;tc=0;if(ch=='\n')continue;}tc++;}if(tc>0)total++;}
+int skip=gBrowseScroll;if(skip>total-maxrows)skip=total-maxrows;if(skip<0)skip=0;
+{char line[230];int lc=0,lineno=0,row=0;
+for(int i=0;gBrowseText[i]&&row<maxrows;i++){char ch=gBrowseText[i];
+if(ch=='\n'||lc>=maxc){if(lineno>=skip){line[lc]=0;gfx_str(c,bx0,ty+row*13,line,(col_t){222,226,236,0xFF},(col_t){0,0,0,0},1);row++;}lineno++;lc=0;if(ch=='\n')continue;}
+if(lc<229)line[lc++]=ch;}
+if(lc>0&&lineno>=skip&&row<maxrows){line[lc]=0;gfx_str(c,bx0,ty+row*13,line,(col_t){222,226,236,0xFF},(col_t){0,0,0,0},1);}}
+break;}
 case 1:
 gfx_str(c,cx,cy,"== System Information ==",COL_LBLU,(col_t){0,0,0,0},1);
 gfx_str(c,cx,cy+16,"OS:        Amni-Core GPU OS v0.17.0",COL_WHT,(col_t){0,0,0,0},1);
@@ -6595,7 +6642,7 @@ for(int i=0;i<c->win_cnt;i++)
 if(c->wins[i].active&&c->wins[i].app_id==(uint8_t)app_id)return;
 int32_t wx=(int32_t)c->w/2-300+app_id*40;
 int32_t wy=40+app_id*30;
-static const char* titles[]={"Terminal","System Info","Files","Benchmark","Settings","Notepad","Calculator","Task Manager","Image Viewer","Device Manager","Paint","Claude"};
+static const char* titles[]={"Terminal","System Info","Files","Benchmark","Settings","Notepad","Calculator","Task Manager","Image Viewer","Device Manager","Paint","Claude","Web Browser"};
 static const col_t tbars[]={{120,60,30,0xFF},{40,20,30,0xFF},{35,40,20,0xFF},{30,30,40,0xFF},{200,60,140,0xFF},{180,180,45,0xFF},{220,200,60,0xFF},{40,140,220,0xFF},{80,40,120,0xFF},{60,100,60,0xFF},{60,100,220,0xFF},{200,110,40,0xFF}};
 int32_t aw=(app_id==GFX_APP_CALC)?280:(app_id==GFX_APP_TASKMGR||app_id==GFX_APP_DEVMGR)?500:(app_id==GFX_APP_PAINT)?600:600;
 int32_t ah=(app_id==GFX_APP_CALC)?300:(app_id==GFX_APP_IMGVIEW)?450:(app_id==GFX_APP_PAINT)?480:400;
@@ -6620,6 +6667,7 @@ else{gFsUseReal=0;}
 if(app_id==GFX_APP_CALC){gCalc.acc=0;gCalc.acc2=0;gCalc.cur=0;gCalc.op1=0;gCalc.op2=0;gCalc.dlen=0;gCalc.disp[0]='0';gCalc.disp[1]=0;gCalc.dlen=1;gCalc.fresh=1;gCalc.neg=0;gCalc.dec_mode=0;gCalc.dec_places=0;}
 if(app_id==GFX_APP_PAINT)paint_init();
 if(app_id==GFX_APP_CLAUDE){gClaudePending=1;gClaudeAsked=0;gClaudeShownThinking=0;gClaudeKeySet=claude_have_key();}
+if(app_id==GFX_APP_BROWSER){gBrowsePending=1;}
 }
 #define BGW 640
 #define BGH 480
@@ -6777,6 +6825,7 @@ ser_puts("VIRTIO-GPU init: status=0x");ser_hex8(ds);ser_puts(" feat_lo=0x");ser_
 static void frame(gfx_ctx_t*c){
 efi_time_t tm={0,0,0,0,0,0,0,0,0,0,0};
 if(c->rt)c->rt->get_time(&tm,0);
+if(gBrowsePending){amni_browse_fetch();gBrowsePending=0;}
 if(gClaudePending){int cwi=-1;for(int i=0;i<c->win_cnt;i++)if(c->wins[i].active&&c->wins[i].app_id==GFX_APP_CLAUDE){cwi=i;break;}
 if(cwi<0){gClaudePending=0;gClaudeShownThinking=0;}
 else if(gClaudePrompt[0]=='/'&&gClaudePrompt[1]=='k'&&gClaudePrompt[2]=='e'&&gClaudePrompt[3]=='y'&&gClaudePrompt[4]==' '){
@@ -6790,7 +6839,7 @@ if(gBgRotate&&c->frame_cnt>0&&c->frame_cnt%720==0){gBgRotIdx=(gBgRotIdx+1)%6;bg_
 if(gWpRotN>0&&c->frame_cnt>0&&c->frame_cnt%1800==0)wp_rotate_next();
 /* Tooltip hover detection */
 {int icon=-1;int got_tip=0;
-static const char*icon_tips[]={"Terminal","System Info","File Browser","Benchmark","Settings","Notepad","Calculator","Task Manager","Image Viewer","Device Manager","Paint","Claude AI"};
+static const char*icon_tips[]={"Terminal","System Info","File Browser","Benchmark","Settings","Notepad","Calculator","Task Manager","Image Viewer","Device Manager","Paint","Claude AI","Web Browser"};
 if(hit_icon(c,c->mx,c->my,&icon)&&icon<GFX_APP_COUNT){
 const char*tip=icon_tips[icon];int tl=0;while(tip[tl])tl++;
 if(tl>0&&tl<47){for(int i=0;i<tl;i++)gTooltip[i]=tip[i];gTooltip[tl]=0;gTooltipLen=tl;
@@ -7389,9 +7438,15 @@ gG.wins[next].focused=1;gG.focus_idx=next;gfx_bring_front(&gG,next);
 }
 }else{
 int fw=gG.focus_idx;
-int is_text=(fw>=0&&gG.wins[fw].active&&(gG.wins[fw].app_id==GFX_APP_TERM||gG.wins[fw].app_id==GFX_APP_NOTEPAD||gG.wins[fw].app_id==GFX_APP_CLAUDE));
+int is_text=(fw>=0&&gG.wins[fw].active&&(gG.wins[fw].app_id==GFX_APP_TERM||gG.wins[fw].app_id==GFX_APP_NOTEPAD||gG.wins[fw].app_id==GFX_APP_CLAUDE||gG.wins[fw].app_id==GFX_APP_BROWSER));
 if(is_text){
 if(gG.wins[fw].app_id==GFX_APP_TERM)term_key(&gTerm,key);
+else if(gG.wins[fw].app_id==GFX_APP_BROWSER){
+unsigned cc=key.unicode_char;
+if(cc==0x08){if(gBrowseUrlLen>0)gBrowseUrl[--gBrowseUrlLen]=0;}
+else if(cc==0x0D||cc==0x0A){gBrowsePending=1;}
+else if(cc>=32&&cc<127&&gBrowseUrlLen<254){gBrowseUrl[gBrowseUrlLen++]=(char)cc;gBrowseUrl[gBrowseUrlLen]=0;}
+}
 else if(gG.wins[fw].app_id==GFX_APP_CLAUDE){
 unsigned cc=key.unicode_char;
 if(cc==0x08){if(gClaudePromptLen>0)gClaudePrompt[--gClaudePromptLen]=0;}

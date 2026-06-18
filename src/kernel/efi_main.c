@@ -6932,6 +6932,25 @@ ser_puts("GUI-THREAD: launching ");ser_puts(fname);ser_puts(" on a kthread, impo
 g_iapp_on_thread=1;amni_kth_create(gui_app_trampoline);return 1;
 }
 /* virtio-gpu B1: reset + feature-negotiate on common-cfg via EFI PciIo Mem access (firmware-mediated -> no MMIO fault for the high BAR). The display still scans out on the std-VGA OVMF GOP; the virtio-gpu is otherwise idle. */
+uint64_t g_tick=0;
+__attribute__((naked,used)) static void tick_isr(void){__asm__ volatile("incq g_tick(%rip)\n\tiretq");}
+static void amni_preempt_seed(void){
+struct{uint16_t limit;uint64_t base;}__attribute__((packed)) idtr;
+__asm__ volatile("sidt %0":"=m"(idtr));
+ser_puts("PREEMPT-SEED: IDT base=0x");ser_hex32((uint32_t)(idtr.base>>32));ser_hex32((uint32_t)idtr.base);ser_puts(" limit=");ser_dec(idtr.limit);ser_puts("\r\n");
+if(idtr.base==0||idtr.limit<(uint16_t)(0x80*16+15)){ser_puts("PREEMPT-SEED: IDT null/too small, skip\r\n");return;}
+uint8_t* e=(uint8_t*)(uintptr_t)(idtr.base+0x80*16);
+uint64_t o0=*(volatile uint64_t*)e,o1=*(volatile uint64_t*)(e+8);
+uint16_t sel;__asm__ volatile("mov %%cs,%0":"=r"(sel));
+uint64_t h=(uint64_t)(uintptr_t)tick_isr;
+*(volatile uint16_t*)(e+0)=(uint16_t)(h&0xFFFF);*(volatile uint16_t*)(e+2)=sel;e[4]=0;e[5]=0x8E;
+*(volatile uint16_t*)(e+6)=(uint16_t)((h>>16)&0xFFFF);*(volatile uint32_t*)(e+8)=(uint32_t)(h>>32);*(volatile uint32_t*)(e+12)=0;
+if(*(volatile uint16_t*)(e+0)==(uint16_t)(h&0xFFFF)&&e[5]==0x8E){
+g_tick=0;__asm__ volatile("int $0x80");__asm__ volatile("int $0x80");__asm__ volatile("int $0x80");
+*(volatile uint64_t*)e=o0;*(volatile uint64_t*)(e+8)=o1;
+ser_puts("PREEMPT-SEED: IDT hook fired 3x int 0x80, g_tick=");ser_dec(g_tick);ser_puts(g_tick==3?" -- IDT HOOK WORKS (preemption foundation)\r\n":" -- MISMATCH\r\n");
+}else{*(volatile uint64_t*)e=o0;*(volatile uint64_t*)(e+8)=o1;ser_puts("PREEMPT-SEED: IDT entry not writable -- skip (firmware-protected)\r\n");}
+}
 static void amni_virtio_gpu_init(void){
 if(g_vgpu_dev==0xFF)return;
 efi_guid_t pci_guid={0x4CF5B200,0x68B8,0x4CA5,{0x9E,0xEC,0xB2,0x3E,0x3F,0x50,0x02,0x9A}};
@@ -7393,6 +7412,7 @@ autorun_boot();
 amni_kth_demo();
 amni_virtio_gpu_probe();
 amni_virtio_gpu_init();
+amni_preempt_seed();
 amni_kth_start_live();
 amni_gui_launch_threaded("winmsg_gui.exe");
 while(1){

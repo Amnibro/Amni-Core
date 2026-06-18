@@ -2004,14 +2004,18 @@ resp[(got<(int)sizeof(resp))?got:(int)sizeof(resp)-1]=0;
 return claude_extract((const char*)resp,out,cap);
 }
 static int amni_download(const char* url,const char* file){
-const char*p=url;int rem=0;while(url[rem])rem++;int port=443;
-if(rem>7&&p[0]=='h'&&p[1]=='t'&&p[2]=='t'&&p[3]=='p'){if(p[4]=='s'&&p[5]==':'&&p[6]=='/'&&p[7]=='/'){p+=8;rem-=8;}else if(p[4]==':'&&p[5]=='/'&&p[6]=='/'){p+=7;rem-=7;port=80;}}
+const char*p=url;int rem=0;while(url[rem])rem++;int port=443;int https=1;
+if(rem>7&&p[0]=='h'&&p[1]=='t'&&p[2]=='t'&&p[3]=='p'){if(p[4]=='s'&&p[5]==':'&&p[6]=='/'&&p[7]=='/'){p+=8;rem-=8;}else if(p[4]==':'&&p[5]=='/'&&p[6]=='/'){p+=7;rem-=7;port=80;https=0;}}
 char host[128];int hi=0;while(rem>0&&*p!='/'&&*p!=':'&&hi<127){host[hi++]=*p++;rem--;}host[hi]=0;
 if(rem>0&&*p==':'){p++;rem--;int pp=0;while(rem>0&&*p>='0'&&*p<='9'){pp=pp*10+(*p-'0');p++;rem--;}if(pp)port=pp;}
 char path[256];int pi=0;if(rem>0&&*p=='/'){while(rem>0&&pi<255){path[pi++]=*p++;rem--;}}else{path[pi++]='/';}path[pi]=0;
 if(!gNetUp||hi==0)return -1;
-uint8_t ip[4];if(amni_net_dns_resolve(host,ip)!=0)return -2;
-static uint8_t dl[262144];int got=amni_net_https_req(ip,(uint16_t)port,host,path,"GET",0,0,0,0,dl,sizeof(dl)-1);
+uint8_t ip[4];{int dots=0,allnum=1;for(int i=0;i<hi;i++){if(host[i]=='.')dots++;else if(host[i]<'0'||host[i]>'9'){allnum=0;break;}}
+if(allnum&&dots==3){int oc=0,v=0;for(int i=0;i<=hi;i++){if(i==hi||host[i]=='.'){if(oc<4)ip[oc++]=(uint8_t)v;v=0;}else v=v*10+(host[i]-'0');}}
+else if(amni_net_dns_resolve(host,ip)!=0)return -2;}
+static uint8_t dl[262144];int got;
+if(https)got=amni_net_https_req(ip,(uint16_t)port,host,path,"GET",0,0,0,0,dl,sizeof(dl)-1);
+else{char req[420];int rl=0;const char*g="GET ";for(int i=0;g[i];i++)req[rl++]=g[i];for(int i=0;path[i]&&rl<300;i++)req[rl++]=path[i];const char*h2=" HTTP/1.1\r\nHost: ";for(int i=0;h2[i];i++)req[rl++]=h2[i];for(int i=0;host[i]&&rl<390;i++)req[rl++]=host[i];const char*e="\r\nConnection: close\r\nUser-Agent: AmniCore\r\n\r\n";for(int i=0;e[i]&&rl<418;i++)req[rl++]=e[i];got=amni_net_tcp_fetch(ip,(uint16_t)port,(const uint8_t*)req,(uint32_t)rl,dl,sizeof(dl)-1);}
 if(got<=0)return -3;
 int bs=0;for(int i=0;i+3<got;i++)if(dl[i]=='\r'&&dl[i+1]=='\n'&&dl[i+2]=='\r'&&dl[i+3]=='\n'){bs=i+4;break;}
 int blen=got-bs;if(blen<0)blen=0;

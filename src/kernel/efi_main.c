@@ -6951,6 +6951,32 @@ g_tick=0;__asm__ volatile("int $0x80");__asm__ volatile("int $0x80");__asm__ vol
 ser_puts("PREEMPT-SEED: IDT hook fired 3x int 0x80, g_tick=");ser_dec(g_tick);ser_puts(g_tick==3?" -- IDT HOOK WORKS (preemption foundation)\r\n":" -- MISMATCH\r\n");
 }else{*(volatile uint64_t*)e=o0;*(volatile uint64_t*)(e+8)=o1;ser_puts("PREEMPT-SEED: IDT entry not writable -- skip (firmware-protected)\r\n");}
 }
+uint64_t g_apic_base=0;
+__attribute__((naked,used)) static void timer_isr(void){__asm__ volatile("push %rax\n\tincq g_tick(%rip)\n\tmovq g_apic_base(%rip),%rax\n\tmovl $0,0xB0(%rax)\n\tpop %rax\n\tiretq");}
+static void amni_preempt_timer(void){
+uint32_t lo,hi;__asm__ volatile("rdmsr":"=a"(lo),"=d"(hi):"c"(0x1Bu));
+uint64_t apic=((uint64_t)hi<<32)|((uint64_t)(lo&0xFFFFF000u));
+if(!apic){ser_puts("PREEMPT-TIMER: no APIC base\r\n");return;}
+g_apic_base=apic;volatile uint32_t* A=(volatile uint32_t*)(uintptr_t)apic;
+struct{uint16_t limit;uint64_t base;}__attribute__((packed)) idtr;__asm__ volatile("sidt %0":"=m"(idtr));
+uint8_t* e=(uint8_t*)(uintptr_t)(idtr.base+0x40*16);
+uint64_t o0=*(volatile uint64_t*)e,o1=*(volatile uint64_t*)(e+8);
+uint16_t sel;__asm__ volatile("mov %%cs,%0":"=r"(sel));
+uint64_t h=(uint64_t)(uintptr_t)timer_isr;
+*(volatile uint16_t*)(e+0)=(uint16_t)(h&0xFFFF);*(volatile uint16_t*)(e+2)=sel;e[4]=0;e[5]=0x8E;*(volatile uint16_t*)(e+6)=(uint16_t)((h>>16)&0xFFFF);*(volatile uint32_t*)(e+8)=(uint32_t)(h>>32);*(volatile uint32_t*)(e+12)=0;
+uint32_t svr=A[0xF0/4],olvt=A[0x320/4],odiv=A[0x3E0/4],oic=A[0x380/4];
+uint64_t fl;__asm__ volatile("pushfq; popq %0":"=r"(fl));
+A[0xF0/4]=svr|0x100u|0xFFu;A[0x3E0/4]=0x3u;A[0x320/4]=0x40u|0x20000u;A[0x380/4]=1000000u;
+g_tick=0;
+__asm__ volatile("sti");
+for(volatile uint64_t s=0;s<300000000ull;s++){if(g_tick>=5)break;}
+__asm__ volatile("cli");
+uint64_t got=g_tick;
+A[0x320/4]=olvt|0x10000u;A[0x380/4]=oic;A[0x3E0/4]=odiv;A[0x320/4]=olvt;A[0xF0/4]=svr;
+*(volatile uint64_t*)e=o0;*(volatile uint64_t*)(e+8)=o1;
+__asm__ volatile("pushq %0; popfq"::"r"(fl):"cc");
+ser_puts("PREEMPT-TIMER: APIC=0x");ser_hex32((uint32_t)apic);ser_puts(" async g_tick=");ser_dec(got);ser_puts(got>0?" -- ASYNC PREEMPTIVE INTERRUPTS FIRE\r\n":" -- no async ticks\r\n");
+}
 static void amni_virtio_gpu_init(void){
 if(g_vgpu_dev==0xFF)return;
 efi_guid_t pci_guid={0x4CF5B200,0x68B8,0x4CA5,{0x9E,0xEC,0xB2,0x3E,0x3F,0x50,0x02,0x9A}};
@@ -7413,6 +7439,7 @@ amni_kth_demo();
 amni_virtio_gpu_probe();
 amni_virtio_gpu_init();
 amni_preempt_seed();
+amni_preempt_timer();
 amni_kth_start_live();
 amni_gui_launch_threaded("winmsg_gui.exe");
 while(1){

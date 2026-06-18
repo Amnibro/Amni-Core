@@ -196,6 +196,8 @@ int amni_exec_pe(amni_loaded_image_t* image, amni_nt_ctx_t* ctx) {
     static uint8_t s_teb[0x2000] __attribute__((aligned(64)));
     static uint8_t s_peb[0x400] __attribute__((aligned(64)));
     static uint8_t s_rupp[0x400] __attribute__((aligned(64)));
+    static uint8_t s_tls_block[0x8000] __attribute__((aligned(64)));
+    static uint64_t s_tls_array[64];
     for (int i=0;i<0x2000;i++) s_teb[i]=0;
     for (int i=0;i<0x400;i++) { s_peb[i]=0; s_rupp[i]=0; }
     *(uint64_t*)(s_teb+0x08) = new_sp;
@@ -214,8 +216,25 @@ int amni_exec_pe(amni_loaded_image_t* image, amni_nt_ctx_t* ctx) {
     *(uint16_t*)(s_rupp+0x70) = (uint16_t)(cl*2);
     *(uint16_t*)(s_rupp+0x72) = (uint16_t)(cl*2+2);
     *(uint64_t*)(s_rupp+0x78) = (uint64_t)(uintptr_t)cmdw;
+    /* PE TLS setup: real MSVC C++ apps need __declspec(thread) TLS (magic-static epochs, errno) read via TEB+0x58. */
+    uint64_t tls_cbva = 0;
+    { uint8_t* lb=(uint8_t*)(uintptr_t)image->load_base; uint32_t e_lfanew=*(uint32_t*)(lb+0x3c); uint8_t* pe=lb+e_lfanew;
+      if (*(uint16_t*)(pe+0x18)==0x20b) { uint32_t tls_va=*(uint32_t*)(pe+0x18+0x70+9*8);
+        if (tls_va) { uint8_t* td=lb+tls_va;
+          uint64_t start=*(uint64_t*)(td+0x00), end=*(uint64_t*)(td+0x08), idxva=*(uint64_t*)(td+0x10);
+          tls_cbva=*(uint64_t*)(td+0x18); uint32_t zfill=*(uint32_t*)(td+0x20);
+          uint64_t tdsz=(end>start)?(end-start):0; (void)zfill;
+          for (uint64_t i=0;i<sizeof(s_tls_block);i++) s_tls_block[i]=0;
+          if (tdsz){ uint8_t* src=(uint8_t*)(uintptr_t)start; for(uint64_t i=0;i<tdsz&&i<sizeof(s_tls_block);i++) s_tls_block[i]=src[i]; }
+          for (int i=0;i<64;i++) s_tls_array[i]=0;
+          s_tls_array[0]=(uint64_t)(uintptr_t)s_tls_block;
+          if (idxva) *(uint32_t*)(uintptr_t)idxva=0;
+          *(uint64_t*)(s_teb+0x58)=(uint64_t)(uintptr_t)s_tls_array;
+        } } }
     { uint64_t tebA=(uint64_t)(uintptr_t)s_teb; uint32_t lo=(uint32_t)tebA, hi=(uint32_t)(tebA>>32);
       __asm__ volatile("wrmsr"::"c"(0xC0000101u),"a"(lo),"d"(hi)); }
+    if (tls_cbva) { uint64_t* cbs=(uint64_t*)(uintptr_t)tls_cbva;
+      for (int i=0;i<64&&cbs[i];i++){ void(*cb)(void*,uint32_t,void*)=(void(*)(void*,uint32_t,void*))(uintptr_t)cbs[i]; cb((void*)(uintptr_t)image->load_base,1,0); } }
     __asm__ volatile(
         "movq %0, %%rsp\n"
         "movq %1, %%rcx\n"     /* RCX = arg 1 */

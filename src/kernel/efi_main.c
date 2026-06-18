@@ -7039,6 +7039,14 @@ gSNP=snp;gNetUp=1;
 ser_puts("SNP: UP mac=");
 for(int i=0;i<6;i++){ser_hex8(gMyMac[i]);if(i<5)ser_putc(':');}
 ser_puts("\r\n");
+{ ser_puts("NET-TEST: resolving example.com ...\r\n");
+  uint8_t tip[4]={0,0,0,0}; int dr=amni_net_dns_resolve("example.com",tip);
+  if(dr==0){ ser_puts("NET-TEST: DNS ok -> ");ser_dec(tip[0]);ser_putc('.');ser_dec(tip[1]);ser_putc('.');ser_dec(tip[2]);ser_putc('.');ser_dec(tip[3]);ser_puts("\r\n");
+    static uint8_t nresp[4096]; int got=amni_net_https_req(tip,443,"example.com","/","GET",0,0,0,0,nresp,sizeof(nresp)-1);
+    ser_puts("NET-TEST: HTTPS GET got=");ser_dec((uint32_t)(got<0?0:got));ser_puts(" bytes | ");
+    for(int i=0;i<got&&i<90&&nresp[i]&&nresp[i]!='\r'&&nresp[i]!='\n';i++)ser_putc((char)nresp[i]); ser_puts("\r\n");
+  } else { ser_puts("NET-TEST: DNS FAILED rc=");ser_dec((uint32_t)dr);ser_puts("\r\n"); }
+}
 }
 }else{ser_puts("SNP: not available\r\n");}
 }

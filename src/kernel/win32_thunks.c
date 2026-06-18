@@ -523,7 +523,16 @@ streq(f,"NtQueryInformationProcess")||streq(f,"RtlCaptureStackBackTrace")||streq
 streq(f,"RtlInitUnicodeString")||streq(f,"WakeAllConditionVariable")||streq(f,"WakeConditionVariable")||streq(f,"RtlUnwind")||streq(f,"SignalChromeElf")||streq(f,"SignalInitializeCrashReporting")?(uint64_t)(uintptr_t)ucrt_void:
 streq(f,"CharNextW")?(uint64_t)(uintptr_t)k_CharNextW:streq(f,"CharUpperW")?(uint64_t)(uintptr_t)k_ident:0;
 }
-static uint64_t win_unimpl(void) { return 0; }
+int g_unimpl_trace=0;
+static volatile int g_unimpl_n=0;
+static inline void rs_o(unsigned short p,unsigned char v){__asm__ volatile("outb %0,%1"::"a"(v),"Nd"(p));}
+static inline unsigned char rs_i(unsigned short p){unsigned char v;__asm__ volatile("inb %1,%0":"=a"(v):"Nd"(p));return v;}
+static void rs_pc(char c){int g=0;while(!(rs_i(0x3FD)&0x20)&&g++<100000){}rs_o(0x3F8,(unsigned char)c);}
+static void rs_hx(uint64_t v){rs_pc('0');rs_pc('x');for(int i=60;i>=0;i-=4){int d=(int)((v>>i)&0xf);rs_pc((char)(d<10?'0'+d:'a'+d-10));}}
+static uint64_t win_unimpl(void) {
+  if(g_unimpl_trace&&g_unimpl_n<120){uint64_t ra=(uint64_t)__builtin_return_address(0);rs_pc('U');rs_pc('M');rs_pc('@');rs_hx(ra);rs_pc('\r');rs_pc('\n');g_unimpl_n++;}
+  return 0;
+}
 uint64_t amni_win32_unimpl_addr(void) { return (uint64_t)(uintptr_t)win_unimpl; }
 /* --- real-app (7zFM) startup batch: registry fails gracefully -> app uses defaults; comctl32/security benign --- */
 static long win_RegOpenKeyExA(void*h,const char*s,uint32_t o,uint32_t a,void*out){(void)h;(void)s;(void)o;(void)a;if(out)*(void**)out=0;return 2;}

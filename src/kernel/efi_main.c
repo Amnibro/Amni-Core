@@ -7534,11 +7534,16 @@ ser_puts("SUB-PREEMPT: desktop=caller, apps spin B/C, fault-loggers armed\r\n");
 else ser_puts("DESKTOP-EBS: exit_boot_services FAILED\r\n");}
 if(g_dx_test){ser_puts("DX-TEST: loading the real DirectX DLLs via the DLL loader (shunt-pulled from System32)...\r\n");
 amni_loaded_image_t* dx=amni_dll_get("d3d11.dll");
-if(dx){uint64_t e=amni_pe_get_export(dx,"D3D11CreateDevice");ser_puts("DX-TEST: d3d11.dll LOADED; D3D11CreateDevice=0x");ser_hex32((uint32_t)(e>>32));ser_hex32((uint32_t)e);ser_puts("\r\n");}
-else ser_puts("DX-TEST: d3d11.dll FAILED to load\r\n");
 amni_loaded_image_t* dg=amni_dll_get("dxgi.dll");ser_puts(dg?"DX-TEST: dxgi.dll LOADED\r\n":"DX-TEST: dxgi.dll FAILED\r\n");
-amni_loaded_image_t* dw=amni_dll_get("d3d10warp.dll");ser_puts(dw?"DX-TEST: d3d10warp.dll (WARP software rasterizer) LOADED\r\n":"DX-TEST: d3d10warp.dll FAILED\r\n");
-ser_puts("DX-TEST: done (any WIN-MISS lines above = d3d11's dependency gap to path onto Amni-Core)\r\n");}
+amni_loaded_image_t* dw=amni_dll_get("d3d10warp.dll");ser_puts(dw?"DX-TEST: d3d10warp.dll (WARP) LOADED\r\n":"DX-TEST: d3d10warp.dll FAILED\r\n");
+if(dx){uint64_t e=amni_pe_get_export(dx,"D3D11CreateDevice");ser_puts("DX-TEST: d3d11.dll LOADED; D3D11CreateDevice=0x");ser_hex32((uint32_t)(e>>32));ser_hex32((uint32_t)e);ser_puts("\r\n");
+if(e){extern int g_unimpl_trace;typedef long(*pfn_t)(void*,int,void*,unsigned,const int*,unsigned,unsigned,void**,int*,void**);pfn_t fn=(pfn_t)(uintptr_t)e;void*dev=0;void*ctx=0;int fl=0;
+ser_puts("DX-TEST: d3d11 base=0x");ser_hex32((uint32_t)((e-0x83d60)>>32));ser_hex32((uint32_t)(e-0x83d60));ser_puts(" (UM@ addrs minus this = d3d11 RVA)\r\n");
+ser_puts("DX-TEST: calling D3D11CreateDevice(WARP=5, SDK=7) [unimpl-trace ON]...\r\n");
+g_unimpl_trace=1;long hr=fn(0,5,0,0,0,0,7,&dev,&fl,&ctx);g_unimpl_trace=0;
+ser_puts("DX-TEST: D3D11CreateDevice returned hr=0x");ser_hex32((uint32_t)hr);ser_puts(" dev=");ser_puts(dev?"OK":"NULL");ser_puts(" fl=0x");ser_hex32((uint32_t)fl);ser_puts("\r\n");}}
+else ser_puts("DX-TEST: d3d11.dll FAILED to load\r\n");
+ser_puts("DX-TEST: done\r\n");}
 amni_kth_start_live();
 amni_gui_launch_threaded("winmsg_gui.exe");
 while(1){

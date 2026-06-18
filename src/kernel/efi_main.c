@@ -1314,6 +1314,7 @@ if(vclick_r){c->mr=1;vclick_r=0;}
 }
 /* Forward declarations */
 static void open_app(gfx_ctx_t*c,int app_id);
+static int amni_gui_launch_threaded(const char* fname);
 static void autorun_boot(void);
 static void close_win(gfx_ctx_t*c,int idx);
 static int ml_click(gfx_ctx_t*c){return c->ml&&!c->ml_prev;}
@@ -3714,6 +3715,35 @@ else{term_puts(t,"Downloading ");term_puts(t,url);term_puts(t," ...\n");
 int dn=amni_download(url,file);
 if(dn>=0){char nb[16];int ni=0,v=dn;char tmp[16];int ti=0;if(v==0)nb[ni++]='0';while(v){tmp[ti++]=(char)('0'+v%10);v/=10;}while(ti)nb[ni++]=tmp[--ti];nb[ni]=0;term_puts(t,"Saved ");term_puts(t,nb);term_puts(t," bytes to programs\\");term_puts(t,file);term_putc(t,'\n');}
 else{char rb[4];rb[0]='-';rb[1]=(char)('0'+(-dn));rb[2]=0;term_puts(t,"Download failed rc=");term_puts(t,rb);term_putc(t,'\n');}
+}
+}else if(seq(low,"shunt")||seq(low,"install")){
+term_puts(t,"Usage: shunt <url> [name] -- download ANY Win/Linux/Mac binary, auto-detect + run via the matching personality\n");
+}else if(n>6&&low[0]=='s'&&low[1]=='h'&&low[2]=='u'&&low[3]=='n'&&low[4]=='t'&&low[5]==' '){
+char*args=c+6;int al=n-6;while(al>0&&*args==' '){args++;al--;}
+char url[256];int ui=0;while(al>0&&*args!=' '&&ui<255){url[ui++]=*args++;al--;}url[ui]=0;
+while(al>0&&*args==' '){args++;al--;}
+char name[64];int fi=0;while(al>0&&*args!=' '&&fi<63){name[fi++]=*args++;al--;}name[fi]=0;
+if(fi==0){int last=-1;for(int i=0;i<ui;i++)if(url[i]=='/')last=i;int k=0;for(int i=last+1;i<ui&&k<63;i++){char ch=url[i];if(ch=='?')break;name[k++]=ch;}if(k==0){const char*d="shunt.bin";for(int i=0;d[i]&&k<63;i++)name[k++]=d[i];}name[k]=0;fi=k;}
+if(ui==0){term_puts(t,"Usage: shunt <url> [name]\n");}
+else{
+term_puts(t,"[shunt] downloading ");term_puts(t,url);term_puts(t," ...\n");
+int dn=amni_download(url,name);
+if(dn<0){term_puts(t,"[shunt] download failed\n");}
+else{
+term_puts(t,"[shunt] saved -> ");term_puts(t,name);term_puts(t," ; detecting format...\n");
+efi_char16_t wp[160];efi_char16_t pfx[]={'\\','E','F','I','\\','a','m','n','i','\\','p','r','o','g','r','a','m','s','\\',0};int wi=0;while(pfx[wi]){wp[wi]=pfx[wi];wi++;}for(int i=0;name[i]&&wi<158;i++)wp[wi++]=(efi_char16_t)name[i];wp[wi]=0;
+uint8_t*md=0;uint64_t msz=0;
+if(amni_efi_file_read(&gFiles,wp,&md,&msz)&&md&&msz>=4){
+uint16_t m16=*(uint16_t*)md;uint32_t m32=*(uint32_t*)md;
+if(m16==0x5A4D){term_puts(t,"[shunt] => Windows PE (.exe). Launching via Win32 personality...\n");amni_efi_file_free(&gFiles,md);amni_gui_launch_threaded(name);}
+else{
+if(m32==0x464C457F)term_puts(t,"[shunt] => Linux ELF. Run via the Linux personality: run ");
+else if(m32==0xFEEDFACF||m32==0xFEEDFACE||m32==0xBEBAFECA||m32==0xCEFAEDFE||m32==0xCFFAEDFE)term_puts(t,"[shunt] => macOS Mach-O. Run via the Mac personality: mac ");
+else term_puts(t,"[shunt] => unknown format (not PE/ELF/Mach-O). Saved: ");
+term_puts(t,name);term_putc(t,'\n');amni_efi_file_free(&gFiles,md);
+}
+}else{term_puts(t,"[shunt] could not read back the download\n");}
+}
 }
 }else if(seq(low,"wine")){
 term_puts(t,"Usage: wine <filename.exe>\n");
@@ -7230,6 +7260,14 @@ if(amni_efi_file_read(&gFiles,(efi_char16_t*)wbmp,&wd,&wsz)&&wd){if(wp_load(wd,w
 else if(amni_efi_file_read(&gFiles,(efi_char16_t*)wppm,&wd,&wsz)&&wd){if(wp_load(wd,wsz))ser_puts("Wallpaper: custom wallpaper.ppm loaded\r\n");amni_efi_file_free(&gFiles,wd);}}}
 frame(&gG);
 autorun_boot();
+{ const char* sd[]={"amnibrowse.exe","accesstest","hellomac","steam"};
+  for(int ti=0;ti<4;ti++){ efi_char16_t wp[160];efi_char16_t pfx[]={'\\','E','F','I','\\','a','m','n','i','\\','p','r','o','g','r','a','m','s','\\',0};int wi=0;while(pfx[wi]){wp[wi]=pfx[wi];wi++;}for(int i=0;sd[ti][i]&&wi<158;i++)wp[wi++]=(efi_char16_t)sd[ti][i];wp[wi]=0;
+    uint8_t*md=0;uint64_t msz=0;
+    if(amni_efi_file_read(&gFiles,wp,&md,&msz)&&md&&msz>=4){ uint16_t m16=*(uint16_t*)md;uint32_t m32=*(uint32_t*)md;
+      ser_puts("SHUNT-DETECT ");ser_puts(sd[ti]);ser_puts(" -> ");
+      ser_puts(m16==0x5A4D?"Windows PE":(m32==0x464C457F?"Linux ELF":((m32==0xFEEDFACF||m32==0xFEEDFACE||m32==0xBEBAFECA||m32==0xCEFAEDFE||m32==0xCFFAEDFE)?"macOS Mach-O":"unknown")));
+      ser_puts("\r\n");amni_efi_file_free(&gFiles,md);} }
+}
 amni_kth_demo();
 amni_virtio_gpu_probe();
 amni_virtio_gpu_init();

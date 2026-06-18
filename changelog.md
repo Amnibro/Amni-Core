@@ -1,3 +1,10 @@
+## Version 3.356.0 - DOWNLOAD to file: HTTPS GET -> save to FS -> readback (the installer path) (2026-06-17)
+- Added amni_download(url,file): parse URL, DNS + HTTPS GET, take the BODY after CRLFCRLF (no stripping -- binary-safe, 256KB buffer), write it to \EFI\amni\programs\<file> via amni_efi_file_write. Returns bytes saved (or negative rc).
+- Added a `download <url> <file>` terminal command (parses two args, calls amni_download, prints the saved size) + a boot self-test.
+- VERIFIED via boot self-test: "download example.com -> dltest.html = 559 bytes (rc=559)" then "readback 559 bytes | <!doctype html><html lang=\"en\"><head><ti..." -- Amni-Core downloaded a file over real HTTPS, saved it to the FS, and read it back with matching size + content. 0 faults. Default boot winmsg_gui.
+- THIS IS THE KEY INSTALLER PRIMITIVE: Amni-Core can now fetch files from the live internet and persist them -> an installer can download the dependencies/runtime the giants (Steam/Chrome/Claude) needed standalone.
+- NEXT: download a real small dependency + run it (PE exec); clickable <a href> links in the browser; a downloads dir + content-length/chunked handling for larger files.
+
 ## Version 3.355.0 - GUI WEB BROWSER: a real browser window fetches + renders a live webpage (2026-06-17)
 - Added GFX_APP_BROWSER (id 12, COUNT->13): a desktop "Web" app modeled on the Claude-chat app. A window with a URL bar (typeable, shows https://<url>) + a scrollable rendered-text area. amni_browse_fetch() parses scheme/host/port/path from gBrowseUrl, DNS-resolves + HTTPS-GETs, strips HTML/script/style -> gBrowseText. Opening the app (or pressing Enter in the URL bar) sets gBrowsePending; the frame loop runs the fetch. Keyboard routes to the URL bar when the browser window is focused (type + Backspace + Enter-to-navigate).
 - VERIFIED via QMP screenshot (shot17): the "Web Browser" window opened and rendered example.com -- URL bar "https://example.com" + page text "Example Domain ... this domain is for use in documentation ... without needing permission ... learn more". A real GUI web browser on a from-scratch OS, fetching + rendering a live internet page. 0 faults.

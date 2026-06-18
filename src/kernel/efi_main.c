@@ -2002,6 +2002,23 @@ if(got<0){const char*m=(got==-5)?"TLS chain REJECTED (fail-closed)":(got==-2)?"g
 resp[(got<(int)sizeof(resp))?got:(int)sizeof(resp)-1]=0;
 return claude_extract((const char*)resp,out,cap);
 }
+static int amni_download(const char* url,const char* file){
+const char*p=url;int rem=0;while(url[rem])rem++;int port=443;
+if(rem>7&&p[0]=='h'&&p[1]=='t'&&p[2]=='t'&&p[3]=='p'){if(p[4]=='s'&&p[5]==':'&&p[6]=='/'&&p[7]=='/'){p+=8;rem-=8;}else if(p[4]==':'&&p[5]=='/'&&p[6]=='/'){p+=7;rem-=7;port=80;}}
+char host[128];int hi=0;while(rem>0&&*p!='/'&&*p!=':'&&hi<127){host[hi++]=*p++;rem--;}host[hi]=0;
+if(rem>0&&*p==':'){p++;rem--;int pp=0;while(rem>0&&*p>='0'&&*p<='9'){pp=pp*10+(*p-'0');p++;rem--;}if(pp)port=pp;}
+char path[256];int pi=0;if(rem>0&&*p=='/'){while(rem>0&&pi<255){path[pi++]=*p++;rem--;}}else{path[pi++]='/';}path[pi]=0;
+if(!gNetUp||hi==0)return -1;
+uint8_t ip[4];if(amni_net_dns_resolve(host,ip)!=0)return -2;
+static uint8_t dl[262144];int got=amni_net_https_req(ip,(uint16_t)port,host,path,"GET",0,0,0,0,dl,sizeof(dl)-1);
+if(got<=0)return -3;
+int bs=0;for(int i=0;i+3<got;i++)if(dl[i]=='\r'&&dl[i+1]=='\n'&&dl[i+2]=='\r'&&dl[i+3]=='\n'){bs=i+4;break;}
+int blen=got-bs;if(blen<0)blen=0;
+efi_char16_t wpath[160];efi_char16_t prefix[]={'\\','E','F','I','\\','a','m','n','i','\\','p','r','o','g','r','a','m','s','\\',0};
+int wi=0;while(prefix[wi]){wpath[wi]=prefix[wi];wi++;}for(int i=0;file[i]&&wi<158;i++)wpath[wi++]=(efi_char16_t)file[i];wpath[wi]=0;
+if(!amni_efi_file_write(&gFiles,wpath,dl+bs,(uint64_t)blen))return -4;
+return blen;
+}
 static void amni_browse_fetch(void){
 char*p=gBrowseUrl;int rem=gBrowseUrlLen;int port=443;
 if(rem>7&&p[0]=='h'&&p[1]=='t'&&p[2]=='t'&&p[3]=='p'){if(p[4]=='s'&&p[5]==':'&&p[6]=='/'&&p[7]=='/'){p+=8;rem-=8;}else if(p[4]==':'&&p[5]=='/'&&p[6]=='/'){p+=7;rem-=7;port=80;}}
@@ -3684,6 +3701,19 @@ else if((uint8_t)ch>=32){term_putc(t,ch);lastsp=0;outn++;}
 term_putc(t,'\n');
 }
 }
+}
+}else if(seq(low,"download")){
+term_puts(t,"Usage: download <url> <file>\n");
+}else if(n>9&&low[0]=='d'&&low[1]=='o'&&low[2]=='w'&&low[3]=='n'&&low[4]=='l'&&low[5]=='o'&&low[6]=='a'&&low[7]=='d'&&low[8]==' '){
+char*args=c+9;int al=n-9;while(al>0&&*args==' '){args++;al--;}
+char url[256];int ui=0;while(al>0&&*args!=' '&&ui<255){url[ui++]=*args++;al--;}url[ui]=0;
+while(al>0&&*args==' '){args++;al--;}
+char file[64];int fi=0;while(al>0&&*args!=' '&&fi<63){file[fi++]=*args++;al--;}file[fi]=0;
+if(ui==0||fi==0){term_puts(t,"Usage: download <url> <file>\n");}
+else{term_puts(t,"Downloading ");term_puts(t,url);term_puts(t," ...\n");
+int dn=amni_download(url,file);
+if(dn>=0){char nb[16];int ni=0,v=dn;char tmp[16];int ti=0;if(v==0)nb[ni++]='0';while(v){tmp[ti++]=(char)('0'+v%10);v/=10;}while(ti)nb[ni++]=tmp[--ti];nb[ni]=0;term_puts(t,"Saved ");term_puts(t,nb);term_puts(t," bytes to programs\\");term_puts(t,file);term_putc(t,'\n');}
+else{char rb[4];rb[0]='-';rb[1]=(char)('0'+(-dn));rb[2]=0;term_puts(t,"Download failed rc=");term_puts(t,rb);term_putc(t,'\n');}
 }
 }else if(seq(low,"wine")){
 term_puts(t,"Usage: wine <filename.exe>\n");
@@ -7134,6 +7164,10 @@ ser_puts("\r\n");
         if(ch=='\n'||ch=='\r'||ch=='\t'||ch==' '){if(!lastsp){ser_putc(' ');lastsp=1;outn++;}} else if((uint8_t)ch>=32){ser_putc(ch);lastsp=0;outn++;}}
       ser_puts("\r\n"); }
   } else { ser_puts("NET-TEST: DNS FAILED rc=");ser_dec((uint32_t)dr);ser_puts("\r\n"); }
+{ int dn=amni_download("https://example.com/","dltest.html");
+  ser_puts("NET-TEST: download example.com -> dltest.html = ");ser_dec((uint32_t)(dn<0?0:dn));ser_puts(" bytes (rc=");ser_dec((uint32_t)dn);ser_puts(")\r\n");
+  if(dn>0){ efi_char16_t rp[]={'\\','E','F','I','\\','a','m','n','i','\\','p','r','o','g','r','a','m','s','\\','d','l','t','e','s','t','.','h','t','m','l',0}; uint8_t*rd=0;uint64_t rsz=0;
+    if(amni_efi_file_read(&gFiles,rp,&rd,&rsz)&&rd){ ser_puts("NET-TEST: readback ");ser_dec((uint32_t)rsz);ser_puts(" bytes | ");for(uint64_t i=0;i<rsz&&i<40&&rd[i];i++)ser_putc((char)(rd[i]<32?'.':(char)rd[i]));ser_puts("\r\n"); } } }
 }
 }
 }else{ser_puts("SNP: not available\r\n");}

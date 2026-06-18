@@ -3621,6 +3621,39 @@ else term_putc(t,'\n');
 amni_efi_file_free(&gFiles,data);
 }
 }
+}else if(seq(low,"browse")||seq(low,"wget")){
+term_puts(t,"Usage: browse <url>\n");
+}else if(n>7&&low[0]=='b'&&low[1]=='r'&&low[2]=='o'&&low[3]=='w'&&low[4]=='s'&&low[5]=='e'&&low[6]==' '){
+char*url=c+7;int ul=n-7;while(ul>0&&*url==' '){url++;ul--;}
+char*p=url;int rem=ul;int port=443;
+if(rem>7&&p[0]=='h'&&p[1]=='t'&&p[2]=='t'&&p[3]=='p'){if(p[4]=='s'&&p[5]==':'&&p[6]=='/'&&p[7]=='/'){p+=8;rem-=8;}else if(p[4]==':'&&p[5]=='/'&&p[6]=='/'){p+=7;rem-=7;port=80;}}
+char host[128];int hi=0;while(rem>0&&*p!='/'&&*p!=' '&&*p!=':'&&hi<127){host[hi++]=*p++;rem--;}host[hi]=0;
+if(rem>0&&*p==':'){p++;rem--;int pp=0;while(rem>0&&*p>='0'&&*p<='9'){pp=pp*10+(*p-'0');p++;rem--;}if(pp)port=pp;}
+char path[256];int pi2=0;if(rem>0&&*p=='/'){while(rem>0&&*p!=' '&&pi2<255){path[pi2++]=*p++;rem--;}}else{path[pi2++]='/';}path[pi2]=0;
+if(!gNetUp){term_puts(t,"Network not up (no NIC?)\n");}
+else if(hi==0){term_puts(t,"bad url\n");}
+else{
+term_puts(t,"Resolving ");term_puts(t,host);term_puts(t," ...\n");
+uint8_t ip[4];
+if(amni_net_dns_resolve(host,ip)!=0){term_puts(t,"DNS failed\n");}
+else{
+term_puts(t,"GET ");term_puts(t,host);term_puts(t,path);term_putc(t,'\n');
+static uint8_t br[49152];int got=amni_net_https_req(ip,(uint16_t)port,host,path,"GET",0,0,0,0,br,sizeof(br)-1);
+if(got<=0){term_puts(t,"fetch failed\n");}
+else{ if(got>=(int)sizeof(br))got=(int)sizeof(br)-1; br[got]=0;
+int bs=0;for(int i=0;i+3<got;i++)if(br[i]=='\r'&&br[i+1]=='\n'&&br[i+2]=='\r'&&br[i+3]=='\n'){bs=i+4;break;}
+int intag=0,lastsp=1,skip=0,outn=0;
+for(int i=bs;i<got&&outn<6000;i++){char ch=(char)br[i];
+if(ch=='<'){intag=1;if(i+7<got&&(br[i+1]=='s'||br[i+1]=='S')&&((br[i+2]=='c')||(br[i+2]=='t')))skip=1;if(i+2<got&&br[i+1]=='/')skip=0;continue;}
+if(ch=='>'){intag=0;continue;}
+if(intag||skip)continue;
+if(ch=='\n'||ch=='\r'||ch=='\t'||ch==' '){if(!lastsp){term_putc(t,' ');lastsp=1;outn++;}}
+else if((uint8_t)ch>=32){term_putc(t,ch);lastsp=0;outn++;}
+}
+term_putc(t,'\n');
+}
+}
+}
 }else if(seq(low,"wine")){
 term_puts(t,"Usage: wine <filename.exe>\n");
 }else if(n>5&&low[0]=='w'&&low[1]=='i'&&low[2]=='n'&&low[3]=='e'&&low[4]==' '){
@@ -7042,9 +7075,15 @@ ser_puts("\r\n");
 { ser_puts("NET-TEST: resolving example.com ...\r\n");
   uint8_t tip[4]={0,0,0,0}; int dr=amni_net_dns_resolve("example.com",tip);
   if(dr==0){ ser_puts("NET-TEST: DNS ok -> ");ser_dec(tip[0]);ser_putc('.');ser_dec(tip[1]);ser_putc('.');ser_dec(tip[2]);ser_putc('.');ser_dec(tip[3]);ser_puts("\r\n");
-    static uint8_t nresp[4096]; int got=amni_net_https_req(tip,443,"example.com","/","GET",0,0,0,0,nresp,sizeof(nresp)-1);
+    static uint8_t nresp[8192]; int got=amni_net_https_req(tip,443,"example.com","/","GET",0,0,0,0,nresp,sizeof(nresp)-1);
     ser_puts("NET-TEST: HTTPS GET got=");ser_dec((uint32_t)(got<0?0:got));ser_puts(" bytes | ");
     for(int i=0;i<got&&i<90&&nresp[i]&&nresp[i]!='\r'&&nresp[i]!='\n';i++)ser_putc((char)nresp[i]); ser_puts("\r\n");
+    if(got>0){ int bs=0;for(int i=0;i+3<got;i++)if(nresp[i]=='\r'&&nresp[i+1]=='\n'&&nresp[i+2]=='\r'&&nresp[i+3]=='\n'){bs=i+4;break;}
+      ser_puts("NET-TEST: rendered text | "); int intag=0,lastsp=1,outn=0;
+      for(int i=bs;i<got&&outn<200;i++){char ch=(char)nresp[i];
+        if(ch=='<'){intag=1;continue;} if(ch=='>'){intag=0;continue;} if(intag)continue;
+        if(ch=='\n'||ch=='\r'||ch=='\t'||ch==' '){if(!lastsp){ser_putc(' ');lastsp=1;outn++;}} else if((uint8_t)ch>=32){ser_putc(ch);lastsp=0;outn++;}}
+      ser_puts("\r\n"); }
   } else { ser_puts("NET-TEST: DNS FAILED rc=");ser_dec((uint32_t)dr);ser_puts("\r\n"); }
 }
 }

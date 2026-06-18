@@ -7525,7 +7525,7 @@ ser_puts("DESKTOP-EBS: 30 frames rendered post-EBS -- the desktop OWNS the displ
 amni_sub_install_fault_loggers();
 amni_sub_start_preempt(sub_app_thread,sub_app_thread);__asm__ volatile("sti":::"memory");
 ser_puts("SUB-PREEMPT: desktop=caller, apps spin B/C, fault-loggers armed\r\n");
-{uint32_t _lc=0;for(;;){gG.frame_cnt++;ps2_poll(&gG);frame(&gG);gfx_flip(&gG);if((++_lc&0x07)==0){ser_puts("SUB-PREEMPT desk-frame=");ser_dec(_lc);ser_puts(" app-counter=");ser_dec((uint32_t)(g_app_counter>>20));ser_puts("M mouse-x=");ser_dec((uint32_t)gG.mx);ser_puts("\r\n");}}}}
+{uint32_t _lc=0;for(;;){gG.frame_cnt++;ps2_poll(&gG);frame(&gG);gfx_flip(&gG);kgo2_line(820,"PREEMPTIVE APP THREAD: ",g_app_counter,amni_sub_pack_pixel(80,255,120,g_kgo_bgr));if((++_lc&0x07)==0){ser_puts("SUB-PREEMPT desk-frame=");ser_dec(_lc);ser_puts(" app-counter=");ser_dec((uint32_t)(g_app_counter>>20));ser_puts("M mouse-x=");ser_dec((uint32_t)gG.mx);ser_puts("\r\n");}}}}
 else ser_puts("DESKTOP-EBS: exit_boot_services FAILED\r\n");}
 amni_kth_start_live();
 amni_gui_launch_threaded("winmsg_gui.exe");

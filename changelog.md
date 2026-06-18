@@ -2,6 +2,7 @@
 
 A from-scratch, GPU-native UEFI operating system. Condensed release history (one line per version).
 
+- v3.379.0 — A real PE app (winmsg_gui) executes post-ExitBootServices: launched as an amni_kth thread + ticked by the substrate desktop loop, its WinMain runs and CreateWindow executes (17 imports resolved, 0 faults) -- the PE/win32 runtime works in the substrate. Hangs after CreateWindow (WM_CREATE / message-loop yield, next to fix). Gated g_pe_app_test (default 0); default boot unchanged (2026-06-18)
 - v3.378.0 — Native app (Terminal window) renders live in the substrate desktop post-ExitBootServices, with the preemptive app-thread counter overlaid on-screen (screenshot): native desktop apps run via frame()->render_app with no firmware, alongside the scheduler's app thread. Gated test; default boot unchanged (2026-06-18)
 - v3.377.0 — App + live desktop run together under the substrate preemptive scheduler post-ExitBootServices: both the desktop (rendering) and a never-yielding app thread progress, timer-sliced (the earlier "hang" was a log-condition misread, not a real hang). Added substrate fault-logging IDT handlers (#GP/#PF/#UD/#XF/#NM/...) so CPU faults log+halt instead of a silent triple-fault. Gated test; default boot unchanged (2026-06-18)
 - v3.376.0 — Substrate scheduler saves/restores FPU+SSE state (fxsave/fxrstor) across preemptive context switches; verified the 3-thread demo still runs. Groundwork for preempting SSE-using threads (preempting the full desktop thread still hangs -- deeper cause, next) (2026-06-18)

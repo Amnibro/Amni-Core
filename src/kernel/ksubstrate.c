@@ -1041,6 +1041,7 @@ static int g_pcur, g_pn;
 volatile uint32_t g_ptick;
 static uint8_t g_pstack_b[16384] __attribute__((aligned(16)));
 static uint8_t g_pstack_c[16384] __attribute__((aligned(16)));
+static uint8_t g_pfpu[3][512] __attribute__((aligned(16)));
 uint64_t amni_sub_seed_preempt(uint8_t* stack, uint32_t size, void(*entry)(void), uint64_t cs, uint64_t ss){
     uint64_t top16=((uint64_t)(uintptr_t)stack+size)&~0xFull;
     uint64_t run_top=top16-8u;
@@ -1056,7 +1057,9 @@ uint64_t amni_sub_seed_preempt(uint8_t* stack, uint32_t size, void(*entry)(void)
 uint64_t amni_sub_preempt(uint64_t frame_top){
     g_ptick++;
     g_pt[g_pcur].rsp=frame_top;
+    __asm__ volatile("fxsave %0":"=m"(g_pfpu[g_pcur][0])::"memory");
     g_pcur=(g_pcur+1)%g_pn;
+    __asm__ volatile("fxrstor %0"::"m"(g_pfpu[g_pcur][0]):"memory");
     return g_pt[g_pcur].rsp;
 }
 extern void amni_sub_isr_timer_preempt(void);
@@ -1077,6 +1080,9 @@ void amni_sub_start_preempt(void(*tb)(void), void(*tc)(void)){
     amni_sub_make_idt_gate(g_sub_idt+0x20*16,(uint64_t)(uintptr_t)&amni_sub_isr_timer_preempt,sel,0x8E);
     g_pt[1].rsp=amni_sub_seed_preempt(g_pstack_b,sizeof(g_pstack_b),tb,0x08,0x10);
     g_pt[2].rsp=amni_sub_seed_preempt(g_pstack_c,sizeof(g_pstack_c),tc,0x08,0x10);
+    __asm__ volatile("fxsave %0":"=m"(g_pfpu[0][0])::"memory");
+    __asm__ volatile("fxsave %0":"=m"(g_pfpu[1][0])::"memory");
+    __asm__ volatile("fxsave %0":"=m"(g_pfpu[2][0])::"memory");
     g_pn=3; g_pcur=0; g_ptick=0;
 }
 uint32_t amni_pci_cfg_addr(uint8_t bus, uint8_t dev, uint8_t fn, uint8_t reg){

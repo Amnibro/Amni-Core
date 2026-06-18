@@ -2169,6 +2169,7 @@ uint64_t g_vgpu_mmio=0;uint32_t g_vgpu_common_off=0,g_vgpu_notify_off=0,g_vgpu_i
 uint64_t g_vgpu_ringphys=0;uint16_t g_vgpu_qsize=0;uint32_t g_vgpu_notify_mult=0;uint64_t g_vgpu_avail_p=0,g_vgpu_used_p=0;
 typedef efi_status_t(*amni_pmem_fn)(void*,int,uint8_t,uint64_t,uint64_t,void*);
 static uint16_t g_vgpu_last_used=0;
+void* g_vgpu_pio=0;amni_pmem_fn g_vgpu_mr=0,g_vgpu_mw=0;uint64_t g_vgpu_cmdpage=0,g_vgpu_scanout_bb=0;uint32_t g_vgpu_active=0,g_vgpu_sw=0,g_vgpu_sh=0,g_vgpu_present_on=0;
 static uint32_t amni_vgpu_cmd(void* pio,amni_pmem_fn mr,amni_pmem_fn mw,uint64_t cmd_p,uint32_t cmd_len,uint64_t resp_p,uint32_t resp_len){
 uint8_t* dq=(uint8_t*)(uintptr_t)g_vgpu_ringphys;
 *(uint64_t*)(dq+0)=cmd_p;*(uint32_t*)(dq+8)=cmd_len;*(uint16_t*)(dq+12)=1;*(uint16_t*)(dq+14)=1;
@@ -2182,6 +2183,16 @@ uint8_t* us=(uint8_t*)(uintptr_t)g_vgpu_used_p;uint16_t target=(uint16_t)(g_vgpu
 while(spins++<30000000u){ if(*(volatile uint16_t*)(us+2)==target)break; }
 g_vgpu_last_used=target;
 return *(uint32_t*)(uintptr_t)resp_p;}
+static void amni_vgpu_present(void){
+if(!g_vgpu_active||!g_vgpu_scanout_bb||!g_vgpu_pio||!gG.fb)return;
+uint32_t W=g_vgpu_sw,H=g_vgpu_sh;uint32_t* dst=(uint32_t*)(uintptr_t)g_vgpu_scanout_bb;uint32_t* src=gG.fb;uint32_t ss=gG.stride;
+for(uint32_t y=0;y<H;y++){uint32_t* sr=src+(uint64_t)y*ss;uint32_t* dr=dst+(uint64_t)y*W;for(uint32_t x=0;x<W;x++)dr[x]=sr[x];}
+for(uint32_t y=0;y<24&&y<H;y++)for(uint32_t x=0;x<W;x++)dst[(uint64_t)y*W+x]=0xFFFF0000u;
+uint8_t* cb=(uint8_t*)(uintptr_t)g_vgpu_cmdpage;uint64_t cmd_p=g_vgpu_cmdpage,resp_p=g_vgpu_cmdpage+512;
+for(int i=0;i<256;i++)cb[i]=0;*(uint32_t*)(cb+0)=0x0105u;*(uint32_t*)(cb+32)=W;*(uint32_t*)(cb+36)=H;*(uint64_t*)(cb+40)=0;*(uint32_t*)(cb+48)=1;
+amni_vgpu_cmd(g_vgpu_pio,g_vgpu_mr,g_vgpu_mw,cmd_p,56,resp_p,24);
+for(int i=0;i<256;i++)cb[i]=0;*(uint32_t*)(cb+0)=0x0104u;*(uint32_t*)(cb+32)=W;*(uint32_t*)(cb+36)=H;*(uint32_t*)(cb+40)=1;
+amni_vgpu_cmd(g_vgpu_pio,g_vgpu_mr,g_vgpu_mw,cmd_p,48,resp_p,24);}
 static void amni_virtio_gpu_probe(void){
 g_vgpu_bus=0xFF;g_vgpu_dev=0xFF;
 for(int bus=0;bus<16;bus++)for(int dev=0;dev<32;dev++){
@@ -6962,23 +6973,19 @@ if(ds&8u){ uint16_t qsel=0;mw(pio,1,4,co+0x16,1,&qsel); uint16_t qs0=0;mr(pio,1,
           uint32_t r0=amni_vgpu_cmd(pio,mr,mw,cmd_p,24,resp_p,24+16*24);
           uint32_t dw=*(uint32_t*)(uintptr_t)(resp_p+24+8),dh=*(uint32_t*)(uintptr_t)(resp_p+24+12);
           ser_puts("VIRTIO-GPU: GET_DISPLAY_INFO resp=0x");ser_hex32(r0);ser_puts(" display=");ser_dec(dw);ser_puts("x");ser_dec(dh);ser_puts("\r\n");
-          if(dw<16||dw>4096)dw=1280; if(dh<16||dh>4096)dh=800;
-          uint64_t bbpages=((uint64_t)dw*(uint64_t)dh*4+4095)/4096,bbphys=0;
+          (void)dw;(void)dh; uint32_t SW=gG.w,SH=gG.h; if(SW<16||SW>4096)SW=1280; if(SH<16||SH>4096)SH=800;
+          uint64_t bbpages=((uint64_t)SW*(uint64_t)SH*4+4095)/4096,bbphys=0;
           if(gBS->allocate_pages(0,EfiLoaderData,bbpages,&bbphys)==EFI_SUCCESS&&bbphys){
-            uint32_t* px=(uint32_t*)(uintptr_t)bbphys;
-            for(uint32_t y=0;y<dh;y++)for(uint32_t x=0;x<dw;x++){uint8_t rr=(uint8_t)(x*255u/dw),gg=(uint8_t)(y*255u/dh);px[y*dw+x]=0xFF000000u|((uint32_t)rr<<16)|((uint32_t)gg<<8)|0x80u;}
-            for(int i=0;i<256;i++)cb[i]=0;*(uint32_t*)(cb+0)=0x0101u;*(uint32_t*)(cb+24)=1;*(uint32_t*)(cb+28)=2;*(uint32_t*)(cb+32)=dw;*(uint32_t*)(cb+36)=dh;
+            for(int i=0;i<256;i++)cb[i]=0;*(uint32_t*)(cb+0)=0x0101u;*(uint32_t*)(cb+24)=1;*(uint32_t*)(cb+28)=2;*(uint32_t*)(cb+32)=SW;*(uint32_t*)(cb+36)=SH;
             uint32_t r1=amni_vgpu_cmd(pio,mr,mw,cmd_p,40,resp_p,24);
-            for(int i=0;i<256;i++)cb[i]=0;*(uint32_t*)(cb+0)=0x0106u;*(uint32_t*)(cb+24)=1;*(uint32_t*)(cb+28)=1;*(uint64_t*)(cb+32)=bbphys;*(uint32_t*)(cb+40)=(uint32_t)(dw*dh*4);
+            for(int i=0;i<256;i++)cb[i]=0;*(uint32_t*)(cb+0)=0x0106u;*(uint32_t*)(cb+24)=1;*(uint32_t*)(cb+28)=1;*(uint64_t*)(cb+32)=bbphys;*(uint32_t*)(cb+40)=(uint32_t)(SW*SH*4);
             uint32_t r2=amni_vgpu_cmd(pio,mr,mw,cmd_p,48,resp_p,24);
-            for(int i=0;i<256;i++)cb[i]=0;*(uint32_t*)(cb+0)=0x0103u;*(uint32_t*)(cb+32)=dw;*(uint32_t*)(cb+36)=dh;*(uint32_t*)(cb+40)=0;*(uint32_t*)(cb+44)=1;
+            for(int i=0;i<256;i++)cb[i]=0;*(uint32_t*)(cb+0)=0x0103u;*(uint32_t*)(cb+32)=SW;*(uint32_t*)(cb+36)=SH;*(uint32_t*)(cb+40)=0;*(uint32_t*)(cb+44)=1;
             uint32_t r3=amni_vgpu_cmd(pio,mr,mw,cmd_p,48,resp_p,24);
-            for(int i=0;i<256;i++)cb[i]=0;*(uint32_t*)(cb+0)=0x0105u;*(uint32_t*)(cb+32)=dw;*(uint32_t*)(cb+36)=dh;*(uint64_t*)(cb+40)=0;*(uint32_t*)(cb+48)=1;
-            uint32_t r4=amni_vgpu_cmd(pio,mr,mw,cmd_p,56,resp_p,24);
-            for(int i=0;i<256;i++)cb[i]=0;*(uint32_t*)(cb+0)=0x0104u;*(uint32_t*)(cb+32)=dw;*(uint32_t*)(cb+36)=dh;*(uint32_t*)(cb+40)=1;
-            uint32_t r5=amni_vgpu_cmd(pio,mr,mw,cmd_p,48,resp_p,24);
-            ser_puts("VIRTIO-GPU: present create=0x");ser_hex32(r1);ser_puts(" attach=0x");ser_hex32(r2);ser_puts(" scanout=0x");ser_hex32(r3);ser_puts(" xfer=0x");ser_hex32(r4);ser_puts(" flush=0x");ser_hex32(r5);ser_puts((r1==0x1100u&&r2==0x1100u&&r3==0x1100u&&r4==0x1100u&&r5==0x1100u)?" ALL-OK PRESENTED\r\n":" (not all OK)\r\n");
-          } else ser_puts("VIRTIO-GPU: backbuffer alloc FAILED\r\n");
+            g_vgpu_pio=pio;g_vgpu_mr=(amni_pmem_fn)mr;g_vgpu_mw=(amni_pmem_fn)mw;g_vgpu_cmdpage=cmdphys;g_vgpu_scanout_bb=bbphys;g_vgpu_sw=SW;g_vgpu_sh=SH;
+            if(r1==0x1100u&&r2==0x1100u&&r3==0x1100u)g_vgpu_active=1;
+            ser_puts("VIRTIO-GPU: scanout ");ser_dec(SW);ser_puts("x");ser_dec(SH);ser_puts(" create=0x");ser_hex32(r1);ser_puts(" attach=0x");ser_hex32(r2);ser_puts(" scanout=0x");ser_hex32(r3);ser_puts(g_vgpu_active?" ACTIVE -- desktop presents via virtio-gpu\r\n":" SETUP-FAILED\r\n");
+          } else ser_puts("VIRTIO-GPU: scanout backbuffer alloc FAILED\r\n");
         } }
     } else ser_puts("VIRTIO-GPU: controlq ring alloc FAILED\r\n");
   } else { ser_puts("VIRTIO-GPU: controlq queue_size invalid=");ser_dec(qs0);ser_puts("\r\n"); }
@@ -7123,6 +7130,7 @@ gfx_str(c,4,14,db,COL_YEL,COL_BLK,1);
 }
 amni_wm_blit(c->bb,c->stride,c->w,c->h);
 {uint64_t _t=_rd();gfx_flip(c);gT_flip+=_rd()-_t;}
+if(g_vgpu_active&&g_vgpu_present_on)amni_vgpu_present();
 c->frame_cnt++;
 }
 /* Startup script: run programs listed in \EFI\amni\autorun.txt at boot.

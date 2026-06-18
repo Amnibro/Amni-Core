@@ -6932,7 +6932,7 @@ ser_puts("GUI-THREAD: launching ");ser_puts(fname);ser_puts(" on a kthread, impo
 g_iapp_on_thread=1;amni_kth_create(gui_app_trampoline);return 1;
 }
 /* virtio-gpu B1: reset + feature-negotiate on common-cfg via EFI PciIo Mem access (firmware-mediated -> no MMIO fault for the high BAR). The display still scans out on the std-VGA OVMF GOP; the virtio-gpu is otherwise idle. */
-uint64_t g_tick=0;int g_kgo2_boottest=0;
+uint64_t g_tick=0;int g_kgo2_boottest=0;int g_desktop_ebs_test=0;int g_substrate_active=0;
 __attribute__((naked,used)) static void tick_isr(void){__asm__ volatile("incq g_tick(%rip)\n\tiretq");}
 static void amni_preempt_seed(void){
 struct{uint16_t limit;uint64_t base;}__attribute__((packed)) idtr;
@@ -7487,6 +7487,14 @@ amni_sub_start_preempt(kgo2_thread_b,kgo2_thread_c);
 __asm__ volatile("sti":::"memory");
 kgo2_thread_a();}
 else ser_puts("KGO2-TEST: exit_boot_services FAILED\r\n");}
+if(g_desktop_ebs_test){g_kgo_fb=gG.fb;g_kgo_stride=gG.stride;g_kgo_w=gG.w;g_kgo_h=gG.h;g_kgo_bgr=gG.is_bgr;
+ser_puts("DESKTOP-EBS: exit_boot_services -> render the REAL desktop with NO firmware...\r\n");
+efi_status_t kd=kgo_exit_firmware();
+if(kd==EFI_SUCCESS){amni_sub_takeover_install();gG.rt=0;g_substrate_active=1;
+for(int f=0;f<30;f++){gG.frame_cnt++;ser_puts("F");ser_dec((uint32_t)f);ser_puts(" ");frame(&gG);gfx_flip(&gG);}
+ser_puts("\r\nDESKTOP-EBS: 30 desktop frames rendered post-EBS -- the desktop OWNS the display\r\n");
+for(;;){gG.frame_cnt++;frame(&gG);gfx_flip(&gG);}}
+else ser_puts("DESKTOP-EBS: exit_boot_services FAILED\r\n");}
 amni_kth_start_live();
 amni_gui_launch_threaded("winmsg_gui.exe");
 while(1){

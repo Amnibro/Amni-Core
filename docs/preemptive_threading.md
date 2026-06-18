@@ -18,6 +18,16 @@ firmware state), so switching contexts out from under it under Boot Services is
 fragile. This mirrors the GPU active-display wall (OVMF GOP) — both remaining
 giant-gates converge on the same answer.
 
+## PROVEN in substrate mode (v3.373)
+The substrate already had the full answer: **S4b** (`kgo2`/`ksched`) does
+`kgo_exit_firmware()` (ExitBootServices) → `amni_sub_takeover_install()` (our
+GDT/IDT/paging) → render directly to `gG.fb` → `amni_sub_start_preempt(b,c)` +
+`thread_a`. Verified via a gated boot-test (`g_kgo2_boottest`): the screenshot
+(`shots/shot22.png`) shows **"AMNI-CORE PREEMPTIVE SCHEDULER — NO FIRMWARE"**
+with 3 forever-spinning threads (no yields) time-sliced near-equally by the timer
+(A:708M B:696M C:692M, within 2%), 0 faults. **Both giant-gates resolved at
+once**: preemptive threading works, and the OS owns the display (no OVMF GOP).
+
 ## The clean home: SUBSTRATE MODE
 Both preemptive scheduling and the active GPU display are clean **after
 `ExitBootServices`**, when the OS owns the IDT + APIC + paging + scheduler

@@ -6932,7 +6932,7 @@ ser_puts("GUI-THREAD: launching ");ser_puts(fname);ser_puts(" on a kthread, impo
 g_iapp_on_thread=1;amni_kth_create(gui_app_trampoline);return 1;
 }
 /* virtio-gpu B1: reset + feature-negotiate on common-cfg via EFI PciIo Mem access (firmware-mediated -> no MMIO fault for the high BAR). The display still scans out on the std-VGA OVMF GOP; the virtio-gpu is otherwise idle. */
-uint64_t g_tick=0;
+uint64_t g_tick=0;int g_kgo2_boottest=0;
 __attribute__((naked,used)) static void tick_isr(void){__asm__ volatile("incq g_tick(%rip)\n\tiretq");}
 static void amni_preempt_seed(void){
 struct{uint16_t limit;uint64_t base;}__attribute__((packed)) idtr;
@@ -7474,6 +7474,19 @@ amni_virtio_gpu_init();
 amni_preempt_seed();
 amni_preempt_timer();
 (void)amni_pre_test;
+if(g_kgo2_boottest){g_kgo_fb=gG.fb;g_kgo_stride=gG.stride;g_kgo_w=gG.w;g_kgo_h=gG.h;g_kgo_bgr=gG.is_bgr;g_cnt_a=g_cnt_b=g_cnt_c=0;
+ser_puts("KGO2-TEST: exit_boot_services + preemptive scheduler...\r\n");
+efi_status_t k2=kgo_exit_firmware();
+if(k2==EFI_SUCCESS){amni_sub_takeover_install();
+uint32_t bg2=amni_sub_pack_pixel(8,10,24,g_kgo_bgr),grn2=amni_sub_pack_pixel(80,255,120,g_kgo_bgr);
+kgo_fill(g_kgo_fb,g_kgo_stride,g_kgo_w,g_kgo_h,0,0,(int)g_kgo_w,(int)g_kgo_h,bg2);
+kgo_text(g_kgo_fb,g_kgo_stride,g_kgo_w,g_kgo_h,40,60,"AMNI-CORE PREEMPTIVE SCHEDULER -- NO FIRMWARE",grn2,2);
+kgo_text(g_kgo_fb,g_kgo_stride,g_kgo_w,g_kgo_h,40,110,"3 THREADS TIME-SLICED BY THE TIMER (no yields):",grn2,2);
+ser_puts("POST-EBS: preemptive scheduler, 3 threads A/B/C...\r\n");
+amni_sub_start_preempt(kgo2_thread_b,kgo2_thread_c);
+__asm__ volatile("sti":::"memory");
+kgo2_thread_a();}
+else ser_puts("KGO2-TEST: exit_boot_services FAILED\r\n");}
 amni_kth_start_live();
 amni_gui_launch_threaded("winmsg_gui.exe");
 while(1){

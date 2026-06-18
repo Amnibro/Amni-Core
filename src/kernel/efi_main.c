@@ -6977,6 +6977,39 @@ A[0x320/4]=olvt|0x10000u;A[0x380/4]=oic;A[0x3E0/4]=odiv;A[0x320/4]=olvt;A[0xF0/4
 __asm__ volatile("pushq %0; popfq"::"r"(fl):"cc");
 ser_puts("PREEMPT-TIMER: APIC=0x");ser_hex32((uint32_t)apic);ser_puts(" async g_tick=");ser_dec(got);ser_puts(got>0?" -- ASYNC PREEMPTIVE INTERRUPTS FIRE\r\n":" -- no async ticks\r\n");
 }
+static uint64_t g_pre_rsp[3]={0,0,0};static volatile uint64_t g_pre_work[3]={0,0,0};static int g_pre_cur=0;static volatile int g_pre_done=0;static int g_pre_ticks=0;
+uint64_t amni_pre_sched(uint64_t cur_rsp){g_pre_rsp[g_pre_cur]=cur_rsp;g_pre_ticks++;if(g_pre_ticks>=40){g_pre_done=1;g_pre_cur=0;}else{g_pre_cur=(g_pre_cur==1)?2:1;}return g_pre_rsp[g_pre_cur];}
+__attribute__((naked,used)) static void preempt_isr(void){__asm__ volatile(
+"push %rax\n\tpush %rbx\n\tpush %rcx\n\tpush %rdx\n\tpush %rsi\n\tpush %rdi\n\tpush %rbp\n\tpush %r8\n\tpush %r9\n\tpush %r10\n\tpush %r11\n\tpush %r12\n\tpush %r13\n\tpush %r14\n\tpush %r15\n\t"
+"movq g_apic_base(%rip), %rax\n\tmovl $0, 0xB0(%rax)\n\tmovq %rsp, %rdi\n\tandq $-16, %rsp\n\tcall amni_pre_sched\n\tmovq %rax, %rsp\n\t"
+"pop %r15\n\tpop %r14\n\tpop %r13\n\tpop %r12\n\tpop %r11\n\tpop %r10\n\tpop %r9\n\tpop %r8\n\tpop %rbp\n\tpop %rdi\n\tpop %rsi\n\tpop %rdx\n\tpop %rcx\n\tpop %rbx\n\tpop %rax\n\tiretq\n\t");}
+static void pre_thread_a(void){for(;;)g_pre_work[1]++;}
+static void pre_thread_b(void){for(;;)g_pre_work[2]++;}
+static uint8_t g_pre_stkA[16384]__attribute__((aligned(16)));static uint8_t g_pre_stkB[16384]__attribute__((aligned(16)));
+static void pre_seed(int idx,void(*entry)(void),uint8_t* stk,uint64_t sz){
+uint64_t cs,ss;__asm__ volatile("mov %%cs,%0":"=r"(cs));__asm__ volatile("mov %%ss,%0":"=r"(ss));
+uint64_t top=((uint64_t)(uintptr_t)(stk+sz))&~15ull;uint64_t* sp=(uint64_t*)(uintptr_t)top;
+*(--sp)=ss;*(--sp)=top-0x400;*(--sp)=0x202;*(--sp)=cs;*(--sp)=(uint64_t)(uintptr_t)entry;
+for(int i=0;i<15;i++)*(--sp)=0;
+g_pre_rsp[idx]=(uint64_t)(uintptr_t)sp;}
+static void amni_pre_test(void){
+if(!g_apic_base){uint32_t lo,hi;__asm__ volatile("rdmsr":"=a"(lo),"=d"(hi):"c"(0x1Bu));g_apic_base=((uint64_t)hi<<32)|((uint64_t)(lo&0xFFFFF000u));}
+if(!g_apic_base){ser_puts("PRE-SCHED: no APIC\r\n");return;}
+volatile uint32_t* A=(volatile uint32_t*)(uintptr_t)g_apic_base;
+pre_seed(1,pre_thread_a,g_pre_stkA,sizeof(g_pre_stkA));pre_seed(2,pre_thread_b,g_pre_stkB,sizeof(g_pre_stkB));
+g_pre_work[1]=0;g_pre_work[2]=0;g_pre_cur=0;g_pre_done=0;g_pre_ticks=0;
+struct{uint16_t limit;uint64_t base;}__attribute__((packed)) idtr;__asm__ volatile("sidt %0":"=m"(idtr));
+uint8_t* e=(uint8_t*)(uintptr_t)(idtr.base+0x40*16);uint64_t o0=*(volatile uint64_t*)e,o1=*(volatile uint64_t*)(e+8);
+uint16_t sel;__asm__ volatile("mov %%cs,%0":"=r"(sel));uint64_t h=(uint64_t)(uintptr_t)preempt_isr;
+*(volatile uint16_t*)(e+0)=(uint16_t)(h&0xFFFF);*(volatile uint16_t*)(e+2)=sel;e[4]=0;e[5]=0x8E;*(volatile uint16_t*)(e+6)=(uint16_t)((h>>16)&0xFFFF);*(volatile uint32_t*)(e+8)=(uint32_t)(h>>32);*(volatile uint32_t*)(e+12)=0;
+uint32_t svr=A[0xF0/4],olvt=A[0x320/4],odiv=A[0x3E0/4],oic=A[0x380/4];uint64_t fl;__asm__ volatile("pushfq; popq %0":"=r"(fl));
+A[0xF0/4]=svr|0x100u|0xFFu;A[0x3E0/4]=0x3u;A[0x320/4]=0x40u|0x20000u;A[0x380/4]=2000000u;
+__asm__ volatile("sti");
+{volatile uint64_t g=0;while(!g_pre_done&&g++<2000000000ull){}}
+__asm__ volatile("cli");
+A[0x320/4]=olvt|0x10000u;A[0x380/4]=oic;A[0x3E0/4]=odiv;A[0x320/4]=olvt;A[0xF0/4]=svr;
+*(volatile uint64_t*)e=o0;*(volatile uint64_t*)(e+8)=o1;__asm__ volatile("pushq %0; popfq"::"r"(fl):"cc");
+ser_puts("PRE-SCHED: threadA work=");ser_dec(g_pre_work[1]);ser_puts(" threadB work=");ser_dec(g_pre_work[2]);ser_puts((g_pre_work[1]>0&&g_pre_work[2]>0)?" -- PREEMPTIVE CONTEXT SWITCH WORKS (both spinning threads ran)\r\n":" -- incomplete\r\n");}
 static void amni_virtio_gpu_init(void){
 if(g_vgpu_dev==0xFF)return;
 efi_guid_t pci_guid={0x4CF5B200,0x68B8,0x4CA5,{0x9E,0xEC,0xB2,0x3E,0x3F,0x50,0x02,0x9A}};
@@ -7440,6 +7473,7 @@ amni_virtio_gpu_probe();
 amni_virtio_gpu_init();
 amni_preempt_seed();
 amni_preempt_timer();
+(void)amni_pre_test;
 amni_kth_start_live();
 amni_gui_launch_threaded("winmsg_gui.exe");
 while(1){

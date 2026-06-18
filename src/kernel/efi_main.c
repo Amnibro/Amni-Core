@@ -3768,7 +3768,16 @@ efi_char16_t wp[160];efi_char16_t pfx[]={'\\','E','F','I','\\','a','m','n','i','
 uint8_t*md=0;uint64_t msz=0;
 if(amni_efi_file_read(&gFiles,wp,&md,&msz)&&md&&msz>=4){
 uint16_t m16=*(uint16_t*)md;uint32_t m32=*(uint32_t*)md;
-if(m16==0x5A4D){term_puts(t,"[shunt] => Windows PE (.exe). Launching via Win32 personality...\n");amni_efi_file_free(&gFiles,md);amni_gui_launch_threaded(name);}
+if(m16==0x5A4D){term_puts(t,"[shunt] => Windows PE (.exe). Fetching dependencies...\n");
+{ char dlls[24][80]; int nd=amni_pe_import_dlls(md,(uint32_t)msz,dlls,24);
+  char base[256];int bl=0;{int last=-1;for(int i=0;i<ui;i++)if(url[i]=='/')last=i;for(int i=0;i<=last&&i<255;i++)base[bl++]=url[i];}base[bl]=0;
+  for(int i=0;i<nd;i++){ if(amni_is_system_dll(dlls[i]))continue;
+    efi_char16_t cp[210];efi_char16_t px[]={'\\','E','F','I','\\','a','m','n','i','\\','p','r','o','g','r','a','m','s','\\',0};int ci=0;while(px[ci]){cp[ci]=px[ci];ci++;}for(int k=0;dlls[i][k]&&ci<208;k++)cp[ci++]=(efi_char16_t)dlls[i][k];cp[ci]=0;
+    uint8_t* ed=0;uint64_t es=0; if(amni_efi_file_read(&gFiles,cp,&ed,&es)&&ed){amni_efi_file_free(&gFiles,ed);continue;}
+    char durl[372];int dl2=0;for(int k=0;k<bl&&dl2<300;k++)durl[dl2++]=base[k];for(int k=0;dlls[i][k]&&dl2<370;k++)durl[dl2++]=dlls[i][k];durl[dl2]=0;
+    int r=amni_download(durl,dlls[i]); term_puts(t,"[shunt] dep ");term_puts(t,dlls[i]);term_puts(t,r>=0?" grabbed\n":" (not at source)\n"); }
+}
+term_puts(t,"[shunt] launching...\n");amni_efi_file_free(&gFiles,md);amni_gui_launch_threaded(name);}
 else{
 if(m32==0x464C457F)term_puts(t,"[shunt] => Linux ELF. Run via the Linux personality: run ");
 else if(m32==0xFEEDFACF||m32==0xFEEDFACE||m32==0xBEBAFECA||m32==0xCEFAEDFE||m32==0xCFFAEDFE)term_puts(t,"[shunt] => macOS Mach-O. Run via the Mac personality: mac ");
@@ -7303,6 +7312,9 @@ autorun_boot();
       ser_puts(m16==0x5A4D?"Windows PE":(m32==0x464C457F?"Linux ELF":((m32==0xFEEDFACF||m32==0xFEEDFACE||m32==0xBEBAFECA||m32==0xCEFAEDFE||m32==0xCFFAEDFE)?"macOS Mach-O":"unknown")));
       ser_puts("\r\n");amni_efi_file_free(&gFiles,md);} }
 }
+{ efi_char16_t wp[]={'\\','E','F','I','\\','a','m','n','i','\\','p','r','o','g','r','a','m','s','\\','t','e','s','t','d','y','n','.','e','x','e',0}; uint8_t*dd=0;uint64_t dsz=0;
+  if(amni_efi_file_read(&gFiles,wp,&dd,&dsz)&&dd){ char idl[8][80]; int nd=amni_pe_import_dlls(dd,(uint32_t)dsz,idl,8);
+    ser_puts("DEPS-TEST: testdyn.exe imports ");ser_dec((uint32_t)nd);ser_puts(" DLL(s):");for(int i=0;i<nd;i++){ser_putc(' ');ser_puts(idl[i]);}ser_puts("\r\n");amni_efi_file_free(&gFiles,dd);} }
 { efi_char16_t wp[]={'\\','E','F','I','\\','a','m','n','i','\\','p','r','o','g','r','a','m','s','\\','t','e','s','t','l','i','b','.','d','l','l',0}; uint8_t*dd=0;uint64_t dsz=0;
   if(amni_efi_file_read(&gFiles,wp,&dd,&dsz)&&dd){ static amni_loaded_image_t dimg;
     if(amni_pe_load(dd,(uint32_t)dsz,efi_alloc,&dimg)){ const char* fn=0; uint32_t ec=amni_pe_export_count(&dimg,&fn);

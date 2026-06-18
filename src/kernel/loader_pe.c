@@ -336,3 +336,40 @@ uint32_t amni_pe_export_count(amni_loaded_image_t* img, const char** first_name)
     }
     return nnames;
 }
+static uint32_t pe_rva2off(const uint8_t* data, uint32_t pe_off, uint32_t rva) {
+    uint16_t nsec = read16(data + pe_off + 4 + 2);
+    uint16_t optsz = read16(data + pe_off + 4 + 16);
+    const uint8_t* sh = data + pe_off + 4 + 20 + optsz;
+    for (int i = 0; i < nsec; i++) {
+        uint32_t va = read32(sh + i * 40 + 12), rs = read32(sh + i * 40 + 16), pr = read32(sh + i * 40 + 20);
+        if (rva >= va && rva < va + rs) return pr + (rva - va);
+    }
+    return 0;
+}
+/* Parse import DLL names from a RAW (unloaded) PE file. Fills names[][80], returns count. */
+int amni_pe_import_dlls(const uint8_t* data, uint32_t size, char names[][80], int maxn) {
+    if (!data || size < 64 || read16(data) != PE_DOS_MAGIC) return 0;
+    uint32_t pe_off = read32(data + PE_LFANEW_OFFSET);
+    if ((uint64_t)pe_off + 24 > size) return 0;
+    const uint8_t* opt = data + pe_off + 4 + 20;
+    int pe32p = (read16(opt + PE_OPT_MAGIC_OFF) == PE32P_MAGIC);
+    uint32_t ddoff = pe32p ? PE_OPT_DATA_DIR64 : PE_OPT_DATA_DIR32;
+    uint32_t imp_rva = read32(opt + ddoff + 8);
+    if (!imp_rva) return 0;
+    uint32_t io = pe_rva2off(data, pe_off, imp_rva);
+    if (!io) return 0;
+    int cnt = 0;
+    for (int di = 0; di < 512 && cnt < maxn; di++) {
+        if ((uint64_t)io + di * 20 + 20 > size) break;
+        const uint8_t* desc = data + io + di * 20;
+        uint32_t ilt = read32(desc + 0), name_rva = read32(desc + 12), iat = read32(desc + 16);
+        if (!ilt && !name_rva && !iat) break;
+        if (!name_rva) continue;
+        uint32_t no = pe_rva2off(data, pe_off, name_rva);
+        if (!no || no >= size) continue;
+        const char* nm = (const char*)(data + no);
+        int j = 0; for (; nm[j] && j < 79 && (uint64_t)no + j < size; j++) names[cnt][j] = nm[j];
+        names[cnt][j] = 0; cnt++;
+    }
+    return cnt;
+}

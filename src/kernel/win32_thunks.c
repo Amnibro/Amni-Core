@@ -561,6 +561,12 @@ static int win_InitializeSecurityDescriptor(void*sd,uint32_t rev){(void)sd;(void
 static int win_SetSecurityDescriptorDacl(void*sd,int present,void*dacl,int def){(void)sd;(void)present;(void)dacl;(void)def;return 1;}
 static uint32_t g_rng=0x9E3779B9u;
 static long win_BCryptGenRandom(void*algo,uint8_t*buf,uint32_t len,uint32_t flags){(void)algo;(void)flags;if(buf)for(uint32_t i=0;i<len;i++){g_rng^=g_rng<<13;g_rng^=g_rng>>17;g_rng^=g_rng<<5;buf[i]=(uint8_t)g_rng;}return 0;}
+static int win_ProcessPrng(uint8_t*buf,uint64_t len){if(buf)for(uint64_t i=0;i<len;i++){g_rng^=g_rng<<13;g_rng^=g_rng>>17;g_rng^=g_rng<<5;buf[i]=(uint8_t)g_rng;}return 1;}
+static uint32_t win_lstrlenW(const uint16_t*s){uint32_t n=0;if(s)while(s[n])n++;return n;}
+static void* win_HeapReAlloc(void*heap,uint32_t flags,void*p,uint64_t size){(void)heap;(void)flags;return win_realloc(p,size);}
+static int win_InitOnceBeginInitialize(void**once,uint32_t flags,int*pending,void**ctx){(void)flags;if(ctx)*ctx=0;if(once&&*once==(void*)2){if(pending)*pending=0;}else{if(once)*once=(void*)1;if(pending)*pending=1;}return 1;}
+static int win_InitOnceComplete(void**once,uint32_t flags,void*ctx){(void)flags;(void)ctx;if(once)*once=(void*)2;return 1;}
+static int win_GetSystemTimeAdjustment(uint32_t*adj,uint32_t*incr,int*disabled){if(adj)*adj=156250;if(incr)*incr=156250;if(disabled)*disabled=1;return 1;}
 static uint64_t g_cert_h=0x0CE70000ull;
 static void* win_CertOpenStore(void*a,uint32_t b,void*c,uint32_t d,const void*e){(void)a;(void)b;(void)c;(void)d;(void)e;return (void*)(uintptr_t)(++g_cert_h);}
 static int win_CertCloseStore(void*s,uint32_t f){(void)s;(void)f;return 1;}
@@ -660,6 +666,13 @@ uint64_t amni_win32_resolve(const char* dll, const char* func) {
            streq(func, "HeapAlloc")     ? (uint64_t)(uintptr_t)win_HeapAlloc :
            streq(func, "HeapFree")      ? (uint64_t)(uintptr_t)win_HeapFree :
            streq(func, "lstrlenA")      ? (uint64_t)(uintptr_t)win_lstrlenA :
+           streq(func, "lstrlenW")      ? (uint64_t)(uintptr_t)win_lstrlenW :
+           streq(func, "HeapReAlloc")   ? (uint64_t)(uintptr_t)win_HeapReAlloc :
+           streq(func, "ProcessPrng")   ? (uint64_t)(uintptr_t)win_ProcessPrng :
+           streq(func, "InitOnceBeginInitialize")?(uint64_t)(uintptr_t)win_InitOnceBeginInitialize :
+           streq(func, "InitOnceComplete")?(uint64_t)(uintptr_t)win_InitOnceComplete :
+           streq(func, "GetSystemTimeAdjustment")?(uint64_t)(uintptr_t)win_GetSystemTimeAdjustment :
+           streq(func, "CreateMutexA")||streq(func,"CreateMutexW")||streq(func,"CreateWaitableTimerExW")||streq(func,"CreateWaitableTimerW")?(uint64_t)(uintptr_t)k_handle3 :
            streq(func, "lstrcpyA")      ? (uint64_t)(uintptr_t)win_strcpy :
            streq(func, "lstrcatA")      ? (uint64_t)(uintptr_t)win_strcat :
            streq(func, "GetCommandLineA")? (uint64_t)(uintptr_t)win_GetCommandLineA :

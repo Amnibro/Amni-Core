@@ -2,6 +2,7 @@
 
 A from-scratch, GPU-native UEFI operating system. Condensed release history (one line per version).
 
+- v3.357.0 — Win32 import batch (InitOnce/ProcessPrng/lstrlenW/HeapReAlloc/CreateMutex/GetSystemTimeAdjustment): real Amni-Browse.exe loads + runs Rust init past its first panic into aws-lc crypto init; WIN-MISS 642->634 (2026-06-17)
 - v3.356.0 — DOWNLOAD to file: HTTPS GET -> save to FS -> readback (the installer path) (2026-06-17)
 - v3.355.0 — GUI WEB BROWSER: a real browser window fetches + renders a live webpage (2026-06-17)
 - v3.354.0 — BROWSER core: `browse <url>` fetches + renders a real webpage as readable text (2026-06-17)

@@ -2164,16 +2164,16 @@ extern uint8_t g_sub_idt[];extern void amni_sub_make_idt_gate(uint8_t*,uint64_t,
 void amni_sub_fault_log(uint64_t vec,uint64_t rip,uint64_t err,uint64_t cr2){ser_puts("SUB-FAULT vec=");ser_dec((uint32_t)vec);ser_puts(" rip=0x");ser_hex32((uint32_t)(rip>>32));ser_hex32((uint32_t)rip);ser_puts(" err=0x");ser_hex32((uint32_t)err);ser_puts(" cr2=0x");ser_hex32((uint32_t)(cr2>>32));ser_hex32((uint32_t)cr2);ser_puts("\r\n");}
 extern void amni_sub_flt_ud(void),amni_sub_flt_df(void),amni_sub_flt_np(void),amni_sub_flt_ss(void),amni_sub_flt_gp(void),amni_sub_flt_pf(void),amni_sub_flt_de(void),amni_sub_flt_nm(void),amni_sub_flt_mf(void),amni_sub_flt_xf(void);
 __asm__(".text\n"
-".globl amni_sub_flt_ud\namni_sub_flt_ud:\n\tmov $6,%edi\n\tmov (%rsp),%rsi\n\txor %edx,%edx\n\tmov %cr2,%rcx\n\tand $-16,%rsp\n\tsub $32,%rsp\n\tcall amni_sub_fault_log\n\tcli\n\t11: hlt\n\tjmp 11b\n"
-".globl amni_sub_flt_df\namni_sub_flt_df:\n\tmov $8,%edi\n\tmov 8(%rsp),%rsi\n\tmov (%rsp),%rdx\n\tmov %cr2,%rcx\n\tand $-16,%rsp\n\tsub $32,%rsp\n\tcall amni_sub_fault_log\n\tcli\n\t12: hlt\n\tjmp 12b\n"
-".globl amni_sub_flt_np\namni_sub_flt_np:\n\tmov $11,%edi\n\tmov 8(%rsp),%rsi\n\tmov (%rsp),%rdx\n\tmov %cr2,%rcx\n\tand $-16,%rsp\n\tsub $32,%rsp\n\tcall amni_sub_fault_log\n\tcli\n\t13: hlt\n\tjmp 13b\n"
-".globl amni_sub_flt_ss\namni_sub_flt_ss:\n\tmov $12,%edi\n\tmov 8(%rsp),%rsi\n\tmov (%rsp),%rdx\n\tmov %cr2,%rcx\n\tand $-16,%rsp\n\tsub $32,%rsp\n\tcall amni_sub_fault_log\n\tcli\n\t14: hlt\n\tjmp 14b\n"
-".globl amni_sub_flt_gp\namni_sub_flt_gp:\n\tmov $13,%edi\n\tmov 8(%rsp),%rsi\n\tmov (%rsp),%rdx\n\tmov %cr2,%rcx\n\tand $-16,%rsp\n\tsub $32,%rsp\n\tcall amni_sub_fault_log\n\tcli\n\t15: hlt\n\tjmp 15b\n"
-".globl amni_sub_flt_pf\namni_sub_flt_pf:\n\tmov $14,%edi\n\tmov 8(%rsp),%rsi\n\tmov (%rsp),%rdx\n\tmov %cr2,%rcx\n\tand $-16,%rsp\n\tsub $32,%rsp\n\tcall amni_sub_fault_log\n\tcli\n\t16: hlt\n\tjmp 16b\n"
-".globl amni_sub_flt_de\namni_sub_flt_de:\n\tmov $0,%edi\n\tmov (%rsp),%rsi\n\txor %edx,%edx\n\tmov %cr2,%rcx\n\tand $-16,%rsp\n\tsub $32,%rsp\n\tcall amni_sub_fault_log\n\tcli\n\t17: hlt\n\tjmp 17b\n"
-".globl amni_sub_flt_nm\namni_sub_flt_nm:\n\tmov $7,%edi\n\tmov (%rsp),%rsi\n\txor %edx,%edx\n\tmov %cr2,%rcx\n\tand $-16,%rsp\n\tsub $32,%rsp\n\tcall amni_sub_fault_log\n\tcli\n\t18: hlt\n\tjmp 18b\n"
-".globl amni_sub_flt_mf\namni_sub_flt_mf:\n\tmov $16,%edi\n\tmov (%rsp),%rsi\n\txor %edx,%edx\n\tmov %cr2,%rcx\n\tand $-16,%rsp\n\tsub $32,%rsp\n\tcall amni_sub_fault_log\n\tcli\n\t19: hlt\n\tjmp 19b\n"
-".globl amni_sub_flt_xf\namni_sub_flt_xf:\n\tmov $19,%edi\n\tmov (%rsp),%rsi\n\txor %edx,%edx\n\tmov %cr2,%rcx\n\tand $-16,%rsp\n\tsub $32,%rsp\n\tcall amni_sub_fault_log\n\tcli\n\t20: hlt\n\tjmp 20b\n");
+".globl amni_sub_flt_ud\namni_sub_flt_ud:\n\tmov $6,%ecx\n\tmov (%rsp),%rdx\n\txor %r8d,%r8d\n\tmov %cr2,%r9\n\tand $-16,%rsp\n\tsub $32,%rsp\n\tcall amni_sub_fault_log\n\tcli\n\t11: hlt\n\tjmp 11b\n"
+".globl amni_sub_flt_df\namni_sub_flt_df:\n\tmov $8,%ecx\n\tmov 8(%rsp),%rdx\n\tmov (%rsp),%r8\n\tmov %cr2,%r9\n\tand $-16,%rsp\n\tsub $32,%rsp\n\tcall amni_sub_fault_log\n\tcli\n\t12: hlt\n\tjmp 12b\n"
+".globl amni_sub_flt_np\namni_sub_flt_np:\n\tmov $11,%ecx\n\tmov 8(%rsp),%rdx\n\tmov (%rsp),%r8\n\tmov %cr2,%r9\n\tand $-16,%rsp\n\tsub $32,%rsp\n\tcall amni_sub_fault_log\n\tcli\n\t13: hlt\n\tjmp 13b\n"
+".globl amni_sub_flt_ss\namni_sub_flt_ss:\n\tmov $12,%ecx\n\tmov 8(%rsp),%rdx\n\tmov (%rsp),%r8\n\tmov %cr2,%r9\n\tand $-16,%rsp\n\tsub $32,%rsp\n\tcall amni_sub_fault_log\n\tcli\n\t14: hlt\n\tjmp 14b\n"
+".globl amni_sub_flt_gp\namni_sub_flt_gp:\n\tmov $13,%ecx\n\tmov 8(%rsp),%rdx\n\tmov (%rsp),%r8\n\tmov %cr2,%r9\n\tand $-16,%rsp\n\tsub $32,%rsp\n\tcall amni_sub_fault_log\n\tcli\n\t15: hlt\n\tjmp 15b\n"
+".globl amni_sub_flt_pf\namni_sub_flt_pf:\n\tmov $14,%ecx\n\tmov 8(%rsp),%rdx\n\tmov (%rsp),%r8\n\tmov %cr2,%r9\n\tand $-16,%rsp\n\tsub $32,%rsp\n\tcall amni_sub_fault_log\n\tcli\n\t16: hlt\n\tjmp 16b\n"
+".globl amni_sub_flt_de\namni_sub_flt_de:\n\tmov $0,%ecx\n\tmov (%rsp),%rdx\n\txor %r8d,%r8d\n\tmov %cr2,%r9\n\tand $-16,%rsp\n\tsub $32,%rsp\n\tcall amni_sub_fault_log\n\tcli\n\t17: hlt\n\tjmp 17b\n"
+".globl amni_sub_flt_nm\namni_sub_flt_nm:\n\tmov $7,%ecx\n\tmov (%rsp),%rdx\n\txor %r8d,%r8d\n\tmov %cr2,%r9\n\tand $-16,%rsp\n\tsub $32,%rsp\n\tcall amni_sub_fault_log\n\tcli\n\t18: hlt\n\tjmp 18b\n"
+".globl amni_sub_flt_mf\namni_sub_flt_mf:\n\tmov $16,%ecx\n\tmov (%rsp),%rdx\n\txor %r8d,%r8d\n\tmov %cr2,%r9\n\tand $-16,%rsp\n\tsub $32,%rsp\n\tcall amni_sub_fault_log\n\tcli\n\t19: hlt\n\tjmp 19b\n"
+".globl amni_sub_flt_xf\namni_sub_flt_xf:\n\tmov $19,%ecx\n\tmov (%rsp),%rdx\n\txor %r8d,%r8d\n\tmov %cr2,%r9\n\tand $-16,%rsp\n\tsub $32,%rsp\n\tcall amni_sub_fault_log\n\tcli\n\t20: hlt\n\tjmp 20b\n");
 static void amni_sub_install_fault_loggers(void){
 amni_sub_make_idt_gate(g_sub_idt+6*16,(uint64_t)(uintptr_t)&amni_sub_flt_ud,0x08,0x8E);
 amni_sub_make_idt_gate(g_sub_idt+8*16,(uint64_t)(uintptr_t)&amni_sub_flt_df,0x08,0x8E);
@@ -2902,12 +2902,12 @@ g_dllc[idx].state=2;
 return &g_dllc[idx].img;}
 static void* amni_dll_load_h(const char* name){ if(!name||amni_is_system_dll(name)) return 0; return (void*)amni_dll_get(name); }
 static uint64_t amni_dll_sym_h(void* h, const char* name){ if(!h||!name) return 0; for(int k=0;k<g_dllc_n;k++) if((void*)&g_dllc[k].img==h && g_dllc[k].state==2) return amni_pe_get_export(&g_dllc[k].img,name); return 0; }
-extern uint64_t crt_math_resolve(const char*);extern uint64_t crt_stdio_resolve(const char*);extern uint64_t crt_string_resolve(const char*);extern uint64_t crt_runtime_resolve(const char*);
+extern uint64_t crt_math_resolve(const char*);extern uint64_t crt_stdio_resolve(const char*);extern uint64_t crt_string_resolve(const char*);extern uint64_t crt_runtime_resolve(const char*);extern uint64_t win32_kernel_resolve(const char*);
 static uint64_t efi_win_resolve(const char*dll,const char*func){
 uint64_t g=gui_resolve(func);if(g)return g;
 uint64_t a=amni_win32_resolve(dll,func);
 if(a!=amni_win32_unimpl_addr())return a;
-{uint64_t c;if((c=crt_math_resolve(func)))return c;if((c=crt_stdio_resolve(func)))return c;if((c=crt_string_resolve(func)))return c;if((c=crt_runtime_resolve(func)))return c;}
+{uint64_t c;if((c=crt_math_resolve(func)))return c;if((c=crt_stdio_resolve(func)))return c;if((c=crt_string_resolve(func)))return c;if((c=crt_runtime_resolve(func)))return c;if((c=win32_kernel_resolve(func)))return c;}
 if(dll&&func&&func[0]&&!amni_is_system_dll(dll)){amni_loaded_image_t* di=amni_dll_get(dll);if(di){uint64_t e=amni_pe_get_export(di,func);if(e)return e;}}
 ser_puts("WIN-MISS "),ser_puts(dll&&dll[0]?dll:"?"),ser_putc('!'),ser_puts(func&&func[0]?func:"<ordinal>"),ser_puts("\r\n");return a;}
 static void term_prompt(term_state_t*t){

@@ -7488,12 +7488,13 @@ __asm__ volatile("sti":::"memory");
 kgo2_thread_a();}
 else ser_puts("KGO2-TEST: exit_boot_services FAILED\r\n");}
 if(g_desktop_ebs_test){g_kgo_fb=gG.fb;g_kgo_stride=gG.stride;g_kgo_w=gG.w;g_kgo_h=gG.h;g_kgo_bgr=gG.is_bgr;
-ser_puts("DESKTOP-EBS: exit_boot_services -> render the REAL desktop with NO firmware...\r\n");
+ps2_mouse_init();
+ser_puts("DESKTOP-EBS: exit_boot_services -> render desktop + poll PS/2 input with NO firmware...\r\n");
 efi_status_t kd=kgo_exit_firmware();
 if(kd==EFI_SUCCESS){amni_sub_takeover_install();gG.rt=0;g_substrate_active=1;
-for(int f=0;f<30;f++){gG.frame_cnt++;ser_puts("F");ser_dec((uint32_t)f);ser_puts(" ");frame(&gG);gfx_flip(&gG);}
-ser_puts("\r\nDESKTOP-EBS: 30 desktop frames rendered post-EBS -- the desktop OWNS the display\r\n");
-for(;;){gG.frame_cnt++;frame(&gG);gfx_flip(&gG);}}
+for(int f=0;f<30;f++){gG.frame_cnt++;ps2_poll(&gG);frame(&gG);gfx_flip(&gG);}
+ser_puts("DESKTOP-EBS: 30 frames rendered post-EBS -- the desktop OWNS the display\r\n");
+for(;;){gG.frame_cnt++;ps2_poll(&gG);frame(&gG);gfx_flip(&gG);if((gG.frame_cnt&0x1F)==0){ser_puts("SUB-INPUT ps2-bytes=");ser_dec((uint32_t)dbg_ps2_total);ser_puts(" mouse-x=");ser_dec((uint32_t)gG.mx);ser_puts(" y=");ser_dec((uint32_t)gG.my);ser_puts("\r\n");}}}
 else ser_puts("DESKTOP-EBS: exit_boot_services FAILED\r\n");}
 amni_kth_start_live();
 amni_gui_launch_threaded("winmsg_gui.exe");

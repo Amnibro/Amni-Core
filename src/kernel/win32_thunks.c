@@ -425,6 +425,13 @@ static int k_wtoi(const uint16_t*s){return (int)ucrt_wtol(s);}
 static int k_wcsncmp(const uint16_t*a,const uint16_t*b,uint64_t n){uint64_t i=0;for(;i<n&&a[i]&&a[i]==b[i];i++);return (i==n)?0:(int)a[i]-(int)b[i];}
 static uint32_t k_ModuleFileNameW(void*h,uint16_t*buf,uint32_t sz){(void)h;uint32_t i=0;if(buf)for(;g_cmdlineW[i]&&i+1<sz;i++)buf[i]=g_cmdlineW[i];if(buf&&sz)buf[i]=0;return i;}
 static uint32_t k_WindowsDirW(uint16_t*buf,uint32_t sz){const char*w="C:\\Windows";uint32_t i=0;if(buf)for(;w[i]&&i+1<sz;i++)buf[i]=(uint16_t)w[i];if(buf&&sz)buf[i]=0;return i;}
+static void* (*g_dll_load)(const char*)=0;
+static uint64_t (*g_dll_sym)(void*,const char*)=0;
+void amni_win32_set_dll_loader(void*(*ld)(const char*), uint64_t(*sym)(void*,const char*)){g_dll_load=ld;g_dll_sym=sym;}
+static void* win_LoadLibraryA(const char* name){ if(name&&g_dll_load){void* h=g_dll_load(name); if(h) return h;} return (void*)0x20000ull; }
+static void* win_LoadLibraryW(const uint16_t* wname){ char b[160]; int i=0; if(wname){for(;wname[i]&&i<159;i++)b[i]=(char)(wname[i]&0xFF);} b[i]=0; return win_LoadLibraryA(b); }
+static void* win_LoadLibraryExA(const char* name, void* h, uint32_t f){ (void)h;(void)f; return win_LoadLibraryA(name); }
+static void* win_GetProcAddress(void* h, const char* name){ if((uintptr_t)name<0x10000) return 0; if(h&&g_dll_sym){uint64_t a=g_dll_sym(h,name); if(a) return (void*)(uintptr_t)a;} return (void*)(uintptr_t)amni_win32_resolve(0,name); }
 static void*k_GetProcAddress(void*h,const char*name){(void)h;return (void*)(uintptr_t)amni_win32_resolve(0,name);}
 static const uint16_t* k_CharNextW(const uint16_t* s){return (s&&*s)?(s+1):s;}
 static uint64_t amni_kern2_resolve(const char*f){
@@ -443,9 +450,11 @@ streq(f,"GetWindowsDirectoryW")?(uint64_t)(uintptr_t)k_WindowsDirW:
 streq(f,"SetEndOfFile")||streq(f,"GetFileInformationByHandle")?(uint64_t)(uintptr_t)k_ret1:
 streq(f,"CreateFileMappingW")||streq(f,"MapViewOfFile")?(uint64_t)(uintptr_t)ucrt_ret0:
 streq(f,"UnmapViewOfFile")||streq(f,"GetDiskFreeSpaceExW")?(uint64_t)(uintptr_t)k_ret1:
-streq(f,"LoadLibraryA")||streq(f,"LoadLibraryW")||streq(f,"LoadLibraryExW")?(uint64_t)(uintptr_t)k_lib:
+streq(f,"LoadLibraryA")?(uint64_t)(uintptr_t)win_LoadLibraryA:
+streq(f,"LoadLibraryW")||streq(f,"LoadLibraryExW")?(uint64_t)(uintptr_t)win_LoadLibraryW:
+streq(f,"LoadLibraryExA")?(uint64_t)(uintptr_t)win_LoadLibraryExA:
 streq(f,"FreeLibrary")?(uint64_t)(uintptr_t)k_ret1:
-streq(f,"GetProcAddress")?(uint64_t)(uintptr_t)k_GetProcAddress:
+streq(f,"GetProcAddress")?(uint64_t)(uintptr_t)win_GetProcAddress:
 streq(f,"FindResourceW")||streq(f,"FindResourceExW")||streq(f,"LoadResource")||streq(f,"LockResource")?(uint64_t)(uintptr_t)ucrt_ret0:
 streq(f,"DelayLoadFailureHook")||streq(f,"ResolveDelayLoadedAPI")?(uint64_t)(uintptr_t)ucrt_ret0:
 streq(f,"InitializeSListHead")?(uint64_t)(uintptr_t)ucrt_void:

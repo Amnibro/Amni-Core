@@ -2844,6 +2844,8 @@ amni_pe_resolve_imports(&g_dllc[idx].img,data,(uint32_t)sz,efi_win_resolve);
 ser_puts("DLL: loaded ");ser_puts(dll);ser_puts("\r\n");
 g_dllc[idx].state=2;
 return &g_dllc[idx].img;}
+static void* amni_dll_load_h(const char* name){ if(!name||amni_is_system_dll(name)) return 0; return (void*)amni_dll_get(name); }
+static uint64_t amni_dll_sym_h(void* h, const char* name){ if(!h||!name) return 0; for(int k=0;k<g_dllc_n;k++) if((void*)&g_dllc[k].img==h && g_dllc[k].state==2) return amni_pe_get_export(&g_dllc[k].img,name); return 0; }
 static uint64_t efi_win_resolve(const char*dll,const char*func){
 uint64_t g=gui_resolve(func);if(g)return g;
 uint64_t a=amni_win32_resolve(dll,func);
@@ -6871,8 +6873,10 @@ static void gui_app_trampoline(void){int ec=amni_exec_pe(&g_iapp_img,&g_iapp_ctx
 static void* efi_pool_alloc(uint64_t n){ void* p=0; if(gBS->allocate_pool(4,(uint64_t)n,&p)!=EFI_SUCCESS) return 0; return p; }
 static void efi_pool_free(void* p){ if(p) gBS->free_pool(p); }
 extern void amni_win32_set_pool(void* (*a)(uint64_t), void (*f)(void*));
+extern void amni_win32_set_dll_loader(void*(*)(const char*), uint64_t(*)(void*,const char*));
 static int amni_gui_launch_threaded(const char* fname){
 amni_win32_set_pool(efi_pool_alloc, efi_pool_free);
+amni_win32_set_dll_loader(amni_dll_load_h, amni_dll_sym_h);
 int namelen=0;while(fname[namelen])namelen++;
 efi_char16_t wpath[128];efi_char16_t prefix[]={'\\','E','F','I','\\','a','m','n','i','\\','p','r','o','g','r','a','m','s','\\',0};
 int pi=0;while(prefix[pi]){wpath[pi]=prefix[pi];pi++;}for(int i=0;i<namelen&&pi<126;i++)wpath[pi++]=(efi_char16_t)fname[i];wpath[pi]=0;

@@ -2,6 +2,7 @@
 
 A from-scratch, GPU-native UEFI operating system. Condensed release history (one line per version).
 
+- v3.377.0 — App + live desktop run together under the substrate preemptive scheduler post-ExitBootServices: both the desktop (rendering) and a never-yielding app thread progress, timer-sliced (the earlier "hang" was a log-condition misread, not a real hang). Added substrate fault-logging IDT handlers (#GP/#PF/#UD/#XF/#NM/...) so CPU faults log+halt instead of a silent triple-fault. Gated test; default boot unchanged (2026-06-18)
 - v3.376.0 — Substrate scheduler saves/restores FPU+SSE state (fxsave/fxrstor) across preemptive context switches; verified the 3-thread demo still runs. Groundwork for preempting SSE-using threads (preempting the full desktop thread still hangs -- deeper cause, next) (2026-06-18)
 - v3.375.0 — Substrate input: ps2_poll() drains the i8042 keyboard+mouse each frame post-ExitBootServices (mouse enabled pre-EBS); verified the mouse position responds to injected PS/2 events and bytes stream in, no firmware. Gated boot-test; default boot unchanged. Next: smooth tracking + run an app under the scheduler (2026-06-18)
 - v3.374.0 — Real desktop renders post-ExitBootServices: gfx_flip() copies backbuffer->framebuffer directly when g_substrate_active (the gop->blt GOP call is Boot-Services-only and hung post-EBS). Gated boot-test draws the full frame(&gG) desktop with no firmware, 30 frames, 0 faults; default boot unchanged. Next: substrate PS/2 input, then apps under the preemptive scheduler (2026-06-18)

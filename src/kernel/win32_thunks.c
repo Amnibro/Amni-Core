@@ -2,6 +2,14 @@
 #include "amni_core/win32_thunks.h"
 static uint64_t (*g_write)(int, const void*, uint64_t) = 0;
 static void* win_CreateThread(void*,uint64_t,void*,void*,uint32_t,uint32_t*);
+int g_unimpl_trace=0;
+static volatile int g_unimpl_n=0;
+static inline void rs_o(unsigned short p,unsigned char v){__asm__ volatile("outb %0,%1"::"a"(v),"Nd"(p));}
+static inline unsigned char rs_i(unsigned short p){unsigned char v;__asm__ volatile("inb %1,%0":"=a"(v):"Nd"(p));return v;}
+static void rs_pc(char c){int g=0;while(!(rs_i(0x3FD)&0x20)&&g++<100000){}rs_o(0x3F8,(unsigned char)c);}
+static void rs_hx(uint64_t v){rs_pc('0');rs_pc('x');for(int i=60;i>=0;i-=4){int d=(int)((v>>i)&0xf);rs_pc((char)(d<10?'0'+d:'a'+d-10));}}
+static void rs_str(const char*s){if(s)for(int i=0;i<72&&s[i];i++)rs_pc(s[i]);}
+static int gp_is_instrument(const char*n){if(!n)return 0;if(n[0]=='G'&&n[1]=='e'&&n[2]=='t'&&n[3]=='R'&&n[4]=='e'&&n[5]=='a'&&n[6]=='l')return 1;int l=0;while(n[l])l++;if(l>=9){const char*g="Generated";int m=1;for(int i=0;i<9;i++)if(n[l-9+i]!=g[i]){m=0;break;}if(m)return 1;}return 0;}
 static void win_OutputDebugStringA(const char*); static void win_OutputDebugStringW(const uint16_t*);
 static void (*g_exit)(int) = 0;
 static int (*g_filewrite)(const char*, const void*, uint64_t) = 0;
@@ -435,7 +443,7 @@ uint64_t amni_win32_unimpl_addr(void);
 static void* win_LoadLibraryA(const char* name){ if(name&&g_dll_load){void* h=g_dll_load(name); if(h) return h;} return (void*)0x20000ull; }
 static void* win_LoadLibraryW(const uint16_t* wname){ char b[160]; int i=0; if(wname){for(;wname[i]&&i<159;i++)b[i]=(char)(wname[i]&0xFF);} b[i]=0; return win_LoadLibraryA(b); }
 static void* win_LoadLibraryExA(const char* name, void* h, uint32_t f){ (void)h;(void)f; return win_LoadLibraryA(name); }
-static void* win_GetProcAddress(void* h, const char* name){ if((uintptr_t)name<0x10000) return 0; if(h&&g_dll_sym){uint64_t a=g_dll_sym(h,name); if(a) return (void*)(uintptr_t)a;} uint64_t r=g_full_resolve?g_full_resolve(0,name):amni_win32_resolve(0,name); return (r&&r!=amni_win32_unimpl_addr())?(void*)(uintptr_t)r:0; }
+static void* win_GetProcAddress(void* h, const char* name){ if((uintptr_t)name<0x10000) return 0; if(g_unimpl_trace){rs_pc('G');rs_pc('P');rs_pc(':');rs_str(name);rs_pc('\r');rs_pc('\n');} if(h&&g_dll_sym){uint64_t a=g_dll_sym(h,name); if(a) return (void*)(uintptr_t)a;} uint64_t r=g_full_resolve?g_full_resolve(0,name):amni_win32_resolve(0,name); if(r&&r!=amni_win32_unimpl_addr())return (void*)(uintptr_t)r; return gp_is_instrument(name)?0:(void*)(uintptr_t)amni_win32_unimpl_addr(); }
 static void*k_GetProcAddress(void*h,const char*name){(void)h;uint64_t r=g_full_resolve?g_full_resolve(0,name):amni_win32_resolve(0,name);return (r&&r!=amni_win32_unimpl_addr())?(void*)(uintptr_t)r:0;}
 static const uint16_t* k_CharNextW(const uint16_t* s){return (s&&*s)?(s+1):s;}
 static uint64_t amni_kern2_resolve(const char*f){
@@ -527,12 +535,6 @@ streq(f,"NtQueryInformationProcess")||streq(f,"RtlCaptureStackBackTrace")||streq
 streq(f,"RtlInitUnicodeString")||streq(f,"WakeAllConditionVariable")||streq(f,"WakeConditionVariable")||streq(f,"RtlUnwind")||streq(f,"SignalChromeElf")||streq(f,"SignalInitializeCrashReporting")?(uint64_t)(uintptr_t)ucrt_void:
 streq(f,"CharNextW")?(uint64_t)(uintptr_t)k_CharNextW:streq(f,"CharUpperW")?(uint64_t)(uintptr_t)k_ident:0;
 }
-int g_unimpl_trace=0;
-static volatile int g_unimpl_n=0;
-static inline void rs_o(unsigned short p,unsigned char v){__asm__ volatile("outb %0,%1"::"a"(v),"Nd"(p));}
-static inline unsigned char rs_i(unsigned short p){unsigned char v;__asm__ volatile("inb %1,%0":"=a"(v):"Nd"(p));return v;}
-static void rs_pc(char c){int g=0;while(!(rs_i(0x3FD)&0x20)&&g++<100000){}rs_o(0x3F8,(unsigned char)c);}
-static void rs_hx(uint64_t v){rs_pc('0');rs_pc('x');for(int i=60;i>=0;i-=4){int d=(int)((v>>i)&0xf);rs_pc((char)(d<10?'0'+d:'a'+d-10));}}
 static uint64_t win_unimpl(void) {
   if(g_unimpl_trace&&g_unimpl_n<120){uint64_t ra=(uint64_t)__builtin_return_address(0);rs_pc('U');rs_pc('M');rs_pc('@');rs_hx(ra);rs_pc('\r');rs_pc('\n');g_unimpl_n++;}
   return 0;

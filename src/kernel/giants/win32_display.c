@@ -22,8 +22,15 @@ static BOOL dp_GetMonitorInfoA(void*h,void*mi){(void)h;if(mi){uint8_t*m=(uint8_t
 static NTSTATUS dp_D3DKMTEnumAdapters2(void*p){if(!p)return (NTSTATUS)0xC000000D;DWORD*num=(DWORD*)p;void**parr=(void**)((uint8_t*)p+8);if(!*parr){*num=1u;return 0;}uint8_t*a=(uint8_t*)*parr;*(DWORD*)(a+0)=1u;*(DWORD*)(a+4)=1u;*(LONG*)(a+8)=0;*(DWORD*)(a+12)=1u;*(DWORD*)(a+16)=0u;*num=1u;return 0;}
 static NTSTATUS dp_D3DKMTEnumAdapters(void*p){if(!p)return (NTSTATUS)0xC000000D;DWORD*num=(DWORD*)p;*num=1u;uint8_t*a=(uint8_t*)p+8;*(DWORD*)(a+0)=1u;*(DWORD*)(a+4)=1u;*(LONG*)(a+8)=0;return 0;}
 static NTSTATUS dp_D3DKMTOpenAdapter(void*p){if(!p)return (NTSTATUS)0xC000000D;uint8_t*x=(uint8_t*)p;*(DWORD*)(x+8)=1u;*(DWORD*)(x+12)=1u;*(LONG*)(x+16)=0;return 0;}
-static NTSTATUS dp_D3DKMTQueryAdapterInfo(void*p){if(!p)return 0;uint8_t*x=(uint8_t*)p;DWORD type=*(DWORD*)(x+4);void*pd=*(void**)(x+8);DWORD sz=*(DWORD*)(x+16);if(g_unimpl_trace){dp_pc('Q');dp_pc('A');dp_pc('I');dp_pc(' ');dp_hex(type);dp_pc('/');dp_hex(sz);dp_pc('\r');dp_pc('\n');}if(pd&&sz)for(DWORD i=0;i<sz;i++)((uint8_t*)pd)[i]=0;
-if(pd&&sz>=4){if(type==0x0fu)*(DWORD*)pd=0x7u;else if(type==0x0du)*(DWORD*)pd=2000u;else if(type==0x16u)*(DWORD*)pd=1u;}
+static NTSTATUS dp_D3DKMTQueryAdapterInfo(void*p){if(!p)return 0;uint8_t*x=(uint8_t*)p;DWORD type=*(DWORD*)(x+4);void*pd=*(void**)(x+8);DWORD sz=*(DWORD*)(x+16);if(g_unimpl_trace){dp_pc('Q');dp_pc('A');dp_pc('I');dp_pc(' ');dp_hex(type);dp_pc('/');dp_hex(sz);dp_pc('\r');dp_pc('\n');}
+if(!pd||!sz)return 0;
+for(DWORD i=0;i<sz;i++)((uint8_t*)pd)[i]=0;
+if(sz>=4){
+if(type==0x01u){if(sz>=8){((WCHAR*)((uint8_t*)pd+4))[0]=0;}}
+else if(type==0x0du)*(DWORD*)pd=2000u;
+else if(type==0x0fu)*(DWORD*)pd=0x7u;
+else if(type==0x1eu)*(DWORD*)pd=1u;
+}
 return 0;}
 static NTSTATUS dp_D3DKMTok(void*p){(void)p;return 0;}
 uint64_t win32_display_resolve(const char* func){

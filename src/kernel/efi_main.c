@@ -2901,6 +2901,10 @@ if(!amni_pe_load(data,(uint32_t)sz,efi_alloc,&g_dllc[idx].img)){g_dllc[idx].stat
 amni_pe_resolve_imports(&g_dllc[idx].img,data,(uint32_t)sz,efi_win_resolve);
 ser_puts("DLL: loaded ");ser_puts(dll);ser_puts("\r\n");
 g_dllc[idx].state=2;
+if(g_dllc[idx].img.entry_addr&&g_dllc[idx].img.entry_addr!=g_dllc[idx].img.load_base){
+ser_puts("DLL: DllMain(ATTACH) ");ser_puts(dll);ser_puts("\r\n");
+((int(*)(void*,uint32_t,void*))(uintptr_t)g_dllc[idx].img.entry_addr)((void*)(uintptr_t)g_dllc[idx].img.load_base,1u,(void*)0);
+ser_puts("DLL: DllMain done ");ser_puts(dll);ser_puts("\r\n");}
 return &g_dllc[idx].img;}
 static void* amni_dll_load_h(const char* name){ if(!name||amni_is_system_dll(name)) return 0; return (void*)amni_dll_get(name); }
 static uint64_t amni_dll_sym_h(void* h, const char* name){ if(!h||!name) return 0; for(int k=0;k<g_dllc_n;k++) if((void*)&g_dllc[k].img==h && g_dllc[k].state==2) return amni_pe_get_export(&g_dllc[k].img,name); return 0; }

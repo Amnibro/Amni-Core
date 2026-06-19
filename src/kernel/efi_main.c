@@ -2904,12 +2904,12 @@ g_dllc[idx].state=2;
 return &g_dllc[idx].img;}
 static void* amni_dll_load_h(const char* name){ if(!name||amni_is_system_dll(name)) return 0; return (void*)amni_dll_get(name); }
 static uint64_t amni_dll_sym_h(void* h, const char* name){ if(!h||!name) return 0; for(int k=0;k<g_dllc_n;k++) if((void*)&g_dllc[k].img==h && g_dllc[k].state==2) return amni_pe_get_export(&g_dllc[k].img,name); return 0; }
-extern uint64_t crt_math_resolve(const char*);extern uint64_t crt_stdio_resolve(const char*);extern uint64_t crt_string_resolve(const char*);extern uint64_t crt_runtime_resolve(const char*);extern uint64_t win32_kernel_resolve(const char*);extern uint64_t win32_com_resolve(const char*);extern uint64_t crt_msvcrt_resolve(const char*);
+extern uint64_t crt_math_resolve(const char*);extern uint64_t crt_stdio_resolve(const char*);extern uint64_t crt_string_resolve(const char*);extern uint64_t crt_runtime_resolve(const char*);extern uint64_t win32_kernel_resolve(const char*);extern uint64_t win32_com_resolve(const char*);extern uint64_t crt_msvcrt_resolve(const char*);extern uint64_t ntdll_resolve(const char*);
 static uint64_t efi_win_resolve(const char*dll,const char*func){
 uint64_t g=gui_resolve(func);if(g)return g;
 uint64_t a=amni_win32_resolve(dll,func);
 if(a!=amni_win32_unimpl_addr())return a;
-{uint64_t c;if((c=crt_math_resolve(func)))return c;if((c=crt_stdio_resolve(func)))return c;if((c=crt_string_resolve(func)))return c;if((c=crt_runtime_resolve(func)))return c;if((c=win32_kernel_resolve(func)))return c;if((c=win32_com_resolve(func)))return c;if((c=crt_msvcrt_resolve(func)))return c;}
+{uint64_t c;if((c=crt_math_resolve(func)))return c;if((c=crt_stdio_resolve(func)))return c;if((c=crt_string_resolve(func)))return c;if((c=crt_runtime_resolve(func)))return c;if((c=win32_kernel_resolve(func)))return c;if((c=win32_com_resolve(func)))return c;if((c=crt_msvcrt_resolve(func)))return c;if((c=ntdll_resolve(func)))return c;}
 if(dll&&func&&func[0]&&!amni_is_system_dll(dll)){amni_loaded_image_t* di=amni_dll_get(dll);if(di){uint64_t e=amni_pe_get_export(di,func);if(e)return e;}}
 ser_puts("WIN-MISS "),ser_puts(dll&&dll[0]?dll:"?"),ser_putc('!'),ser_puts(func&&func[0]?func:"<ordinal>"),ser_puts("\r\n");return a;}
 static void term_prompt(term_state_t*t){

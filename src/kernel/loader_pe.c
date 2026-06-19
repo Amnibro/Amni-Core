@@ -274,6 +274,37 @@ int amni_pe_resolve_imports(amni_loaded_image_t* img, const uint8_t* data, uint3
             bound++;
         }
     }
+    if (nrva > 13) {
+        uint32_t dly_rva = read32(opt + ddoff + 13 * 8);
+        uint32_t dly_sz = read32(opt + ddoff + 13 * 8 + 4);
+        if (dly_rva && dly_sz) {
+            for (uint32_t di = 0; di < AMNI_LOADER_MAX_IMPORTS && (uint64_t)dly_rva + (uint64_t)di * 32 + 32 <= total; di++) {
+                const uint8_t* desc = mem + dly_rva + di * 32;
+                uint32_t dname_rva = read32(desc + 4);
+                uint32_t diat = read32(desc + 12);
+                uint32_t dint = read32(desc + 16);
+                if (!dname_rva) break;
+                if ((uint64_t)dname_rva >= total || !diat || !dint) continue;
+                const char* ddll = (const char*)(mem + dname_rva);
+                for (uint32_t k = 0; k < 4096; k++) {
+                    if ((uint64_t)dint + (uint64_t)k * ptrsz + ptrsz > total) break;
+                    if ((uint64_t)diat + (uint64_t)k * ptrsz + ptrsz > total) break;
+                    uint64_t thunk = pe32p ? read64(mem + dint + k * ptrsz) : (uint64_t)read32(mem + dint + k * ptrsz);
+                    if (!thunk) break;
+                    uint64_t addr;
+                    if (thunk & ordf) { addr = resolve(ddll, ""); }
+                    else {
+                        uint32_t hint_rva = (uint32_t)(thunk & 0x7FFFFFFFu);
+                        if ((uint64_t)hint_rva + 3 > total) { addr = 0; }
+                        else addr = resolve(ddll, (const char*)(mem + hint_rva + 2));
+                    }
+                    uint8_t* slot = mem + diat + k * ptrsz;
+                    for (uint32_t b = 0; b < ptrsz; b++) slot[b] = (uint8_t)(addr >> (b * 8));
+                    bound++;
+                }
+            }
+        }
+    }
     img->info.import_count = bound;
     return 1;
 }

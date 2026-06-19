@@ -428,11 +428,14 @@ static uint32_t k_WindowsDirW(uint16_t*buf,uint32_t sz){const char*w="C:\\Window
 static void* (*g_dll_load)(const char*)=0;
 static uint64_t (*g_dll_sym)(void*,const char*)=0;
 void amni_win32_set_dll_loader(void*(*ld)(const char*), uint64_t(*sym)(void*,const char*)){g_dll_load=ld;g_dll_sym=sym;}
+static uint64_t (*g_full_resolve)(const char*,const char*)=0;
+void amni_win32_set_resolver(uint64_t(*r)(const char*,const char*)){g_full_resolve=r;}
+uint64_t amni_win32_unimpl_addr(void);
 static void* win_LoadLibraryA(const char* name){ if(name&&g_dll_load){void* h=g_dll_load(name); if(h) return h;} return (void*)0x20000ull; }
 static void* win_LoadLibraryW(const uint16_t* wname){ char b[160]; int i=0; if(wname){for(;wname[i]&&i<159;i++)b[i]=(char)(wname[i]&0xFF);} b[i]=0; return win_LoadLibraryA(b); }
 static void* win_LoadLibraryExA(const char* name, void* h, uint32_t f){ (void)h;(void)f; return win_LoadLibraryA(name); }
-static void* win_GetProcAddress(void* h, const char* name){ if((uintptr_t)name<0x10000) return 0; if(h&&g_dll_sym){uint64_t a=g_dll_sym(h,name); if(a) return (void*)(uintptr_t)a;} return (void*)(uintptr_t)amni_win32_resolve(0,name); }
-static void*k_GetProcAddress(void*h,const char*name){(void)h;return (void*)(uintptr_t)amni_win32_resolve(0,name);}
+static void* win_GetProcAddress(void* h, const char* name){ if((uintptr_t)name<0x10000) return 0; if(h&&g_dll_sym){uint64_t a=g_dll_sym(h,name); if(a) return (void*)(uintptr_t)a;} uint64_t r=g_full_resolve?g_full_resolve(0,name):amni_win32_resolve(0,name); return (r&&r!=amni_win32_unimpl_addr())?(void*)(uintptr_t)r:0; }
+static void*k_GetProcAddress(void*h,const char*name){(void)h;uint64_t r=g_full_resolve?g_full_resolve(0,name):amni_win32_resolve(0,name);return (r&&r!=amni_win32_unimpl_addr())?(void*)(uintptr_t)r:0;}
 static const uint16_t* k_CharNextW(const uint16_t* s){return (s&&*s)?(s+1):s;}
 static uint64_t amni_kern2_resolve(const char*f){
 return streq(f,"FindFirstFileW")||streq(f,"FindFirstFileExW")?(uint64_t)(uintptr_t)k_ret_neg1:

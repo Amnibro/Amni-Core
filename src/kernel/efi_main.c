@@ -6943,9 +6943,11 @@ static void* efi_pool_alloc(uint64_t n){ void* p=0; if(gBS->allocate_pool(4,(uin
 static void efi_pool_free(void* p){ if(p) gBS->free_pool(p); }
 extern void amni_win32_set_pool(void* (*a)(uint64_t), void (*f)(void*));
 extern void amni_win32_set_dll_loader(void*(*)(const char*), uint64_t(*)(void*,const char*));
+extern void amni_win32_set_resolver(uint64_t(*)(const char*,const char*));
 static int amni_gui_launch_threaded(const char* fname){
 amni_win32_set_pool(efi_pool_alloc, efi_pool_free);
 amni_win32_set_dll_loader(amni_dll_load_h, amni_dll_sym_h);
+amni_win32_set_resolver(efi_win_resolve);
 int namelen=0;while(fname[namelen])namelen++;
 efi_char16_t wpath[128];efi_char16_t prefix[]={'\\','E','F','I','\\','a','m','n','i','\\','p','r','o','g','r','a','m','s','\\',0};
 int pi=0;while(prefix[pi]){wpath[pi]=prefix[pi];pi++;}for(int i=0;i<namelen&&pi<126;i++)wpath[pi++]=(efi_char16_t)fname[i];wpath[pi]=0;
@@ -7533,6 +7535,7 @@ ser_puts("SUB-PREEMPT: desktop=caller, apps spin B/C, fault-loggers armed\r\n");
 {uint32_t _lc=0;for(;;){gG.frame_cnt++;ps2_poll(&gG);if(g_pe_app_test)amni_kth_tick();frame(&gG);gfx_flip(&gG);kgo2_line(820,"PREEMPTIVE APP THREAD: ",g_app_counter,amni_sub_pack_pixel(80,255,120,g_kgo_bgr));if((++_lc&0x07)==0){ser_puts("SUB desk-frame=");ser_dec(_lc);ser_puts(" winmsg-on=");ser_dec((uint32_t)g_iapp_on_thread);ser_puts(" app=");ser_dec((uint32_t)(g_app_counter>>20));ser_puts("M\r\n");}}}}
 else ser_puts("DESKTOP-EBS: exit_boot_services FAILED\r\n");}
 if(g_dx_test){ser_puts("DX-TEST: loading the real DirectX DLLs via the DLL loader (shunt-pulled from System32)...\r\n");
+amni_win32_set_pool(efi_pool_alloc, efi_pool_free);amni_win32_set_dll_loader(amni_dll_load_h, amni_dll_sym_h);amni_win32_set_resolver(efi_win_resolve);
 amni_loaded_image_t* dx=amni_dll_get("d3d11.dll");
 amni_loaded_image_t* dg=amni_dll_get("dxgi.dll");ser_puts(dg?"DX-TEST: dxgi.dll LOADED\r\n":"DX-TEST: dxgi.dll FAILED\r\n");
 amni_loaded_image_t* dw=amni_dll_get("d3d10warp.dll");ser_puts(dw?"DX-TEST: d3d10warp.dll (WARP) LOADED\r\n":"DX-TEST: d3d10warp.dll FAILED\r\n");

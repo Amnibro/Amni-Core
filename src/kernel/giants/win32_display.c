@@ -2,6 +2,11 @@
 #include <stddef.h>
 typedef int BOOL;typedef uint32_t DWORD;typedef int32_t LONG;typedef uint16_t WCHAR;typedef int32_t NTSTATUS;
 static int dp_streq(const char*a,const char*b){if(!a||!b)return 0;while(*a&&*b){if(*a!=*b)return 0;a++;b++;}return *a==*b;}
+extern int g_unimpl_trace;
+static inline void dp_o(unsigned short p,unsigned char v){__asm__ volatile("outb %0,%1"::"a"(v),"Nd"(p));}
+static inline unsigned char dp_inb(unsigned short p){unsigned char v;__asm__ volatile("inb %1,%0":"=a"(v):"Nd"(p));return v;}
+static void dp_pc(char c){int g=0;while(!(dp_inb(0x3FD)&0x20)&&g++<100000){}dp_o(0x3F8,(unsigned char)c);}
+static void dp_hex(uint32_t v){dp_pc('0');dp_pc('x');for(int i=28;i>=0;i-=4){int d=(int)((v>>i)&0xf);dp_pc((char)(d<10?'0'+d:'a'+d-10));}}
 typedef struct{DWORD cb;char DeviceName[32];char DeviceString[128];DWORD StateFlags;char DeviceID[128];char DeviceKey[128];}DISPLAY_DEVICEA;
 typedef struct{DWORD cb;WCHAR DeviceName[32];WCHAR DeviceString[128];DWORD StateFlags;WCHAR DeviceID[128];WCHAR DeviceKey[128];}DISPLAY_DEVICEW;
 static void dp_cpa(char*d,const char*s,int n){int i;for(i=0;s[i]&&i<n-1;i++)d[i]=s[i];d[i]=0;}
@@ -17,7 +22,9 @@ static BOOL dp_GetMonitorInfoA(void*h,void*mi){(void)h;if(mi){uint8_t*m=(uint8_t
 static NTSTATUS dp_D3DKMTEnumAdapters2(void*p){if(!p)return (NTSTATUS)0xC000000D;DWORD*num=(DWORD*)p;void**parr=(void**)((uint8_t*)p+8);if(!*parr){*num=1u;return 0;}uint8_t*a=(uint8_t*)*parr;*(DWORD*)(a+0)=1u;*(DWORD*)(a+4)=1u;*(LONG*)(a+8)=0;*(DWORD*)(a+12)=1u;*(DWORD*)(a+16)=0u;*num=1u;return 0;}
 static NTSTATUS dp_D3DKMTEnumAdapters(void*p){if(!p)return (NTSTATUS)0xC000000D;DWORD*num=(DWORD*)p;*num=1u;uint8_t*a=(uint8_t*)p+8;*(DWORD*)(a+0)=1u;*(DWORD*)(a+4)=1u;*(LONG*)(a+8)=0;return 0;}
 static NTSTATUS dp_D3DKMTOpenAdapter(void*p){if(!p)return (NTSTATUS)0xC000000D;uint8_t*x=(uint8_t*)p;*(DWORD*)(x+8)=1u;*(DWORD*)(x+12)=1u;*(LONG*)(x+16)=0;return 0;}
-static NTSTATUS dp_D3DKMTQueryAdapterInfo(void*p){if(!p)return 0;uint8_t*x=(uint8_t*)p;void*pd=*(void**)(x+8);DWORD sz=*(DWORD*)(x+16);if(pd&&sz)for(DWORD i=0;i<sz;i++)((uint8_t*)pd)[i]=0;return 0;}
+static NTSTATUS dp_D3DKMTQueryAdapterInfo(void*p){if(!p)return 0;uint8_t*x=(uint8_t*)p;DWORD type=*(DWORD*)(x+4);void*pd=*(void**)(x+8);DWORD sz=*(DWORD*)(x+16);if(g_unimpl_trace){dp_pc('Q');dp_pc('A');dp_pc('I');dp_pc(' ');dp_hex(type);dp_pc('/');dp_hex(sz);dp_pc('\r');dp_pc('\n');}if(pd&&sz)for(DWORD i=0;i<sz;i++)((uint8_t*)pd)[i]=0;
+if(pd&&sz>=4){if(type==0x0fu)*(DWORD*)pd=0x7u;else if(type==0x0du)*(DWORD*)pd=2000u;else if(type==0x16u)*(DWORD*)pd=1u;}
+return 0;}
 static NTSTATUS dp_D3DKMTok(void*p){(void)p;return 0;}
 uint64_t win32_display_resolve(const char* func){
 if(dp_streq(func,"EnumDisplayDevicesA"))return (uint64_t)(uintptr_t)&dp_EnumDisplayDevicesA;

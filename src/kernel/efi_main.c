@@ -2908,12 +2908,12 @@ ser_puts("DLL: DllMain done ");ser_puts(dll);ser_puts("\r\n");}
 return &g_dllc[idx].img;}
 static void* amni_dll_load_h(const char* name){ if(!name||amni_is_system_dll(name)) return 0; return (void*)amni_dll_get(name); }
 static uint64_t amni_dll_sym_h(void* h, const char* name){ if(!h||!name) return 0; for(int k=0;k<g_dllc_n;k++) if((void*)&g_dllc[k].img==h && g_dllc[k].state==2) return amni_pe_get_export(&g_dllc[k].img,name); return 0; }
-extern uint64_t crt_math_resolve(const char*);extern uint64_t crt_stdio_resolve(const char*);extern uint64_t crt_string_resolve(const char*);extern uint64_t crt_runtime_resolve(const char*);extern uint64_t win32_kernel_resolve(const char*);extern uint64_t win32_com_resolve(const char*);extern uint64_t crt_msvcrt_resolve(const char*);extern uint64_t ntdll_resolve(const char*);extern uint64_t win32_security_resolve(const char*);
+extern uint64_t crt_math_resolve(const char*);extern uint64_t crt_stdio_resolve(const char*);extern uint64_t crt_string_resolve(const char*);extern uint64_t crt_runtime_resolve(const char*);extern uint64_t win32_kernel_resolve(const char*);extern uint64_t win32_com_resolve(const char*);extern uint64_t crt_msvcrt_resolve(const char*);extern uint64_t ntdll_resolve(const char*);extern uint64_t win32_security_resolve(const char*);extern uint64_t win32_display_resolve(const char*);
 static uint64_t efi_win_resolve(const char*dll,const char*func){
 uint64_t g=gui_resolve(func);if(g)return g;
 uint64_t a=amni_win32_resolve(dll,func);
 if(a!=amni_win32_unimpl_addr())return a;
-{uint64_t c;if((c=crt_math_resolve(func)))return c;if((c=crt_stdio_resolve(func)))return c;if((c=crt_string_resolve(func)))return c;if((c=crt_runtime_resolve(func)))return c;if((c=win32_kernel_resolve(func)))return c;if((c=win32_com_resolve(func)))return c;if((c=crt_msvcrt_resolve(func)))return c;if((c=ntdll_resolve(func)))return c;if((c=win32_security_resolve(func)))return c;}
+{uint64_t c;if((c=crt_math_resolve(func)))return c;if((c=crt_stdio_resolve(func)))return c;if((c=crt_string_resolve(func)))return c;if((c=crt_runtime_resolve(func)))return c;if((c=win32_kernel_resolve(func)))return c;if((c=win32_com_resolve(func)))return c;if((c=crt_msvcrt_resolve(func)))return c;if((c=ntdll_resolve(func)))return c;if((c=win32_security_resolve(func)))return c;if((c=win32_display_resolve(func)))return c;}
 if(dll&&func&&func[0]&&!amni_is_system_dll(dll)){amni_loaded_image_t* di=amni_dll_get(dll);if(di){uint64_t e=amni_pe_get_export(di,func);if(e)return e;}}
 ser_puts("WIN-MISS "),ser_puts(dll&&dll[0]?dll:"?"),ser_putc('!'),ser_puts(func&&func[0]?func:"<ordinal>"),ser_puts("\r\n");return a;}
 static void term_prompt(term_state_t*t){
@@ -7559,7 +7559,17 @@ if(d9){uint64_t e=amni_pe_get_export(d9,"Direct3DCreate9");ser_puts("D3D9-TEST: 
 if(e){extern int g_unimpl_trace;typedef void*(*pfn9)(unsigned);pfn9 fn=(pfn9)(uintptr_t)e;
 ser_puts("D3D9-TEST: calling Direct3DCreate9(SDK=32) [trace ON]...\r\n");
 g_unimpl_trace=1;void* d3d=fn(32u);g_unimpl_trace=0;
-ser_puts("D3D9-TEST: Direct3DCreate9 -> IDirect3D9=0x");ser_hex32((uint32_t)((uint64_t)d3d>>32));ser_hex32((uint32_t)(uint64_t)d3d);ser_puts(d3d?" (OK!)\r\n":" (NULL)\r\n");}}
+ser_puts("D3D9-TEST: Direct3DCreate9 -> IDirect3D9=0x");ser_hex32((uint32_t)((uint64_t)d3d>>32));ser_hex32((uint32_t)(uint64_t)d3d);ser_puts(d3d?" (OK!)\r\n":" (NULL)\r\n");
+if(d3d){void**vt=*(void***)d3d;
+unsigned nad=((unsigned(*)(void*))vt[4])(d3d);
+ser_puts("D3D9-TEST: GetAdapterCount=");ser_dec(nad);ser_puts("\r\n");
+typedef struct{unsigned w,h;int fmt;unsigned cnt;int mst;unsigned msq;int swap;void*hwnd;int windowed,eads,adsfmt;unsigned flags,refresh,pi;}D3DPP;
+D3DPP pp;for(unsigned i=0;i<sizeof(pp);i++)((uint8_t*)&pp)[i]=0;
+pp.w=640;pp.h=480;pp.fmt=22;pp.cnt=1;pp.swap=1;pp.hwnd=(void*)0x10000;pp.windowed=1;
+void*dev=0;
+ser_puts("D3D9-TEST: calling IDirect3D9::CreateDevice(REF=2) [trace ON]...\r\n");
+g_unimpl_trace=1;long hr=((long(*)(void*,unsigned,int,void*,unsigned long,void*,void**))vt[16])(d3d,0,2,(void*)0x10000,0x20u,&pp,&dev);g_unimpl_trace=0;
+ser_puts("D3D9-TEST: CreateDevice(REF) hr=0x");ser_hex32((uint32_t)hr);ser_puts(" dev=0x");ser_hex32((uint32_t)((uint64_t)dev>>32));ser_hex32((uint32_t)(uint64_t)dev);ser_puts(dev?" (REF DEVICE!)\r\n":" (NULL)\r\n");}}}
 else ser_puts("D3D9-TEST: d3d9.dll FAILED to load\r\n");
 ser_puts("D3D9-TEST: done\r\n");}
 amni_kth_start_live();

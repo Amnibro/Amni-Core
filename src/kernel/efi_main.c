@@ -7062,7 +7062,7 @@ ser_puts("GUI-THREAD: launching ");ser_puts(fname);ser_puts(" on a kthread, impo
 g_iapp_on_thread=1;amni_kth_create(gui_app_trampoline);return 1;
 }
 /* virtio-gpu B1: reset + feature-negotiate on common-cfg via EFI PciIo Mem access (firmware-mediated -> no MMIO fault for the high BAR). The display still scans out on the std-VGA OVMF GOP; the virtio-gpu is otherwise idle. */
-uint64_t g_tick=0;int g_kgo2_boottest=0;int g_desktop_ebs_test=0;int g_substrate_active=0;int g_pe_app_test=0;int g_dx_test=0;int g_d3d9_test=0;int g_claude_test=0;int g_7z_test=0;int g_wine_test=0;int g_net_test=0;
+uint64_t g_tick=0;int g_kgo2_boottest=0;int g_desktop_ebs_test=0;int g_substrate_active=0;int g_pe_app_test=0;int g_dx_test=0;int g_d3d9_test=0;int g_claude_test=0;int g_7z_test=0;int g_wine_test=0;int g_net_test=0;int g_wine_spawnbg=0;
 uint64_t g_bp_lo=0,g_bp_hi=0;
 __attribute__((used)) void bp_handler(uint64_t rip,uint64_t* sp){ser_puts("\r\nBP-WALK: rip dxgi RVA=0x");ser_hex32((uint32_t)(rip-g_bp_lo));ser_puts("\r\n");for(int i=0;i<96;i++){uint64_t v=sp[i];if(v>=g_bp_lo&&v<g_bp_hi){ser_puts("BP-WALK: stk[");ser_dec(i);ser_puts("] dxgi RVA=0x");ser_hex32((uint32_t)(v-g_bp_lo));ser_puts("\r\n");}}ser_puts("BP-WALK: done (halt)\r\n");}
 __attribute__((naked,used)) static void bp_isr(void){__asm__ volatile("movq 0(%rsp),%rcx\n\tmovq 24(%rsp),%rdx\n\tandq $-16,%rsp\n\tsubq $0x20,%rsp\n\tcall bp_handler\n\t1: hlt\n\tjmp 1b\n\t");}

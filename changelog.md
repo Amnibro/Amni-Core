@@ -2,6 +2,7 @@
 
 A from-scratch, GPU-native UEFI operating system. Condensed release history (one line per version).
 
+- v3.498.0 — Wine handshake: disabled the counterproductive SPAWN-BG (gated g_wine_spawnbg=0) — it stole the WINELOCK from wine64's own forked wineserver (the one sharing the socketpair), forcing it to lose the lock race and exit. Now wine64's server wins the lock cleanly (WINELOCK held, no busy/EXIT-2) and stays alive via --foreground. Remaining wall = cooperative busy-wait after wait4. Default boot green (2026-06-22)
 - v3.497.0 — Linux-layer timer interrupt as a preemption primitive: PIT 100Hz on vec 0x20 (PIC-remapped), naked-asm ISR + iretq clean, no fault; armed only under the gated wine test. Default boot green (2026-06-22)
 - v3.490.0 — Diagnosed wine64's post-handshake hang as a cooperative-scheduling busy-wait in the start_server funnel (wine64 spins in user code with no syscall, so the wineserver clone can never run); plan: connect-triggered kernel spawn to skip the funnel. Default boot green (2026-06-22)
 - v3.475.0 — Pinned wineserver's nested guardian-fork early-exit to COW correctness and added proper-COW (mark both parent+child RO so fork-time stack snapshot is preserved). Default boot green (2026-06-21)

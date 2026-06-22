@@ -760,7 +760,7 @@ static void* efi_sys_mmap_impl(void* addr, uint64_t len, int prot, int flags) {
             if (g_syscall_ctx->ser_putc){ const char* m = (r==0)?"[mmap-high OK]\r\n":"[mmap-high FAIL]\r\n"; for(int z=0;m[z];z++) g_syscall_ctx->ser_putc(m[z]); }
             return (void*)(uintptr_t)va;
         }
-        if (flags & 0x10) { memset((void*)(uintptr_t)va, 0, pages * 4096); return (void*)(uintptr_t)va; } /* MAP_FIXED over a region we already handed out: reuse in place */
+        if ((flags & 0x10) || va == 0x7ffe0000ull) { memset((void*)(uintptr_t)va, 0, pages * 4096); return (void*)(uintptr_t)va; } /* MAP_FIXED, OR the KUSER_SHARED_DATA page: a shared system page every wine process maps at 0x7ffe0000, but EFI AllocateAddress is global so the 2nd+ process fails it (wine uses MAP_FIXED_NOREPLACE 0x100000 here, not MAP_FIXED) -> reuse in place instead of relocating (was c0000018: failed to map shared user data) */
         /* address hint (not MAP_FIXED) and addr unavailable -> fall through to a normal allocation */
     }
     /* huge sparse anonymous RW mmap (e.g. wine's 32GB view-block) -> relocate to a high lazy vaddr,

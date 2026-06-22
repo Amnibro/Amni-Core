@@ -70,8 +70,8 @@ static struct { int used; int refs; uint8_t buf[EFI_PIPE_CAP]; uint64_t wpos; ui
 static uint64_t efi_pipe_wr(int pi,const uint8_t* s,uint64_t len){ uint64_t avail=g_pipes[pi].wpos-g_pipes[pi].rpos; uint64_t room=EFI_PIPE_CAP-avail; uint64_t n=len<room?len:room; uint64_t w=g_pipes[pi].wpos%EFI_PIPE_CAP; uint64_t first=EFI_PIPE_CAP-w; first=n<first?n:first; for(uint64_t i=0;i<first;i++)g_pipes[pi].buf[w+i]=s[i]; for(uint64_t i=first;i<n;i++)g_pipes[pi].buf[i-first]=s[i]; g_pipes[pi].wpos+=n; return n; }
 static uint64_t efi_pipe_rd(int pi,uint8_t* d,uint64_t len){ uint64_t avail=g_pipes[pi].wpos-g_pipes[pi].rpos; uint64_t n=len<avail?len:avail; uint64_t r=g_pipes[pi].rpos%EFI_PIPE_CAP; uint64_t first=EFI_PIPE_CAP-r; first=n<first?n:first; for(uint64_t i=0;i<first;i++)d[i]=g_pipes[pi].buf[r+i]; for(uint64_t i=first;i<n;i++)d[i]=g_pipes[pi].buf[i-first]; g_pipes[pi].rpos+=n; return n; }
 static int xpath_is(const char* k); static int xsrv_open(int cfd,int c2s,int s2c); static void xsrv_pump_fd(int fd); static void xsrv_close_fd(int fd); static void xsrv_deliver_input(int wmid,int etype,int detail,int rx,int ry);
-#define EFI_NEP 4
-#define EFI_NINT 16
+#define EFI_NEP 8
+#define EFI_NINT 64
 static struct { int used; struct { int used; int fd; uint32_t events; uint64_t data; } in[EFI_NINT]; } g_epolls[EFI_NEP];
 #define EFI_NUNIX 8
 static struct { int used,listening,lfd,qn; char path[108]; int q_c2s[4],q_s2c[4]; } g_unixln[EFI_NUNIX];

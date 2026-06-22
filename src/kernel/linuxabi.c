@@ -210,6 +210,7 @@ int amni_linux_build_stack(uint64_t* sp, int argc, const uint64_t* argv, int env
 }
 void amni_linux_spawn_bg(void);
 void amni_linux_syscall0(void){
+    { extern volatile int g_preempt_safe; g_preempt_safe=0; } /* in-kernel: NOT preempt-safe (covers dispatch + lx_run_one/lx_park/fork CR3-switches). Re-armed to 1 at the normal return below, so only USER code is preemptible. */
     { extern int g_wine_test; extern int g_wine_spawnbg; static int g_sp_once=0; if(g_wine_spawnbg&&!g_sp_once&&g_wine_test&&!g_lx_clone_cur){ g_sp_once=1; amni_linux_spawn_bg(); } }
     if(g_lx_nr==56){ amni_linux_clone_record(); return; }
     int64_t r=amni_linux_dispatch(g_lx_nr,g_lx_a0,g_lx_a1,g_lx_a2,g_lx_a3,g_lx_a4,g_lx_a5);
@@ -219,6 +220,7 @@ void amni_linux_syscall0(void){
         if(g_lx_clone_cur){ if(g_lx_clone_clear&&g_lx_clone_ctid)*(int*)(uintptr_t)g_lx_clone_ctid=0; g_lx_exited=0; amni_longjmp(g_lx_clone_cur,1); }
         amni_longjmp(&g_lx_jmp,g_lx_code+1);
     }
+    { extern volatile int g_preempt_safe; g_preempt_safe=1; } /* returning to USER code -> preemptible */
 }
 void amni_linux_clone_record(void){
     uint64_t flags=g_lx_a0,cs=g_lx_a1,ptid=g_lx_a2,ctid=g_lx_a3,tls=g_lx_a4,fn=g_lx_a5;

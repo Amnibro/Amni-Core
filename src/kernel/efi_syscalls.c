@@ -26,6 +26,7 @@ static void trcx(uint64_t v){ if(!g_trc)return; char b[20]; int i=0; if(!v){trc(
 #define FK_MEMFD 12
 #define FK_FBDEV 13
 #define FK_INPUT 14
+#define FK_NULL 15
 #define EFI_NPIPE 32
 static uint8_t* g_fb_base=0; static uint32_t g_fb_w=0,g_fb_h=0,g_fb_stride=0; static int g_fb_bgr=0;
 void amni_efi_set_framebuffer(void* base, uint32_t stride_px, uint32_t w, uint32_t h, int bgr){ g_fb_base=(uint8_t*)base; g_fb_stride=stride_px; g_fb_w=w; g_fb_h=h; g_fb_bgr=bgr; }
@@ -57,14 +58,15 @@ void amni_efi_get_sourced(uint64_t* ib, uint64_t* isz, uint64_t* stk, uint64_t* 
 void amni_efi_syscalls_set_window(uint64_t lo, uint64_t hi){ g_win_lo=lo; g_win_hi=hi; g_mmap_bump = hi ? ((hi + 0x1FFFFFull) & ~0x1FFFFFull) : 0; }
 static void* efi_sys_mmap(void* addr, uint64_t len, int prot, int flags);
 static int64_t efi_sys_close(int fd);
-typedef struct { int used; int writing; int isdir; int kind; int mmaped; uint64_t evcount; int pipe_idx; uint8_t* data; uint64_t size; uint64_t pos; uint64_t cap; int nb; efi_char16_t wpath[128]; } efi_file_t;
+static int64_t efi_sys_dup2(int oldfd,int newfd);
+typedef struct { int used; int writing; int isdir; int kind; int mmaped; uint64_t evcount; int pipe_idx; uint8_t* data; uint64_t size; uint64_t pos; uint64_t cap; int nb; int cloexec; efi_char16_t wpath[128]; } efi_file_t;
 static efi_file_t g_files[EFI_NFD];
 static struct { uint8_t* d; int ref; } g_fref[EFI_NFD];
 static void fref_add(uint8_t* d){ if(!d)return; for(int i=0;i<EFI_NFD;i++)if(g_fref[i].d==d){g_fref[i].ref++;return;} for(int i=0;i<EFI_NFD;i++)if(!g_fref[i].d){g_fref[i].d=d;g_fref[i].ref=1;return;} }
 static int fref_dec(uint8_t* d){ if(!d)return 0; for(int i=0;i<EFI_NFD;i++)if(g_fref[i].d==d){ if(--g_fref[i].ref<=0){g_fref[i].d=0;return 0;} return g_fref[i].ref; } return 0; }
 int amni_efi_fd_blocking(int fd){ if(fd<0||fd>=EFI_NFD||!g_files[fd].used||g_files[fd].nb)return 0; int k=g_files[fd].kind; return (k==FK_PIPE_R||k==FK_UNIX)?1:0; }
 #define EFI_PIPE_CAP 65536u
-static struct { int used; int refs; uint8_t buf[EFI_PIPE_CAP]; uint64_t wpos; uint64_t rpos; } g_pipes[EFI_NPIPE];
+static struct { int used; int refs; uint8_t buf[EFI_PIPE_CAP]; uint64_t wpos; uint64_t rpos; int scm[4]; int scmn; } g_pipes[EFI_NPIPE];
 static uint64_t efi_pipe_wr(int pi,const uint8_t* s,uint64_t len){ uint64_t avail=g_pipes[pi].wpos-g_pipes[pi].rpos; uint64_t room=EFI_PIPE_CAP-avail; uint64_t n=len<room?len:room; uint64_t w=g_pipes[pi].wpos%EFI_PIPE_CAP; uint64_t first=EFI_PIPE_CAP-w; first=n<first?n:first; for(uint64_t i=0;i<first;i++)g_pipes[pi].buf[w+i]=s[i]; for(uint64_t i=first;i<n;i++)g_pipes[pi].buf[i-first]=s[i]; g_pipes[pi].wpos+=n; return n; }
 static uint64_t efi_pipe_rd(int pi,uint8_t* d,uint64_t len){ uint64_t avail=g_pipes[pi].wpos-g_pipes[pi].rpos; uint64_t n=len<avail?len:avail; uint64_t r=g_pipes[pi].rpos%EFI_PIPE_CAP; uint64_t first=EFI_PIPE_CAP-r; first=n<first?n:first; for(uint64_t i=0;i<first;i++)d[i]=g_pipes[pi].buf[r+i]; for(uint64_t i=first;i<n;i++)d[i]=g_pipes[pi].buf[i-first]; g_pipes[pi].rpos+=n; return n; }
 static int xpath_is(const char* k); static int xsrv_open(int cfd,int c2s,int s2c); static void xsrv_pump_fd(int fd); static void xsrv_close_fd(int fd); static void xsrv_deliver_input(int wmid,int etype,int detail,int rx,int ry);
@@ -74,7 +76,8 @@ static struct { int used; struct { int used; int fd; uint32_t events; uint64_t d
 #define EFI_NUNIX 8
 static struct { int used,listening,lfd,qn; char path[108]; int q_c2s[4],q_s2c[4]; } g_unixln[EFI_NUNIX];
 static int efi_fd_readable(int fd){ if(fd<3||fd>=EFI_NFD||!g_files[fd].used)return 0; if(g_files[fd].kind==FK_RANDOM)return 1; if(g_files[fd].kind==FK_EVENTFD)return g_files[fd].evcount>0; if(g_files[fd].kind==FK_PIPE_R){int pi=g_files[fd].pipe_idx; return pi>=0&&g_pipes[pi].used&&g_pipes[pi].wpos>g_pipes[pi].rpos;} if(g_files[fd].kind==FK_UNIX){ for(int i=0;i<EFI_NUNIX;i++)if(g_unixln[i].used&&g_unixln[i].listening&&g_unixln[i].lfd==fd)return g_unixln[i].qn>0; xsrv_pump_fd(fd); int pi=(int)g_files[fd].evcount; return pi>=0&&pi<EFI_NPIPE&&g_pipes[pi].used&&g_pipes[pi].wpos>g_pipes[pi].rpos;} if(g_files[fd].kind==FK_INPUT){amni_kbd_ps2_poll();return g_inring.rd!=g_inring.wr;} if(g_files[fd].kind==FK_SOCKET)return (g_syscall_ctx&&g_syscall_ctx->tcp_poll&&(g_syscall_ctx->tcp_poll(g_files[fd].pipe_idx,1)&1))?1:0; if(g_files[fd].kind==FK_UDP)return 1; if(g_files[fd].kind==FK_TIMERFD)return (g_files[fd].evcount!=0&&__builtin_ia32_rdtsc()>=g_files[fd].evcount)?1:0; if(g_files[fd].kind==FK_FILE)return 1; return 0; }
-static int efi_fd_alloc(void){ for(int i=3;i<EFI_NFD;i++)if(!g_files[i].used){ for(int j=0;j<128;j++)g_files[i].wpath[j]=0; g_files[i].used=1; g_files[i].writing=0; g_files[i].isdir=0; g_files[i].kind=FK_FILE; g_files[i].mmaped=0; g_files[i].evcount=0; g_files[i].pipe_idx=-1; g_files[i].data=0; g_files[i].size=0; g_files[i].pos=0; g_files[i].cap=0; return i; } return -24; }
+static int g_stdio_closed=0;
+static int efi_fd_alloc(void){ int i=-1; for(int s=0;s<3;s++)if(g_stdio_closed&(1<<s)){ g_stdio_closed&=~(1<<s); i=s; break; } if(i<0){ for(int k=3;k<EFI_NFD;k++)if(!g_files[k].used){ i=k; break; } } if(i<0)return -24; for(int j=0;j<128;j++)g_files[i].wpath[j]=0; g_files[i].used=1; g_files[i].writing=0; g_files[i].isdir=0; g_files[i].kind=FK_FILE; g_files[i].mmaped=0; g_files[i].evcount=0; g_files[i].pipe_idx=-1; g_files[i].data=0; g_files[i].size=0; g_files[i].pos=0; g_files[i].cap=0; g_files[i].cloexec=0; return i; }
 static int64_t efi_sys_eventfd(uint64_t initval){ int fd=efi_fd_alloc(); if(fd<0)return fd; g_files[fd].kind=FK_EVENTFD; g_files[fd].evcount=initval; if(g_trc){ trc("[efd"); trcx((uint64_t)fd); trc("]"); } return fd; }
 static int64_t efi_sys_socket(int domain, int type, int proto){ (void)proto; if(domain==1){ (void)type; int u=efi_fd_alloc(); if(u<0)return u; g_files[u].kind=FK_UNIX; g_files[u].pipe_idx=-1; g_files[u].evcount=(uint64_t)-1; return u; } if(domain!=2)return -97; int fd=efi_fd_alloc(); if(fd<0)return fd; g_files[fd].evcount=(uint64_t)type; int base=type&0xff, nb=(type&0x800)?1:0; if(base==2){ g_files[fd].kind=FK_UDP; g_files[fd].pipe_idx=(g_syscall_ctx&&g_syscall_ctx->udp_socket)?g_syscall_ctx->udp_socket():-1; } else { g_files[fd].kind=FK_SOCKET; g_files[fd].pipe_idx=(g_syscall_ctx&&g_syscall_ctx->tcp_socket)?g_syscall_ctx->tcp_socket(nb):-1; } return fd; }
 static int64_t efi_sys_connect(int fd, uint32_t ip, uint16_t port){ if(fd<3||fd>=EFI_NFD||!g_files[fd].used)return -88; if(g_files[fd].kind==FK_UDP){ g_files[fd].size=((uint64_t)ip<<16)|(uint64_t)port; return 0; } if(g_files[fd].kind!=FK_SOCKET)return -88; if(!g_syscall_ctx||!g_syscall_ctx->tcp_connect)return -101; uint8_t a[4]={(uint8_t)(ip>>24),(uint8_t)(ip>>16),(uint8_t)(ip>>8),(uint8_t)ip}; return g_syscall_ctx->tcp_connect(g_files[fd].pipe_idx,a,port); }
@@ -82,25 +85,39 @@ static int64_t efi_sys_send(int fd, const void* buf, uint64_t len){ if(fd<3||fd>
 static int64_t efi_sys_recv(int fd, void* buf, uint64_t len){ if(fd<3||fd>=EFI_NFD||!g_files[fd].used||g_files[fd].kind!=FK_SOCKET||!buf)return -88; if(!g_syscall_ctx||!g_syscall_ctx->tcp_recv)return 0; int r=g_syscall_ctx->tcp_recv(g_files[fd].pipe_idx,(uint8_t*)buf,(uint32_t)len); return (int64_t)r; }
 static int64_t efi_sys_sendto(int fd, const void* buf, uint64_t len, const void* addr){ if(fd<3||fd>=EFI_NFD||!g_files[fd].used||!buf)return -88; if(g_files[fd].kind==FK_UDP){ if(!g_syscall_ctx||!g_syscall_ctx->udp_sendto)return -22; uint32_t ip; uint16_t port; if(addr){ const uint8_t* a=(const uint8_t*)addr; port=(uint16_t)((a[2]<<8)|a[3]); ip=((uint32_t)a[4]<<24)|((uint32_t)a[5]<<16)|((uint32_t)a[6]<<8)|a[7]; } else if(g_files[fd].size){ ip=(uint32_t)(g_files[fd].size>>16); port=(uint16_t)(g_files[fd].size&0xFFFF); } else return -22; int s=g_syscall_ctx->udp_sendto(g_files[fd].pipe_idx,ip,port,(const uint8_t*)buf,(uint32_t)len); return s<0?(int64_t)s:(int64_t)s; } if(g_files[fd].kind==FK_SOCKET){ if(!g_syscall_ctx||!g_syscall_ctx->tcp_send)return -32; int s=g_syscall_ctx->tcp_send(g_files[fd].pipe_idx,(const uint8_t*)buf,(uint32_t)len); return s<0?-32:(int64_t)s; } if(g_files[fd].kind==FK_UNIX){ int pi=g_files[fd].pipe_idx; if(pi<0||pi>=EFI_NPIPE||!g_pipes[pi].used)return -32; uint64_t w=efi_pipe_wr(pi,(const uint8_t*)buf,len); return (w==0&&len&&g_files[fd].nb)?(int64_t)-11:(int64_t)w; } return -88; }
 static int64_t efi_sys_recvfrom(int fd, void* buf, uint64_t len, void* addr){ if(fd<3||fd>=EFI_NFD||!g_files[fd].used||!buf)return -88; if(g_files[fd].kind==FK_UDP){ if(!g_syscall_ctx||!g_syscall_ctx->udp_recvfrom)return 0; uint32_t ip=0; uint16_t port=0; int r=g_syscall_ctx->udp_recvfrom(g_files[fd].pipe_idx,(uint8_t*)buf,(uint32_t)len,&ip,&port); if(r>0&&addr){ uint8_t* a=(uint8_t*)addr; for(int i=0;i<16;i++)a[i]=0; a[0]=2; a[2]=(uint8_t)(port>>8); a[3]=(uint8_t)port; a[4]=(uint8_t)(ip>>24); a[5]=(uint8_t)(ip>>16); a[6]=(uint8_t)(ip>>8); a[7]=(uint8_t)ip; } return (int64_t)r; } if(g_files[fd].kind==FK_SOCKET){ if(!g_syscall_ctx||!g_syscall_ctx->tcp_recv)return 0; int r=g_syscall_ctx->tcp_recv(g_files[fd].pipe_idx,(uint8_t*)buf,(uint32_t)len); return (int64_t)r; } if(g_files[fd].kind==FK_UNIX){ xsrv_pump_fd(fd); int pi=(int)g_files[fd].evcount; if(pi<0||pi>=EFI_NPIPE||!g_pipes[pi].used)return 0; uint64_t avail=g_pipes[pi].wpos-g_pipes[pi].rpos; if(avail==0)return -11; (void)addr; return (int64_t)efi_pipe_rd(pi,(uint8_t*)buf,len); } return -88; }
-static int64_t efi_sys_fcntl(int fd, int cmd, int arg){ if(fd<0||fd>=EFI_NFD)return -9; if(cmd==3){ int nb=(fd>=0&&fd<EFI_NFD&&g_files[fd].used&&g_files[fd].nb)?0x800:0; return (int64_t)(2|nb); } if(cmd==4){ if(fd>=0&&fd<EFI_NFD&&g_files[fd].used)g_files[fd].nb=(arg&0x800)?1:0; if(fd>=3&&g_files[fd].used&&g_files[fd].kind==FK_SOCKET&&g_syscall_ctx&&g_syscall_ctx->tcp_setnb)g_syscall_ctx->tcp_setnb(g_files[fd].pipe_idx,(arg&0x800)?1:0); return 0; } return 0; }
+static int64_t efi_sys_fcntl(int fd, int cmd, int arg){ if(fd<0||fd>=EFI_NFD)return -9; if(cmd==1){ return (fd>=3&&g_files[fd].used&&g_files[fd].cloexec)?1:0; } if(cmd==2){ if(fd>=3&&g_files[fd].used)g_files[fd].cloexec=(arg&1)?1:0; return 0; } if(cmd==0||cmd==1030){ if(fd<3||!g_files[fd].used)return -9; int nf=-1; for(int i=(arg<3?3:arg);i<EFI_NFD;i++)if(!g_files[i].used){nf=i;break;} if(nf<0)return -24; if(efi_sys_dup2(fd,nf)<0)return -24; g_files[nf].cloexec=(cmd==1030)?1:0; return nf; } if(cmd==3){ int nb=(fd>=0&&fd<EFI_NFD&&g_files[fd].used&&g_files[fd].nb)?0x800:0; return (int64_t)(2|nb); } if(cmd==4){ if(fd>=0&&fd<EFI_NFD&&g_files[fd].used)g_files[fd].nb=(arg&0x800)?1:0; if(fd>=3&&g_files[fd].used&&g_files[fd].kind==FK_SOCKET&&g_syscall_ctx&&g_syscall_ctx->tcp_setnb)g_syscall_ctx->tcp_setnb(g_files[fd].pipe_idx,(arg&0x800)?1:0); return 0; } return 0; }
 static int64_t efi_sys_timerfd_create(int clockid, int flags){ (void)clockid;(void)flags; int fd=efi_fd_alloc(); if(fd<0)return fd; g_files[fd].kind=FK_TIMERFD; g_files[fd].evcount=0; g_files[fd].size=0; return fd; }
 static int64_t efi_sys_timerfd_settime(int fd, int flags, const void* newval, void* oldval){ (void)flags; if(fd<3||fd>=EFI_NFD||!g_files[fd].used||g_files[fd].kind!=FK_TIMERFD||!newval)return -9; const uint64_t* t=(const uint64_t*)newval; uint64_t iv=t[0]*1000000000ull+t[1], vv=t[2]*1000000000ull+t[3]; if(oldval){ uint64_t* o=(uint64_t*)oldval; for(int i=0;i<4;i++)o[i]=0; } g_files[fd].size=iv; g_files[fd].evcount=vv?(__builtin_ia32_rdtsc()+vv):0; return 0; }
 static int64_t efi_sys_epoll(void){ int ep=-1; for(int i=0;i<EFI_NEP;i++)if(!g_epolls[i].used){ep=i;break;} if(ep<0)return -24; int fd=efi_fd_alloc(); if(fd<0)return fd; g_files[fd].kind=FK_EPOLL; g_files[fd].pipe_idx=ep; for(int j=0;j<EFI_NINT;j++)g_epolls[ep].in[j].used=0; g_epolls[ep].used=1; if(g_trc){ trc("[epcreate"); trcx((uint64_t)fd); trc("]"); } return fd; }
 static int64_t efi_sys_epoll_ctl(int epfd, int op, int fd, uint32_t events, uint64_t data){ if(g_trc){ trc("[epctl ep"); trcx((uint64_t)epfd); trc(" op"); trcx((uint64_t)op); trc(" fd"); trcx((uint64_t)fd); trc(" ev"); trcx((uint64_t)events); trc("]"); } if(epfd<3||epfd>=EFI_NFD||!g_files[epfd].used||g_files[epfd].kind!=FK_EPOLL)return -9; int ep=g_files[epfd].pipe_idx; if(ep<0||ep>=EFI_NEP||!g_epolls[ep].used)return -9; if(op==1){ for(int j=0;j<EFI_NINT;j++)if(!g_epolls[ep].in[j].used){ g_epolls[ep].in[j].used=1; g_epolls[ep].in[j].fd=fd; g_epolls[ep].in[j].events=events; g_epolls[ep].in[j].data=data; return 0; } return -28; } if(op==3){ for(int j=0;j<EFI_NINT;j++)if(g_epolls[ep].in[j].used&&g_epolls[ep].in[j].fd==fd){ g_epolls[ep].in[j].events=events; g_epolls[ep].in[j].data=data; return 0; } return -2; } if(op==2){ for(int j=0;j<EFI_NINT;j++)if(g_epolls[ep].in[j].used&&g_epolls[ep].in[j].fd==fd){ g_epolls[ep].in[j].used=0; return 0; } return -2; } return -22; }
 static int efi_fd_writable(int fd){ if(fd==1||fd==2)return 1; if(fd<=0||fd>=EFI_NFD||!g_files[fd].used)return 0; if(g_files[fd].kind==FK_SOCKET)return (g_syscall_ctx&&g_syscall_ctx->tcp_poll&&(g_syscall_ctx->tcp_poll(g_files[fd].pipe_idx,1)&4))?1:0; if(g_files[fd].kind==FK_PIPE_W){int pi=g_files[fd].pipe_idx; return pi>=0&&g_pipes[pi].used&&(g_pipes[pi].wpos-g_pipes[pi].rpos)<EFI_PIPE_CAP;} if(g_files[fd].kind==FK_UNIX){int pi=g_files[fd].pipe_idx; return pi>=0&&pi<EFI_NPIPE&&g_pipes[pi].used&&(g_pipes[pi].wpos-g_pipes[pi].rpos)<EFI_PIPE_CAP;} if(g_files[fd].kind==FK_PIPE_R)return 0; return 1; }
-static int efi_epoll_scan(int ep, void* out, int maxevents){ uint8_t* o=(uint8_t*)out; int n=0; for(int j=0;j<EFI_NINT&&n<maxevents;j++){ if(!g_epolls[ep].in[j].used)continue; int fd=g_epolls[ep].in[j].fd; uint32_t want=g_epolls[ep].in[j].events,got=0; if(efi_fd_readable(fd))got|=1u; if((want&4u)&&efi_fd_writable(fd))got|=4u; if(!got)continue; uint8_t* e=o+(uint64_t)n*12; *(uint32_t*)(void*)(e+0)=got; uint64_t d=g_epolls[ep].in[j].data; for(int b=0;b<8;b++)e[4+b]=(uint8_t)(d>>(b*8)); n++; } return n; }
-static int efi_poll_scan(uint8_t* p, uint64_t nfds){ int rdy=0; for(uint64_t i=0;i<nfds;i++){ uint8_t* e=p+i*8; int fd=*(int*)(void*)e; short ev=*(short*)(void*)(e+4); short re=0; if(fd>=0){ if((ev&0x1)&&efi_fd_readable(fd))re|=0x1; if((ev&0x4)&&efi_fd_writable(fd))re|=0x4; } *(short*)(void*)(e+6)=re; if(re)rdy++; } return rdy; }
+static int efi_fd_hup(int fd){ if(fd<3||fd>=EFI_NFD||!g_files[fd].used)return 0; int k=g_files[fd].kind; if(k==FK_PIPE_R){int pi=g_files[fd].pipe_idx; return pi>=0&&pi<EFI_NPIPE&&g_pipes[pi].used&&g_pipes[pi].refs<=1;} if(k==FK_UNIX){int pi=(int)g_files[fd].evcount; return pi>=0&&pi<EFI_NPIPE&&g_pipes[pi].used&&g_pipes[pi].refs<=1;} return 0; }
+static int efi_epoll_scan(int ep, void* out, int maxevents){ uint8_t* o=(uint8_t*)out; int n=0; for(int j=0;j<EFI_NINT&&n<maxevents;j++){ if(!g_epolls[ep].in[j].used)continue; int fd=g_epolls[ep].in[j].fd; uint32_t want=g_epolls[ep].in[j].events,got=0; if(efi_fd_readable(fd))got|=1u; if((want&4u)&&efi_fd_writable(fd))got|=4u; if(efi_fd_hup(fd))got|=0x10u; if(!got)continue; uint8_t* e=o+(uint64_t)n*12; *(uint32_t*)(void*)(e+0)=got; uint64_t d=g_epolls[ep].in[j].data; for(int b=0;b<8;b++)e[4+b]=(uint8_t)(d>>(b*8)); n++; } return n; }
+static int efi_poll_scan(uint8_t* p, uint64_t nfds){ int rdy=0; for(uint64_t i=0;i<nfds;i++){ uint8_t* e=p+i*8; int fd=*(int*)(void*)e; short ev=*(short*)(void*)(e+4); short re=0; if(fd>=0){ if((ev&0x1)&&efi_fd_readable(fd))re|=0x1; if((ev&0x4)&&efi_fd_writable(fd))re|=0x4; if(efi_fd_hup(fd))re|=0x10; } *(short*)(void*)(e+6)=re; if(re)rdy++; } return rdy; }
 static int64_t efi_sys_poll(void* fds, uint64_t nfds, int timeout){ if(!fds&&nfds)return -14; uint8_t* p=(uint8_t*)fds; int n=efi_poll_scan(p,nfds); if(n>0||timeout==0)return n; int budget=(timeout<0||timeout>8000)?8000:timeout; for(int el=0; el<budget; el+=2){ if(g_pump)g_pump(); n=efi_poll_scan(p,nfds); if(n>0)return n; if(g_syscall_ctx&&g_syscall_ctx->bs)g_syscall_ctx->bs->stall(2000); n=efi_poll_scan(p,nfds); if(n>0)return n; } return efi_poll_scan(p,nfds); }
 static int64_t efi_sys_epoll_wait(int epfd, void* out, int maxevents, int timeout){ if(epfd<3||epfd>=EFI_NFD||!g_files[epfd].used||g_files[epfd].kind!=FK_EPOLL||!out)return -9; int ep=g_files[epfd].pipe_idx; if(ep<0||ep>=EFI_NEP||!g_epolls[ep].used)return -9; int n=efi_epoll_scan(ep,out,maxevents); if(n>0||timeout==0)return n; if(g_trc){ trc("[epblk ep"); trcx((uint64_t)epfd); trc(" to="); trcx((uint64_t)(uint32_t)timeout); for(int j=0;j<EFI_NINT;j++)if(g_epolls[ep].in[j].used){ trc(" fd"); trcx((uint64_t)g_epolls[ep].in[j].fd); trc(":ev"); trcx((uint64_t)g_epolls[ep].in[j].events); trc(":k"); trcx((uint64_t)(g_epolls[ep].in[j].fd>=0&&g_epolls[ep].in[j].fd<EFI_NFD&&g_files[g_epolls[ep].in[j].fd].used?g_files[g_epolls[ep].in[j].fd].kind:99)); } trc("]"); } int budget=(timeout<0||timeout>8000)?8000:timeout; for(int el=0; el<budget; el+=2){ if(g_pump)g_pump(); n=efi_epoll_scan(ep,out,maxevents); if(n>0)return n; if(g_syscall_ctx&&g_syscall_ctx->bs)g_syscall_ctx->bs->stall(2000); n=efi_epoll_scan(ep,out,maxevents); if(n>0)return n; } return efi_epoll_scan(ep,out,maxevents); }
 static int64_t efi_sys_pipe(int* fds){ if(!fds)return -14; int pi; for(pi=0;pi<EFI_NPIPE;pi++)if(!g_pipes[pi].used)break; if(pi==EFI_NPIPE)return -24; int r=efi_fd_alloc(); if(r<0)return r; int w=efi_fd_alloc(); if(w<0){ g_files[r].used=0; return w; } g_pipes[pi].used=1; g_pipes[pi].refs=2; g_pipes[pi].wpos=0; g_pipes[pi].rpos=0; g_files[r].kind=FK_PIPE_R; g_files[r].pipe_idx=pi; g_files[w].kind=FK_PIPE_W; g_files[w].pipe_idx=pi; fds[0]=r; fds[1]=w; if(g_trc){ trc("[pipe r"); trcx((uint64_t)r); trc(" w"); trcx((uint64_t)w); trc("]"); } return 0; }
-static int64_t efi_sys_dup2(int oldfd,int newfd){ if(oldfd<3||oldfd>=EFI_NFD||!g_files[oldfd].used||newfd<0||newfd>=EFI_NFD)return -9; if(oldfd==newfd)return newfd; (newfd>=3&&g_files[newfd].used)?efi_sys_close(newfd):0; g_files[newfd]=g_files[oldfd]; int pi=g_files[newfd].pipe_idx; ((g_files[newfd].kind==FK_PIPE_R||g_files[newfd].kind==FK_PIPE_W||g_files[newfd].kind==FK_UNIX)&&pi>=0&&pi<EFI_NPIPE&&g_pipes[pi].used)?(g_pipes[pi].refs++,0):0; (g_files[newfd].kind==FK_FILE&&!g_files[newfd].mmaped&&!g_files[newfd].writing)?fref_add(g_files[newfd].data):(void)0; return newfd; }
+static int64_t efi_sys_dup2(int oldfd,int newfd){ if(oldfd<3||oldfd>=EFI_NFD||!g_files[oldfd].used||newfd<0||newfd>=EFI_NFD)return -9; if(oldfd==newfd)return newfd; (newfd>=3&&g_files[newfd].used)?efi_sys_close(newfd):0; g_files[newfd]=g_files[oldfd]; g_files[newfd].cloexec=0; int pi=g_files[newfd].pipe_idx; ((g_files[newfd].kind==FK_PIPE_R||g_files[newfd].kind==FK_PIPE_W||g_files[newfd].kind==FK_UNIX)&&pi>=0&&pi<EFI_NPIPE&&g_pipes[pi].used)?(g_pipes[pi].refs++,0):0; (g_files[newfd].kind==FK_FILE&&!g_files[newfd].mmaped&&!g_files[newfd].writing)?fref_add(g_files[newfd].data):(void)0; return newfd; }
 static int64_t efi_sys_dup(int oldfd){ if(oldfd<3||oldfd>=EFI_NFD||!g_files[oldfd].used)return -9; int nf=efi_fd_alloc(); if(nf<0)return nf; return efi_sys_dup2(oldfd,nf); }
 static int64_t efi_sys_socketpair(int domain,int type,int proto,int* sv){ (void)type;(void)proto; if(domain!=1||!sv)return -22; int pab,pba; for(pab=0;pab<EFI_NPIPE;pab++)if(!g_pipes[pab].used)break; if(pab==EFI_NPIPE)return -24; g_pipes[pab].used=1; for(pba=0;pba<EFI_NPIPE;pba++)if(!g_pipes[pba].used)break; if(pba==EFI_NPIPE){ g_pipes[pab].used=0; return -24; } int a=efi_fd_alloc(); if(a<0){ g_pipes[pab].used=0; return a; } int b=efi_fd_alloc(); if(b<0){ g_pipes[pab].used=0; g_files[a].used=0; return b; } g_pipes[pab].used=1; g_pipes[pab].refs=2; g_pipes[pab].wpos=0; g_pipes[pab].rpos=0; g_pipes[pba].used=1; g_pipes[pba].refs=2; g_pipes[pba].wpos=0; g_pipes[pba].rpos=0; g_files[a].kind=FK_UNIX; g_files[a].pipe_idx=pab; g_files[a].evcount=(uint64_t)pba; g_files[b].kind=FK_UNIX; g_files[b].pipe_idx=pba; g_files[b].evcount=(uint64_t)pab; sv[0]=a; sv[1]=b; return 0; }
+static char g_cwd[256] = "/";
+static void efi_unix_resolve(const char* k, char* full) { /* resolve an AF_UNIX path against cwd: wineserver binds the RELATIVE "socket" (it chdir'd into the server dir) but wine connects to the ABSOLUTE path -- resolve so they match */
+    int fi = 0;
+    if (k[0] == '/') { for (int i = 0; k[i] && fi < 118; i++) full[fi++] = k[i]; }
+    else { for (int i = 0; g_cwd[i] && fi < 118; i++) full[fi++] = g_cwd[i]; if (fi == 0 || full[fi-1] != '/') { if (fi < 118) full[fi++] = '/'; } for (int i = 0; k[i] && fi < 118; i++) full[fi++] = k[i]; }
+    full[fi] = 0;
+}
 static int efi_unix_patheq(const char* a,const char* b){ for(int i=0;i<108;i++){ if(a[i]!=b[i])return 0; if(!a[i])return 1; } return 1; }
 static int efi_unix_find(const char* path){ for(int i=0;i<EFI_NUNIX;i++)if(g_unixln[i].used&&efi_unix_patheq(g_unixln[i].path,path))return i; return -1; }
-static int64_t efi_sys_bind(int fd,const void* addr,int addrlen){ (void)addrlen; if(fd<3||fd>=EFI_NFD||!g_files[fd].used)return -9; if(g_files[fd].kind!=FK_UNIX||!addr)return 0; const char* path=(const char*)addr+2; const char* k=(path[0]==0)?path+1:path; if(!k[0])return -22; int s=efi_unix_find(k); if(s<0){ for(s=0;s<EFI_NUNIX;s++)if(!g_unixln[s].used)break; if(s==EFI_NUNIX)return -28; } g_unixln[s].used=1; g_unixln[s].listening=0; g_unixln[s].lfd=fd; g_unixln[s].qn=0; for(int i=0;i<108;i++){ g_unixln[s].path[i]=k[i]; if(!k[i])break; } return 0; }
+static int64_t efi_sys_bind(int fd,const void* addr,int addrlen){ (void)addrlen; if(fd<3||fd>=EFI_NFD||!g_files[fd].used)return -9; if(g_files[fd].kind!=FK_UNIX||!addr)return 0; const char* path=(const char*)addr+2; const char* k0=(path[0]==0)?path+1:path; if(!k0[0])return -22; char k[120]; efi_unix_resolve(k0,k); int s=efi_unix_find(k); if(s>=0&&g_unixln[s].used)return -98; if(s<0){ for(s=0;s<EFI_NUNIX;s++)if(!g_unixln[s].used)break; if(s==EFI_NUNIX)return -28; } g_unixln[s].used=1; g_unixln[s].listening=0; g_unixln[s].lfd=fd; g_unixln[s].qn=0; for(int i=0;i<108;i++){ g_unixln[s].path[i]=k[i]; if(!k[i])break; } return 0; }
 static int64_t efi_sys_listen(int fd,int backlog){ (void)backlog; for(int i=0;i<EFI_NUNIX;i++)if(g_unixln[i].used&&g_unixln[i].lfd==fd){ g_unixln[i].listening=1; return 0; } return 0; }
-static int64_t efi_sys_connect_unix(int fd,const char* path){ if(fd<3||fd>=EFI_NFD||!g_files[fd].used||g_files[fd].kind!=FK_UNIX||!path)return -9; const char* k=(path[0]==0)?path+1:path; if(xpath_is(k)){ int xc,xs2; for(xc=0;xc<EFI_NPIPE;xc++)if(!g_pipes[xc].used)break; if(xc==EFI_NPIPE)return -111; g_pipes[xc].used=1; for(xs2=0;xs2<EFI_NPIPE;xs2++)if(!g_pipes[xs2].used)break; if(xs2==EFI_NPIPE){ g_pipes[xc].used=0; return -111; } g_pipes[xc].used=1; g_pipes[xc].refs=2; g_pipes[xc].wpos=0; g_pipes[xc].rpos=0; g_pipes[xs2].used=1; g_pipes[xs2].refs=2; g_pipes[xs2].wpos=0; g_pipes[xs2].rpos=0; g_files[fd].pipe_idx=xc; g_files[fd].evcount=(uint64_t)xs2; if(xsrv_open(fd,xc,xs2)<0){ g_pipes[xc].used=0; g_pipes[xs2].used=0; return -111; } return 0; } int s=efi_unix_find(k); if(s<0||!g_unixln[s].listening)return -111; if(g_unixln[s].qn>=4)return -111; int c2s,s2c; for(c2s=0;c2s<EFI_NPIPE;c2s++)if(!g_pipes[c2s].used)break; if(c2s==EFI_NPIPE)return -24; g_pipes[c2s].used=1; for(s2c=0;s2c<EFI_NPIPE;s2c++)if(!g_pipes[s2c].used)break; if(s2c==EFI_NPIPE){ g_pipes[c2s].used=0; return -24; } g_pipes[c2s].used=1; g_pipes[c2s].refs=2; g_pipes[c2s].wpos=0; g_pipes[c2s].rpos=0; g_pipes[s2c].used=1; g_pipes[s2c].refs=2; g_pipes[s2c].wpos=0; g_pipes[s2c].rpos=0; g_files[fd].pipe_idx=c2s; g_files[fd].evcount=(uint64_t)s2c; int q=g_unixln[s].qn++; g_unixln[s].q_c2s[q]=c2s; g_unixln[s].q_s2c[q]=s2c; return 0; }
+void amni_efi_exec_cloexec(void){ for(int i=3;i<EFI_NFD;i++) if(g_files[i].used && g_files[i].cloexec) efi_sys_close(i); } /* close-on-exec: drop CLOEXEC fds (e.g. wine's posix_spawn status-pipe write end) so the parent's read sees EOF = child started */
+void amni_efi_scm_send(int fd, const int* fds, int nfd){ /* SCM_RIGHTS: dup each passed fd + queue on the socket's WRITE pipe; receiver pops via amni_efi_scm_recv (g_files is global so a dup'd fd number is valid in the receiver) */
+    if(fd<3||fd>=EFI_NFD||!g_files[fd].used||g_files[fd].kind!=FK_UNIX)return; int pi=g_files[fd].pipe_idx; if(pi<0||pi>=EFI_NPIPE||!g_pipes[pi].used)return;
+    for(int k=0;k<nfd;k++){ if(g_pipes[pi].scmn>=4)break; int nf=(int)efi_sys_dup(fds[k]); if(nf<0)nf=fds[k]; if(nf>=0&&nf<EFI_NFD)g_files[nf].cloexec=0; g_pipes[pi].scm[g_pipes[pi].scmn++]=nf; }
+}
+int amni_efi_scm_recv(int fd, int* out, int max){ if(fd<3||fd>=EFI_NFD||!g_files[fd].used||g_files[fd].kind!=FK_UNIX)return 0; int pi=(int)g_files[fd].evcount; if(pi<0||pi>=EFI_NPIPE||!g_pipes[pi].used)return 0; int n=0; while(n<max && g_pipes[pi].scmn>0){ out[n++]=g_pipes[pi].scm[0]; for(int j=1;j<g_pipes[pi].scmn;j++)g_pipes[pi].scm[j-1]=g_pipes[pi].scm[j]; g_pipes[pi].scmn--; } return n; }
+static int64_t efi_sys_connect_unix(int fd,const char* path){ if(fd<3||fd>=EFI_NFD||!g_files[fd].used||g_files[fd].kind!=FK_UNIX||!path)return -9; const char* k0=(path[0]==0)?path+1:path; char k[120]; efi_unix_resolve(k0,k); if(xpath_is(k)){ int xc,xs2; for(xc=0;xc<EFI_NPIPE;xc++)if(!g_pipes[xc].used)break; if(xc==EFI_NPIPE)return -111; g_pipes[xc].used=1; for(xs2=0;xs2<EFI_NPIPE;xs2++)if(!g_pipes[xs2].used)break; if(xs2==EFI_NPIPE){ g_pipes[xc].used=0; return -111; } g_pipes[xc].used=1; g_pipes[xc].refs=2; g_pipes[xc].wpos=0; g_pipes[xc].rpos=0; g_pipes[xs2].used=1; g_pipes[xs2].refs=2; g_pipes[xs2].wpos=0; g_pipes[xs2].rpos=0; g_files[fd].pipe_idx=xc; g_files[fd].evcount=(uint64_t)xs2; if(xsrv_open(fd,xc,xs2)<0){ g_pipes[xc].used=0; g_pipes[xs2].used=0; return -111; } return 0; } int s=efi_unix_find(k); if(s<0||!g_unixln[s].listening){ extern void amni_linux_pump_threads(void); for(int pq=0;pq<400&&(s<0||!g_unixln[s].listening);pq++){ amni_linux_pump_threads(); s=efi_unix_find(k); } } if(s<0||!g_unixln[s].listening)return -111; if(g_unixln[s].qn>=4)return -111; int c2s,s2c; for(c2s=0;c2s<EFI_NPIPE;c2s++)if(!g_pipes[c2s].used)break; if(c2s==EFI_NPIPE)return -24; g_pipes[c2s].used=1; for(s2c=0;s2c<EFI_NPIPE;s2c++)if(!g_pipes[s2c].used)break; if(s2c==EFI_NPIPE){ g_pipes[c2s].used=0; return -24; } g_pipes[c2s].used=1; g_pipes[c2s].refs=2; g_pipes[c2s].wpos=0; g_pipes[c2s].rpos=0; g_pipes[s2c].used=1; g_pipes[s2c].refs=2; g_pipes[s2c].wpos=0; g_pipes[s2c].rpos=0; g_files[fd].pipe_idx=c2s; g_files[fd].evcount=(uint64_t)s2c; int q=g_unixln[s].qn++; g_unixln[s].q_c2s[q]=c2s; g_unixln[s].q_s2c[q]=s2c; return 0; }
 static int64_t efi_sys_accept(int fd){ int s=-1; for(int i=0;i<EFI_NUNIX;i++)if(g_unixln[i].used&&g_unixln[i].lfd==fd){ s=i; break; } if(s<0)return -22; if(g_unixln[s].qn<=0)return -11; int c2s=g_unixln[s].q_c2s[0],s2c=g_unixln[s].q_s2c[0]; for(int q=1;q<g_unixln[s].qn;q++){ g_unixln[s].q_c2s[q-1]=g_unixln[s].q_c2s[q]; g_unixln[s].q_s2c[q-1]=g_unixln[s].q_s2c[q]; } g_unixln[s].qn--; int nf=efi_fd_alloc(); if(nf<0)return nf; g_files[nf].kind=FK_UNIX; g_files[nf].pipe_idx=s2c; g_files[nf].evcount=(uint64_t)c2s; return nf; }
 static int64_t efi_sys_memfd_create(const char* name, unsigned int flags){ (void)name; (void)flags; int fd=efi_fd_alloc(); if(fd<0)return fd; g_files[fd].kind=FK_MEMFD; g_files[fd].data=0; g_files[fd].size=0; g_files[fd].cap=0; return fd; }
 static int64_t efi_sys_ftruncate(int fd, uint64_t len){ if(fd<3||fd>=EFI_NFD||!g_files[fd].used)return -9; if(g_files[fd].kind!=FK_MEMFD)return 0; if(len>g_files[fd].cap){ uint8_t* nb=(uint8_t*)efi_sys_mmap(0,len?len:1,0,0); if((uint64_t)(uintptr_t)nb>=(uint64_t)-4095)return -12; if(g_files[fd].data&&g_files[fd].size){ uint64_t o=g_files[fd].size; for(uint64_t i=0;i<o;i++)nb[i]=g_files[fd].data[i]; } g_files[fd].data=nb; g_files[fd].cap=len; } g_files[fd].size=len; return 0; }
@@ -284,6 +301,7 @@ static int efi_sys_fb_ioctl(int fd, uint64_t req, void* arg){ if(fd<3||fd>=EFI_N
 static uint64_t efi_sys_write(int fd, const void* buf, uint64_t len) {
     if(g_trc){ trc("[w"); trcx((uint64_t)(uint32_t)fd); trc(","); trcx(len); trc("]"); }
     if (fd >= 1 && fd < EFI_NFD && g_files[fd].used && buf) {
+        if (g_files[fd].kind == FK_NULL) { return len; }
         if (g_files[fd].kind == FK_EVENTFD) { if (len >= 8) { g_files[fd].evcount += *(const uint64_t*)buf; return 8; } return (uint64_t)-22; }
         if (g_files[fd].kind == FK_SOCKET) { if (g_syscall_ctx && g_syscall_ctx->tcp_send) { int s = g_syscall_ctx->tcp_send(g_files[fd].pipe_idx, (const uint8_t*)buf, (uint32_t)len); return s < 0 ? (uint64_t)-32 : (uint64_t)s; } return (uint64_t)-32; }
         if (g_files[fd].kind == FK_PIPE_W) { int pi = g_files[fd].pipe_idx; if (pi < 0 || !g_pipes[pi].used) return 0; uint64_t w=efi_pipe_wr(pi,(const uint8_t*)buf,len); return (w==0&&len&&g_files[fd].nb)?(uint64_t)-11:w; }
@@ -307,8 +325,20 @@ static uint64_t efi_sys_write(int fd, const void* buf, uint64_t len) {
     return len;
 }
 
+void amni_efi_setcwd(const char* path) { /* track cwd so wineserver's chdir + stat(".") work */
+    if (!path || !path[0]) return;
+    char tmp[256]; int ti = 0;
+    if (path[0] == '/') { for (int i = 0; path[i] && ti < 254; i++) tmp[ti++] = path[i]; }
+    else { for (int i = 0; g_cwd[i] && ti < 254; i++) tmp[ti++] = g_cwd[i]; if (ti == 0 || tmp[ti-1] != '/') { if (ti < 254) tmp[ti++] = '/'; } const char* rp = path; while (rp[0]=='.' && rp[1]=='/') rp += 2; if (rp[0]=='.' && rp[1]==0) rp++; for (int i = 0; rp[i] && ti < 254; i++) tmp[ti++] = rp[i]; }
+    while (ti > 1 && tmp[ti-1] == '/') ti--; tmp[ti] = 0;
+    for (int i = 0; i <= ti; i++) g_cwd[i] = tmp[i];
+}
 static int efi_path_wide(const char* path, efi_char16_t* wp) {
-    const char* p = path; while (*p == '.' || *p == '/') p++;
+    char abs[260]; int ai = 0;
+    if (path[0] == '/') { for (int i = 0; path[i] && ai < 258; i++) abs[ai++] = path[i]; }
+    else { for (int i = 0; g_cwd[i] && ai < 258; i++) abs[ai++] = g_cwd[i]; if (ai == 0 || abs[ai-1] != '/') { if (ai < 258) abs[ai++] = '/'; } const char* rp = path; while (rp[0]=='.' && rp[1]=='/') rp += 2; if (rp[0]=='.' && rp[1]==0) rp++; for (int i = 0; rp[i] && ai < 258; i++) abs[ai++] = rp[i]; }
+    while (ai > 1 && abs[ai-1] == '/') ai--; abs[ai] = 0;
+    const char* p = abs; while (*p == '/') p++;
     const efi_char16_t pfx[] = {'\\','E','F','I','\\','a','m','n','i','\\','p','r','o','g','r','a','m','s','\\',0};
     int wi = 0; for (int i = 0; pfx[i] && wi < 108; i++) wp[wi++] = pfx[i];
     int suf = 0;
@@ -316,10 +346,17 @@ static int efi_path_wide(const char* path, efi_char16_t* wp) {
     if (!suf && wi > 0 && wp[wi - 1] == '\\') wi--;
     wp[wi] = 0; return wi;
 }
+static uint64_t efi_path_ino(const efi_char16_t* wp) { /* deterministic inode per path (FNV) so stat(path)==stat(".") for the same dir */
+    uint64_t h = 1469598103934665603ull;
+    for (int i = 0; wp[i] && i < 128; i++) { h ^= (uint64_t)(unsigned int)(wp[i] & 0xFFFF); h *= 1099511628211ull; }
+    h &= 0x7fffffffull; return h ? h : 1ull;
+}
 
 static int64_t efi_sys_open(const char* path, int flags, int mode) {
     (void)mode;
     if (!g_syscall_ctx || !path) return -2;
+    if(g_trc&&g_syscall_ctx->ser_putc){ const char* m="[OPEN:"; while(*m)g_syscall_ctx->ser_putc(*m++); for(int i=0;path[i]&&i<40;i++)g_syscall_ctx->ser_putc(path[i]); g_syscall_ctx->ser_putc(']'); }
+    if (seqz(path,"/dev/null")||seqz(path,"/dev/zero")||seqz(path,"/dev/full")||seqz(path,"/dev/tty")||seqz(path,"/dev/console")||seqz(path,"/dev/ptmx")) { int fd=efi_fd_alloc(); if(fd<0)return fd; g_files[fd].kind=FK_NULL; g_files[fd].size=0; g_files[fd].pos=0; if(g_trc){ trc("[FKNULL="); trcx((uint64_t)(uint32_t)fd); trc("]"); } return fd; }
     if (g_syscall_ctx->self_exe_data) { const char* a="/proc/self/exe"; const char* b=g_syscall_ctx->self_exe_path; int i=0; while(a[i]&&path[i]==a[i])i++; int m=(!a[i]&&!path[i]); if(!m&&b){ i=0; while(b[i]&&path[i]==b[i])i++; m=(!b[i]&&!path[i]); } if(m){ int fd=efi_fd_alloc(); if(fd<0)return fd; g_files[fd].kind=FK_FILE; g_files[fd].data=g_syscall_ctx->self_exe_data; g_files[fd].size=g_syscall_ctx->self_exe_size; g_files[fd].pos=0; g_files[fd].mmaped=0; g_files[fd].writing=0; g_files[fd].cap=0; return fd; } }
     if (seqz(path,"/sys/fs/cgroup/memory/memory.limit_in_bytes")||seqz(path,"/sys/fs/cgroup/memory/memory.soft_limit_in_bytes")||seqz(path,"/sys/fs/cgroup/memory.max")) { uint8_t* b=(uint8_t*)efi_sys_mmap(0,4096,0,0); if(b&&(uint64_t)(uintptr_t)b<(uint64_t)-4095){ const char* v="2147483648\n"; uint64_t n=0; while(v[n]){b[n]=(uint8_t)v[n];n++;} int fd=efi_fd_alloc(); if(fd>=0){ g_files[fd].kind=FK_FILE; g_files[fd].mmaped=1; g_files[fd].data=b; g_files[fd].size=n; g_files[fd].pos=0; g_files[fd].cap=4096; return fd; } } }
     if (seqz(path,"/proc/self/statm")) { uint8_t* b=(uint8_t*)efi_sys_mmap(0,4096,0,0); if(b&&(uint64_t)(uintptr_t)b<(uint64_t)-4095){ const char* v="131072 16384 4096 8192 0 32768 0\n"; uint64_t n=0; while(v[n]){b[n]=(uint8_t)v[n];n++;} int fd=efi_fd_alloc(); if(fd>=0){ g_files[fd].kind=FK_FILE; g_files[fd].mmaped=1; g_files[fd].data=b; g_files[fd].size=n; g_files[fd].pos=0; g_files[fd].cap=4096; return fd; } } }
@@ -372,6 +409,7 @@ static int64_t efi_sys_open(const char* path, int flags, int mode) {
     int writing = (flags & 3) || (flags & 0x40);
     int fd = -1; for (int i = 3; i < EFI_NFD; i++) if (!g_files[i].used) { fd = i; break; }
     if (fd < 0) return -24;
+    g_files[fd].cloexec = (flags & 0x80000) ? 1 : 0; /* O_CLOEXEC -> close on execve */
     if (writing) {
         uint8_t* buf = (uint8_t*)efi_sys_mmap(0, EFI_WCAP, 0, 0);
         if (!buf) return -12;
@@ -381,7 +419,7 @@ static int64_t efi_sys_open(const char* path, int flags, int mode) {
     }
     uint8_t* data = 0; uint64_t size = 0;
     if (amni_efi_file_read(g_syscall_ctx->files, wp, &data, &size)) {
-        g_files[fd].used = 1; g_files[fd].writing = 0; g_files[fd].isdir = 0; g_files[fd].kind = FK_FILE; g_files[fd].pipe_idx = -1; g_files[fd].data = data; g_files[fd].size = size; g_files[fd].pos = 0; g_files[fd].cap = 0; g_files[fd].evcount = g_ino++; fref_add(data);
+        g_files[fd].used = 1; g_files[fd].writing = 0; g_files[fd].isdir = 0; g_files[fd].kind = FK_FILE; g_files[fd].pipe_idx = -1; g_files[fd].data = data; g_files[fd].size = size; g_files[fd].pos = 0; g_files[fd].cap = 0; g_files[fd].evcount = efi_path_ino(wp); fref_add(data);
         trc(" ->fd "); trcx((uint64_t)fd); trc(" sz "); trcx(size); trc("]\n");
         return fd;
     }
@@ -406,12 +444,13 @@ static int64_t efi_sys_open(const char* path, int flags, int mode) {
         for (uint64_t k = 19 + (uint64_t)nl; k < reclen; k++) d[k] = 0;
         off += reclen;
     }
-    g_files[fd].used = 1; g_files[fd].writing = 0; g_files[fd].isdir = 1; g_files[fd].kind = FK_FILE; g_files[fd].pipe_idx = -1; g_files[fd].data = db; g_files[fd].size = off; g_files[fd].pos = 0; g_files[fd].cap = EFI_WCAP;
+    g_files[fd].used = 1; g_files[fd].writing = 0; g_files[fd].isdir = 1; g_files[fd].kind = FK_FILE; g_files[fd].pipe_idx = -1; g_files[fd].data = db; g_files[fd].size = off; g_files[fd].pos = 0; g_files[fd].cap = EFI_WCAP; g_files[fd].evcount = efi_path_ino(wp);
     return fd;
 }
 
 static int64_t efi_sys_close(int fd) {
     if(g_trc){ trc("[cl"); trcx((uint64_t)(uint32_t)fd); trc("]"); }
+    if (fd >= 0 && fd < 3) { g_stdio_closed |= (1<<fd); if (g_files[fd].used) g_files[fd].used = 0; return 0; }
     if (fd >= 3 && fd < EFI_NFD && g_files[fd].used) {
         if (g_files[fd].kind == FK_PIPE_R || g_files[fd].kind == FK_PIPE_W) {
             int pi = g_files[fd].pipe_idx;
@@ -479,6 +518,7 @@ static int64_t efi_sys_finode(int fd) {
 static uint64_t efi_sys_read(int fd, void* buf, uint64_t len) {
     if(g_trc){ trc("[r"); trcx((uint64_t)(uint32_t)fd); trc(","); trcx(len); trc("]"); }
     if (fd >= 0 && fd < EFI_NFD && g_files[fd].used && buf) {
+        if (g_files[fd].kind == FK_NULL) { return 0; }
         if (g_files[fd].kind == FK_RANDOM) { uint64_t s=__builtin_ia32_rdtsc()|1ull; uint8_t* b=(uint8_t*)buf; for(uint64_t i=0;i<len;i++){ s^=s<<13; s^=s>>7; s^=s<<17; b[i]=(uint8_t)s; } return len; }
         if (g_files[fd].kind == FK_EVENTFD) { if (len >= 8) { *(uint64_t*)buf = g_files[fd].evcount; g_files[fd].evcount = 0; return 8; } return (uint64_t)-22; }
         if (g_files[fd].kind == FK_SOCKET) { if (g_syscall_ctx && g_syscall_ctx->tcp_recv) { int r = g_syscall_ctx->tcp_recv(g_files[fd].pipe_idx, (uint8_t*)buf, (uint32_t)len); return (uint64_t)(int64_t)r; } return 0; }
@@ -503,6 +543,194 @@ static void efi_sys_exit(int code) {
     for (;;) {}
 }
 
+extern int g_lx_mmlog; extern int g_lx_low2g; /* defined in efi_main.c: allocate <2GB for the linux exec (small-code-model relocs) */
+/* Map a HIGH virtual address (beyond physical RAM, e.g. wine's 0x7FFFFE... reserve) into the
+   ACTIVE page tables (CR3) by allocating fresh low physical pages + creating PML4/PDPT/PD/PT
+   entries. UEFI identity-maps RAM, so the page-table memory is reachable at its phys addr. */
+static int amni_map_high(uint64_t va, uint64_t pages) {
+    if (!g_syscall_ctx || !g_syscall_ctx->bs || !pages) return -1;
+    efi_physical_address_t data = 0;
+    if (g_syscall_ctx->bs->allocate_pages(0, EfiLoaderData, pages, &data) != EFI_SUCCESS || !data) return -1;
+    memset((void*)(uintptr_t)data, 0, pages * 4096);
+    uint64_t cr3, cr0;
+    __asm__ volatile("mov %%cr3,%0":"=r"(cr3));
+    __asm__ volatile("mov %%cr0,%0":"=r"(cr0));
+    __asm__ volatile("mov %0,%%cr0"::"r"(cr0 & ~0x10000ull):"memory"); /* clear CR0.WP: UEFI maps page tables read-only */
+    uint64_t* pml4 = (uint64_t*)(uintptr_t)(cr3 & 0x000FFFFFFFFFF000ull);
+    int rc = 0;
+    for (uint64_t p = 0; p < pages; p++) {
+        uint64_t v = va + p * 0x1000ull, ph = (uint64_t)data + p * 0x1000ull;
+        uint64_t i4=(v>>39)&0x1ff, i3=(v>>30)&0x1ff, i2=(v>>21)&0x1ff, i1=(v>>12)&0x1ff;
+        if (!(pml4[i4]&1)) { efi_physical_address_t t=0; if (g_syscall_ctx->bs->allocate_pages(0,EfiLoaderData,1,&t)!=EFI_SUCCESS) { rc=-1; break; } memset((void*)(uintptr_t)t,0,4096); pml4[i4]=(t&0x000FFFFFFFFFF000ull)|7ull; }
+        uint64_t* pdpt=(uint64_t*)(uintptr_t)(pml4[i4]&0x000FFFFFFFFFF000ull);
+        if (!(pdpt[i3]&1)) { efi_physical_address_t t=0; if (g_syscall_ctx->bs->allocate_pages(0,EfiLoaderData,1,&t)!=EFI_SUCCESS) { rc=-1; break; } memset((void*)(uintptr_t)t,0,4096); pdpt[i3]=(t&0x000FFFFFFFFFF000ull)|7ull; }
+        if (pdpt[i3]&0x80ull) { rc=-1; break; }
+        uint64_t* pd=(uint64_t*)(uintptr_t)(pdpt[i3]&0x000FFFFFFFFFF000ull);
+        if (!(pd[i2]&1)) { efi_physical_address_t t=0; if (g_syscall_ctx->bs->allocate_pages(0,EfiLoaderData,1,&t)!=EFI_SUCCESS) { rc=-1; break; } memset((void*)(uintptr_t)t,0,4096); pd[i2]=(t&0x000FFFFFFFFFF000ull)|7ull; }
+        if (pd[i2]&0x80ull) { rc=-1; break; }
+        uint64_t* pt=(uint64_t*)(uintptr_t)(pd[i2]&0x000FFFFFFFFFF000ull);
+        pt[i1]=(ph&0x000FFFFFFFFFF000ull)|7ull;
+        __asm__ volatile("invlpg (%0)"::"r"(v):"memory");
+    }
+    __asm__ volatile("mov %0,%%cr0"::"r"(cr0):"memory"); /* restore CR0.WP */
+    return rc;
+}
+/* --- full-VM copy-on-write fork: clone the current CR3's USER half (PML4[0..255]) sharing data
+   pages copy-on-write; the kernel half (>=256) is shared as-is. Returns the child PML4 phys (child CR3),
+   0 on failure. Writable leaf pages are marked read-only + COW (bit 9) in BOTH parent and child so the
+   first write in either triggers amni_cow_fault() which copies the page. This is the general fork()
+   needed to spawn wineserver as a concurrent process. (No refcounts yet -> minor page leak when a child
+   execve's; functional for wine+wineserver.) */
+int g_cow_mark_parent=0;
+static uint64_t amni_cow_clone_table(uint64_t tbl, int level, uint64_t base_va) {
+    efi_physical_address_t np = 0;
+    if (g_syscall_ctx->bs->allocate_pages(0, EfiLoaderData, 1, &np) != EFI_SUCCESS || !np) return 0;
+    uint64_t* src = (uint64_t*)(uintptr_t)(tbl & 0x000FFFFFFFFFF000ull);
+    uint64_t* dst = (uint64_t*)(uintptr_t)np; memset(dst, 0, 4096);
+    uint64_t stride = 1ull << (12 + 9 * (level - 1));
+    for (int i = 0; i < 512; i++) {
+        uint64_t e = src[i];
+        if (!(e & 1ull)) continue;
+        uint64_t va = base_va + (uint64_t)i * stride;
+        if (level > 1 && !(e & 0x80ull)) { uint64_t c = amni_cow_clone_table(e, level - 1, va); if (!c) return 0; dst[i] = (c & 0x000FFFFFFFFFF000ull) | (e & 0xFFFull); }
+        else { /* COW only wine's 4K user pages (<2GB, the capped range); the kernel/identity region (>=2GB, e.g. BOOTX64 at 0xB3.., page tables, IDT) is SHARED RW so the child runs kernel code with shared state */
+            int cow = (level == 1) && (e & 2ull) && va >= 0x10000ull && va < 0x80000000ull;
+            if (cow) { uint64_t cw = (e & ~2ull) | 0x200ull; dst[i] = cw; if (g_cow_mark_parent) src[i] = cw; } else dst[i] = e;
+        }
+    }
+    return np;
+}
+/* In the child PML4, replace COW (read-only) leaf pages over [va_lo,va_hi) with FRESH RW copies, so the
+   child can write them without faulting. Used to un-COW the child's stack window -- there is no TSS/IST
+   (TR=0), so the #PF handler would push onto a COW'd stack and nest; a fresh stack avoids that. */
+static void amni_uncow_range(uint64_t pml4_phys, uint64_t va_lo, uint64_t va_hi) {
+    for (uint64_t v = va_lo & ~0xFFFull; v < va_hi; v += 0x1000ull) {
+        uint64_t* t = (uint64_t*)(uintptr_t)(pml4_phys & 0x000FFFFFFFFFF000ull);
+        int idx[4] = { (int)((v>>39)&0x1ff), (int)((v>>30)&0x1ff), (int)((v>>21)&0x1ff), (int)((v>>12)&0x1ff) };
+        int bad = 0; for (int lv = 0; lv < 3; lv++) { uint64_t e = t[idx[lv]]; if (!(e & 1ull) || (e & 0x80ull)) { bad = 1; break; } t = (uint64_t*)(uintptr_t)(e & 0x000FFFFFFFFFF000ull); }
+        if (bad) continue;
+        uint64_t* pte = &t[idx[3]]; uint64_t e = *pte; if (!(e & 1ull) || !(e & 0x200ull)) continue;
+        efi_physical_address_t fp = 0; if (g_syscall_ctx->bs->allocate_pages(0, EfiLoaderData, 1, &fp) != EFI_SUCCESS || !fp) continue;
+        memcpy((void*)(uintptr_t)fp, (void*)(uintptr_t)(e & 0x000FFFFFFFFFF000ull), 4096);
+        *pte = (fp & 0x000FFFFFFFFFF000ull) | ((e & 0xFFFull) & ~0x200ull) | 2ull;
+    }
+}
+uint64_t amni_fork_cow_cr3(uint64_t stack_va) {
+    if (!g_syscall_ctx || !g_syscall_ctx->bs) return 0;
+    uint64_t cr3, cr0;
+    __asm__ volatile("mov %%cr3,%0" : "=r"(cr3));
+    __asm__ volatile("mov %%cr0,%0" : "=r"(cr0));
+    __asm__ volatile("mov %0,%%cr0" :: "r"(cr0 & ~0x10000ull) : "memory");
+    uint64_t* pml4 = (uint64_t*)(uintptr_t)(cr3 & 0x000FFFFFFFFFF000ull);
+    efi_physical_address_t np = 0;
+    if (g_syscall_ctx->bs->allocate_pages(0, EfiLoaderData, 1, &np) != EFI_SUCCESS || !np) { __asm__ volatile("mov %0,%%cr0" :: "r"(cr0) : "memory"); return 0; }
+    uint64_t* npml4 = (uint64_t*)(uintptr_t)np; memset(npml4, 0, 4096);
+    int ok = 1;
+    for (int i = 0; i < 512; i++) {
+        uint64_t e = pml4[i];
+        if (i < 256 && (e & 1ull)) { uint64_t c = amni_cow_clone_table(e, 3, (uint64_t)i << 39); if (!c) { ok = 0; npml4[i] = 0; } else npml4[i] = (c & 0x000FFFFFFFFFF000ull) | (e & 0xFFFull); }
+        else npml4[i] = e;
+    }
+    if (ok && stack_va) amni_uncow_range(np, stack_va - 0x80000ull, stack_va + 0x10000ull); /* fresh 512KB-below + 64KB-above stack window for the child */
+    if (ok && stack_va && g_cow_mark_parent) amni_uncow_range(cr3 & 0x000FFFFFFFFFF000ull, stack_va - 0x80000ull, stack_va + 0x10000ull); /* proper-COW (nested fork): keep the PARENT's stack RW so the #PF handler doesn't nest, while data/bss stay COW so parent post-fork writes don't leak into the child */
+    if (g_syscall_ctx->ser_putc && stack_va) { /* DIAG: parent vs child read of [stack_va] -> localize the COW fidelity gap */
+        uint64_t pv = *(volatile uint64_t*)(uintptr_t)stack_va, cv = 0xdead0;
+        uint64_t* t = (uint64_t*)(uintptr_t)(np & 0x000FFFFFFFFFF000ull); int b=0;
+        int ix[4] = {(int)((stack_va>>39)&0x1ff),(int)((stack_va>>30)&0x1ff),(int)((stack_va>>21)&0x1ff),(int)((stack_va>>12)&0x1ff)};
+        for(int lv=0;lv<3;lv++){ uint64_t e=t[ix[lv]]; if(!(e&1ull)){cv=0xdead1;b=1;break;} if(e&0x80ull){ uint64_t pm=(lv==1)?0x3FFFFFFFull:0x1FFFFFull; cv=*(volatile uint64_t*)(uintptr_t)(((e&0x000FFFFFFFFFF000ull)&~pm)+(stack_va&pm)); b=2; break; } t=(uint64_t*)(uintptr_t)(e&0x000FFFFFFFFFF000ull); }
+        if(!b){ uint64_t e=t[ix[3]]; if(!(e&1ull))cv=0xdead2; else cv=*(volatile uint64_t*)(uintptr_t)((e&0x000FFFFFFFFFF000ull)+(stack_va&0xFFFull)); }
+        const char* m="[fkvfy pv="; for(int z=0;m[z];z++)g_syscall_ctx->ser_putc(m[z]); for(int z=60;z>=0;z-=4){int d=(int)((pv>>z)&0xf);g_syscall_ctx->ser_putc((char)(d<10?'0'+d:'a'+d-10));} const char* m2=" cv="; for(int z=0;m2[z];z++)g_syscall_ctx->ser_putc(m2[z]); for(int z=60;z>=0;z-=4){int d=(int)((cv>>z)&0xf);g_syscall_ctx->ser_putc((char)(d<10?'0'+d:'a'+d-10));} g_syscall_ctx->ser_putc(']');
+    }
+    __asm__ volatile("mov %0,%%cr0" :: "r"(cr0) : "memory");
+    if (g_cow_mark_parent) { __asm__ volatile("mov %0,%%cr3" :: "r"(cr3) : "memory"); g_cow_mark_parent = 0; } /* proper-COW: parent leaf PTEs were COW-marked in-place -> flush TLB so parent's writes now fault+copy */
+    return ok ? np : 0;
+}
+/* COW write-protection fault: present + write to a COW-marked (bit 9) page -> copy + remap RW in the
+   faulting CR3. Returns 1 if handled. */
+static int amni_cow_fault(uint64_t cr2) {
+    uint64_t cr3; __asm__ volatile("mov %%cr3,%0" : "=r"(cr3));
+    uint64_t* t = (uint64_t*)(uintptr_t)(cr3 & 0x000FFFFFFFFFF000ull);
+    uint64_t v = cr2; int idx[4] = { (int)((v>>39)&0x1ff), (int)((v>>30)&0x1ff), (int)((v>>21)&0x1ff), (int)((v>>12)&0x1ff) };
+    uint64_t* pte = 0;
+    for (int lv = 0; lv < 4; lv++) { uint64_t e = t[idx[lv]]; if (!(e & 1ull)) return 0; if (lv == 3 || (e & 0x80ull)) { pte = &t[idx[lv]]; break; } t = (uint64_t*)(uintptr_t)(e & 0x000FFFFFFFFFF000ull); }
+    if (!pte || !(*pte & 0x200ull)) return 0;
+    efi_physical_address_t np = 0;
+    if (g_syscall_ctx->bs->allocate_pages(0, EfiLoaderData, 1, &np) != EFI_SUCCESS || !np) return 0;
+    memcpy((void*)(uintptr_t)np, (void*)(uintptr_t)((*pte) & 0x000FFFFFFFFFF000ull), 4096);
+    uint64_t cr0; __asm__ volatile("mov %%cr0,%0" : "=r"(cr0)); __asm__ volatile("mov %0,%%cr0" :: "r"(cr0 & ~0x10000ull) : "memory");
+    *pte = (np & 0x000FFFFFFFFFF000ull) | ((*pte & 0xFFFull) & ~0x200ull) | 2ull;
+    __asm__ volatile("mov %0,%%cr0" :: "r"(cr0) : "memory");
+    __asm__ volatile("invlpg (%0)" :: "r"(v) : "memory");
+    return 1;
+}
+/* --- demand-paging / overcommit for huge sparse anon mmaps (wine's 32GB view-block etc.) ---
+   A huge anonymous RW mmap is relocated to a fresh HIGH vaddr (>1TB, beyond RAM) and recorded as a
+   lazy region; it returns UNBACKED. A #PF whose CR2 is in a lazy region maps one page on demand. */
+static struct { uint64_t base, end; } g_lazy[32]; static int g_lazy_n = 0; static uint64_t g_lazy_bump = 0x100000000000ull;
+uint64_t g_ovmf_pf_handler = 0;
+unsigned long g_lazy_faults = 0;
+int g_lazy_pfdiag=0;
+int amni_lazy_pf(uint64_t cr2, uint64_t err) {
+    { if(g_lazy_pfdiag<48 && g_syscall_ctx && g_syscall_ctx->ser_putc){ g_lazy_pfdiag++; const char* m="[pf c="; for(int z=0;m[z];z++) g_syscall_ctx->ser_putc(m[z]); for(int z=44;z>=0;z-=4){int d=(int)((cr2>>z)&0xf); g_syscall_ctx->ser_putc((char)(d<10?'0'+d:'a'+d-10));} const char* ee=" e="; for(int z=0;ee[z];z++) g_syscall_ctx->ser_putc(ee[z]); g_syscall_ctx->ser_putc((char)('0'+(int)(err&7))); g_syscall_ctx->ser_putc(']'); } }
+    /* overcommit: back any NOT-PRESENT (err bit0==0) fault in the user address range on demand.
+       Covers lazy regions, .bss tails, and any Linux-overcommit reliance. Protection faults
+       (err bit0==1) and null/low/kernel-half addresses chain to OVMF (real faults). */
+    if ((err & 3ull) == 3ull && cr2 >= 0x10000ull && cr2 < 0x800000000000ull) { /* present+write = COW write-protect fault */
+        if (amni_cow_fault(cr2)) { g_lazy_faults++; return 1; }
+    }
+    if ((err & 1ull) == 0 && cr2 >= 0x10000ull && cr2 < 0x800000000000ull) {
+        if (amni_map_high(cr2 & ~0xFFFull, 1) == 0) { g_lazy_faults++; return 1; }
+        if (g_syscall_ctx && g_syscall_ctx->ser_putc) { const char* m="[PFfail@0x"; for(int z=0;m[z];z++) g_syscall_ctx->ser_putc(m[z]); for(int z=44;z>=0;z-=4){int d=(int)((cr2>>z)&0xf); g_syscall_ctx->ser_putc((char)(d<10?'0'+d:'a'+d-10));} g_syscall_ctx->ser_putc(']'); }
+    }
+    return 0;
+}
+extern void amni_lazy_pf_isr(void);
+__asm__(
+".globl amni_lazy_pf_isr\n"
+"amni_lazy_pf_isr:\n"
+"  push %rbp\n  push %rax\n  push %rcx\n  push %rdx\n  push %rsi\n  push %rdi\n  push %r8\n  push %r9\n  push %r10\n  push %r11\n"
+"  mov %cr2, %rdi\n"
+"  mov 80(%rsp), %rsi\n"
+"  mov %rsp, %rbp\n"
+"  and $-16, %rsp\n  sub $32, %rsp\n"
+"  call amni_lazy_pf\n"
+"  mov %rbp, %rsp\n"
+"  test %eax, %eax\n"
+"  jz 1f\n"
+"  pop %r11\n  pop %r10\n  pop %r9\n  pop %r8\n  pop %rdi\n  pop %rsi\n  pop %rdx\n  pop %rcx\n  pop %rax\n  pop %rbp\n"
+"  add $8, %rsp\n  iretq\n"
+"1:\n"
+"  pop %r11\n  pop %r10\n  pop %r9\n  pop %r8\n  pop %rdi\n  pop %rsi\n  pop %rdx\n  pop %rcx\n  pop %rax\n  pop %rbp\n"
+"  jmp *g_ovmf_pf_handler(%rip)\n"
+);
+static uint8_t g_ovmf_pf_gate[16]; static int g_lazy_installed = 0;
+void amni_lazy_pf_install(void) {
+    if (g_lazy_installed) return;
+    struct __attribute__((packed)) { uint16_t limit; uint64_t base; } idtr;
+    __asm__ volatile("sidt %0" : "=m"(idtr));
+    uint8_t* gate = (uint8_t*)(uintptr_t)idtr.base + 14 * 16;
+    for (int i = 0; i < 16; i++) g_ovmf_pf_gate[i] = gate[i];
+    g_ovmf_pf_handler = (uint64_t)(*(uint16_t*)(gate + 0)) | ((uint64_t)(*(uint16_t*)(gate + 6)) << 16) | ((uint64_t)(*(uint32_t*)(gate + 8)) << 32);
+    uint64_t my = (uint64_t)(uintptr_t)&amni_lazy_pf_isr;
+    uint64_t cr0; __asm__ volatile("mov %%cr0,%0" : "=r"(cr0)); __asm__ volatile("mov %0,%%cr0" :: "r"(cr0 & ~0x10000ull) : "memory");
+    *(uint16_t*)(gate + 0) = (uint16_t)(my & 0xFFFF);
+    *(uint16_t*)(gate + 6) = (uint16_t)((my >> 16) & 0xFFFF);
+    *(uint32_t*)(gate + 8) = (uint32_t)(my >> 32);
+    __asm__ volatile("mov %0,%%cr0" :: "r"(cr0) : "memory");
+    g_lazy_installed = 1;
+    if (g_syscall_ctx && g_syscall_ctx->ser_putc) { const char* m="[pf-install ovmf=0x"; for(int z=0;m[z];z++) g_syscall_ctx->ser_putc(m[z]); for(int z=44;z>=0;z-=4){int d=(int)((g_ovmf_pf_handler>>z)&0xf); g_syscall_ctx->ser_putc((char)(d<10?'0'+d:'a'+d-10));} const char* mm=" my=0x"; for(int z=0;mm[z];z++) g_syscall_ctx->ser_putc(mm[z]); for(int z=44;z>=0;z-=4){int d=(int)((my>>z)&0xf); g_syscall_ctx->ser_putc((char)(d<10?'0'+d:'a'+d-10));} g_syscall_ctx->ser_putc(']'); g_syscall_ctx->ser_putc('\r'); g_syscall_ctx->ser_putc('\n'); }
+}
+void amni_lazy_pf_uninstall(void) {
+    if (!g_lazy_installed) return;
+    struct __attribute__((packed)) { uint16_t limit; uint64_t base; } idtr;
+    __asm__ volatile("sidt %0" : "=m"(idtr));
+    uint8_t* gate = (uint8_t*)(uintptr_t)idtr.base + 14 * 16;
+    uint64_t cr0; __asm__ volatile("mov %%cr0,%0" : "=r"(cr0)); __asm__ volatile("mov %0,%%cr0" :: "r"(cr0 & ~0x10000ull) : "memory");
+    for (int i = 0; i < 16; i++) gate[i] = g_ovmf_pf_gate[i];
+    __asm__ volatile("mov %0,%%cr0" :: "r"(cr0) : "memory");
+    g_lazy_installed = 0;
+    if (g_syscall_ctx && g_syscall_ctx->ser_putc) { const char* m="[pf-uninstall backed="; for(int z=0;m[z];z++) g_syscall_ctx->ser_putc(m[z]); char b[20]; int bi=0; unsigned long v=g_lazy_faults; if(!v)b[bi++]='0'; while(v){b[bi++]=(char)('0'+v%10);v/=10;} while(bi)g_syscall_ctx->ser_putc(b[--bi]); g_syscall_ctx->ser_putc(']'); g_syscall_ctx->ser_putc('\r'); g_syscall_ctx->ser_putc('\n'); }
+}
 /* --- sys_mmap: allocate pages via EFI --- */
 static void* efi_sys_mmap_impl(void* addr, uint64_t len, int prot, int flags) {
     if (!g_syscall_ctx || !g_syscall_ctx->bs || len == 0) return 0;
@@ -513,13 +741,46 @@ static void* efi_sys_mmap_impl(void* addr, uint64_t len, int prot, int flags) {
        allocated (i.e. inside a region we previously handed out), reuse it in place.
        Either way MAP_FIXED semantics discard prior content, so the region is zeroed
        (a file-backed caller -- efi_sys_mmap_fd -- then memcpy's file data over it). */
-    if ((flags & 0x10) && addr) {
-        efi_physical_address_t phys = ((efi_physical_address_t)(uintptr_t)addr) & ~0xFFFull;
-        g_syscall_ctx->bs->allocate_pages(2 /* AllocateAddress */, EfiLoaderData, pages, &phys);
-        memset((void*)(uintptr_t)phys, 0, pages * 4096);
-        return (void*)(uintptr_t)phys;
+    if (addr) {
+        uint64_t va = ((uint64_t)(uintptr_t)addr) & ~0xFFFull;
+        /* Cap the user address space at 32GB: refuse fixed/hint mmaps above it so wine's address-space
+           probe detects a small user_space_limit -> small flat pages_vprot (instead of 32GB for 128TB). */
+        if (va >= 0x800000000ull) return (void*)(uintptr_t)-12;
+        efi_physical_address_t phys = (efi_physical_address_t)va;
+        uint64_t st = g_syscall_ctx->bs->allocate_pages(2 /* AllocateAddress */, EfiLoaderData, pages, &phys);
+        if (st == EFI_SUCCESS) { memset((void*)(uintptr_t)va, 0, pages * 4096); return (void*)(uintptr_t)va; } /* honored the addr (MAP_FIXED or a free hint, e.g. wine KUSER_SHARED_DATA @0x7FFE0000) */
+        if (va >= 0x10000000000ull) {
+            /* high vaddr beyond RAM (wine reserve): AllocateAddress can't back it -> page-table map.
+               PROT_NONE reservation: do NOT commit real RAM (wine reserves huge ranges it never touches) --
+               return the address unbacked; real pages get mapped when wine commits a sub-range RW (MAP_FIXED). */
+            if (prot == 0) return (void*)(uintptr_t)va;
+            int r = amni_map_high(va, pages);
+            if (g_syscall_ctx->ser_putc){ const char* m = (r==0)?"[mmap-high OK]\r\n":"[mmap-high FAIL]\r\n"; for(int z=0;m[z];z++) g_syscall_ctx->ser_putc(m[z]); }
+            return (void*)(uintptr_t)va;
+        }
+        if (flags & 0x10) { memset((void*)(uintptr_t)va, 0, pages * 4096); return (void*)(uintptr_t)va; } /* MAP_FIXED over a region we already handed out: reuse in place */
+        /* address hint (not MAP_FIXED) and addr unavailable -> fall through to a normal allocation */
+    }
+    /* huge sparse anonymous RW mmap (e.g. wine's 32GB view-block) -> relocate to a high lazy vaddr,
+       return unbacked; the #PF handler maps pages on demand (overcommit). addr==0 (no hint/FIXED). */
+    if (!addr && len >= 0x40000000ull && prot != 0 && g_lazy_n < 32) {
+        uint64_t base = g_lazy_bump; uint64_t sz = (len + 0x1FFFFFull) & ~0x1FFFFFull;
+        g_lazy_bump += sz; g_lazy[g_lazy_n].base = base; g_lazy[g_lazy_n].end = base + len; g_lazy_n++;
+        if (g_syscall_ctx->ser_putc){ const char* m="[lazy region @0x"; for(int z=0;m[z];z++) g_syscall_ctx->ser_putc(m[z]); for(int z=44;z>=0;z-=4){int d=(int)((base>>z)&0xf); g_syscall_ctx->ser_putc((char)(d<10?'0'+d:'a'+d-10));} g_syscall_ctx->ser_putc(']'); g_syscall_ctx->ser_putc('\r'); g_syscall_ctx->ser_putc('\n'); }
+        return (void*)(uintptr_t)base;
     }
     uint64_t align = 0; if (len >= 0x400000) { align = 0x200000; }
+    /* wine/ld.so small-code-model: load below 2GB so R_X86_64_32S relocations fit (g_lx_low2g). */
+    if (g_lx_low2g) {
+        uint64_t al = (align > 0x1000) ? align : 0x1000; uint64_t ex = al / 4096;
+        efi_physical_address_t bp = 0x7FFE0000ull;
+        if (g_syscall_ctx->bs->allocate_pages(1 /* AllocateMaxAddress */, EfiLoaderData, pages + ex, &bp) == EFI_SUCCESS && bp && bp < 0x7FFE0000ull) {
+            uint64_t base = ((uint64_t)bp + al - 1) & ~(al - 1);
+            if (base + pages * 4096 <= 0x7FFE0000ull) { memset((void*)(uintptr_t)base, 0, pages * 4096); return (void*)(uintptr_t)base; }
+            g_syscall_ctx->bs->free_pages(bp, pages + ex);
+        }
+        /* fall through to the normal paths if <2GB is exhausted */
+    }
     if (g_win_hi) {
         uint64_t al = (align > 0x1000) ? align : 0x1000;
         uint64_t ex = al / 4096; efi_physical_address_t bp = 0;
@@ -562,16 +823,52 @@ static void* efi_sys_mmap(void* addr, uint64_t len, int prot, int flags) {
     void* p = efi_sys_mmap_impl(addr, len, prot, flags);
     uint64_t pa = (uint64_t)(uintptr_t)p;
     (pa && pa < (uint64_t)-4095) ? (((prot==0) && (len>=0x100000000ull)) ? (g_mm_guard=pa) : ({ uint64_t end=pa+((len+4095ull)&~4095ull); (!g_mm_lo||pa<g_mm_lo)?(g_mm_lo=pa):0; (end>g_mm_hi)?(g_mm_hi=end):0; 0; })) : 0;
+    if (g_lx_mmlog && g_syscall_ctx && g_syscall_ctx->ser_putc && pa && pa < (uint64_t)-4095) {
+        const char* mm="[mm @0x"; for(int z=0;mm[z];z++) g_syscall_ctx->ser_putc(mm[z]);
+        for(int z=28;z>=0;z-=4){int d=(int)((pa>>z)&0xf); g_syscall_ctx->ser_putc((char)(d<10?'0'+d:'a'+d-10));}
+        const char* ll=" +0x"; for(int z=0;ll[z];z++) g_syscall_ctx->ser_putc(ll[z]);
+        for(int z=28;z>=0;z-=4){int d=(int)((len>>z)&0xf); g_syscall_ctx->ser_putc((char)(d<10?'0'+d:'a'+d-10));}
+        const char* ppx=" p"; for(int z=0;ppx[z];z++) g_syscall_ctx->ser_putc(ppx[z]); g_syscall_ctx->ser_putc((char)('0'+(prot&7)));
+        g_syscall_ctx->ser_putc(']'); g_syscall_ctx->ser_putc('\r'); g_syscall_ctx->ser_putc('\n');
+    }
+    if (pa >= (uint64_t)-4095 && g_lx_mmlog && g_syscall_ctx && g_syscall_ctx->ser_putc) { /* a FAILED mmap (gated: probe spam) */
+        const char* mf="[mmFAIL len0x"; for(int z=0;mf[z];z++) g_syscall_ctx->ser_putc(mf[z]);
+        for(int z=60;z>=0;z-=4){int d=(int)((len>>z)&0xf); g_syscall_ctx->ser_putc((char)(d<10?'0'+d:'a'+d-10));}
+        const char* pp=" p"; for(int z=0;pp[z];z++) g_syscall_ctx->ser_putc(pp[z]); g_syscall_ctx->ser_putc((char)('0'+(prot&7)));
+        const char* fl=" fl0x"; for(int z=0;fl[z];z++) g_syscall_ctx->ser_putc(fl[z]); for(int z=20;z>=0;z-=4){int d=(int)(((uint64_t)(uint32_t)flags>>z)&0xf); g_syscall_ctx->ser_putc((char)(d<10?'0'+d:'a'+d-10));}
+        const char* aa=" a0x"; for(int z=0;aa[z];z++) g_syscall_ctx->ser_putc(aa[z]); uint64_t av=(uint64_t)(uintptr_t)addr; for(int z=44;z>=0;z-=4){int d=(int)((av>>z)&0xf); g_syscall_ctx->ser_putc((char)(d<10?'0'+d:'a'+d-10));}
+        g_syscall_ctx->ser_putc(']'); g_syscall_ctx->ser_putc('\r'); g_syscall_ctx->ser_putc('\n');
+    }
     return p;
 }
 
 /* --- sys_mmap_fd: file-backed mmap for the Linux personality (ld.so maps libs) --- */
 static void* efi_sys_mmap_fd(void* addr, uint64_t len, int prot, int flags, int fd, uint64_t offset) {
-    if (fd >= 3 && fd < EFI_NFD && g_files[fd].used && g_files[fd].kind == FK_MEMFD && g_files[fd].data && offset < g_files[fd].cap) return (void*)(g_files[fd].data + offset);
+    if (fd >= 3 && fd < EFI_NFD && g_files[fd].used && g_files[fd].kind == FK_MEMFD && g_files[fd].data && offset < g_files[fd].cap) {
+        void* mp = (void*)(g_files[fd].data + offset);
+        if (g_lx_mmlog && g_syscall_ctx && g_syscall_ctx->ser_putc) { const char* mf="[memfd @0x"; for(int z=0;mf[z];z++) g_syscall_ctx->ser_putc(mf[z]); uint64_t mq=(uint64_t)(uintptr_t)mp; for(int z=28;z>=0;z-=4){int d=(int)((mq>>z)&0xf); g_syscall_ctx->ser_putc((char)(d<10?'0'+d:'a'+d-10));} const char* ll=" cap0x"; for(int z=0;ll[z];z++) g_syscall_ctx->ser_putc(ll[z]); for(int z=28;z>=0;z-=4){int d=(int)((g_files[fd].cap>>z)&0xf); g_syscall_ctx->ser_putc((char)(d<10?'0'+d:'a'+d-10));} g_syscall_ctx->ser_putc(']'); g_syscall_ctx->ser_putc('\r'); g_syscall_ctx->ser_putc('\n'); }
+        if ((flags & 0x10) && addr) { /* MAP_FIXED memfd (e.g. wine KUSER_SHARED_DATA @0x7FFE0000): honor the addr, copy the memfd content there */
+            void* mf = efi_sys_mmap(addr, len, prot, flags);
+            if (mf && (uint64_t)(uintptr_t)mf < (uint64_t)-4095) { uint64_t avail = g_files[fd].cap - offset, n = (avail < len) ? avail : len; memcpy(mf, g_files[fd].data + offset, (size_t)n); return mf; }
+        }
+        return mp;
+    }
     if (fd >= 3 && fd < EFI_NFD && g_files[fd].used && g_files[fd].kind == FK_FBDEV && g_files[fd].data && offset < g_files[fd].size) return (void*)(g_files[fd].data + offset);
     void* m = efi_sys_mmap(addr, len, prot, flags);
     if (!m || (uint64_t)(uintptr_t)m >= (uint64_t)-4095) return m ? m : (void*)(uintptr_t)-12; /* propagate -errno from mmap */
     trc("[mmapfd fd="); trcx((uint64_t)(uint32_t)fd); trc(" len="); trcx(len); trc(" off="); trcx(offset); trc(" fl="); trcx((uint64_t)(uint32_t)flags); trc(" ret="); trcx((uint64_t)(uintptr_t)m); trc("]\n");
+    if (g_lx_mmlog && g_syscall_ctx->ser_putc && fd>=3 && fd<EFI_NFD && g_files[fd].used && g_files[fd].kind==FK_FILE) {
+        const char* pp="[so fd"; for(int z=0;pp[z];z++) g_syscall_ctx->ser_putc(pp[z]);
+        { int v=fd; if(v>=10)g_syscall_ctx->ser_putc((char)('0'+v/10)); g_syscall_ctx->ser_putc((char)('0'+v%10)); }
+        for(int z=0;z<100 && g_files[fd].wpath[z];z++) g_syscall_ctx->ser_putc((char)g_files[fd].wpath[z]);
+        const char* aa=" @0x"; for(int z=0;aa[z];z++) g_syscall_ctx->ser_putc(aa[z]);
+        uint64_t mm=(uint64_t)(uintptr_t)m; for(int z=28;z>=0;z-=4){int d=(int)((mm>>z)&0xf); g_syscall_ctx->ser_putc((char)(d<10?'0'+d:'a'+d-10));}
+        const char* ll=" +0x"; for(int z=0;ll[z];z++) g_syscall_ctx->ser_putc(ll[z]);
+        for(int z=28;z>=0;z-=4){int d=(int)((len>>z)&0xf); g_syscall_ctx->ser_putc((char)(d<10?'0'+d:'a'+d-10));}
+        const char* oo=" off0x"; for(int z=0;oo[z];z++) g_syscall_ctx->ser_putc(oo[z]);
+        for(int z=28;z>=0;z-=4){int d=(int)((offset>>z)&0xf); g_syscall_ctx->ser_putc((char)(d<10?'0'+d:'a'+d-10));}
+        g_syscall_ctx->ser_putc(']'); g_syscall_ctx->ser_putc('\r'); g_syscall_ctx->ser_putc('\n');
+    }
     if ((flags & 0x20) || fd < 3 || fd >= EFI_NFD || !g_files[fd].used || g_files[fd].kind != FK_FILE || !g_files[fd].data) return m;
     uint64_t fsz = g_files[fd].size;
     if (offset < fsz) { uint64_t avail = fsz - offset, n = (avail < len) ? avail : len; memcpy(m, g_files[fd].data + offset, (size_t)n); }

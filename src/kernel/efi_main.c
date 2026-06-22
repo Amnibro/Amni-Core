@@ -481,10 +481,13 @@ return 0;
 }
 /* coop_dns_tick defined after coop_task_t */
 /* Memory allocator wrapper for ELF loader */
+int g_lx_low2g=0; /* when set, allocate below 2GB so x86-64 small-code-model (R_X86_64_32S) relocations fit (wine/ld.so) */
+int g_lx_mmlog=0; /* verbose mmap/so/memfd logging (debug only; off for real runs -- serial spam slows wine's per-page reservation) */
 static void* efi_alloc(uint64_t size){
 uint64_t pages=(size+4095)/4096;
 efi_physical_address_t phys=0;
-if(gBS->allocate_pages(0,EfiLoaderData,pages,&phys)!=EFI_SUCCESS)return 0;
+if(g_lx_low2g){ phys=0x7FFE0000ull; if(gBS->allocate_pages(1,EfiLoaderData,pages,&phys)!=EFI_SUCCESS||phys>=0x7FFE0000ull){ phys=0; if(gBS->allocate_pages(0,EfiLoaderData,pages,&phys)!=EFI_SUCCESS)return 0; } }
+else if(gBS->allocate_pages(0,EfiLoaderData,pages,&phys)!=EFI_SUCCESS)return 0;
 memset((void*)phys,0,pages*4096);
 return(void*)phys;
 }
@@ -551,8 +554,10 @@ uint8_t* idp=0;uint64_t isz=0;static amni_loaded_image_t iimg2;
 if(!(amni_efi_file_read(&gFiles,iwp,&idp,&isz)&&amni_elf_load(idp,(uint32_t)isz,efi_alloc,&iimg2)))return -8;
 eaux.at_base=iimg2.load_base;jentry=iimg2.entry_addr;
 }
+{extern void amni_efi_exec_cloexec(void);amni_efi_exec_cloexec();} /* close-on-exec: drop CLOEXEC fds so wine's posix_spawn status-pipe read EOFs (= wineserver started) */
 if(cowx){amni_linux_cow_exec_jump(jentry,eimg.stack_base,eimg.stack_size,g_cowargc,g_cowargp,g_cowenvc?g_cowenvp:0,&eaux);return -8;}
 int eargc=0;if(argv)while(argv[eargc]&&eargc<32)eargc++;
+{extern int amni_linux_in_cowfork_child(void);extern void amni_linux_forkstyle_exec(uint64_t,uint8_t*,uint32_t,int,char**,char**,const amni_linux_auxv_t*);if(amni_linux_in_cowfork_child()){amni_linux_forkstyle_exec(jentry,eimg.stack_base,eimg.stack_size,eargc,argv,envp,&eaux);return -8;}}
 amni_linux_exec(jentry,eimg.stack_base,eimg.stack_size,&eaux,eargc,argv);
 return -8;
 }
@@ -2193,6 +2198,12 @@ static uint32_t pci_cfg_read(uint8_t bus,uint8_t dev,uint8_t fn,uint8_t reg){ ou
 static void pci_cfg_write(uint8_t bus,uint8_t dev,uint8_t fn,uint8_t reg,uint32_t v){ outl(0xCF8,amni_pci_cfg_addr(bus,dev,fn,reg)); outl(0xCFC,v); }
 static void ser_hex16(uint16_t v){ ser_hex8((uint8_t)(v>>8)); ser_hex8((uint8_t)v); }
 static void ser_hex32(uint32_t v){ ser_hex16((uint16_t)(v>>16)); ser_hex16((uint16_t)v); }
+volatile uint64_t g_lx_timer_rip=0; volatile uint64_t g_lx_timer_ticks=0;
+static void ser_hex64(uint64_t v){ ser_hex32((uint32_t)(v>>32)); ser_hex32((uint32_t)v); }
+void amni_lx_timer_c(uint64_t* fr){ __asm__ volatile("outb %0,%1"::"a"((uint8_t)0x20),"Nd"((uint16_t)0x20)); g_lx_timer_rip=fr[0]; g_lx_timer_ticks++; extern int g_lx_in_program; if(g_lx_in_program){ static int dn=0; if(dn<8){ dn++; ser_puts("[FR r0=0x"); ser_hex64(fr[0]); ser_puts(" r1=0x"); ser_hex64(fr[1]); ser_puts(" r2=0x"); ser_hex64(fr[2]); ser_puts(" r3=0x"); ser_hex64(fr[3]); ser_puts(" r4=0x"); ser_hex64(fr[4]); ser_puts("]\r\n"); } else if((g_lx_timer_ticks&0x3f)==0){ ser_puts("[TICK r0=0x"); ser_hex64(fr[0]); ser_puts(((fr[2]>>9)&1)?" IF=1]\r\n":" IF=0]\r\n"); } } }
+extern void amni_lx_timer_isr(void);
+__asm__(".text\n.globl amni_lx_timer_isr\namni_lx_timer_isr:\n\tpush %rbp\n\tpush %rax\n\tpush %rcx\n\tpush %rdx\n\tpush %rsi\n\tpush %rdi\n\tpush %r8\n\tpush %r9\n\tpush %r10\n\tpush %r11\n\tlea 80(%rsp),%rdi\n\tmov %rsp,%rbp\n\tand $-16,%rsp\n\tcall amni_lx_timer_c\n\tmov %rbp,%rsp\n\tpop %r11\n\tpop %r10\n\tpop %r9\n\tpop %r8\n\tpop %rdi\n\tpop %rsi\n\tpop %rdx\n\tpop %rcx\n\tpop %rax\n\tpop %rbp\n\tiretq\n");
+static void amni_lx_timer_arm(void){ struct __attribute__((packed)){ uint16_t lim; uint64_t base; } idtr; __asm__ volatile("sidt %0":"=m"(idtr)); uint16_t cs; __asm__ volatile("mov %%cs,%0":"=r"(cs)); amni_sub_make_idt_gate((uint8_t*)(uintptr_t)idtr.base + 0x20*16, (uint64_t)(uintptr_t)&amni_lx_timer_isr, cs, 0x8E); __asm__ volatile("outb %0,$0x20"::"a"((uint8_t)0x11)); __asm__ volatile("outb %0,$0xA0"::"a"((uint8_t)0x11)); __asm__ volatile("outb %0,$0x21"::"a"((uint8_t)0x20)); __asm__ volatile("outb %0,$0xA1"::"a"((uint8_t)0x28)); __asm__ volatile("outb %0,$0x21"::"a"((uint8_t)0x04)); __asm__ volatile("outb %0,$0xA1"::"a"((uint8_t)0x02)); __asm__ volatile("outb %0,$0x21"::"a"((uint8_t)0x01)); __asm__ volatile("outb %0,$0xA1"::"a"((uint8_t)0x01)); __asm__ volatile("outb %0,$0xA1"::"a"((uint8_t)0xff)); __asm__ volatile("outb %0,$0x21"::"a"((uint8_t)0xfe)); __asm__ volatile("outb %0,$0x43"::"a"((uint8_t)0x36)); __asm__ volatile("outb %0,$0x40"::"a"((uint8_t)0x9c)); __asm__ volatile("outb %0,$0x40"::"a"((uint8_t)0x2e)); ser_puts("WINE-TEST: timer armed (PIT 100Hz -> vec0x20)\r\n"); }
 /* virtio-gpu (B1) groundwork: scan PCI config space for the device (vendor 0x1AF4, modern virtio-gpu device 0x1050). Additive/read-only -- the display still runs on the OVMF GOP. */
 uint32_t g_vgpu_bus=0xFF,g_vgpu_dev=0xFF,g_vgpu_bar0=0,g_vgpu_bar4=0;
 uint64_t g_vgpu_mmio=0;uint32_t g_vgpu_common_off=0,g_vgpu_notify_off=0,g_vgpu_isr_off=0,g_vgpu_device_off=0;
@@ -2679,12 +2690,13 @@ gBS->free_pages((efi_physical_address_t)lpg,16);
 #define AMNI_APP_WIN32 32
 typedef struct{uint64_t wndproc;char clsname[64];}win32class_t;
 typedef struct{uint8_t type;int16_t x,y,w,h;uint32_t col;char text[48];}gdicmd_t;
-typedef struct{int gfx_idx;uint64_t wndproc;char title[96];uint8_t*paintbuf;int cw,ch;gdicmd_t cmds[64];int ncmd;uint32_t textcol;int curx,cury;uint32_t pencol;uint8_t*dib;int dibw,dibh;}win32hwnd_t;
+typedef struct{int gfx_idx;uint64_t wndproc;char title[96];uint8_t*paintbuf;int cw,ch;gdicmd_t cmds[64];int ncmd;uint32_t textcol;int curx,cury;uint32_t pencol;uint8_t*dib;int dibw,dibh;uint64_t userdata;uint32_t style;}win32hwnd_t;
 static win32class_t g_wclasses[8];static int g_wclass_n;
 static win32hwnd_t g_whwnd[8];static int g_whwnd_n;
 static volatile uint32_t g_win_quit,g_win_quitcode;
 typedef struct{void*hwnd;uint32_t msg;uint64_t wp,lp;}winmsg_t;
 static winmsg_t g_msgq[32];static int g_msgq_head,g_msgq_tail;
+static struct{void*hwnd;uint64_t id;uint32_t period,next;int on;}g_wtimers[8];
 static void msg_post(void*hwnd,uint32_t msg,uint64_t wp,uint64_t lp);
 void amni_kth_yield(void);int amni_kth_in_thread(void);volatile int g_iapp_on_thread=0;volatile uint32_t g_iapp_gm_yields=0;
 static uint64_t win_RegisterClassA(const void*wcp){
@@ -2790,6 +2802,8 @@ static void msg_post(void*hwnd,uint32_t msg,uint64_t wp,uint64_t lp){int n=(g_ms
 static void msg_write(void*m,void*hwnd,uint32_t msg,uint64_t wp,uint64_t lp){uint8_t*p=(uint8_t*)m;*(uint64_t*)(p+0)=(uint64_t)(uintptr_t)hwnd;*(uint32_t*)(p+8)=msg;*(uint64_t*)(p+16)=wp;*(uint64_t*)(p+24)=lp;}
 static int win_GetMessageA(void*m,void*hwnd,uint32_t mn,uint32_t mx){(void)hwnd;(void)mn;(void)mx;
 while(g_msgq_head==g_msgq_tail){
+for(int ti=0;ti<8;ti++)if(g_wtimers[ti].on&&(uint32_t)gG.frame_cnt>=g_wtimers[ti].next){g_wtimers[ti].next=(uint32_t)gG.frame_cnt+g_wtimers[ti].period;msg_post(g_wtimers[ti].hwnd,0x0113u,g_wtimers[ti].id,0);}
+if(g_msgq_head!=g_msgq_tail)break;
 if(g_iapp_on_thread&&amni_kth_in_thread()){g_iapp_gm_yields++;amni_kth_yield();continue;}
 if(m)msg_write(m,0,0x0012,0,0);return 0;}
 winmsg_t e=g_msgq[g_msgq_head];g_msgq_head=(g_msgq_head+1)%32;
@@ -2824,8 +2838,78 @@ gdicmd_t*bt=&hw->cmds[hw->ncmd++];bt->type=1;bt->x=204;bt->y=96;bt->col=0xFFFFFF
 g_whwnd_n++;gG.focus_idx=idx;
 return 1;}
 static int win_MessageBoxA(void*o,const char*text,const char*cap,uint32_t type){uint16_t wt[64],wc[96];int i=0;if(text)for(;text[i]&&i<63;i++)wt[i]=(uint16_t)(unsigned char)text[i];wt[i]=0;int j=0;if(cap)for(;cap[j]&&j<95;j++)wc[j]=(uint16_t)(unsigned char)cap[j];wc[j]=0;return win_MessageBoxW(o,wt,wc,type);}
+static uint64_t win_GetWindowLongPtrW(void*h,int idx){win32hwnd_t*hw=hwnd_get(h);if(!hw)return 0;return idx==-21?hw->userdata:idx==-4?hw->wndproc:idx==-16?(uint64_t)hw->style:0;}
+static uint64_t win_SetWindowLongPtrW(void*h,int idx,uint64_t v){win32hwnd_t*hw=hwnd_get(h);if(!hw)return 0;uint64_t old=(idx==-21)?hw->userdata:(idx==-4)?hw->wndproc:(idx==-16)?(uint64_t)hw->style:0;if(idx==-21)hw->userdata=v;else if(idx==-4)hw->wndproc=v;else if(idx==-16)hw->style=(uint32_t)v;return old;}
+static void*win_GetParent(void*h){(void)h;return 0;}
+static int win_GetWindowRect(void*h,int32_t*r){win32hwnd_t*hw=hwnd_get(h);if(r){r[0]=0;r[1]=0;r[2]=hw?hw->cw:0;r[3]=hw?hw->ch:0;}return 1;}
+static int win_ClientToScreen(void*h,int32_t*p){(void)h;(void)p;return 1;}
+static int win_ScreenToClient(void*h,int32_t*p){(void)h;(void)p;return 1;}
+static int win_GetCursorPos(int32_t*p){if(p){p[0]=(int32_t)gG.mx;p[1]=(int32_t)gG.my;}return 1;}
+static uint64_t win_SetTimer(void*h,uint64_t id,uint32_t ms,void*proc){(void)proc;uint32_t per=ms<16u?1u:ms/16u;uint64_t rid=id?id:1;for(int i=0;i<8;i++)if(g_wtimers[i].on&&g_wtimers[i].hwnd==h&&g_wtimers[i].id==rid){g_wtimers[i].period=per;g_wtimers[i].next=(uint32_t)gG.frame_cnt+per;return rid;}for(int i=0;i<8;i++)if(!g_wtimers[i].on){g_wtimers[i].hwnd=h;g_wtimers[i].id=rid;g_wtimers[i].period=per;g_wtimers[i].next=(uint32_t)gG.frame_cnt+per;g_wtimers[i].on=1;break;}return rid;}
+static int win_KillTimer(void*h,uint64_t id){for(int i=0;i<8;i++)if(g_wtimers[i].on&&g_wtimers[i].hwnd==h&&g_wtimers[i].id==(id?id:1))g_wtimers[i].on=0;return 1;}
+static int win_GetClassInfoW(void*i,const void*c,void*wc){(void)i;(void)c;(void)wc;return 0;}
+static int64_t win_CallWindowProcW(uint64_t proc,void*h,uint32_t m,uint64_t wp,uint64_t lp){if(proc){int64_t(*p)(void*,uint32_t,uint64_t,uint64_t)=(int64_t(*)(void*,uint32_t,uint64_t,uint64_t))(uintptr_t)proc;return p(h,m,wp,lp);}return 0;}
+static int16_t win_GetKeyState(int vk){(void)vk;return 0;}
+static void*win_GetCapture(void){return 0;}
+static void*win_SetCapture(void*h){(void)h;return 0;}
+static int win_ReleaseCapture(void){return 1;}
+static void*win_WindowFromPoint(uint64_t pt){(void)pt;return 0;}
+static int win_IsWindowEnabled(void*h){(void)h;return 1;}
+static int win_IsZoomed(void*h){(void)h;return 0;}
+static int win_SystemParametersInfoW(uint32_t a,uint32_t b,void*pv,uint32_t c){(void)a;(void)b;(void)c;if(pv)*(uint32_t*)pv=0;return 1;}
+static uint32_t win_GetDialogBaseUnits(void){return 0x00100008u;}
+static int win_MapDialogRect(void*h,void*r){(void)h;(void)r;return 1;}
+static uint32_t win_MapVirtualKeyW(uint32_t c,uint32_t t){(void)c;(void)t;return 0;}
+static uint32_t g_menu_ctr=0x9000;
+static void*win_CreatePopupMenu(void){return (void*)(uint64_t)(g_menu_ctr++);}
+static int win_menu1(void){return 1;}
+static void*win_LoadMenuW(void*i,const void*n){(void)i;(void)n;return (void*)(uint64_t)(g_menu_ctr++);}
+static int win_GetMenuItemCount(void*m){(void)m;return 0;}
+static int win_TrackPopupMenuEx(void*m,uint32_t f,int x,int y,void*h,void*tpm){(void)m;(void)f;(void)x;(void)y;(void)h;(void)tpm;return 0;}
+static uint32_t win_RegisterClipboardFormatW(const void*s){(void)s;return 0xC001u;}
+static void*win_SetClipboardData(uint32_t f,void*h){(void)f;return h;}
+static void*win_LoadBitmapW(void*i,const void*n){(void)i;(void)n;return 0;}
+static void*win_ChildWindowFromPointEx(void*h,uint64_t pt,uint32_t f){(void)pt;(void)f;return h;}
+static void*win_comctl_toolbar(void){return 0;}
+static int64_t win_comctl_propsheet(void*p){(void)p;return 0;}
+static int g_dd_n=0;
+static uint64_t win_DdEntry43(uint64_t a,uint64_t b,uint64_t c,uint64_t d){if(g_dd_n<24){ser_puts("DD43 a=0x");ser_hex32((uint32_t)(a>>32));ser_hex32((uint32_t)a);ser_puts(" b=0x");ser_hex32((uint32_t)(b>>32));ser_hex32((uint32_t)b);ser_puts(" c=0x");ser_hex32((uint32_t)(c>>32));ser_hex32((uint32_t)c);ser_puts(" d=0x");ser_hex32((uint32_t)(d>>32));ser_hex32((uint32_t)d);ser_puts("\r\n");g_dd_n++;}return 0;}
 static uint64_t gui_resolve(const char*f){
-return pe_streq(f,"MessageBoxW")?(uint64_t)(uintptr_t)win_MessageBoxW:
+return pe_streq(f,"DdEntry43")?(uint64_t)(uintptr_t)win_DdEntry43:
+pe_streq(f,"GetWindowLongPtrW")||pe_streq(f,"GetWindowLongW")||pe_streq(f,"GetWindowLongA")?(uint64_t)(uintptr_t)win_GetWindowLongPtrW:
+pe_streq(f,"SetWindowLongPtrW")||pe_streq(f,"SetWindowLongW")||pe_streq(f,"SetWindowLongA")?(uint64_t)(uintptr_t)win_SetWindowLongPtrW:
+pe_streq(f,"GetParent")?(uint64_t)(uintptr_t)win_GetParent:
+pe_streq(f,"GetWindowRect")?(uint64_t)(uintptr_t)win_GetWindowRect:
+pe_streq(f,"ClientToScreen")?(uint64_t)(uintptr_t)win_ClientToScreen:
+pe_streq(f,"ScreenToClient")?(uint64_t)(uintptr_t)win_ScreenToClient:
+pe_streq(f,"GetCursorPos")?(uint64_t)(uintptr_t)win_GetCursorPos:
+pe_streq(f,"SetTimer")?(uint64_t)(uintptr_t)win_SetTimer:
+pe_streq(f,"KillTimer")?(uint64_t)(uintptr_t)win_KillTimer:
+pe_streq(f,"GetClassInfoW")||pe_streq(f,"GetClassInfoExW")?(uint64_t)(uintptr_t)win_GetClassInfoW:
+pe_streq(f,"CallWindowProcW")||pe_streq(f,"CallWindowProcA")?(uint64_t)(uintptr_t)win_CallWindowProcW:
+pe_streq(f,"GetKeyState")||pe_streq(f,"GetAsyncKeyState")?(uint64_t)(uintptr_t)win_GetKeyState:
+pe_streq(f,"GetCapture")?(uint64_t)(uintptr_t)win_GetCapture:
+pe_streq(f,"SetCapture")?(uint64_t)(uintptr_t)win_SetCapture:
+pe_streq(f,"ReleaseCapture")?(uint64_t)(uintptr_t)win_ReleaseCapture:
+pe_streq(f,"WindowFromPoint")?(uint64_t)(uintptr_t)win_WindowFromPoint:
+pe_streq(f,"ChildWindowFromPointEx")||pe_streq(f,"ChildWindowFromPoint")?(uint64_t)(uintptr_t)win_ChildWindowFromPointEx:
+pe_streq(f,"IsWindowEnabled")?(uint64_t)(uintptr_t)win_IsWindowEnabled:
+pe_streq(f,"IsZoomed")||pe_streq(f,"IsIconic")?(uint64_t)(uintptr_t)win_IsZoomed:
+pe_streq(f,"SystemParametersInfoW")||pe_streq(f,"SystemParametersInfoA")?(uint64_t)(uintptr_t)win_SystemParametersInfoW:
+pe_streq(f,"GetDialogBaseUnits")?(uint64_t)(uintptr_t)win_GetDialogBaseUnits:
+pe_streq(f,"MapDialogRect")?(uint64_t)(uintptr_t)win_MapDialogRect:
+pe_streq(f,"MapVirtualKeyW")||pe_streq(f,"MapVirtualKeyA")?(uint64_t)(uintptr_t)win_MapVirtualKeyW:
+pe_streq(f,"CreatePopupMenu")||pe_streq(f,"CreateMenu")?(uint64_t)(uintptr_t)win_CreatePopupMenu:
+pe_streq(f,"LoadMenuW")||pe_streq(f,"LoadMenuA")?(uint64_t)(uintptr_t)win_LoadMenuW:
+pe_streq(f,"GetMenuItemCount")?(uint64_t)(uintptr_t)win_GetMenuItemCount:
+pe_streq(f,"TrackPopupMenuEx")||pe_streq(f,"TrackPopupMenu")?(uint64_t)(uintptr_t)win_TrackPopupMenuEx:
+pe_streq(f,"RegisterClipboardFormatW")||pe_streq(f,"RegisterClipboardFormatA")?(uint64_t)(uintptr_t)win_RegisterClipboardFormatW:
+pe_streq(f,"SetClipboardData")?(uint64_t)(uintptr_t)win_SetClipboardData:
+pe_streq(f,"LoadBitmapW")||pe_streq(f,"LoadBitmapA")?(uint64_t)(uintptr_t)win_LoadBitmapW:
+pe_streq(f,"AppendMenuW")||pe_streq(f,"AppendMenuA")||pe_streq(f,"InsertMenuItemW")||pe_streq(f,"InsertMenuItemA")||pe_streq(f,"SetMenuItemInfoW")||pe_streq(f,"GetMenuItemInfoW")||pe_streq(f,"CheckMenuRadioItem")||pe_streq(f,"CheckMenuItem")||pe_streq(f,"EnableMenuItem")||pe_streq(f,"RemoveMenu")||pe_streq(f,"DeleteMenu")||pe_streq(f,"DestroyMenu")||pe_streq(f,"DrawMenuBar")||pe_streq(f,"SetMenu")||pe_streq(f,"ModifyMenuW")||pe_streq(f,"OpenClipboard")||pe_streq(f,"CloseClipboard")||pe_streq(f,"EmptyClipboard")?(uint64_t)(uintptr_t)win_menu1:
+pe_streq(f,"CreateToolbarEx")?(uint64_t)(uintptr_t)win_comctl_toolbar:
+pe_streq(f,"PropertySheetW")||pe_streq(f,"PropertySheetA")?(uint64_t)(uintptr_t)win_comctl_propsheet:
+pe_streq(f,"MessageBoxW")?(uint64_t)(uintptr_t)win_MessageBoxW:
 pe_streq(f,"MessageBoxA")?(uint64_t)(uintptr_t)win_MessageBoxA:
 pe_streq(f,"RegisterClassA")?(uint64_t)(uintptr_t)win_RegisterClassA:
 pe_streq(f,"RegisterClassExA")?(uint64_t)(uintptr_t)win_RegisterClassA:
@@ -2907,13 +2991,14 @@ ser_puts("DLL: DllMain(ATTACH) ");ser_puts(dll);ser_puts("\r\n");
 ser_puts("DLL: DllMain done ");ser_puts(dll);ser_puts("\r\n");}
 return &g_dllc[idx].img;}
 static void* amni_dll_load_h(const char* name){ if(!name||amni_is_system_dll(name)) return 0; return (void*)amni_dll_get(name); }
-static uint64_t amni_dll_sym_h(void* h, const char* name){ if(!h||!name) return 0; for(int k=0;k<g_dllc_n;k++) if((void*)&g_dllc[k].img==h && g_dllc[k].state==2) return amni_pe_get_export(&g_dllc[k].img,name); return 0; }
+static uint64_t amni_dll_sym_h(void* h, const char* name){ if(!name) return 0; if(h) for(int k=0;k<g_dllc_n;k++) if((void*)&g_dllc[k].img==h && g_dllc[k].state==2){ uint64_t e=amni_pe_get_export(&g_dllc[k].img,name); if(e) return e; break; } for(int k=0;k<g_dllc_n;k++) if(g_dllc[k].state==2){ uint64_t e=amni_pe_get_export(&g_dllc[k].img,name); if(e) return e; } return 0; }
 extern uint64_t crt_math_resolve(const char*);extern uint64_t crt_stdio_resolve(const char*);extern uint64_t crt_string_resolve(const char*);extern uint64_t crt_runtime_resolve(const char*);extern uint64_t win32_kernel_resolve(const char*);extern uint64_t win32_com_resolve(const char*);extern uint64_t crt_msvcrt_resolve(const char*);extern uint64_t ntdll_resolve(const char*);extern uint64_t win32_security_resolve(const char*);extern uint64_t win32_display_resolve(const char*);
 static uint64_t efi_win_resolve(const char*dll,const char*func){
 uint64_t g=gui_resolve(func);if(g)return g;
 uint64_t a=amni_win32_resolve(dll,func);
 if(a!=amni_win32_unimpl_addr())return a;
 {uint64_t c;if((c=crt_math_resolve(func)))return c;if((c=crt_stdio_resolve(func)))return c;if((c=crt_string_resolve(func)))return c;if((c=crt_runtime_resolve(func)))return c;if((c=win32_kernel_resolve(func)))return c;if((c=win32_com_resolve(func)))return c;if((c=crt_msvcrt_resolve(func)))return c;if((c=ntdll_resolve(func)))return c;if((c=win32_security_resolve(func)))return c;if((c=win32_display_resolve(func)))return c;}
+if(func&&func[0]=='_'&&func[1]=='o'&&func[2]=='_'){const char*fb=func+3;uint64_t c;uint64_t aa=amni_win32_resolve(dll,fb);if(aa!=amni_win32_unimpl_addr())return aa;if((c=crt_math_resolve(fb)))return c;if((c=crt_stdio_resolve(fb)))return c;if((c=crt_string_resolve(fb)))return c;if((c=crt_runtime_resolve(fb)))return c;if((c=win32_kernel_resolve(fb)))return c;if((c=crt_msvcrt_resolve(fb)))return c;}
 if(dll&&func&&func[0]&&!amni_is_system_dll(dll)){amni_loaded_image_t* di=amni_dll_get(dll);if(di){uint64_t e=amni_pe_get_export(di,func);if(e)return e;}}
 ser_puts("WIN-MISS "),ser_puts(dll&&dll[0]?dll:"?"),ser_putc('!'),ser_puts(func&&func[0]?func:"<ordinal>"),ser_puts("\r\n");return a;}
 static void term_prompt(term_state_t*t){
@@ -3626,9 +3711,13 @@ amni_elf_set_low_alloc(efi_alloc_low);
 amni_linux_set_win_cr3(0);
 amni_efi_syscalls_set_window(0,0);
 uint8_t*ld=0;uint64_t lsz=0;
+ser_puts("LX-READ start\r\n");
 if(!amni_efi_file_read(&gFiles,lwp,&ld,&lsz)){term_puts(t,"File not found\n");}
 else{
+ser_puts("LX-READ done sz=0x");ser_hex32((uint32_t)(lsz>>32));ser_hex32((uint32_t)lsz);ser_puts("\r\n");
 amni_loaded_image_t limg;
+ser_puts("LX-ELFLOAD start\r\n");
+g_lx_low2g=1;
 if(!amni_elf_load(ld,(uint32_t)lsz,efi_alloc,&limg)){term_puts(t,"ELF load failed\n");}
 else{
 term_puts(t,"Loaded REAL Linux ELF, entry=");term_hex(t,limg.entry_addr);term_putc(t,'\n');
@@ -3641,7 +3730,7 @@ amni_linux_set_api(&gKernelApi);
 amni_efi_syscalls_set_pump(amni_linux_pump_threads);
 amni_linux_set_execve(lx_execve_cb);
 amni_elf_set_fixed_alloc(efi_alloc_at);
-amni_linux_set_trace(ser_putc,(limg.info.has_interp&&lsz>=0x4000000ull)?2:0);
+{extern int g_wine_test;amni_linux_set_trace(ser_putc,g_wine_test?1:((limg.info.has_interp&&lsz>=0x4000000ull)?2:0));}
 amni_linux_auxv_t laux;amni_linux_auxv_from_elf(ld,limg.load_base,limg.entry_addr,&laux);
 if(limg.win_exec){uint64_t phoff=*(uint64_t*)(void*)(ld+0x20);uint16_t phnum=*(uint16_t*)(void*)(ld+0x38);uint16_t phent=*(uint16_t*)(void*)(ld+0x36);for(uint16_t pi=0;pi<phnum;pi++){const uint8_t* ph=ld+phoff+(uint64_t)pi*phent;if(*(uint32_t*)(void*)ph==6u){laux.phdr=*(uint64_t*)(void*)(ph+16);break;}}}
 uint64_t jentry=limg.entry_addr;int do_run=1;
@@ -3664,7 +3753,10 @@ limg.win_exec?amni_linux_set_stack_win((uint64_t)(uintptr_t)limg.stack_base,(uin
 int armcow=lcowpref;{const char* nm=largv[0];lcow2pref?0:({for(int ai=0;nm[ai]&&nm[ai+1]&&nm[ai+2]&&nm[ai+3]&&nm[ai+4]&&nm[ai+5]&&nm[ai+6];ai++)if(nm[ai]=='f'&&nm[ai+1]=='o'&&nm[ai+2]=='r'&&nm[ai+3]=='k'&&nm[ai+4]=='c'&&nm[ai+5]=='o'&&nm[ai+6]=='w'){armcow=1;break;}0;});}
 if(lcow2pref){uint8_t* c2=(uint8_t*)efi_alloc(0x2200000);if(c2){uint64_t pcp=((uint64_t)(uintptr_t)c2+0x1FFFFFull)&~0x1FFFFFull;uint64_t scp=pcp+0x200000ull;amni_linux_set_cowfork2(pcp,scp);term_puts(t,"[linux] AMNI_COWFORK2 armed (concurrent fork, up to 8 children: dyn page-table pool)\n");}}
 else if(armcow){uint8_t* cwbuf=(uint8_t*)efi_alloc(0x400000);if(cwbuf){uint64_t ccp=((uint64_t)(uintptr_t)cwbuf+0x1FFFFFull)&~0x1FFFFFull;amni_linux_set_cowfork(1,ccp);term_puts(t,"[linux] AMNI_COWFORK armed (real COW fork for this run; default fork stays vfork)\n");}}
+{extern void amni_lazy_pf_install(void);amni_lazy_pf_install();}
 int lrc=amni_linux_run(jentry,limg.stack_base,limg.stack_size,&laux,largc,largv);
+{extern void amni_lazy_pf_uninstall(void);amni_lazy_pf_uninstall();}
+g_lx_low2g=0;
 amni_linux_set_cowfork(0,0);
 term_puts(t,"[linux] exited, code ");term_dec(t,(uint64_t)(lrc<0?-lrc:lrc));term_putc(t,'\n');
 int len=amni_linux_enosys_count();if(len>0){term_puts(t,"[linux] ENOSYS syscalls (unimplemented, hit by this binary): ");for(int ei=0;ei<len;ei++){term_dec(t,(uint64_t)amni_linux_enosys_get(ei));if(ei<len-1)term_putc(t,' ');}term_putc(t,'\n');}else{term_puts(t,"[linux] ENOSYS syscalls: none (all syscalls this binary used are implemented)\n");}
@@ -6970,7 +7062,11 @@ ser_puts("GUI-THREAD: launching ");ser_puts(fname);ser_puts(" on a kthread, impo
 g_iapp_on_thread=1;amni_kth_create(gui_app_trampoline);return 1;
 }
 /* virtio-gpu B1: reset + feature-negotiate on common-cfg via EFI PciIo Mem access (firmware-mediated -> no MMIO fault for the high BAR). The display still scans out on the std-VGA OVMF GOP; the virtio-gpu is otherwise idle. */
-uint64_t g_tick=0;int g_kgo2_boottest=0;int g_desktop_ebs_test=0;int g_substrate_active=0;int g_pe_app_test=0;int g_dx_test=0;int g_d3d9_test=0;
+uint64_t g_tick=0;int g_kgo2_boottest=0;int g_desktop_ebs_test=0;int g_substrate_active=0;int g_pe_app_test=0;int g_dx_test=0;int g_d3d9_test=0;int g_claude_test=0;int g_7z_test=0;int g_wine_test=0;int g_net_test=0;
+uint64_t g_bp_lo=0,g_bp_hi=0;
+__attribute__((used)) void bp_handler(uint64_t rip,uint64_t* sp){ser_puts("\r\nBP-WALK: rip dxgi RVA=0x");ser_hex32((uint32_t)(rip-g_bp_lo));ser_puts("\r\n");for(int i=0;i<96;i++){uint64_t v=sp[i];if(v>=g_bp_lo&&v<g_bp_hi){ser_puts("BP-WALK: stk[");ser_dec(i);ser_puts("] dxgi RVA=0x");ser_hex32((uint32_t)(v-g_bp_lo));ser_puts("\r\n");}}ser_puts("BP-WALK: done (halt)\r\n");}
+__attribute__((naked,used)) static void bp_isr(void){__asm__ volatile("movq 0(%rsp),%rcx\n\tmovq 24(%rsp),%rdx\n\tandq $-16,%rsp\n\tsubq $0x20,%rsp\n\tcall bp_handler\n\t1: hlt\n\tjmp 1b\n\t");}
+static void amni_hook_bp(void){struct{uint16_t limit;uint64_t base;}__attribute__((packed)) idtr;__asm__ volatile("sidt %0":"=m"(idtr));if(!idtr.base){ser_puts("BP-HOOK: no IDT\r\n");return;}uint8_t* e=(uint8_t*)(uintptr_t)(idtr.base+3*16);uint16_t sel;__asm__ volatile("mov %%cs,%0":"=r"(sel));uint64_t h=(uint64_t)(uintptr_t)bp_isr;*(volatile uint16_t*)(e+0)=(uint16_t)(h&0xFFFF);*(volatile uint16_t*)(e+2)=sel;e[4]=0;e[5]=0x8E;*(volatile uint16_t*)(e+6)=(uint16_t)((h>>16)&0xFFFF);*(volatile uint32_t*)(e+8)=(uint32_t)(h>>32);*(volatile uint32_t*)(e+12)=0;ser_puts("BP-HOOK: vector 3 hooked, dxgi RVA-filter active\r\n");}
 __attribute__((naked,used)) static void tick_isr(void){__asm__ volatile("incq g_tick(%rip)\n\tiretq");}
 static void amni_preempt_seed(void){
 struct{uint16_t limit;uint64_t base;}__attribute__((packed)) idtr;
@@ -7543,9 +7639,11 @@ amni_win32_set_pool(efi_pool_alloc, efi_pool_free);amni_win32_set_dll_loader(amn
 amni_loaded_image_t* dx=amni_dll_get("d3d11.dll");
 amni_loaded_image_t* dg=amni_dll_get("dxgi.dll");ser_puts(dg?"DX-TEST: dxgi.dll LOADED\r\n":"DX-TEST: dxgi.dll FAILED\r\n");
 amni_loaded_image_t* dw=amni_dll_get("d3d10warp.dll");ser_puts(dw?"DX-TEST: d3d10warp.dll (WARP) LOADED\r\n":"DX-TEST: d3d10warp.dll FAILED\r\n");
+if(dw){ser_puts("DX-TEST: warp mem_size=0x");ser_hex32((uint32_t)dw->memory_size);uint64_t oae=amni_pe_get_export(dw,"OpenAdapter10_2");ser_puts(" OpenAdapter10_2=0x");ser_hex32((uint32_t)(oae>>32));ser_hex32((uint32_t)oae);ser_puts("\r\n");}
 if(dx){uint64_t e=amni_pe_get_export(dx,"D3D11CreateDevice");ser_puts("DX-TEST: d3d11.dll LOADED; D3D11CreateDevice=0x");ser_hex32((uint32_t)(e>>32));ser_hex32((uint32_t)e);ser_puts("\r\n");
 if(e){extern int g_unimpl_trace;typedef long(*pfn_t)(void*,int,void*,unsigned,const int*,unsigned,unsigned,void**,int*,void**);pfn_t fn=(pfn_t)(uintptr_t)e;void*dev=0;void*ctx=0;int fl=0;
 ser_puts("DX-TEST: d3d11 base=0x");ser_hex32((uint32_t)((e-0x83d60)>>32));ser_hex32((uint32_t)(e-0x83d60));ser_puts(" (UM@ addrs minus this = d3d11 RVA)\r\n");
+if(dx){extern uint64_t g_bp_lo,g_bp_hi;g_bp_lo=dx->load_base;g_bp_hi=dx->load_base+dx->memory_size;ser_puts("DX-TEST: d3d11 load_base=0x");ser_hex32((uint32_t)(g_bp_lo>>32));ser_hex32((uint32_t)g_bp_lo);ser_puts(" size=0x");ser_hex32((uint32_t)dx->memory_size);ser_puts("\r\n");amni_hook_bp();}
 ser_puts("DX-TEST: calling D3D11CreateDevice(WARP=5, SDK=7) [unimpl-trace ON]...\r\n");
 g_unimpl_trace=1;long hr=fn(0,5,0,0,0,0,7,&dev,&fl,&ctx);g_unimpl_trace=0;
 ser_puts("DX-TEST: D3D11CreateDevice returned hr=0x");ser_hex32((uint32_t)hr);ser_puts(" dev=");ser_puts(dev?"OK":"NULL");ser_puts(" fl=0x");ser_hex32((uint32_t)fl);ser_puts("\r\n");}}
@@ -7563,6 +7661,13 @@ ser_puts("D3D9-TEST: Direct3DCreate9 -> IDirect3D9=0x");ser_hex32((uint32_t)((ui
 if(d3d){void**vt=*(void***)d3d;
 unsigned nad=((unsigned(*)(void*))vt[4])(d3d);
 ser_puts("D3D9-TEST: GetAdapterCount=");ser_dec(nad);ser_puts("\r\n");
+{unsigned dm[4]={0,0,0,0};g_unimpl_trace=1;long hrm=((long(*)(void*,unsigned,void*))vt[8])(d3d,0,dm);
+ser_puts("D3D9-TEST: GetAdapterDisplayMode hr=0x");ser_hex32((uint32_t)hrm);ser_puts(" W=");ser_dec(dm[0]);ser_puts(" H=");ser_dec(dm[1]);ser_puts(" Hz=");ser_dec(dm[2]);ser_puts(" Fmt=");ser_dec((unsigned)dm[3]);ser_puts("\r\n");
+unsigned afmt=dm[3]?(unsigned)dm[3]:22u;
+ser_puts("D3D9-TEST: --modecount-- trace ON\r\n");
+unsigned mc=((unsigned(*)(void*,unsigned,unsigned))vt[6])(d3d,0,afmt);
+g_unimpl_trace=0;
+ser_puts("D3D9-TEST: GetAdapterModeCount(0x");ser_hex32(afmt);ser_puts(")=");ser_dec(mc);ser_puts("\r\n");}
 typedef struct{unsigned w,h;int fmt;unsigned cnt;int mst;unsigned msq;int swap;void*hwnd;int windowed,eads,adsfmt;unsigned flags,refresh,pi;}D3DPP;
 D3DPP pp;for(unsigned i=0;i<sizeof(pp);i++)((uint8_t*)&pp)[i]=0;
 pp.w=640;pp.h=480;pp.fmt=22;pp.cnt=1;pp.swap=1;pp.hwnd=(void*)0x10000;pp.windowed=1;
@@ -7572,8 +7677,12 @@ g_unimpl_trace=1;long hr=((long(*)(void*,unsigned,int,void*,unsigned long,void*,
 ser_puts("D3D9-TEST: CreateDevice(REF) hr=0x");ser_hex32((uint32_t)hr);ser_puts(" dev=0x");ser_hex32((uint32_t)((uint64_t)dev>>32));ser_hex32((uint32_t)(uint64_t)dev);ser_puts(dev?" (REF DEVICE!)\r\n":" (NULL)\r\n");}}}
 else ser_puts("D3D9-TEST: d3d9.dll FAILED to load\r\n");
 ser_puts("D3D9-TEST: done\r\n");}
+if(g_7z_test){extern int g_unimpl_trace;g_unimpl_trace=1;ser_puts("7Z-TEST: launching real 7-Zip File Manager (7zfm.exe) threaded [unimpl-trace ON]\r\n");}
+if(g_claude_test){ser_puts("CLAUDE-TEST: real Claude Code CLI -- node /claude/cli.js --version\r\n");open_app(&gG,GFX_APP_TERM);term_state_t*ct=&gTerm;const char*cc="linux /usr/bin/node /claude/cli.js --version";int ci=0;while(cc[ci]&&ci<127){ct->cmd[ci]=cc[ci];ci++;}ct->cmd[ci]=0;ct->cmd_len=ci;ct->cmd_pos=ci;term_exec(ct);ser_puts("CLAUDE-TEST: done\r\n");}
+if(g_wine_test){ser_puts("WINE-TEST: real WINE -- wine64 --version (watchdog: ENOSYS radar + lib loads)\r\n");amni_lx_timer_arm();open_app(&gG,GFX_APP_TERM);term_state_t*ct=&gTerm;const char*cc="linux /usr/bin/wine64 wineboot";int ci=0;while(cc[ci]&&ci<127){ct->cmd[ci]=cc[ci];ci++;}ct->cmd[ci]=0;ct->cmd_len=ci;ct->cmd_pos=ci;term_exec(ct);ser_puts("WINE-TEST: done\r\n");}
+if(g_net_test){ser_puts("NET-TEST: dhcp + dns + claude (internet + real Claude for in-OS debug)\r\n");open_app(&gG,GFX_APP_TERM);term_state_t*ct=&gTerm;static const char*ncmds[3]={"dhcp","dns server 10.0.2.3","claude hello from amni-core debug session"};for(int q=0;q<3;q++){const char*cc=ncmds[q];int ci=0;while(cc[ci]&&ci<127){ct->cmd[ci]=cc[ci];ci++;}ct->cmd[ci]=0;ct->cmd_len=ci;ct->cmd_pos=ci;term_exec(ct);}ser_puts("NET-TEST: done\r\n");}
 amni_kth_start_live();
-amni_gui_launch_threaded("winmsg_gui.exe");
+amni_gui_launch_threaded(g_7z_test?"7zfm.exe":"winmsg_gui.exe");
 while(1){
 {uint64_t idx=0;gBS->wait_for_event(1,&frame_evt,&idx);}
 poll_mouse(&gG);

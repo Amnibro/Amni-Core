@@ -65,7 +65,8 @@ int amni_efi_file_read(amni_efi_file_ctx_t* ctx, const efi_char16_t* path,
     uint64_t fsize = fi->file_size;
     if (fsize == 0) { file->close(file); return 0; }
 
-    /* Allocate buffer */
+    /* Allocate buffer via pool (amni_efi_file_free uses free_pool, so all callers stay correct).
+       Large reads are chunked (a single huge file->read can stall in OVMF's FAT driver). */
     uint8_t* buf = 0;
     s = ctx->bs->allocate_pool(EfiLoaderData, fsize, (void**)&buf);
     if (s != EFI_SUCCESS || !buf) { file->close(file); return 0; }
@@ -73,6 +74,7 @@ int amni_efi_file_read(amni_efi_file_ctx_t* ctx, const efi_char16_t* path,
     uint64_t done = 0;
     while (done < fsize) {
         uint64_t chunk = fsize - done;
+        if (chunk > 0x1000000ull) chunk = 0x1000000ull;
         s = file->read(file, &chunk, buf + done);
         if (s != EFI_SUCCESS) { ctx->bs->free_pool(buf); file->close(file); return 0; }
         if (chunk == 0) break;

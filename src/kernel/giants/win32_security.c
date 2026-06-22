@@ -29,7 +29,15 @@ static BOOL sc_GetTokenInformation(void*tok,int cls,void*info,DWORD len,DWORD*re
 static BOOL sc_CheckTokenMembership(void*tok,void*sid,BOOL*is){(void)tok;(void)sid;if(is)*is=1;return 1;}
 static BOOL sc_ConvertStringSidToSidW(const void*s,void**psid){(void)s;void*sid=sc_alloc(12);if(sid)sc_InitializeSid(sid,0,1);if(psid)*psid=sid;return sid?1:0;}
 static BOOL sc_ConvertSidToStringSidW(void*sid,void**ps){(void)sid;uint16_t*b=(uint16_t*)sc_alloc(8);if(b){b[0]='S';b[1]='-';b[2]='1';b[3]=0;}if(ps)*ps=b;return b?1:0;}
+static BOOL sc_ConvertStringSDToSD(const void*str,DWORD rev,void**psd,uint32_t*psz){(void)str;(void)rev;void*sd=sc_alloc(20);if(sd){for(int i=0;i<20;i++)((uint8_t*)sd)[i]=0;((uint8_t*)sd)[0]=1;}if(psd)*psd=sd;if(psz)*psz=20;return sd?1:0;}
+static BOOL sc_SetSecurityDescriptorSacl(void*sd,BOOL present,void*sacl,BOOL def){(void)sd;(void)present;(void)sacl;(void)def;return 1;}
+static BOOL sc_GetSecurityDescriptorDacl(void*sd,BOOL*present,void**dacl,BOOL*def){(void)sd;if(present)*present=0;if(dacl)*dacl=0;if(def)*def=0;return 1;}
+static BOOL sc_GetSecurityDescriptorSacl(void*sd,BOOL*present,void**sacl,BOOL*def){(void)sd;if(present)*present=0;if(sacl)*sacl=0;if(def)*def=0;return 1;}
 uint64_t win32_security_resolve(const char* func){
+if(sc_streq(func,"ConvertStringSecurityDescriptorToSecurityDescriptorW")||sc_streq(func,"ConvertStringSecurityDescriptorToSecurityDescriptorA"))return (uint64_t)(uintptr_t)&sc_ConvertStringSDToSD;
+if(sc_streq(func,"SetSecurityDescriptorSacl"))return (uint64_t)(uintptr_t)&sc_SetSecurityDescriptorSacl;
+if(sc_streq(func,"GetSecurityDescriptorDacl"))return (uint64_t)(uintptr_t)&sc_GetSecurityDescriptorDacl;
+if(sc_streq(func,"GetSecurityDescriptorSacl"))return (uint64_t)(uintptr_t)&sc_GetSecurityDescriptorSacl;
 if(sc_streq(func,"InitializeSid"))return (uint64_t)(uintptr_t)&sc_InitializeSid;
 if(sc_streq(func,"GetSidSubAuthority"))return (uint64_t)(uintptr_t)&sc_GetSidSubAuthority;
 if(sc_streq(func,"GetSidSubAuthorityCount"))return (uint64_t)(uintptr_t)&sc_GetSidSubAuthorityCount;

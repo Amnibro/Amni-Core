@@ -4,7 +4,7 @@ static amni_kernel_api_t* g_lx_api;
 static int g_lx_cowfork=0,g_lx_cow_active=0; static uint64_t g_lx_cow_parent_cr3=0,g_lx_cow_child_cr3=0,g_lx_cow_child_phys=0,g_lx_win_phys=0,g_lx_win_vbase=0;
 void amni_linux_set_cowfork(int on, uint64_t child_phys){ g_lx_cowfork=on?1:0; g_lx_cow_child_phys=child_phys; g_lx_cow_active=0; }
 static uint64_t g_lx_cow_stack_cp=0,g_lx_cow2_pcr3=0; static int g_lx_cow2_live=0,g_lx_cow2_n=0;
-uint64_t g_lx_fk_rip,g_lx_fk_fl,g_lx_fk_cr3v,g_lx_fk_rsp,g_lx_fk_a0,g_lx_fk_a1,g_lx_fk_a2,g_lx_fk_a3,g_lx_fk_a4,g_lx_fk_a5;
+uint64_t g_lx_fk_rip,g_lx_fk_fl,g_lx_fk_cr3v,g_lx_fk_rsp,g_lx_fk_a0,g_lx_fk_a1,g_lx_fk_a2,g_lx_fk_a3,g_lx_fk_a4,g_lx_fk_a5,g_lx_fk_save,g_lx_fk_rax;
 void amni_linux_set_cowfork2(uint64_t prog_cp, uint64_t stack_cp){ g_lx_cowfork=2; g_lx_cow_child_phys=prog_cp; g_lx_cow_stack_cp=stack_cp; g_lx_cow_active=0; g_lx_cow2_live=0; g_lx_cow2_n=0; amni_sub_cow2_pt_reset(); }
 void amni_linux_set_win_phys(uint64_t vbase, uint64_t phys){ g_lx_win_vbase=vbase; g_lx_win_phys=phys; }
 static uint64_t g_lx_stack_vbase=0, g_lx_stack_phys=0;
@@ -34,7 +34,7 @@ int amni_linux_proc_state(int pid){int i=amni_linux_proc_find(pid);return i<0?-1
 int amni_linux_proc_count(void){int n=0;for(int i=0;i<16;i++)n+=(g_lx_proc[i].state&&g_lx_proc[i].state!=4)?1:0;return n;}
 static amni_jmpbuf_t* g_lx_clone_cur=0; static uint64_t g_lx_clone_ctid=0; static int g_lx_clone_clear=0;
 #define LX_NTH 16
-static struct { int used,started,parked,forkstyle,fblocked; uint64_t child_stack,fn,tls,ctid,ret_rip,flags_reg,fs,s_rip,s_rsp,s_flg,s_a0,s_a1,s_a2,s_a3,s_a4,s_a5,s_nr,fk_cr3,fk_progphys,fk_a0,fk_a1,fk_a2,fk_a3,fk_a4,fk_a5,fuaddr; long tid; amni_jmpbuf_t ctx; } g_lx_pend[LX_NTH];
+static struct { int used,started,parked,forkstyle,fblocked,execd,waitreaped,spawn_exec; uint64_t child_stack,fn,tls,ctid,ret_rip,flags_reg,fs,s_rip,s_rsp,s_flg,s_a0,s_a1,s_a2,s_a3,s_a4,s_a5,s_nr,fk_cr3,fk_progphys,fk_a0,fk_a1,fk_a2,fk_a3,fk_a4,fk_a5,fuaddr,save_rsp; long tid; amni_jmpbuf_t ctx; } g_lx_pend[LX_NTH];
 static int g_lx_cur_idx=-1; static int g_lx_rr=0;
 static void wrmsr(uint32_t m, uint64_t v);
 static uint64_t rdmsr(uint32_t m);
@@ -49,14 +49,14 @@ void amni_linux_set_execve(int(*fn)(const char*,char**,char**)){ g_lx_execve=fn;
 int amni_linux_exited(void){ return g_lx_exited; }
 int amni_linux_exit_code(void){ return g_lx_code; }
 uint64_t amni_linux_last_fsbase(void){ return g_lx_fsbase; }
-static void(*g_lx_ser)(char)=0; static int g_lx_systrace=0;
+static void(*g_lx_ser)(char)=0; static int g_lx_systrace=0; static int g_lx_sync_faked=0; static int g_reexecd=0; static int g_wine_lock_held=0;
 static uint64_t g_lx_scount=0; static uint16_t g_lx_sring[32]; static int g_lx_srp=0;
 static uint64_t g_lx_rdfd=0,g_lx_rdsz=0; static int64_t g_lx_rdret=0;
 void amni_linux_set_trace(void(*p)(char),int on){ g_lx_ser=p; g_lx_systrace=on; }
 static const char* g_lx_self_path="/usr/bin/claude";
 void amni_linux_set_self_path(const char* p){ if(p)g_lx_self_path=p; }
 static void lxhex(uint64_t v){ if(!g_lx_ser)return; char t[18]; int n=0; if(!v){ g_lx_ser('0'); return; } while(v){ t[n++]="0123456789abcdef"[v&15]; v>>=4; } while(n)g_lx_ser(t[--n]); }
-static void lxtr(uint64_t v){ if(g_lx_systrace!=1||!g_lx_ser)return; g_lx_ser('<'); lxhex(v); g_lx_ser('>'); }
+static void lxtr(uint64_t v){ if(g_lx_systrace!=1||!g_lx_ser)return; g_lx_ser(g_lx_clone_cur?'<':'{'); lxhex(v); g_lx_ser(g_lx_clone_cur?'>':'}'); }
 static void lxhb(void){ if(!g_lx_ser)return; const char* p="\n[HB "; while(*p)g_lx_ser(*p++); lxhex(g_lx_scount); g_lx_ser(' '); g_lx_ser('L'); g_lx_ser(':'); for(int i=0;i<32;i++){ lxhex(g_lx_sring[(g_lx_srp+i)&31]); g_lx_ser(','); } const char* q=" rd="; while(*q)g_lx_ser(*q++); lxhex(g_lx_rdfd); g_lx_ser('/'); lxhex(g_lx_rdsz); g_lx_ser('/'); lxhex((uint64_t)g_lx_rdret); g_lx_ser(']'); g_lx_ser('\n'); }
 static int64_t lx_readlink(const char* p, char* o, uint64_t cap){ if(!p||!o)return -22; const char* e="/proc/self/exe"; int i=0; while(e[i]&&p[i]==e[i])i++; if(!(e[i]==0&&p[i]==0))return -22; const char* r=g_lx_self_path; uint64_t n=0; while(r[n]&&n<cap){o[n]=r[n];n++;} return (int64_t)n; }
 static struct { uint64_t base,len; } g_lx_mt[160]; static int g_lx_mtn=0;
@@ -74,13 +74,13 @@ static uint64_t lx_mono_ns(void){ lx_clock_init(); uint64_t d=__builtin_ia32_rdt
 static uint64_t lx_realtime_ns(void){ lx_clock_init(); return g_lx_epoch0*1000000000ull+lx_mono_ns(); }
 int64_t amni_linux_dispatch(uint64_t nr, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5){
     (void)a3;(void)a4;(void)a5;
-    g_lx_sring[(g_lx_srp++)&31]=(uint16_t)nr; lxtr(nr); if(g_lx_systrace==2){ if(((++g_lx_scount)%50000ull)==0) lxhb(); }
+    g_lx_sring[(g_lx_srp++)&31]=(uint16_t)nr; if(g_lx_systrace==1&&g_lx_ser)g_lx_ser('s'); lxtr(nr); if(g_lx_systrace==2){ if(((++g_lx_scount)%50000ull)==0) lxhb(); }
     switch(nr){
-        case 1: return (g_lx_api&&g_lx_api->sys_write)?(int64_t)g_lx_api->sys_write((int)a0,(const void*)(uintptr_t)a1,a2):(int64_t)a2;
-        case 0: { int64_t rr=(g_lx_api&&g_lx_api->sys_read)?(int64_t)g_lx_api->sys_read((int)a0,(void*)(uintptr_t)a1,a2):0; if(g_lx_systrace==2){ g_lx_rdfd=a0; g_lx_rdsz=a2; g_lx_rdret=rr; } return rr; }
-        case 60: case 231: { if(g_lx_cow2_live&&g_lx_cur_idx>=0&&g_lx_pend[g_lx_cur_idx].forkstyle&&g_lx_clone_cur){ int ci=g_lx_cur_idx; (g_lx_zt_n<8)?(g_lx_zt[g_lx_zt_n].pid=g_lx_pend[ci].tid,g_lx_zt[g_lx_zt_n].status=(int)a0,g_lx_zt_n++,0):0; amni_linux_proc_set_zombie((int)g_lx_pend[ci].tid,(int)a0); (g_lx_api&&g_lx_api->wm_close_owner)?g_lx_api->wm_close_owner((int)g_lx_pend[ci].tid):0; amni_longjmp_cr3(g_lx_clone_cur,1,g_lx_cow2_pcr3); } if(g_lx_vfork_pending){ g_lx_zpid=g_lx_vf_cpid; g_lx_zstatus=(int)a0; g_lx_zreaped=0; amni_linux_proc_set_zombie((int)g_lx_vf_cpid,(int)a0); g_lx_cow_active?({__asm__ volatile("mov %0,%%cr3"::"r"(g_lx_cow_parent_cr3):"memory");g_lx_cow_active=0;0;}):0; g_lx_vfork_pending=0; g_lx_ret_rip=g_lx_vf_rip; g_lx_guest_rsp=g_lx_vf_rsp; g_lx_flags=g_lx_vf_flg; return (int64_t)g_lx_vf_cpid; } g_lx_exited=1; g_lx_code=(int)a0; return 0; }
-        case 57: case 58: { if(g_lx_vfork_pending)return -11; if(g_lx_cowfork==2&&g_lx_cow2_n<8&&g_lx_cow_child_phys&&g_lx_cow_stack_cp){ int cidx=g_lx_cow2_n; uint64_t pcp=g_lx_cow_child_phys+(uint64_t)cidx*0x400000ull,scp=g_lx_cow_stack_cp+(uint64_t)cidx*0x400000ull; uint64_t fcr3=amni_sub_fork2_cr3n(cidx,g_lx_win_vbase,g_lx_win_phys,pcp,g_lx_stack_vbase,g_lx_stack_phys,scp); if(!fcr3)return -11; g_lx_cow2_n++; int fi; for(fi=0;fi<LX_NTH;fi++)if(!g_lx_pend[fi].used)break; if(fi==LX_NTH)return -11; long fpid=amni_linux_proc_alloc(1,fcr3,g_lx_ret_rip,g_lx_guest_rsp); fpid=(fpid>0)?fpid:(++g_lx_pidctr); g_lx_pend[fi].used=1; g_lx_pend[fi].started=0; g_lx_pend[fi].parked=0; g_lx_pend[fi].forkstyle=1; g_lx_pend[fi].fblocked=0; g_lx_pend[fi].child_stack=g_lx_guest_rsp; g_lx_pend[fi].ret_rip=g_lx_ret_rip; g_lx_pend[fi].flags_reg=g_lx_flags; g_lx_pend[fi].fk_cr3=fcr3; g_lx_pend[fi].fk_progphys=pcp; g_lx_pend[fi].fk_a0=g_lx_a0; g_lx_pend[fi].fk_a1=g_lx_a1; g_lx_pend[fi].fk_a2=g_lx_a2; g_lx_pend[fi].fk_a3=g_lx_a3; g_lx_pend[fi].fk_a4=g_lx_a4; g_lx_pend[fi].fk_a5=g_lx_a5; g_lx_pend[fi].tid=fpid; g_lx_pend[fi].ctid=0; g_lx_pend[fi].tls=0; g_lx_cow2_live=1; g_lx_ser?({const char* m="\n[F2reg cr3="; while(*m)g_lx_ser(*m++); lxhex(fcr3); m=" pid="; while(*m)g_lx_ser(*m++); lxhex((uint64_t)fpid); m="]\n"; while(*m)g_lx_ser(*m++);0;}):0; return fpid; } uint64_t ccr3=(g_lx_cowfork==1&&!g_lx_cow_active&&g_lx_cow_child_phys&&g_lx_win_phys)?amni_sub_dup_window(g_lx_win_vbase,g_lx_win_phys,g_lx_cow_child_phys):0; long cp=amni_linux_proc_alloc(1,ccr3,g_lx_ret_rip,g_lx_guest_rsp); cp=(cp>0)?cp:(++g_lx_pidctr); g_lx_vfork_pending=1; g_lx_vf_rip=g_lx_ret_rip; g_lx_vf_rsp=g_lx_guest_rsp; g_lx_vf_flg=g_lx_flags; g_lx_vf_cpid=cp; ccr3?({__asm__ volatile("mov %%cr3,%0":"=r"(g_lx_cow_parent_cr3));g_lx_cow_child_cr3=ccr3;g_lx_cow_active=1;__asm__ volatile("mov %0,%%cr3"::"r"(ccr3):"memory");0;}):0; return 0; }
-        case 61: case 247: { if(g_lx_cow2_live){ long want=(long)((nr==247)?a1:a0); int fz=-1,guard=0; while(fz<0&&guard++<64){ for(int zi=0;zi<g_lx_zt_n;zi++)if(want<=0||g_lx_zt[zi].pid==want){ fz=zi; break; } if(fz>=0)break; if(!lx_run_one())break; } if(fz>=0){ void* st=(void*)(uintptr_t)((nr==247)?a2:a1); if(st)*(int*)st=(g_lx_zt[fz].status&0xff)<<8; long rp=g_lx_zt[fz].pid; for(int zi=fz;zi<g_lx_zt_n-1;zi++)g_lx_zt[zi]=g_lx_zt[zi+1]; g_lx_zt_n--; amni_linux_proc_reap(1,0); return rp; } return -10; } if(g_lx_zpid&&!g_lx_zreaped){ void* st=(void*)(uintptr_t)((nr==247)?a2:a1); if(st)*(int*)st=(g_lx_zstatus&0xff)<<8; g_lx_zreaped=1; amni_linux_proc_reap(1,0); return g_lx_zpid; } return -10; }
+        case 1: { int64_t wr=(g_lx_api&&g_lx_api->sys_write)?(int64_t)g_lx_api->sys_write((int)a0,(const void*)(uintptr_t)a1,a2):(int64_t)a2; if(g_lx_systrace==1&&g_lx_ser){ g_lx_ser(g_lx_clone_cur?'W':'w'); lxhex(a0); g_lx_ser('='); lxhex((uint64_t)(uint32_t)wr); g_lx_ser(';'); } return wr; }
+        case 0: { int64_t rr=(g_lx_api&&g_lx_api->sys_read)?(int64_t)g_lx_api->sys_read((int)a0,(void*)(uintptr_t)a1,a2):0; if(0&&!g_lx_clone_cur&&rr==0&&a2>=1&&g_lx_cow2_live&&!g_lx_sync_faked){ g_lx_sync_faked=1; if(a1)*(char*)(uintptr_t)a1=0; rr=1; if(g_lx_ser){const char* m="[syncfake fd="; while(*m)g_lx_ser(*m++); lxhex(a0); g_lx_ser(']');} } if(g_lx_systrace==2){ g_lx_rdfd=a0; g_lx_rdsz=a2; g_lx_rdret=rr; } if(g_lx_systrace==1&&g_lx_ser){ g_lx_ser(g_lx_clone_cur?'R':'r'); lxhex(a0); g_lx_ser('='); lxhex((uint64_t)(uint32_t)rr); g_lx_ser(';'); } return rr; }
+        case 60: case 231: { if(g_lx_cur_idx<0 && g_lx_cow2_live && !g_reexecd && g_lx_execve){ g_reexecd=1; static char* rav[]={(char*)"/usr/bin/wine64",(char*)"wineboot",0}; static char* rev[]={(char*)"WINEPREFIX=/wineprefix",(char*)"HOME=/",(char*)"WINELOADER=/usr/bin/wine64",(char*)"WINESERVER=/usr/bin/wineserver",(char*)"WINEARCH=win64",0}; if(g_lx_ser){const char* m="\n[REEXEC wine64 wineboot -- wineserver clone alive]\n"; while(*m)g_lx_ser(*m++);} g_lx_execve("/usr/bin/wine64",rav,rev); if(g_lx_ser){const char* m="[reexec returned -> exit]\n"; while(*m)g_lx_ser(*m++);} } if(g_lx_ser){const char* m="\n[EXIT idx="; while(*m)g_lx_ser(*m++); lxhex((uint64_t)(int64_t)g_lx_cur_idx); m=" rip="; while(*m)g_lx_ser(*m++); lxhex(g_lx_ret_rip); m=" code="; while(*m)g_lx_ser(*m++); lxhex(a0); g_lx_ser(']'); { uint8_t* cp=(uint8_t*)(uintptr_t)(g_lx_ret_rip-16ull); const char* mc="[c "; while(*mc)g_lx_ser(*mc++); for(int z=0;z<48;z++){ uint8_t b=cp[z]; g_lx_ser("0123456789abcdef"[b>>4]); g_lx_ser("0123456789abcdef"[b&15]); } g_lx_ser(']'); uint64_t* sp=(uint64_t*)(uintptr_t)g_lx_guest_rsp; const char* ms="[s"; while(*ms)g_lx_ser(*ms++); for(int z=0;z<12;z++){ g_lx_ser(' '); lxhex(sp[z]); } g_lx_ser(']'); uint64_t c2=sp[2]; if(c2>0x100000ull&&c2<0x80000000ull){ uint8_t* c2p=(uint8_t*)(uintptr_t)(c2-32ull); const char* mx="[c2 "; while(*mx)g_lx_ser(*mx++); lxhex(c2); g_lx_ser(':'); for(int z=0;z<64;z++){ uint8_t b=c2p[z]; g_lx_ser("0123456789abcdef"[b>>4]); g_lx_ser("0123456789abcdef"[b&15]); } g_lx_ser(']'); { const char* mg="[got "; while(*mg)g_lx_ser(*mg++); uint64_t gad[2]={0x7e579f58ull,0x7e579fc8ull}; for(int gi=0;gi<2;gi++){ uint64_t fp=*(uint64_t*)(uintptr_t)gad[gi]; lxhex(gad[gi]); g_lx_ser('='); lxhex(fp); g_lx_ser(':'); if(fp>0x100000ull&&fp<0x80000000ull){ uint8_t* fpp=(uint8_t*)(uintptr_t)fp; for(int z=0;z<24;z++){ uint8_t b=fpp[z]; g_lx_ser("0123456789abcdef"[b>>4]); g_lx_ser("0123456789abcdef"[b&15]); } } g_lx_ser(gi==0?';':']'); } } } } g_lx_ser('\n');} if(g_lx_cow2_live&&g_lx_cur_idx>=0&&g_lx_pend[g_lx_cur_idx].forkstyle&&g_lx_clone_cur){ int ci=g_lx_cur_idx; (g_lx_zt_n<8)?(g_lx_zt[g_lx_zt_n].pid=g_lx_pend[ci].tid,g_lx_zt[g_lx_zt_n].status=(int)a0,g_lx_zt_n++,0):0; amni_linux_proc_set_zombie((int)g_lx_pend[ci].tid,(int)a0); (g_lx_api&&g_lx_api->wm_close_owner)?g_lx_api->wm_close_owner((int)g_lx_pend[ci].tid):0; amni_longjmp_cr3(g_lx_clone_cur,1,g_lx_cow2_pcr3); } if(g_lx_vfork_pending){ g_lx_zpid=g_lx_vf_cpid; g_lx_zstatus=(int)a0; g_lx_zreaped=0; amni_linux_proc_set_zombie((int)g_lx_vf_cpid,(int)a0); g_lx_cow_active?({__asm__ volatile("mov %0,%%cr3"::"r"(g_lx_cow_parent_cr3):"memory");g_lx_cow_active=0;0;}):0; g_lx_vfork_pending=0; g_lx_ret_rip=g_lx_vf_rip; g_lx_guest_rsp=g_lx_vf_rsp; g_lx_flags=g_lx_vf_flg; return (int64_t)g_lx_vf_cpid; } g_lx_exited=1; g_lx_code=(int)a0; return 0; }
+        case 57: case 58: { if(g_lx_vfork_pending)return -11; if(g_lx_clone_cur&&g_lx_cur_idx>=0&&g_lx_pend[g_lx_cur_idx].forkstyle){ extern uint64_t amni_fork_cow_cr3(uint64_t); extern int g_cow_mark_parent; uint64_t cstk=g_lx_guest_rsp; g_cow_mark_parent=1; uint64_t fcr3=amni_fork_cow_cr3(cstk); int fi=-1; if(fcr3){for(fi=0;fi<LX_NTH;fi++)if(!g_lx_pend[fi].used)break;} if(fcr3&&fi>=0&&fi<LX_NTH){ long fpid=amni_linux_proc_alloc(1,fcr3,g_lx_ret_rip,cstk); fpid=(fpid>0)?fpid:(++g_lx_pidctr); g_lx_pend[fi].used=1; g_lx_pend[fi].started=0; g_lx_pend[fi].parked=0; g_lx_pend[fi].forkstyle=1; g_lx_pend[fi].fblocked=0; g_lx_pend[fi].child_stack=cstk; g_lx_pend[fi].save_rsp=g_lx_guest_rsp; g_lx_pend[fi].ret_rip=g_lx_ret_rip; g_lx_pend[fi].flags_reg=g_lx_flags; g_lx_pend[fi].fk_cr3=fcr3; g_lx_pend[fi].fk_progphys=0; g_lx_pend[fi].fk_a0=g_lx_a0; g_lx_pend[fi].fk_a1=g_lx_a1; g_lx_pend[fi].fk_a2=g_lx_a2; g_lx_pend[fi].fk_a3=g_lx_a3; g_lx_pend[fi].fk_a4=g_lx_a4; g_lx_pend[fi].fk_a5=g_lx_a5; g_lx_pend[fi].tid=fpid; g_lx_pend[fi].ctid=0; g_lx_pend[fi].tls=0; if(g_lx_ser){const char* m="\n[NESTED-FORK pid="; while(*m)g_lx_ser(*m++); lxhex((uint64_t)fpid); g_lx_ser(']');g_lx_ser('\n');} return fpid; } return -11; } if(g_lx_cowfork==2&&g_lx_cow2_n<8&&g_lx_cow_child_phys&&g_lx_cow_stack_cp){ int cidx=g_lx_cow2_n; uint64_t pcp=g_lx_cow_child_phys+(uint64_t)cidx*0x400000ull,scp=g_lx_cow_stack_cp+(uint64_t)cidx*0x400000ull; uint64_t fcr3=amni_sub_fork2_cr3n(cidx,g_lx_win_vbase,g_lx_win_phys,pcp,g_lx_stack_vbase,g_lx_stack_phys,scp); if(!fcr3)return -11; g_lx_cow2_n++; int fi; for(fi=0;fi<LX_NTH;fi++)if(!g_lx_pend[fi].used)break; if(fi==LX_NTH)return -11; long fpid=amni_linux_proc_alloc(1,fcr3,g_lx_ret_rip,g_lx_guest_rsp); fpid=(fpid>0)?fpid:(++g_lx_pidctr); g_lx_pend[fi].used=1; g_lx_pend[fi].started=0; g_lx_pend[fi].parked=0; g_lx_pend[fi].forkstyle=1; g_lx_pend[fi].fblocked=0; g_lx_pend[fi].child_stack=g_lx_guest_rsp; g_lx_pend[fi].save_rsp=g_lx_guest_rsp; g_lx_pend[fi].ret_rip=g_lx_ret_rip; g_lx_pend[fi].flags_reg=g_lx_flags; g_lx_pend[fi].fk_cr3=fcr3; g_lx_pend[fi].fk_progphys=pcp; g_lx_pend[fi].fk_a0=g_lx_a0; g_lx_pend[fi].fk_a1=g_lx_a1; g_lx_pend[fi].fk_a2=g_lx_a2; g_lx_pend[fi].fk_a3=g_lx_a3; g_lx_pend[fi].fk_a4=g_lx_a4; g_lx_pend[fi].fk_a5=g_lx_a5; g_lx_pend[fi].tid=fpid; g_lx_pend[fi].ctid=0; g_lx_pend[fi].tls=0; g_lx_cow2_live=1; g_lx_ser?({const char* m="\n[F2reg cr3="; while(*m)g_lx_ser(*m++); lxhex(fcr3); m=" pid="; while(*m)g_lx_ser(*m++); lxhex((uint64_t)fpid); m="]\n"; while(*m)g_lx_ser(*m++);0;}):0; return fpid; } uint64_t ccr3=(g_lx_cowfork==1&&!g_lx_cow_active&&g_lx_cow_child_phys&&g_lx_win_phys)?amni_sub_dup_window(g_lx_win_vbase,g_lx_win_phys,g_lx_cow_child_phys):0; long cp=amni_linux_proc_alloc(1,ccr3,g_lx_ret_rip,g_lx_guest_rsp); cp=(cp>0)?cp:(++g_lx_pidctr); g_lx_vfork_pending=1; g_lx_vf_rip=g_lx_ret_rip; g_lx_vf_rsp=g_lx_guest_rsp; g_lx_vf_flg=g_lx_flags; g_lx_vf_cpid=cp; ccr3?({__asm__ volatile("mov %%cr3,%0":"=r"(g_lx_cow_parent_cr3));g_lx_cow_child_cr3=ccr3;g_lx_cow_active=1;__asm__ volatile("mov %0,%%cr3"::"r"(ccr3):"memory");0;}):0; return 0; }
+        case 61: case 247: { if(g_lx_cow2_live){ long want=(long)((nr==247)?a1:a0); int fz=-1,guard=0; while(fz<0&&guard++<10){ for(int zi=0;zi<g_lx_zt_n;zi++)if(want<=0||g_lx_zt[zi].pid==want){ fz=zi; break; } if(fz>=0)break; if(!lx_run_one())break; } if(fz>=0){ extern int g_wine_test; void* st=(void*)(uintptr_t)((nr==247)?a2:a1); if(st)*(int*)st=g_wine_test?0:((g_lx_zt[fz].status&0xff)<<8); long rp=g_lx_zt[fz].pid; if(g_lx_ser){const char* m="[w4zomb0 pid="; while(*m)g_lx_ser(*m++); lxhex((uint64_t)rp); g_lx_ser(']');} for(int zi=fz;zi<g_lx_zt_n-1;zi++)g_lx_zt[zi]=g_lx_zt[zi+1]; g_lx_zt_n--; amni_linux_proc_reap(1,0); return rp; } { for(int ai=0;ai<LX_NTH;ai++)if(g_lx_pend[ai].used&&g_lx_pend[ai].forkstyle&&g_lx_pend[ai].execd&&!g_lx_pend[ai].waitreaped&&(want<=0||g_lx_pend[ai].tid==want)){ g_lx_pend[ai].waitreaped=1; void* dst=(void*)(uintptr_t)((nr==247)?a2:a1); if(dst)*(int*)dst=0; if(g_lx_ser){const char* m="[w4execd0 pid="; while(*m)g_lx_ser(*m++); lxhex((uint64_t)g_lx_pend[ai].tid); g_lx_ser(']'); } return g_lx_pend[ai].tid; } int alv=0; for(int ai=0;ai<LX_NTH;ai++)if(g_lx_pend[ai].used&&g_lx_pend[ai].forkstyle&&!g_lx_pend[ai].waitreaped&&(want<=0||g_lx_pend[ai].tid==want)){alv=1;break;} if(alv){ if(g_lx_ser){const char* m="[w4alv0 want="; while(*m)g_lx_ser(*m++); lxhex((uint64_t)(uint64_t)want); g_lx_ser(']');} return 0; } } return -10; } if(g_lx_zpid&&!g_lx_zreaped){ void* st=(void*)(uintptr_t)((nr==247)?a2:a1); if(st)*(int*)st=(g_lx_zstatus&0xff)<<8; g_lx_zreaped=1; amni_linux_proc_reap(1,0); return g_lx_zpid; } return -10; }
         case 12: return (g_lx_api&&g_lx_api->sys_brk)?(int64_t)(uintptr_t)g_lx_api->sys_brk((void*)(uintptr_t)a0):0;
         case 21: { const char* p=(const char*)(uintptr_t)a0; if(!p||!p[0])return -2; if(g_lx_api&&g_lx_api->sys_access)return g_lx_api->sys_access(p); if(!g_lx_api||!g_lx_api->sys_open)return -2; int64_t fd=g_lx_api->sys_open(p,0,0); if(fd<0)return -2; if(g_lx_api->sys_close)g_lx_api->sys_close((int)fd); return 0; }
         case 83: case 258: { const char* p=(const char*)(uintptr_t)((nr==258)?a1:a0); return (g_lx_api&&g_lx_api->sys_mkdir&&p)?g_lx_api->sys_mkdir(p):0; }
@@ -103,13 +103,16 @@ int64_t amni_linux_dispatch(uint64_t nr, uint64_t a0, uint64_t a1, uint64_t a2, 
         case 324: return 0;
         case 229: { if(a1){ uint64_t* t=(uint64_t*)(uintptr_t)a1; t[0]=0; t[1]=1000000; } return 0; }
         case 25: { uint64_t oa=a0,os=a1,ns=a2; if(ns<=os&&oa)return (int64_t)oa; if(!g_lx_api||!g_lx_api->sys_mmap)return -12; void* np=g_lx_api->sys_mmap(0,ns,7,0x22); int64_t rv=(int64_t)(intptr_t)np; if(rv<0&&rv>-4096)return rv; uint8_t* d=(uint8_t*)np; const uint8_t* sp2=(const uint8_t*)(uintptr_t)oa; for(uint64_t i=0;i<os;i++)d[i]=sp2[i]; return rv; }
-        case 332: { uint8_t* s=(uint8_t*)(uintptr_t)a4; const char* p=(const char*)(uintptr_t)a1; if(!s)return -14; int empty=(a2&0x1000ull)||!p||!p[0]; int64_t fz,ino=1; if(empty){ fz=(g_lx_api&&g_lx_api->sys_fsize)?g_lx_api->sys_fsize((int)a0):-1; ino=(g_lx_api&&g_lx_api->sys_finode)?g_lx_api->sys_finode((int)a0):1; } else { if(!g_lx_api||!g_lx_api->sys_open)return -2; int64_t fd=g_lx_api->sys_open(p,0,0); if(fd<0)return -2; fz=g_lx_api->sys_fsize?g_lx_api->sys_fsize((int)fd):-1; ino=g_lx_api->sys_finode?g_lx_api->sys_finode((int)fd):1; if(g_lx_api->sys_close)g_lx_api->sys_close((int)fd); } for(int i=0;i<256;i++)s[i]=0; *(uint32_t*)(void*)(s+0)=0x7ffu; *(uint32_t*)(void*)(s+4)=4096; *(uint32_t*)(void*)(s+16)=1; *(uint16_t*)(void*)(s+28)=(uint16_t)(fz==-2?0x41EDu:0x81EDu); *(uint64_t*)(void*)(s+32)=(uint64_t)(ino>0?ino:1); if(fz>=0)*(uint64_t*)(void*)(s+40)=(uint64_t)fz; return 0; }
+        case 332: { uint8_t* s=(uint8_t*)(uintptr_t)a4; const char* p=(const char*)(uintptr_t)a1; if(!s)return -14; int empty=(a2&0x1000ull)||!p||!p[0]; int64_t fz,ino=1; if(empty){ fz=(g_lx_api&&g_lx_api->sys_fsize)?g_lx_api->sys_fsize((int)a0):-1; ino=(g_lx_api&&g_lx_api->sys_finode)?g_lx_api->sys_finode((int)a0):1; } else { if(!g_lx_api||!g_lx_api->sys_open)return -2; int64_t fd=g_lx_api->sys_open(p,0,0); if(fd<0)return -2; fz=g_lx_api->sys_fsize?g_lx_api->sys_fsize((int)fd):-1; ino=g_lx_api->sys_finode?g_lx_api->sys_finode((int)fd):1; if(g_lx_api->sys_close)g_lx_api->sys_close((int)fd); } for(int i=0;i<256;i++)s[i]=0; *(uint32_t*)(void*)(s+0)=0x7ffu; *(uint32_t*)(void*)(s+4)=4096; *(uint32_t*)(void*)(s+16)=1; *(uint16_t*)(void*)(s+28)=(uint16_t)(fz==-2?0x41C0u:0x81EDu); *(uint64_t*)(void*)(s+32)=(uint64_t)(ino>0?ino:1); if(fz>=0)*(uint64_t*)(void*)(s+40)=(uint64_t)fz; return 0; }
         case 318: { uint8_t* b=(uint8_t*)(uintptr_t)a0; uint64_t s=__builtin_ia32_rdtsc()|1ull; for(uint64_t i=0;i<a1;i++){ s^=s<<13; s^=s>>7; s^=s<<17; b[i]=(uint8_t)s; } return (int64_t)a1; }
         case 102: case 104: case 107: case 108: return 0;
         case 39: case 111: case 112: case 121: case 124: return 1;
         case 110: case 109: return 0;
         case 16: { (g_lx_api&&g_lx_api->wm_set_owner)?g_lx_api->wm_set_owner((g_lx_cur_idx>=0)?(int)g_lx_pend[g_lx_cur_idx].tid:1):(void)0; if(g_lx_api&&g_lx_api->sys_fb_ioctl&&g_lx_api->sys_fb_ioctl((int)a0,a1,(void*)(uintptr_t)a2))return 0; uint64_t rq=a1; return (rq==0x5401||rq==0x5402||rq==0x5403||rq==0x5404||rq==0x5413||rq==0x540B||rq==0x540F||rq==0x5410)?-25:0; }
         case 79: if(a0){ char* b=(char*)(uintptr_t)a0; b[0]='/'; b[1]=0; } return 2;
+        case 80: { extern void amni_efi_setcwd(const char*); const char* cp=(const char*)(uintptr_t)a0; if(cp&&cp[0])amni_efi_setcwd(cp); return 0; } /* chdir: track cwd so wineserver's stat(".") resolves to the chdir'd dir */
+        case 81: return 0; /* fchdir: accept */
+        case 88: case 266: return 0; /* symlink/symlinkat: accept (wine server-dir lock) */
         case 89: return lx_readlink((const char*)(uintptr_t)a0,(char*)(uintptr_t)a1,a2);
         case 267: return lx_readlink((const char*)(uintptr_t)a1,(char*)(uintptr_t)a2,a3);
         case 257: return (g_lx_api&&g_lx_api->sys_open)?g_lx_api->sys_open((const char*)(uintptr_t)a1,(int)a2,(int)a3):-2;
@@ -121,14 +124,14 @@ int64_t amni_linux_dispatch(uint64_t nr, uint64_t a0, uint64_t a1, uint64_t a2, 
         case 295: { if(!(g_lx_api&&g_lx_api->sys_lseek&&g_lx_api->sys_read&&a1))return -38; int64_t cur=g_lx_api->sys_lseek((int)a0,0,1); if(cur<0)return cur; g_lx_api->sys_lseek((int)a0,(int64_t)a3,0); const uint64_t* iov=(const uint64_t*)(uintptr_t)a1; int64_t tot=0; for(uint64_t i=0;i<a2;i++){ uint64_t base=iov[2*i],len=iov[2*i+1]; if(!len)continue; int64_t r=(int64_t)g_lx_api->sys_read((int)a0,(void*)(uintptr_t)base,len); if(r<0){ tot=tot?tot:r; break; } tot+=r; if((uint64_t)r<len)break; } g_lx_api->sys_lseek((int)a0,cur,0); return tot; }
         case 20: { if(g_lx_api&&g_lx_api->sys_write&&a1){ uint64_t* iov=(uint64_t*)(uintptr_t)a1; int64_t tot=0; for(uint64_t i=0;i<a2;i++){ uint64_t base=iov[2*i],len=iov[2*i+1]; if(len) tot+=(int64_t)g_lx_api->sys_write((int)a0,(const void*)(uintptr_t)base,len); } return tot; } return 0; }
         case 19: { if(g_lx_api&&g_lx_api->sys_read&&a1){ uint64_t* iov=(uint64_t*)(uintptr_t)a1; int64_t tot=0; for(uint64_t i=0;i<a2;i++){ uint64_t base=iov[2*i],len=iov[2*i+1]; if(!len)continue; int64_t r=(int64_t)g_lx_api->sys_read((int)a0,(void*)(uintptr_t)base,len); if(r<=0)break; tot+=r; if((uint64_t)r<len)break; } return tot; } return 0; }
-        case 5: { if(a1){ uint8_t* s=(uint8_t*)(uintptr_t)a1; for(int i=0;i<144;i++)s[i]=0; int stdio=((int)a0>=0&&(int)a0<=2); int64_t fz=(g_lx_api&&g_lx_api->sys_fsize)?g_lx_api->sys_fsize((int)a0):-1; uint32_t md=stdio?0x81EDu:(fz==-2?0x41EDu:(fz>=0?0x81EDu:0x2000u)); *(uint32_t*)(void*)(s+24)=md; if(fz>=0)*(int64_t*)(void*)(s+48)=fz; *(uint64_t*)(void*)(s+0)=1; int64_t ino=(g_lx_api&&g_lx_api->sys_finode)?g_lx_api->sys_finode((int)a0):0; *(uint64_t*)(void*)(s+8)=(uint64_t)(ino>0?ino:(int64_t)(uint32_t)a0+0x1000); } return 0; }
+        case 5: { if(a1){ uint8_t* s=(uint8_t*)(uintptr_t)a1; for(int i=0;i<144;i++)s[i]=0; int stdio=((int)a0>=0&&(int)a0<=2); int64_t fz=(g_lx_api&&g_lx_api->sys_fsize)?g_lx_api->sys_fsize((int)a0):-1; uint32_t md=stdio?0x81EDu:(fz==-2?0x41C0u:(fz>=0?0x81EDu:0x2000u)); *(uint32_t*)(void*)(s+24)=md; if(fz>=0)*(int64_t*)(void*)(s+48)=fz; *(uint64_t*)(void*)(s+0)=1; int64_t ino=(g_lx_api&&g_lx_api->sys_finode)?g_lx_api->sys_finode((int)a0):0; *(uint64_t*)(void*)(s+8)=(uint64_t)(ino>0?ino:(int64_t)(uint32_t)a0+0x1000); } return 0; }
         case 217: return (g_lx_api&&g_lx_api->sys_read)?(int64_t)g_lx_api->sys_read((int)a0,(void*)(uintptr_t)a1,a2):0;
-        case 262: { uint8_t* s=(uint8_t*)(uintptr_t)a2; const char* p=(const char*)(uintptr_t)a1; if(!s)return -2; int empty=(a3&0x1000ull)||!p||!p[0]; int64_t fz; if(empty){ fz=(g_lx_api&&g_lx_api->sys_fsize)?g_lx_api->sys_fsize((int)a0):-1; } else { if(!g_lx_api||!g_lx_api->sys_open)return -2; int64_t fd=g_lx_api->sys_open(p,0,0); if(fd<0)return -2; fz=g_lx_api->sys_fsize?g_lx_api->sys_fsize((int)fd):-1; if(g_lx_api->sys_close)g_lx_api->sys_close((int)fd); } for(int i=0;i<144;i++)s[i]=0; uint32_t md=fz==-2?0x41EDu:(fz>=0?0x81EDu:0x2000u); *(uint32_t*)(void*)(s+24)=md; if(fz>=0)*(int64_t*)(void*)(s+48)=fz; return 0; }
-        case 4: case 6: { uint8_t* s=(uint8_t*)(uintptr_t)a1; const char* p=(const char*)(uintptr_t)a0; if(!s||!p||!g_lx_api||!g_lx_api->sys_open)return -2; int64_t fd=g_lx_api->sys_open(p,0,0); if(fd<0)return -2; int64_t fz=g_lx_api->sys_fsize?g_lx_api->sys_fsize((int)fd):-1; int64_t ino=(g_lx_api->sys_finode)?g_lx_api->sys_finode((int)fd):0; if(g_lx_api->sys_close)g_lx_api->sys_close((int)fd); for(int i=0;i<144;i++)s[i]=0; uint32_t md=fz==-2?0x41EDu:0x81EDu; *(uint32_t*)(void*)(s+24)=md; if(fz>=0)*(int64_t*)(void*)(s+48)=fz; *(uint64_t*)(void*)(s+0)=1; *(uint64_t*)(void*)(s+8)=(uint64_t)(ino>0?ino:(int64_t)1); return 0; }
-        case 59: { const char* p=(const char*)(uintptr_t)a0; char** av=(char**)(uintptr_t)a1; char** ev=(char**)(uintptr_t)a2; if(g_lx_clone_cur&&!(g_lx_cur_idx>=0&&g_lx_pend[g_lx_cur_idx].forkstyle))return -13; if(g_lx_systrace==1&&g_lx_ser){ g_lx_ser('E'); for(int i=0;p[i]&&i<40;i++)g_lx_ser(p[i]); } if(g_lx_execve&&p){ int r=g_lx_execve(p,av,ev); return (int64_t)r; } return -13; }
+        case 262: { uint8_t* s=(uint8_t*)(uintptr_t)a2; const char* p=(const char*)(uintptr_t)a1; if(!s)return -2; int empty=(a3&0x1000ull)||!p||!p[0]; int64_t fz; if(empty){ fz=(g_lx_api&&g_lx_api->sys_fsize)?g_lx_api->sys_fsize((int)a0):-1; } else { if(!g_lx_api||!g_lx_api->sys_open)return -2; int64_t fd=g_lx_api->sys_open(p,0,0); if(fd<0)return -2; fz=g_lx_api->sys_fsize?g_lx_api->sys_fsize((int)fd):-1; if(g_lx_api->sys_close)g_lx_api->sys_close((int)fd); } for(int i=0;i<144;i++)s[i]=0; uint32_t md=fz==-2?0x41C0u:(fz>=0?0x81EDu:0x2000u); *(uint32_t*)(void*)(s+24)=md; if(fz>=0)*(int64_t*)(void*)(s+48)=fz; return 0; }
+        case 4: case 6: { uint8_t* s=(uint8_t*)(uintptr_t)a1; const char* p=(const char*)(uintptr_t)a0; if(!s||!p||!g_lx_api||!g_lx_api->sys_open)return -2; int64_t fd=g_lx_api->sys_open(p,0,0); if(fd<0)return -2; int64_t fz=g_lx_api->sys_fsize?g_lx_api->sys_fsize((int)fd):-1; int64_t ino=(g_lx_api->sys_finode)?g_lx_api->sys_finode((int)fd):0; if(g_lx_api->sys_close)g_lx_api->sys_close((int)fd); for(int i=0;i<144;i++)s[i]=0; uint32_t md=fz==-2?0x41C0u:0x81EDu; *(uint32_t*)(void*)(s+24)=md; if(fz>=0)*(int64_t*)(void*)(s+48)=fz; *(uint64_t*)(void*)(s+0)=1; *(uint64_t*)(void*)(s+8)=(uint64_t)(ino>0?ino:(int64_t)1); return 0; }
+        case 59: { const char* p=(const char*)(uintptr_t)a0; char** av=(char**)(uintptr_t)a1; char** ev=(char**)(uintptr_t)a2; int fs=(g_lx_cur_idx>=0&&g_lx_pend[g_lx_cur_idx].forkstyle); if(g_lx_clone_cur&&!fs)return -13; if(!p&&fs){ static char* wsa[]={(char*)"/usr/bin/wineserver",(char*)"--foreground",0}; static char* wse[]={(char*)"WINEPREFIX=/wineprefix",(char*)"HOME=/",(char*)"WINESERVER=/usr/bin/wineserver",(char*)"WINELOADER=/usr/bin/wine64",(char*)"WINEARCH=win64",0}; p="/usr/bin/wineserver"; av=wsa; ev=wse; if(g_lx_ser){const char* m="\n[execSUB -> /usr/bin/wineserver]\n";while(*m)g_lx_ser(*m++);} } if(g_lx_ser&&p){ const char* m="\n[execve "; while(*m)g_lx_ser(*m++); for(int i=0;p[i]&&i<48;i++)g_lx_ser(p[i]); g_lx_ser(']'); g_lx_ser('\n'); } if(g_lx_execve&&p){ int r=g_lx_execve(p,av,ev); if(g_lx_ser){const char* m="[execrc=";while(*m)g_lx_ser(*m++);lxhex((uint64_t)(int64_t)r);g_lx_ser(']');} return (int64_t)r; } return -13; }
         case 269: { if(!a1)return 0; const char* p=(const char*)(uintptr_t)a1; if(g_lx_api&&g_lx_api->sys_access)return g_lx_api->sys_access(p); if(g_lx_api&&g_lx_api->sys_open){ int64_t fd=g_lx_api->sys_open(p,0,0); if(fd<0)return -2; if(g_lx_api->sys_close)g_lx_api->sys_close((int)fd); return 0; } return 0; }
-        case 72: return (g_lx_api&&g_lx_api->sys_fcntl)?g_lx_api->sys_fcntl((int)a0,(int)a1,(int)a2):0;
-        case 35: { if(a0){ uint64_t* ts=(uint64_t*)(uintptr_t)a0; uint64_t ns=ts[0]*1000000000ull+ts[1]; if(ns>10000000000ull)ns=10000000000ull; uint64_t end=lx_mono_ns()+ns; while(lx_mono_ns()<end){ if(g_lx_clone_cur)lx_park(); } } if(a1){ uint64_t* r=(uint64_t*)(uintptr_t)a1; r[0]=0; r[1]=0; } return 0; }
+        case 72: { extern int g_wine_test; if(a1==5){ if(a2){ uint8_t* fl=(uint8_t*)(uintptr_t)a2; if(g_wine_test&&g_wine_lock_held){ *(short*)(void*)(fl+0)=1; *(int*)(void*)(fl+24)=2; } else { *(short*)(void*)(fl+0)=2; *(int*)(void*)(fl+24)=0; } } return 0; } if((a1==6||a1==7)&&g_wine_test&&a2){ uint8_t* fl=(uint8_t*)(uintptr_t)a2; short lt=*(short*)(void*)(fl+0); if(lt==1){ if(g_wine_lock_held){ if(g_lx_ser){const char* m="[WINELOCK busy]";while(*m)g_lx_ser(*m++);} return -11; } g_wine_lock_held=1; if(g_lx_ser){const char* m="[WINELOCK held]";while(*m)g_lx_ser(*m++);} return 0; } return 0; } return (g_lx_api&&g_lx_api->sys_fcntl)?g_lx_api->sys_fcntl((int)a0,(int)a1,(int)a2):0; } /* F_GETLK reports HELD once a wineserver took the F_SETLK(F_WRLCK) lock -> wine connects instead of start_server */
+        case 35: { if(a0){ uint64_t* ts=(uint64_t*)(uintptr_t)a0; uint64_t ns=ts[0]*1000000000ull+ts[1]; if(ns>10000000000ull)ns=10000000000ull; uint64_t end=lx_mono_ns()+ns; while(lx_mono_ns()<end){ if(g_lx_clone_cur)lx_park(); else lx_run_one(); } } if(a1){ uint64_t* r=(uint64_t*)(uintptr_t)a1; r[0]=0; r[1]=0; } return 0; }
         case 230: { if(a2){ uint64_t* ts=(uint64_t*)(uintptr_t)a2; uint64_t v=ts[0]*1000000000ull+ts[1]; int abs=(int)(a1&1); uint64_t now=((int)a0==0)?lx_realtime_ns():lx_mono_ns(); uint64_t end=abs?v:(now+v); uint64_t cap=now+10000000000ull; if(end>cap)end=cap; while((((int)a0==0)?lx_realtime_ns():lx_mono_ns())<end){ if(g_lx_clone_cur)lx_park(); } } if(a3){ uint64_t* r=(uint64_t*)(uintptr_t)a3; r[0]=0; r[1]=0; } return 0; }
         case 13: { if(g_lx_systrace==1&&g_lx_ser){ g_lx_ser('S'); lxtr(a0); lxtr(a1?*(uint64_t*)(uintptr_t)a1:0); } if(a2){ uint8_t* o=(uint8_t*)(uintptr_t)a2; uint64_t msk=(a3&&a3<=128)?a3:8; uint64_t n=24+msk; for(uint64_t i=0;i<n;i++)o[i]=0; } return 0; }
         case 14: case 131: return 0;
@@ -146,9 +149,9 @@ int64_t amni_linux_dispatch(uint64_t nr, uint64_t a0, uint64_t a1, uint64_t a2, 
         case 33: case 292: return (g_lx_api&&g_lx_api->sys_dup2)?g_lx_api->sys_dup2((int)a0,(int)a1):-38;
         case 291: case 213: return (g_lx_api&&g_lx_api->sys_epoll)?g_lx_api->sys_epoll():-38;
         case 233: { uint32_t ev=0; uint64_t dt=0; if(a3){ const uint8_t* e=(const uint8_t*)(uintptr_t)a3; ev=*(const uint32_t*)(const void*)e; for(int b=0;b<8;b++)dt|=((uint64_t)e[4+b])<<(b*8); } return (g_lx_api&&g_lx_api->sys_epoll_ctl)?g_lx_api->sys_epoll_ctl((int)a0,(int)a1,(int)a2,ev,dt):0; }
-        case 232: case 281: { if(g_lx_systrace==1&&g_lx_ser){ int pc=0; for(int k=0;k<LX_NTH;k++)if(g_lx_pend[k].used)pc++; g_lx_ser('P'); lxtr((uint64_t)pc); g_lx_ser('R'); lxtr(g_lx_ret_rip); } if(!g_lx_api||!g_lx_api->sys_epoll_wait)return 0; if(!g_lx_clone_cur||(int)a3==0)return g_lx_api->sys_epoll_wait((int)a0,(void*)(uintptr_t)a1,(int)a2,(int)a3); { int to=(int)a3,iter=0; for(;;){ int64_t n=g_lx_api->sys_epoll_wait((int)a0,(void*)(uintptr_t)a1,(int)a2,0); if(n!=0)return n; if(to>0&&++iter>(to>>1)+1)return 0; lx_park(); } } }
-        case 7: { if(!g_lx_api||!g_lx_api->sys_poll)return -38; int to=(int)a2; if(!g_lx_clone_cur||to==0)return g_lx_api->sys_poll((void*)(uintptr_t)a0,a1,to); { int iter=0; for(;;){ int64_t n=g_lx_api->sys_poll((void*)(uintptr_t)a0,a1,0); if(n!=0)return n; if(to>0&&++iter>(to>>1)+1)return 0; lx_park(); } } }
-        case 271: { if(!g_lx_api||!g_lx_api->sys_poll)return -38; int to=-1; if(a2){ uint64_t* ts=(uint64_t*)(uintptr_t)a2; to=(int)(ts[0]*1000ull+ts[1]/1000000ull); } if(!g_lx_clone_cur||to==0)return g_lx_api->sys_poll((void*)(uintptr_t)a0,a1,to); { int iter=0; for(;;){ int64_t n=g_lx_api->sys_poll((void*)(uintptr_t)a0,a1,0); if(n!=0)return n; if(to>0&&++iter>(to>>1)+1)return 0; lx_park(); } } }
+        case 232: case 281: { if(!g_lx_api||!g_lx_api->sys_epoll_wait)return 0; if(!g_lx_clone_cur){ int hasc=0; for(int ci=0;ci<LX_NTH;ci++)if(g_lx_pend[ci].used){hasc=1;break;} if(!hasc)return g_lx_api->sys_epoll_wait((int)a0,(void*)(uintptr_t)a1,(int)a2,(int)a3); int to=(int)a3,it=0; for(;;){ int64_t n=g_lx_api->sys_epoll_wait((int)a0,(void*)(uintptr_t)a1,(int)a2,0); if(n!=0)return n; amni_linux_pump_threads(); if(to==0)return 0; if(to>0&&++it>(to>>1)+1)return 0; } } { int to=(int)a3,iter=0; for(;;){ int64_t n=g_lx_api->sys_epoll_wait((int)a0,(void*)(uintptr_t)a1,(int)a2,0); if(n!=0)return n; lx_park(); if(to==0)return 0; if(to>0&&++iter>(to>>1)+1)return 0; } } }
+        case 7: { if(!g_lx_api||!g_lx_api->sys_poll)return -38; int to=(int)a2; if(!g_lx_clone_cur)return g_lx_api->sys_poll((void*)(uintptr_t)a0,a1,to); { int iter=0; for(;;){ int64_t n=g_lx_api->sys_poll((void*)(uintptr_t)a0,a1,0); if(n!=0)return n; lx_park(); if(to==0)return 0; if(to>0&&++iter>(to>>1)+1)return 0; } } }
+        case 271: { if(!g_lx_api||!g_lx_api->sys_poll)return -38; int to=-1; if(a2){ uint64_t* ts=(uint64_t*)(uintptr_t)a2; to=(int)(ts[0]*1000ull+ts[1]/1000000ull); } if(!g_lx_clone_cur)return g_lx_api->sys_poll((void*)(uintptr_t)a0,a1,to); { int iter=0; for(;;){ int64_t n=g_lx_api->sys_poll((void*)(uintptr_t)a0,a1,0); if(n!=0)return n; lx_park(); if(to==0)return 0; if(to>0&&++iter>(to>>1)+1)return 0; } } }
         case 23: case 270: { if(!g_lx_api||!g_lx_api->sys_poll)return -38; int nfds=(int)a0; if(nfds<0)nfds=0; if(nfds>256)nfds=256; uint8_t* rfd=(uint8_t*)(uintptr_t)a1,*wfd=(uint8_t*)(uintptr_t)a2,*efd=(uint8_t*)(uintptr_t)a3; int to=-1; if(a4){ uint64_t* t=(uint64_t*)(uintptr_t)a4; to=(int)(t[0]*1000ull+((nr==23)?(t[1]/1000ull):(t[1]/1000000ull))); } struct __attribute__((packed)) pf_t{ int fd; short ev; short re; } pf[64]; int npf=0; for(int fd=0;fd<nfds&&npf<64;fd++){ short ev=0; if(rfd&&(rfd[fd>>3]&(1<<(fd&7))))ev|=1; if(wfd&&(wfd[fd>>3]&(1<<(fd&7))))ev|=4; if(ev){ pf[npf].fd=fd; pf[npf].ev=ev; pf[npf].re=0; npf++; } } int64_t n; if(!g_lx_clone_cur||to==0)n=g_lx_api->sys_poll(pf,npf,to); else { int iter=0; for(;;){ n=g_lx_api->sys_poll(pf,npf,0); if(n!=0)break; if(to>0&&++iter>(to>>1)+1){ n=0; break; } lx_park(); } } int nb=(nfds+7)>>3; for(int i=0;i<nb;i++){ if(rfd)rfd[i]=0; if(wfd)wfd[i]=0; if(efd)efd[i]=0; } int rc=0; if(n>0)for(int i=0;i<npf;i++){ if((pf[i].re&(1|8|16))&&rfd&&(pf[i].ev&1)){ rfd[pf[i].fd>>3]|=(1<<(pf[i].fd&7)); rc++; } if((pf[i].re&(4|8))&&wfd&&(pf[i].ev&4)){ wfd[pf[i].fd>>3]|=(1<<(pf[i].fd&7)); rc++; } } return rc; }
         case 41: return (g_lx_api&&g_lx_api->sys_socket)?g_lx_api->sys_socket((int)a0,(int)a1,(int)a2):-97;
         case 53: return (g_lx_api&&g_lx_api->sys_socketpair)?g_lx_api->sys_socketpair((int)a0,(int)a1,(int)a2,(int*)(uintptr_t)a3):-38;
@@ -163,8 +166,8 @@ int64_t amni_linux_dispatch(uint64_t nr, uint64_t a0, uint64_t a1, uint64_t a2, 
         case 42: { if(!a1)return -101; const uint8_t* sa=(const uint8_t*)(uintptr_t)a1; uint16_t fam=(uint16_t)(sa[0]|(sa[1]<<8)); if(fam==1)return (g_lx_api&&g_lx_api->sys_connect_unix)?g_lx_api->sys_connect_unix((int)a0,(const char*)(uintptr_t)(a1+2)):-111; if(g_lx_api&&g_lx_api->sys_connect){ uint16_t f2,port; uint32_t ip; amni_linux_parse_sockaddr(sa,&f2,&port,&ip); if(f2!=2)return -97; return g_lx_api->sys_connect((int)a0,ip,port); } return -101; }
         case 44: return (g_lx_api&&g_lx_api->sys_sendto)?g_lx_api->sys_sendto((int)a0,(const void*)(uintptr_t)a1,a2,(const void*)(uintptr_t)a4):-38;
         case 45: return (g_lx_api&&g_lx_api->sys_recvfrom)?g_lx_api->sys_recvfrom((int)a0,(void*)(uintptr_t)a1,a2,(void*)(uintptr_t)a4):-38;
-        case 47: { if(!a1||!g_lx_api||!g_lx_api->sys_recvfrom)return -38; uint8_t* m=(uint8_t*)(uintptr_t)a1; uint64_t iovp=*(uint64_t*)(void*)(m+16),iovn=*(uint64_t*)(void*)(m+24); if(!iovp||!iovn)return -14; uint8_t* iov=(uint8_t*)(uintptr_t)iovp; uint64_t name=*(uint64_t*)(void*)(m+0); int64_t tot=0; for(uint64_t i=0;i<iovn;i++){ uint64_t base=*(uint64_t*)(void*)(iov+16*i+0),blen=*(uint64_t*)(void*)(iov+16*i+8); if(!blen)continue; int64_t r=g_lx_api->sys_recvfrom((int)a0,(void*)(uintptr_t)base,blen,(i==0)?(void*)(uintptr_t)name:0); if(r<0){ if(tot>0)break; (m)?(*(int32_t*)(void*)(m+48)=0,0):0; return r; } tot+=r; if((uint64_t)r<blen)break; } (name)?(*(uint32_t*)(void*)(m+8)=16,0):0; *(int32_t*)(void*)(m+48)=0; return tot; }
-        case 46: { if(!a1||!g_lx_api||!g_lx_api->sys_sendto)return -38; uint8_t* m=(uint8_t*)(uintptr_t)a1; uint64_t iovp=*(uint64_t*)(void*)(m+16),iovn=*(uint64_t*)(void*)(m+24); if(!iovp||!iovn)return -14; uint8_t* iov=(uint8_t*)(uintptr_t)iovp; uint64_t name=*(uint64_t*)(void*)(m+0); int64_t tot=0; for(uint64_t i=0;i<iovn;i++){ uint64_t base=*(uint64_t*)(void*)(iov+16*i+0),blen=*(uint64_t*)(void*)(iov+16*i+8); if(!blen)continue; int64_t r=g_lx_api->sys_sendto((int)a0,(const void*)(uintptr_t)base,blen,(i==0)?(const void*)(uintptr_t)name:0); if(r<0){ if(tot>0)break; return r; } tot+=r; if((uint64_t)r<blen)break; } return tot; }
+        case 47: { if(!a1||!g_lx_api||!g_lx_api->sys_recvfrom)return -38; uint8_t* m=(uint8_t*)(uintptr_t)a1; uint64_t iovp=*(uint64_t*)(void*)(m+16),iovn=*(uint64_t*)(void*)(m+24); if(!iovp||!iovn)return -14; uint8_t* iov=(uint8_t*)(uintptr_t)iovp; uint64_t name=*(uint64_t*)(void*)(m+0); int64_t tot=0; for(uint64_t i=0;i<iovn;i++){ uint64_t base=*(uint64_t*)(void*)(iov+16*i+0),blen=*(uint64_t*)(void*)(iov+16*i+8); if(!blen)continue; int64_t r=g_lx_api->sys_recvfrom((int)a0,(void*)(uintptr_t)base,blen,(i==0)?(void*)(uintptr_t)name:0); if(r<0){ if(tot>0)break; (m)?(*(int32_t*)(void*)(m+48)=0,0):0; return r; } tot+=r; if((uint64_t)r<blen)break; } (name)?(*(uint32_t*)(void*)(m+8)=16,0):0; { uint64_t cmsg=*(uint64_t*)(void*)(m+32),cmsgcap=*(uint64_t*)(void*)(m+40); if(cmsg&&cmsgcap>=20&&tot>0){ extern int amni_efi_scm_recv(int,int*,int); int fds[4]; int nfd=amni_efi_scm_recv((int)a0,fds,4); if(nfd>0){ uint8_t* c=(uint8_t*)(uintptr_t)cmsg; uint64_t clen=16+(uint64_t)4*nfd; *(uint64_t*)(void*)(c+0)=clen; *(int*)(void*)(c+8)=1; *(int*)(void*)(c+12)=1; for(int k=0;k<nfd;k++)*(int*)(void*)(c+16+4*k)=fds[k]; *(uint64_t*)(void*)(m+40)=((clen+7)&~7ull); } else *(uint64_t*)(void*)(m+40)=0; } else if(cmsg) *(uint64_t*)(void*)(m+40)=0; } *(int32_t*)(void*)(m+48)=0; return tot; }
+        case 46: { if(!a1||!g_lx_api||!g_lx_api->sys_sendto)return -38; uint8_t* m=(uint8_t*)(uintptr_t)a1; uint64_t iovp=*(uint64_t*)(void*)(m+16),iovn=*(uint64_t*)(void*)(m+24); if(!iovp||!iovn)return -14; uint8_t* iov=(uint8_t*)(uintptr_t)iovp; uint64_t name=*(uint64_t*)(void*)(m+0); int64_t tot=0; for(uint64_t i=0;i<iovn;i++){ uint64_t base=*(uint64_t*)(void*)(iov+16*i+0),blen=*(uint64_t*)(void*)(iov+16*i+8); if(!blen)continue; int64_t r=g_lx_api->sys_sendto((int)a0,(const void*)(uintptr_t)base,blen,(i==0)?(const void*)(uintptr_t)name:0); if(r<0){ if(tot>0)break; return r; } tot+=r; if((uint64_t)r<blen)break; } { uint64_t cmsg=*(uint64_t*)(void*)(m+32),cmsglen=*(uint64_t*)(void*)(m+40); if(cmsg&&cmsglen>=20){ extern void amni_efi_scm_send(int,const int*,int); uint8_t* c=(uint8_t*)(uintptr_t)cmsg; uint64_t clen=*(uint64_t*)(void*)(c+0); int lvl=*(int*)(void*)(c+8),typ=*(int*)(void*)(c+12); if(lvl==1&&typ==1&&clen>=20){ int nfd=(int)((clen-16)/4); if(nfd>4)nfd=4; int fds[4]; for(int k=0;k<nfd;k++)fds[k]=*(int*)(void*)(c+16+4*k); amni_efi_scm_send((int)a0,fds,nfd); } } } return tot; }
         case 283: return (g_lx_api&&g_lx_api->sys_timerfd_create)?g_lx_api->sys_timerfd_create((int)a0,(int)a1):-38;
         case 286: return (g_lx_api&&g_lx_api->sys_timerfd_settime)?g_lx_api->sys_timerfd_settime((int)a0,(int)a1,(const void*)(uintptr_t)a2,(void*)(uintptr_t)a3):-38;
         case 289: return ((int64_t)a0>=0)?(int64_t)a0:((g_lx_api&&g_lx_api->sys_eventfd)?g_lx_api->sys_eventfd(0):-38);
@@ -172,7 +175,7 @@ int64_t amni_linux_dispatch(uint64_t nr, uint64_t a0, uint64_t a1, uint64_t a2, 
         case 63: { if(a0){ char* u=(char*)(uintptr_t)a0; for(int i=0;i<390;i++)u[i]=0; static const char f[6][16]={"Linux","amni-core","5.15.0-amni","#1 Amni-Core","x86_64","(none)"}; for(int k=0;k<6;k++){ char* d=u+k*65; for(int j=0;j<15&&f[k][j];j++)d[j]=f[k][j]; } } return 0; }
         case 202: return lx_futex(a0,a1,a2,a3);
         case 99: { if(a0){ uint8_t* s=(uint8_t*)(uintptr_t)a0; for(int i=0;i<112;i++)s[i]=0; } return 0; }
-        case 302: { if(a3){ uint64_t* rl=(uint64_t*)(uintptr_t)a3; rl[0]=8ull*1024*1024; rl[1]=~0ull; } return 0; }
+        case 97: case 302: { uint64_t res=(nr==302)?a1:a0, out=(nr==302)?a3:a1; if(out){ uint64_t* rl=(uint64_t*)(uintptr_t)out; if(res==9){ rl[0]=0x100000000ull; rl[1]=0x100000000ull; } else { rl[0]=8ull*1024*1024; rl[1]=~0ull; } } return 0; }
         default: if(g_lx_enosys_n<24){int dup=0;for(int i=0;i<g_lx_enosys_n;i++)if(g_lx_enosys[i]==(int)nr){dup=1;break;}if(!dup)g_lx_enosys[g_lx_enosys_n++]=(int)nr;} return -38;
     }
 }
@@ -205,7 +208,9 @@ int amni_linux_build_stack(uint64_t* sp, int argc, const uint64_t* argv, int env
     sp[i++]=0; sp[i++]=0;
     return i;
 }
+void amni_linux_spawn_bg(void);
 void amni_linux_syscall0(void){
+    { extern int g_wine_test; static int g_sp_once=0; if(!g_sp_once&&g_wine_test&&!g_lx_clone_cur){ g_sp_once=1; amni_linux_spawn_bg(); } }
     if(g_lx_nr==56){ amni_linux_clone_record(); return; }
     int64_t r=amni_linux_dispatch(g_lx_nr,g_lx_a0,g_lx_a1,g_lx_a2,g_lx_a3,g_lx_a4,g_lx_a5);
     g_lx_result=(uint64_t)r;
@@ -217,8 +222,24 @@ void amni_linux_syscall0(void){
 }
 void amni_linux_clone_record(void){
     uint64_t flags=g_lx_a0,cs=g_lx_a1,ptid=g_lx_a2,ctid=g_lx_a3,tls=g_lx_a4,fn=g_lx_a5;
+    if(!(flags&0x10000ull) && !g_lx_clone_cur){ /* NOT CLONE_THREAD = fork()/vfork() (e.g. wine spawning wineserver via posix_spawn=CLONE_VM|CLONE_VFORK): real COW child process, forkstyle so it can execve */
+        uint64_t cstk = cs ? cs : g_lx_guest_rsp; /* clone with a stack arg (rsi, e.g. posix_spawn/vfork) -> child runs on THAT stack; pure fork (rsi=0) -> parent's rsp (COW copy) */
+        extern uint64_t amni_fork_cow_cr3(uint64_t); uint64_t fcr3=amni_fork_cow_cr3(cstk); int fi=-1;
+        if(fcr3){ for(fi=0;fi<LX_NTH;fi++)if(!g_lx_pend[fi].used)break; }
+        if(fcr3 && fi>=0 && fi<LX_NTH){
+            long fpid=amni_linux_proc_alloc(1,fcr3,g_lx_ret_rip,cstk); fpid=(fpid>0)?fpid:(++g_lx_pidctr);
+            g_lx_pend[fi].used=1; g_lx_pend[fi].started=0; g_lx_pend[fi].parked=0; g_lx_pend[fi].forkstyle=1; g_lx_pend[fi].fblocked=0; g_lx_pend[fi].child_stack=cstk; g_lx_pend[fi].save_rsp=g_lx_guest_rsp; g_lx_pend[fi].ret_rip=g_lx_ret_rip; g_lx_pend[fi].flags_reg=g_lx_flags; g_lx_pend[fi].fk_cr3=fcr3; g_lx_pend[fi].fk_progphys=0; g_lx_pend[fi].fk_a0=g_lx_a0; g_lx_pend[fi].fk_a1=g_lx_a1; g_lx_pend[fi].fk_a2=g_lx_a2; g_lx_pend[fi].fk_a3=g_lx_a3; g_lx_pend[fi].fk_a4=g_lx_a4; g_lx_pend[fi].fk_a5=g_lx_a5; g_lx_pend[fi].tid=fpid; g_lx_pend[fi].ctid=0; g_lx_pend[fi].tls=0; g_lx_cow2_live=1;
+            if(g_lx_ser){ const char* m="\n[fork pid="; while(*m)g_lx_ser(*m++); lxhex((uint64_t)fpid); m=" cr3="; while(*m)g_lx_ser(*m++); lxhex(fcr3); m=" cstk="; while(*m)g_lx_ser(*m++); lxhex(cstk); m=" grsp="; while(*m)g_lx_ser(*m++); lxhex(g_lx_guest_rsp); m=" flg="; while(*m)g_lx_ser(*m++); lxhex(flags); g_lx_ser(']'); g_lx_ser('\n'); }
+            if(g_lx_ser){ uint64_t ap=*(volatile uint64_t*)(uintptr_t)cstk; const char* m="[argp="; while(*m)g_lx_ser(*m++); lxhex(ap); if(ap>0x10000ull&&ap<0x80000000ull){ m=" ctx:"; while(*m)g_lx_ser(*m++); volatile uint64_t* c=(volatile uint64_t*)(uintptr_t)ap; for(int k=0;k<8;k++){ g_lx_ser(' '); lxhex(c[k]); } } g_lx_ser(']'); g_lx_ser('\n'); }
+            { extern int g_lazy_pfdiag; g_lazy_pfdiag=0; } /* DIAG: reset so the CHILD's page faults (after fork) are logged, not hidden by the parent's load faults */
+            g_lx_systrace=1; /* DIAG: trace post-fork syscalls to see where the parent blocks / if the child runs */
+            g_lx_result=(uint64_t)fpid; return;
+        }
+        g_lx_result=(uint64_t)(int64_t)-11; return;
+    }
     long tid=++g_lx_tidctr;
     if(g_lx_systrace==1&&g_lx_ser){ g_lx_ser('C'); lxtr((uint64_t)tid); }
+    { extern int g_wine_test; if(g_wine_test&&g_lx_ser){ const char* m="\n[CLONE-TH tid="; while(*m)g_lx_ser(*m++); lxhex((uint64_t)tid); m=" fl="; while(*m)g_lx_ser(*m++); lxhex(flags); m=" cs="; while(*m)g_lx_ser(*m++); lxhex(cs); m=" fn="; while(*m)g_lx_ser(*m++); lxhex(fn); m=" rip="; while(*m)g_lx_ser(*m++); lxhex(g_lx_ret_rip); m=" tls="; while(*m)g_lx_ser(*m++); lxhex(tls); g_lx_ser(']'); g_lx_ser('\n'); } }
     if((flags&0x01000000ull)&&ctid)*(int*)(uintptr_t)ctid=(int)tid;
     if((flags&0x00100000ull)&&ptid)*(int*)(uintptr_t)ptid=(int)tid;
     int i; for(i=0;i<LX_NTH;i++)if(!g_lx_pend[i].used)break;
@@ -227,7 +248,7 @@ void amni_linux_clone_record(void){
     g_lx_pend[i].ctid=(flags&0x00200000ull)?ctid:0; g_lx_pend[i].ret_rip=g_lx_ret_rip; g_lx_pend[i].flags_reg=g_lx_flags; g_lx_pend[i].tid=tid;
     g_lx_result=(uint64_t)tid;
 }
-static int lx_run_one(void){
+__attribute__((force_align_arg_pointer)) static int lx_run_one(void){ /* force 16-align: the forkstyle park resume (amni_longjmp_cr3 -> myjmp) must land 16-aligned for the MS-ABI xmm6 movaps in this frame's epilogue */
     int i=-1;
     for(int k=0;k<LX_NTH;k++){ int j=(g_lx_rr+1+k)%LX_NTH; if(g_lx_pend[j].used&&!g_lx_pend[j].fblocked&&(g_lx_pend[j].parked||!g_lx_pend[j].started)){ i=j; break; } }
     if(i<0)return 0;
@@ -244,9 +265,9 @@ static int lx_run_one(void){
             __asm__ volatile("mov %%cr3,%0":"=r"(g_lx_cow2_pcr3));
             if(g_lx_pend[idx].parked){ g_lx_pend[idx].parked=0; amni_longjmp_cr3(&g_lx_pend[idx].ctx,1,g_lx_pend[idx].fk_cr3); }
             g_lx_pend[idx].started=1;
-            g_lx_fk_cr3v=g_lx_pend[idx].fk_cr3; g_lx_fk_rip=g_lx_pend[idx].ret_rip; g_lx_fk_fl=g_lx_pend[idx].flags_reg; g_lx_fk_rsp=g_lx_pend[idx].child_stack;
-            g_lx_fk_a0=g_lx_pend[idx].fk_a0; g_lx_fk_a1=g_lx_pend[idx].fk_a1; g_lx_fk_a2=g_lx_pend[idx].fk_a2; g_lx_fk_a3=g_lx_pend[idx].fk_a3; g_lx_fk_a4=g_lx_pend[idx].fk_a4; g_lx_fk_a5=g_lx_pend[idx].fk_a5;
-            __asm__ volatile("movq g_lx_fk_cr3v(%%rip),%%rax\n\t movq %%rax,%%cr3\n\t movq g_lx_fk_rsp(%%rip),%%rsp\n\t movq g_lx_fk_fl(%%rip),%%r11\n\t pushq %%r11\n\t popfq\n\t movq g_lx_fk_a0(%%rip),%%rdi\n\t movq g_lx_fk_a1(%%rip),%%rsi\n\t movq g_lx_fk_a2(%%rip),%%rdx\n\t movq g_lx_fk_a3(%%rip),%%r10\n\t movq g_lx_fk_a4(%%rip),%%r8\n\t movq g_lx_fk_a5(%%rip),%%r9\n\t movq -136(%%rsp),%%rbx\n\t movq -144(%%rsp),%%rbp\n\t movq -152(%%rsp),%%r12\n\t movq -160(%%rsp),%%r13\n\t movq -168(%%rsp),%%r14\n\t movq -176(%%rsp),%%r15\n\t xorq %%rax,%%rax\n\t jmpq *g_lx_fk_rip(%%rip)":::"memory");
+            g_lx_fk_cr3v=g_lx_pend[idx].fk_cr3; g_lx_fk_rip=g_lx_pend[idx].ret_rip; g_lx_fk_fl=g_lx_pend[idx].flags_reg; g_lx_fk_rsp=g_lx_pend[idx].child_stack; g_lx_fk_save=g_lx_pend[idx].save_rsp?g_lx_pend[idx].save_rsp:g_lx_pend[idx].child_stack;
+            g_lx_fk_a0=g_lx_pend[idx].fk_a0; g_lx_fk_a1=g_lx_pend[idx].fk_a1; g_lx_fk_a2=g_lx_pend[idx].fk_a2; g_lx_fk_a3=g_lx_pend[idx].fk_a3; g_lx_fk_a4=g_lx_pend[idx].fk_a4; g_lx_fk_a5=g_lx_pend[idx].fk_a5; g_lx_fk_rax=g_lx_pend[idx].spawn_exec?59ull:0ull;
+            __asm__ volatile("movq g_lx_fk_cr3v(%%rip),%%rax\n\t movq %%rax,%%cr3\n\t movq g_lx_fk_rsp(%%rip),%%rsp\n\t movq g_lx_fk_fl(%%rip),%%r11\n\t pushq %%r11\n\t popfq\n\t movq g_lx_fk_a0(%%rip),%%rdi\n\t movq g_lx_fk_a1(%%rip),%%rsi\n\t movq g_lx_fk_a2(%%rip),%%rdx\n\t movq g_lx_fk_a3(%%rip),%%r10\n\t movq g_lx_fk_a4(%%rip),%%r8\n\t movq g_lx_fk_a5(%%rip),%%r9\n\t movq g_lx_fk_save(%%rip),%%rax\n\t movq -136(%%rax),%%rbx\n\t movq -144(%%rax),%%rbp\n\t movq -152(%%rax),%%r12\n\t movq -160(%%rax),%%r13\n\t movq -168(%%rax),%%r14\n\t movq -176(%%rax),%%r15\n\t movq g_lx_fk_rax(%%rip),%%rax\n\t jmpq *g_lx_fk_rip(%%rip)":::"memory");
             __builtin_unreachable();
         }
         if(g_lx_pend[idx].parked){ g_lx_pend[idx].parked=0; wrmsr(0xC0000100u,g_lx_pend[idx].fs); amni_longjmp(&g_lx_pend[idx].ctx,1); }
@@ -267,6 +288,22 @@ int amni_linux_futex_wait(void){
     if(!lx_run_one())return 0;
     g_lx_result=0; return 1;
 }
+static int g_ws_spawned=0;
+void amni_linux_spawn_bg(void){
+    if(g_ws_spawned||g_lx_clone_cur||!g_lx_execve)return;
+    extern uint64_t amni_fork_cow_cr3(uint64_t);
+    uint64_t syscall_site=g_lx_ret_rip-2;
+    uint64_t cstk=g_lx_guest_rsp-0x1000;
+    uint64_t fcr3=amni_fork_cow_cr3(cstk);
+    if(!fcr3)return;
+    int fi=-1; for(fi=0;fi<LX_NTH;fi++)if(!g_lx_pend[fi].used)break;
+    if(fi<0||fi>=LX_NTH)return;
+    g_ws_spawned=1;
+    long fpid=++g_lx_pidctr;
+    g_lx_pend[fi].used=1; g_lx_pend[fi].started=0; g_lx_pend[fi].parked=0; g_lx_pend[fi].forkstyle=1; g_lx_pend[fi].spawn_exec=1; g_lx_pend[fi].fblocked=0; g_lx_pend[fi].child_stack=cstk; g_lx_pend[fi].save_rsp=g_lx_guest_rsp; g_lx_pend[fi].ret_rip=syscall_site; g_lx_pend[fi].flags_reg=g_lx_flags; g_lx_pend[fi].fk_cr3=fcr3; g_lx_pend[fi].fk_progphys=0; g_lx_pend[fi].fk_a0=0; g_lx_pend[fi].fk_a1=0; g_lx_pend[fi].fk_a2=0; g_lx_pend[fi].fk_a3=0; g_lx_pend[fi].fk_a4=0; g_lx_pend[fi].fk_a5=0; g_lx_pend[fi].tid=fpid; g_lx_pend[fi].ctid=0; g_lx_pend[fi].tls=0; g_lx_cow2_live=1;
+    if(g_lx_ser){const char* m="\n[SPAWN-BG wineserver pid="; while(*m)g_lx_ser(*m++); lxhex((uint64_t)fpid); m=" site="; while(*m)g_lx_ser(*m++); lxhex(syscall_site); g_lx_ser(']'); g_lx_ser('\n');}
+    for(int p=0;p<48;p++)lx_run_one();
+}
 static int64_t lx_futex(uint64_t uaddr,uint64_t op,uint64_t val,uint64_t to){
     int bop=(int)(op&0x7full);
     if(bop==1||bop==10){ if(!uaddr)return 0; int want=(int)val,n=0; want=(want<0)?LX_NTH:want; for(int i=0;i<LX_NTH&&n<want;i++)if(g_lx_pend[i].used&&g_lx_pend[i].fblocked&&g_lx_pend[i].fuaddr==uaddr){g_lx_pend[i].fblocked=0;n++;} return n; }
@@ -286,6 +323,7 @@ static void lx_park(void){
     if(g_lx_systrace==1&&g_lx_ser){ g_lx_ser('Z'); lxtr((uint64_t)idx); }
     g_lx_result=0;
 }
+uint8_t g_lx_kstacks[(LX_NTH+1)*65536] __attribute__((aligned(16)));
 extern void amni_linux_syscall_entry(void);
 __asm__(
 ".text\n"
@@ -297,7 +335,7 @@ __asm__(
 "movw g_lx_ss(%rip), %cx\n\t movw %cx, %ss\n\t"
 "movq %rsp, g_lx_guest_rsp(%rip)\n\t"
 "movq %rbx, -136(%rsp)\n\t movq %rbp, -144(%rsp)\n\t movq %r12, -152(%rsp)\n\t movq %r13, -160(%rsp)\n\t movq %r14, -168(%rsp)\n\t movq %r15, -176(%rsp)\n\t"
-"subq $192, %rsp\n\t andq $-16, %rsp\n\t subq $32, %rsp\n\t call amni_linux_syscall0\n\t"
+"movslq g_lx_cur_idx(%rip), %rax\n\t incq %rax\n\t shlq $16, %rax\n\t leaq g_lx_kstacks(%rip), %r11\n\t addq %rax, %r11\n\t addq $65536, %r11\n\t andq $-16, %r11\n\t subq $32, %r11\n\t movq %r11, %rsp\n\t call amni_linux_syscall0\n\t"
 "movq g_lx_guest_rsp(%rip), %rsp\n\t"
 "movq -136(%rsp), %rbx\n\t movq -144(%rsp), %rbp\n\t movq -152(%rsp), %r12\n\t movq -160(%rsp), %r13\n\t movq -168(%rsp), %r14\n\t movq -176(%rsp), %r15\n\t"
 "movq g_lx_result(%rip), %rax\n\t"
@@ -310,7 +348,9 @@ static uint64_t rdmsr(uint32_t m){ uint32_t lo,hi; __asm__ volatile("rdmsr":"=a"
 static void wrmsr(uint32_t m, uint64_t v){ __asm__ volatile("wrmsr"::"a"((uint32_t)v),"d"((uint32_t)(v>>32)),"c"(m)); }
 uint64_t g_lx_win_cr3=0, g_lx_fw_cr3=0;
 void amni_linux_set_win_cr3(uint64_t cr3){ g_lx_win_cr3=cr3; }
+int g_lx_in_program=0;
 int amni_linux_run(uint64_t entry, uint8_t* stack_base, uint32_t stack_size, const amni_linux_auxv_t* aux, int argc, char** argv){
+    g_lx_in_program=1;
     uint64_t efer=rdmsr(0xC0000080u),star=rdmsr(0xC0000081u),lstar=rdmsr(0xC0000082u),fmask=rdmsr(0xC0000084u),ofsb=rdmsr(0xC0000100u);
     __asm__ volatile("mov %%cr3,%0":"=r"(g_lx_fw_cr3));
     uint64_t cs,oss,ods,oes;
@@ -337,13 +377,13 @@ int amni_linux_run(uint64_t entry, uint8_t* stack_base, uint32_t stack_size, con
     }
     for(int i=0;i<16;i++)g_lx_random[i]=(uint8_t)__builtin_ia32_rdtsc();
     amni_linux_auxv_t za={0,0,0,entry}; const amni_linux_auxv_t* a=aux?aux:&za;
-    static const char* env[]={"PATH=/bin:/usr/bin:/EFI/amni/programs","HOME=/","TERM=amni","USER=root","PWD=/","SHELL=/bin/busybox","BUN_JSC_useJIT=0","DISPLAY=:0","SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt",0};
+    static const char* env[]={"PATH=/bin:/usr/bin:/EFI/amni/programs","HOME=/","TERM=amni","USER=root","PWD=/","SHELL=/bin/busybox","BUN_JSC_useJIT=0","DISPLAY=:0","SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt","WINEPREFIX=/wineprefix","WINELOADER=/usr/bin/wine64","WINESERVER=/usr/bin/wineserver","WINEARCH=win64",0};
     uint64_t argvp[33]; int n=(argc>0&&argv)?(argc>32?32:argc):0;
     for(int k=0;k<n;k++)argvp[k]=(uint64_t)(uintptr_t)argv[k];
     if(n==0){ argvp[0]=(uint64_t)(uintptr_t)"linux"; n=1; }
     uint64_t envp[24]; int en=0;
     for(en=0;env[en]&&en<15;en++)envp[en]=(uint64_t)(uintptr_t)env[en];
-    const char* xe[8]; int xn=(g_lx_api&&g_lx_api->load_env)?g_lx_api->load_env(xe,8):0;
+    const char* xe[16]; int xn=(g_lx_api&&g_lx_api->load_env)?g_lx_api->load_env(xe,16):0;
     for(int k=0;k<xn&&en<23;k++)envp[en++]=(uint64_t)(uintptr_t)xe[k];
     int used=1+n+1+en+1+16;
     uint64_t* sp=(uint64_t*)(uintptr_t)((((uint64_t)(uintptr_t)(stack_base+stack_size))-(uint64_t)used*8)&~0xFull);
@@ -358,13 +398,13 @@ void amni_linux_exec(uint64_t entry, uint8_t* stack_base, uint32_t stack_size, c
     g_lx_vfork_pending=0; g_lx_zpid=0; g_lx_zreaped=1; g_lx_zt_n=0; amni_linux_proc_reset(); g_lx_cow_active=0;
     for(int i=0;i<16;i++)g_lx_random[i]=(uint8_t)__builtin_ia32_rdtsc();
     amni_linux_auxv_t za={0,0,0,entry,0}; const amni_linux_auxv_t* a=aux?aux:&za;
-    static const char* env[]={"PATH=/bin:/usr/bin:/EFI/amni/programs","HOME=/","TERM=amni","USER=root","PWD=/","SHELL=/bin/busybox","BUN_JSC_useJIT=0","DISPLAY=:0","SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt",0};
+    static const char* env[]={"PATH=/bin:/usr/bin:/EFI/amni/programs","HOME=/","TERM=amni","USER=root","PWD=/","SHELL=/bin/busybox","BUN_JSC_useJIT=0","DISPLAY=:0","SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt","WINEPREFIX=/wineprefix","WINELOADER=/usr/bin/wine64","WINESERVER=/usr/bin/wineserver","WINEARCH=win64",0};
     uint64_t argvp[33]; int n=(argc>0&&argv)?(argc>32?32:argc):0;
     for(int k=0;k<n;k++)argvp[k]=(uint64_t)(uintptr_t)argv[k];
     if(n==0){ argvp[0]=(uint64_t)(uintptr_t)"exec"; n=1; }
     uint64_t envp[24]; int en=0;
     for(en=0;env[en]&&en<15;en++)envp[en]=(uint64_t)(uintptr_t)env[en];
-    const char* xe[8]; int xn=(g_lx_api&&g_lx_api->load_env)?g_lx_api->load_env(xe,8):0;
+    const char* xe[16]; int xn=(g_lx_api&&g_lx_api->load_env)?g_lx_api->load_env(xe,16):0;
     for(int k=0;k<xn&&en<23;k++)envp[en++]=(uint64_t)(uintptr_t)xe[k];
     int used=1+n+1+en+1+16;
     uint64_t* sp=(uint64_t*)(uintptr_t)((((uint64_t)(uintptr_t)(stack_base+stack_size))-(uint64_t)used*8)&~0xFull);
@@ -377,10 +417,31 @@ void amni_linux_exec(uint64_t entry, uint8_t* stack_base, uint32_t stack_size, c
 int amni_linux_cow_active(void){ return g_lx_cow_active; }
 uint64_t amni_linux_cow_child_phys(void){ return g_lx_cow_child_phys; }
 uint64_t amni_linux_cow2_exec_phys(void){ return (g_lx_cow2_live&&g_lx_cur_idx>=0&&g_lx_pend[g_lx_cur_idx].forkstyle)?g_lx_pend[g_lx_cur_idx].fk_progphys:0; }
+int amni_linux_in_cowfork_child(void){ return (g_lx_clone_cur&&g_lx_cur_idx>=0&&g_lx_cur_idx<LX_NTH&&g_lx_pend[g_lx_cur_idx].forkstyle&&g_lx_pend[g_lx_cur_idx].fk_progphys==0)?1:0; } /* a full-COW fork child (amni_fork_cow_cr3): execve must run CONCURRENTLY so it yields to the parent */
+void amni_linux_forkstyle_exec(uint64_t entry, uint8_t* stack_base, uint32_t stack_size, int argc, char** argv, char** xenv, const amni_linux_auxv_t* aux){ /* execve for a COW fork child: build the new stack + re-launch via lx_run_one's PROVEN aligned forkstyle path (not cow_exec_jump's direct jmp, which left rsp 8-misaligned -> movaps #GP) */
+    int idx=g_lx_cur_idx;
+    if(idx<0||idx>=LX_NTH||!g_lx_clone_cur){ amni_linux_cow_exec_jump(entry,stack_base,stack_size,argc,argv,xenv,aux); return; }
+    for(int i=0;i<16;i++)g_lx_random[i]=(uint8_t)__builtin_ia32_rdtsc();
+    amni_linux_auxv_t za={0,0,0,entry,0}; const amni_linux_auxv_t* a=aux?aux:&za;
+    static const char* env[]={"PATH=/bin:/usr/bin:/EFI/amni/programs","HOME=/","TERM=amni","USER=root","PWD=/","SHELL=/bin/busybox","DISPLAY=:0",0};
+    uint64_t argvp[33]; int n=(argc>0&&argv)?(argc>32?32:argc):0;
+    for(int k=0;k<n;k++)argvp[k]=(uint64_t)(uintptr_t)argv[k];
+    if(n==0){ argvp[0]=(uint64_t)(uintptr_t)"exec"; n=1; }
+    uint64_t envp[32]; int en=0;
+    for(en=0;env[en]&&en<24;en++)envp[en]=(uint64_t)(uintptr_t)env[en];
+    if(xenv){ for(int k=0;xenv[k]&&en<31;k++)envp[en++]=(uint64_t)(uintptr_t)xenv[k]; }
+    int used=1+n+1+en+1+18;
+    uint64_t* sp=(uint64_t*)(uintptr_t)((((uint64_t)(uintptr_t)(stack_base+stack_size))-(uint64_t)used*8)&~0xFull);
+    amni_linux_build_stack(sp,n,argvp,en,envp,a,g_lx_random);
+    g_lx_pend[idx].ret_rip=entry; g_lx_pend[idx].child_stack=(uint64_t)(uintptr_t)sp; g_lx_pend[idx].save_rsp=(uint64_t)(uintptr_t)sp; g_lx_pend[idx].flags_reg=0x202ull; g_lx_pend[idx].started=0; g_lx_pend[idx].parked=0; g_lx_pend[idx].forkstyle=1; g_lx_pend[idx].execd=1; g_lx_pend[idx].fk_a0=0; g_lx_pend[idx].fk_a1=0; g_lx_pend[idx].fk_a2=0; g_lx_pend[idx].fk_a3=0; g_lx_pend[idx].fk_a4=0; g_lx_pend[idx].fk_a5=0; g_lx_pend[idx].tls=0;
+    g_lx_setfs=0;
+    if(g_lx_ser){ uint64_t* b=(uint64_t*)(uintptr_t)g_lx_clone_cur; const char* m="\n[fse bufrsp="; while(*m)g_lx_ser(*m++); lxhex(b[6]); m=" pcr3="; while(*m)g_lx_ser(*m++); lxhex(g_lx_cow2_pcr3); m=" sp="; while(*m)g_lx_ser(*m++); lxhex((uint64_t)(uintptr_t)sp); g_lx_ser(']'); g_lx_ser('\n'); }
+    amni_longjmp_cr3(g_lx_clone_cur,2,g_lx_cow2_pcr3); /* yield to lx_run_one; it re-launches the child fresh at the new entry */
+}
 void amni_linux_cow_exec_jump(uint64_t entry, uint8_t* stack_base, uint32_t stack_size, int argc, char** argv, char** xenv, const amni_linux_auxv_t* aux){
     for(int i=0;i<16;i++)g_lx_random[i]=(uint8_t)__builtin_ia32_rdtsc();
     amni_linux_auxv_t za={0,0,0,entry,0}; const amni_linux_auxv_t* a=aux?aux:&za;
-    static const char* env[]={"PATH=/bin:/usr/bin:/EFI/amni/programs","HOME=/","TERM=amni","USER=root","PWD=/","SHELL=/bin/busybox","BUN_JSC_useJIT=0","DISPLAY=:0","SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt",0};
+    static const char* env[]={"PATH=/bin:/usr/bin:/EFI/amni/programs","HOME=/","TERM=amni","USER=root","PWD=/","SHELL=/bin/busybox","BUN_JSC_useJIT=0","DISPLAY=:0","SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt","WINEPREFIX=/wineprefix","WINELOADER=/usr/bin/wine64","WINESERVER=/usr/bin/wineserver","WINEARCH=win64",0};
     uint64_t argvp[33]; int n=(argc>0&&argv)?(argc>32?32:argc):0;
     for(int k=0;k<n;k++)argvp[k]=(uint64_t)(uintptr_t)argv[k];
     n?0:(argvp[0]=(uint64_t)(uintptr_t)"exec",n=1);

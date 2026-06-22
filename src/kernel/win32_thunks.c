@@ -165,7 +165,13 @@ static int win_WideCharToMultiByte(uint32_t cp, uint32_t flags, const uint16_t* 
     }
     return count;
 }
-static void* win_GetModuleHandleA(const char* n) { (void)n; return (void*)0x140000000ull; }
+static int nm_eq_csrsrv_a(const char* n){ if(!n) return 0; const char* t="csrsrv.dll"; for(int i=0;t[i];i++){ char c=n[i]; if(c>='A'&&c<='Z') c+=32; if(c!=t[i]) return 0; } return 1; }
+static int nm_eq_csrsrv_w(const unsigned short* n){ if(!n) return 0; const char* t="csrsrv.dll"; for(int i=0;t[i];i++){ unsigned short c=n[i]; if(c>='A'&&c<='Z') c+=32; if(c!=(unsigned short)t[i]) return 0; } return 1; }
+/* csrsrv.dll is never loaded in an app process; dxgi's factory probes GetModuleHandle("csrsrv.dll")
+   and only builds the factory when it's ABSENT. Returning a fake handle for it made dxgi skip
+   factory creation -> [rbx]==0 -> E_UNEXPECTED. Report it (and only it) as not-loaded. */
+static int win_mod_absent(const void* n){ return n && (nm_eq_csrsrv_a((const char*)n)||nm_eq_csrsrv_w((const unsigned short*)n)); }
+static void* win_GetModuleHandleA(const char* n) { return win_mod_absent(n)?(void*)0:(void*)0x140000000ull; }
 static void win_Sleep(uint32_t ms) { (void)ms; }
 static uint32_t g_tick = 0;
 static uint32_t win_GetTickCount(void) { return (g_tick += 16u); }
@@ -223,6 +229,10 @@ static int win_putchar(int c) { char ch = (char)c; if (g_write) g_write(1, &ch, 
 static void* win_malloc(uint64_t size) { return xmalloc(size); }
 static void* win_calloc(uint64_t cnt, uint64_t size) { uint64_t t = cnt * size; uint8_t* p = (uint8_t*)xmalloc(t); if (p) for (uint64_t i = 0; i < t; i++) p[i] = 0; return p; }
 static void win_free(void* p) { xfree(p); }
+static void* win_aligned_malloc(uint64_t size, uint64_t align) { if (align < sizeof(void*)) align = sizeof(void*); uint8_t* raw = (uint8_t*)xmalloc(size + align + sizeof(void*)); if (!raw) return 0; uint8_t* aln = (uint8_t*)(((uintptr_t)(raw + sizeof(void*)) + align - 1) & ~(align - 1)); ((void**)aln)[-1] = raw; return aln; }
+static void win_aligned_free(void* p) { if (p) xfree(((void**)p)[-1]); }
+static void* win_aligned_realloc(void* p, uint64_t size, uint64_t align) { void* n = win_aligned_malloc(size, align); if (n && p) { uint64_t old = xsize(((void**)p)[-1]); uint64_t c = old < size ? old : size; for (uint64_t i = 0; i < c; i++) ((uint8_t*)n)[i] = ((uint8_t*)p)[i]; } if (p) win_aligned_free(p); return n; }
+static void* win_setnewhandler(void* h) { (void)h; return 0; }
 static void* win_memcpy(void* d, const void* s, uint64_t n) { uint8_t* a = (uint8_t*)d; const uint8_t* b = (const uint8_t*)s; for (uint64_t i = 0; i < n; i++) a[i] = b[i]; return d; }
 static void* win_memmove(void* d, const void* s, uint64_t n) { uint8_t* a = (uint8_t*)d; const uint8_t* b = (const uint8_t*)s; if (a < b) for (uint64_t i = 0; i < n; i++) a[i] = b[i]; else for (uint64_t i = n; i; i--) a[i - 1] = b[i - 1]; return d; }
 static void* win_memset(void* d, int c, uint64_t n) { uint8_t* a = (uint8_t*)d; for (uint64_t i = 0; i < n; i++) a[i] = (uint8_t)c; return d; }
@@ -322,8 +332,8 @@ static int k_TlsSetValue(uint32_t i,void*v){(i<128)?(g_tls[i]=v):(void)0;return 
 static int k_TlsFree(uint32_t i){(void)i;return 1;}
 static int k_csec_ex(void*p,uint32_t s,uint32_t f){(void)p;(void)s;(void)f;return 1;}
 static void*k_EncodePointer(void*p){return p;}
-static void*k_ModuleHandle(void*n){(void)n;return (void*)0x10000ull;}
-static int k_ModuleHandleEx(uint32_t fl,void*n,void**out){(void)fl;(void)n;if(out)*out=(void*)0x10000ull;return 1;}
+static void*k_ModuleHandle(void*n){return win_mod_absent(n)?(void*)0:(void*)0x10000ull;}
+static int k_ModuleHandleEx(uint32_t fl,void*n,void**out){(void)fl;if(win_mod_absent(n)){if(out)*out=0;return 0;}if(out)*out=(void*)0x10000ull;return 1;}
 static void k_StartupInfo(void*p){uint8_t*b=(uint8_t*)p;if(b){for(int i=0;i<104;i++)b[i]=0;*(uint32_t*)b=104;}}
 static int k_ret1(void){return 1;}
 static uint32_t k_GetACP(void){return 65001u;}
@@ -443,7 +453,7 @@ uint64_t amni_win32_unimpl_addr(void);
 static void* win_LoadLibraryA(const char* name){ if(name&&g_dll_load){void* h=g_dll_load(name); if(h) return h;} return (void*)0x20000ull; }
 static void* win_LoadLibraryW(const uint16_t* wname){ char b[160]; int i=0; if(wname){for(;wname[i]&&i<159;i++)b[i]=(char)(wname[i]&0xFF);} b[i]=0; return win_LoadLibraryA(b); }
 static void* win_LoadLibraryExA(const char* name, void* h, uint32_t f){ (void)h;(void)f; return win_LoadLibraryA(name); }
-static void* win_GetProcAddress(void* h, const char* name){ if((uintptr_t)name<0x10000) return 0; if(g_unimpl_trace){rs_pc('G');rs_pc('P');rs_pc(':');rs_str(name);rs_pc('\r');rs_pc('\n');} if(h&&g_dll_sym){uint64_t a=g_dll_sym(h,name); if(a) return (void*)(uintptr_t)a;} uint64_t r=g_full_resolve?g_full_resolve(0,name):amni_win32_resolve(0,name); if(r&&r!=amni_win32_unimpl_addr())return (void*)(uintptr_t)r; return gp_is_instrument(name)?0:(void*)(uintptr_t)amni_win32_unimpl_addr(); }
+static void* win_GetProcAddress(void* h, const char* name){ if((uintptr_t)name<0x10000) return 0; if(g_unimpl_trace){rs_pc('G');rs_pc('P');rs_pc(':');rs_str(name);rs_pc('\r');rs_pc('\n');} if(g_dll_sym){uint64_t a=g_dll_sym(h,name); if(a) return (void*)(uintptr_t)a;} uint64_t r=g_full_resolve?g_full_resolve(0,name):amni_win32_resolve(0,name); if(r&&r!=amni_win32_unimpl_addr())return (void*)(uintptr_t)r; return gp_is_instrument(name)?0:(void*)(uintptr_t)amni_win32_unimpl_addr(); }
 static void*k_GetProcAddress(void*h,const char*name){(void)h;uint64_t r=g_full_resolve?g_full_resolve(0,name):amni_win32_resolve(0,name);return (r&&r!=amni_win32_unimpl_addr())?(void*)(uintptr_t)r:0;}
 static const uint16_t* k_CharNextW(const uint16_t* s){return (s&&*s)?(s+1):s;}
 static uint64_t amni_kern2_resolve(const char*f){
@@ -716,10 +726,15 @@ uint64_t amni_win32_resolve(const char* dll, const char* func) {
            streq(func, "_snprintf")     ? (uint64_t)(uintptr_t)win_snprintf :
            streq(func, "puts")          ? (uint64_t)(uintptr_t)win_puts :
            streq(func, "putchar")       ? (uint64_t)(uintptr_t)win_putchar :
-           streq(func, "malloc")        ? (uint64_t)(uintptr_t)win_malloc :
-           streq(func, "calloc")        ? (uint64_t)(uintptr_t)win_calloc :
-           streq(func, "realloc")       ? (uint64_t)(uintptr_t)win_realloc :
-           streq(func, "free")          ? (uint64_t)(uintptr_t)win_free :
+           streq(func, "malloc")||streq(func,"_o_malloc")||streq(func,"_o__malloc_base")||streq(func,"_malloc_base")||streq(func,"??2@YAPEAX_K@Z")||streq(func,"??_U@YAPEAX_K@Z")||streq(func,"??2@YAPAX_K@Z")||streq(func,"??_U@YAPAX_K@Z")        ? (uint64_t)(uintptr_t)win_malloc :
+           streq(func, "calloc")||streq(func,"_o_calloc")||streq(func,"_o__calloc_base")||streq(func,"_calloc_base")        ? (uint64_t)(uintptr_t)win_calloc :
+           streq(func, "realloc")||streq(func,"_o_realloc")||streq(func,"_o__realloc_base")||streq(func,"_realloc_base")||streq(func,"_o__recalloc_base")||streq(func,"_recalloc_base")||streq(func,"_o__recalloc")       ? (uint64_t)(uintptr_t)win_realloc :
+           streq(func,"_aligned_malloc")||streq(func,"_o__aligned_malloc")||streq(func,"_aligned_offset_malloc")        ? (uint64_t)(uintptr_t)win_aligned_malloc :
+           streq(func,"_aligned_free")||streq(func,"_o__aligned_free")        ? (uint64_t)(uintptr_t)win_aligned_free :
+           streq(func,"_aligned_realloc")||streq(func,"_o__aligned_realloc")        ? (uint64_t)(uintptr_t)win_aligned_realloc :
+           streq(func, "free")||streq(func,"_o_free")||streq(func,"_o__free_base")||streq(func,"_free_base")||streq(func,"??3@YAXPEAX@Z")||streq(func,"??_V@YAXPEAX@Z")||streq(func,"??3@YAXPEAX_K@Z")||streq(func,"??_V@YAXPEAX_K@Z")||streq(func,"??3@YAXPAX@Z")||streq(func,"??_V@YAXPAX@Z")          ? (uint64_t)(uintptr_t)win_free :
+           streq(func,"_set_new_handler")||streq(func,"_o__set_new_handler")||streq(func,"?_set_new_handler@@YAP6AH_K@ZP6AH0@Z@Z")||streq(func,"set_new_handler")||streq(func,"_query_new_handler")||streq(func,"_o__query_new_handler") ? (uint64_t)(uintptr_t)win_setnewhandler :
+           streq(func,"_set_new_mode")||streq(func,"_o__set_new_mode")||streq(func,"_query_new_mode")||streq(func,"_o__query_new_mode") ? (uint64_t)(uintptr_t)win_setnewhandler :
            streq(func, "memcpy")        ? (uint64_t)(uintptr_t)win_memcpy :
            streq(func, "memmove")       ? (uint64_t)(uintptr_t)win_memmove :
            streq(func, "memset")        ? (uint64_t)(uintptr_t)win_memset :

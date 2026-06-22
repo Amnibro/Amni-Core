@@ -157,7 +157,8 @@ int64_t amni_linux_dispatch(uint64_t nr, uint64_t a0, uint64_t a1, uint64_t a2, 
         case 53: return (g_lx_api&&g_lx_api->sys_socketpair)?g_lx_api->sys_socketpair((int)a0,(int)a1,(int)a2,(int*)(uintptr_t)a3):-38;
         case 319: return (g_lx_api&&g_lx_api->sys_memfd_create)?g_lx_api->sys_memfd_create((const char*)(uintptr_t)a0,(unsigned int)a1):-38;
         case 77: return (g_lx_api&&g_lx_api->sys_ftruncate)?g_lx_api->sys_ftruncate((int)a0,a1):-38;
-        case 54: case 48: return 0;
+        case 54: return 0;
+        case 48: { extern void amni_efi_shutdown(int,int); amni_efi_shutdown((int)a0,(int)a1); return 0; }
         case 49: return (g_lx_api&&g_lx_api->sys_bind)?g_lx_api->sys_bind((int)a0,(const void*)(uintptr_t)a1,(int)a2):0;
         case 50: return (g_lx_api&&g_lx_api->sys_listen)?g_lx_api->sys_listen((int)a0,(int)a1):0;
         case 43: case 288: return (g_lx_api&&g_lx_api->sys_accept)?g_lx_api->sys_accept((int)a0):-38;

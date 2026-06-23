@@ -527,11 +527,12 @@ static char g_cowargbuf[1024]; static char* g_cowargp[16]; static int g_cowargc=
 static char g_cowenvbuf[2048]; static char* g_cowenvp[24]; static int g_cowenvc=0;
 static int lx_execve_cb(const char* path, char** argv, char** envp){
 if(!gFiles.initialized||!path)return -2;
+int ppvmw=0;{extern int g_wine_test;if(g_wine_test){const char* wa="/usr/bin/wine64";const char* wb="/usr/bin/wine";int ea=1,eb=1;for(int i=0;;i++){if(wa[i]!=path[i]){ea=0;break;}if(!wa[i])break;}for(int i=0;;i++){if(wb[i]!=path[i]){eb=0;break;}if(!wb[i])break;}ppvmw=(ea||eb);}}
 uint64_t cow2phys=amni_linux_cow2_exec_phys();
 int cowx=((amni_linux_cow_active()&&amni_linux_cow_child_phys())||cow2phys)?1:0;
 uint64_t cowphys=cow2phys?cow2phys:amni_linux_cow_child_phys();
-cowx?({g_cowargc=0;int abi=0;argv?({while(argv[g_cowargc]&&g_cowargc<15){const char* s=argv[g_cowargc];g_cowargp[g_cowargc]=&g_cowargbuf[abi];int j=0;while(s[j]&&abi<1023)g_cowargbuf[abi++]=s[j++];g_cowargbuf[abi++]=0;g_cowargc++;}0;}):0;g_cowargp[g_cowargc]=0;0;}):0;
-cowx?({g_cowenvc=0;int ebi=0;envp?({while(envp[g_cowenvc]&&g_cowenvc<23){const char* s=envp[g_cowenvc];g_cowenvp[g_cowenvc]=&g_cowenvbuf[ebi];int j=0;while(s[j]&&ebi<2047)g_cowenvbuf[ebi++]=s[j++];g_cowenvbuf[ebi++]=0;g_cowenvc++;}0;}):0;g_cowenvp[g_cowenvc]=0;0;}):0;
+(cowx||ppvmw)?({g_cowargc=0;int abi=0;argv?({while(argv[g_cowargc]&&g_cowargc<15){const char* s=argv[g_cowargc];g_cowargp[g_cowargc]=&g_cowargbuf[abi];int j=0;while(s[j]&&abi<1023)g_cowargbuf[abi++]=s[j++];g_cowargbuf[abi++]=0;g_cowargc++;}0;}):0;g_cowargp[g_cowargc]=0;0;}):0;
+(cowx||ppvmw)?({g_cowenvc=0;int ebi=0;envp?({while(envp[g_cowenvc]&&g_cowenvc<23){const char* s=envp[g_cowenvc];g_cowenvp[g_cowenvc]=&g_cowenvbuf[ebi];int j=0;while(s[j]&&ebi<2047)g_cowenvbuf[ebi++]=s[j++];g_cowenvbuf[ebi++]=0;g_cowenvc++;}0;}):0;g_cowenvp[g_cowenvc]=0;0;}):0;
 efi_char16_t wp[200];const char* pp=path;while(*pp=='/'||*pp=='.')pp++;
 const char* pfx="\\EFI\\amni\\programs\\";int wi=0;
 for(int k=0;pfx[k]&&wi<190;k++)wp[wi++]=(efi_char16_t)(unsigned char)pfx[k];
@@ -556,7 +557,7 @@ if(!(amni_efi_file_read(&gFiles,iwp,&idp,&isz)&&amni_elf_load(idp,(uint32_t)isz,
 eaux.at_base=iimg2.load_base;jentry=iimg2.entry_addr;
 }
 {extern void amni_efi_exec_cloexec(void);amni_efi_exec_cloexec();} /* close-on-exec: drop CLOEXEC fds so wine's posix_spawn status-pipe read EOFs (= wineserver started) */
-{extern int g_wine_test;extern uint64_t amni_new_user_cr3(void);extern int amni_map_phys(uint64_t,uint64_t,uint64_t);extern int g_lx_ppvm;extern uint64_t g_lx_ppvm_bump;int isw=0;{const char* a="/usr/bin/wine64";const char* b="/usr/bin/wine";int ea=1,eb=1;for(int i=0;;i++){if(a[i]!=path[i]){ea=0;break;}if(!a[i])break;}for(int i=0;;i++){if(b[i]!=path[i]){eb=0;break;}if(!b[i])break;}isw=(ea||eb);}if(g_wine_test&&isw&&!cowx){uint64_t ncr3=amni_new_user_cr3();if(ncr3){uint64_t pb=eimg.load_base&~0x1FFFFFull,ib=(eimg.info.has_interp&&eaux.at_base)?(eaux.at_base&~0x1FFFFFull):0,sb=((uint64_t)(uintptr_t)eimg.stack_base)&~0x1FFFFFull,ssz=eimg.stack_size;__asm__ volatile("mov %0,%%cr3"::"r"(ncr3):"memory");g_lx_ppvm=1;g_lx_ppvm_bump=0x40000000ull;amni_map_phys(pb,pb,0x1000000ull/0x1000ull);if(ib)amni_map_phys(ib,ib,0x1000000ull/0x1000ull);amni_map_phys(sb,sb,(ssz+0x400000ull)/0x1000ull);ser_puts("\n[PPVM-EXEC fresh-CR3 wine]\n");}}}
+{extern int g_wine_test;extern uint64_t amni_new_user_cr3(void);extern int amni_map_phys(uint64_t,uint64_t,uint64_t);extern int g_lx_ppvm;extern uint64_t g_lx_ppvm_bump;if(ppvmw&&!cowx){uint64_t ncr3=amni_new_user_cr3();if(ncr3){uint64_t sb=((uint64_t)(uintptr_t)eimg.stack_base)&~0x1FFFFFull,ssz=eimg.stack_size;__asm__ volatile("mov %0,%%cr3"::"r"(ncr3):"memory");g_lx_ppvm=1;g_lx_ppvm_bump=0x40000000ull;amni_map_phys(0x7c000000ull,0x7c000000ull,0x4000000ull/0x1000ull);amni_map_phys(sb,sb,(ssz+0x400000ull)/0x1000ull);ser_puts("\n[PPVM-EXEC fresh-CR3 wine]\n");extern void amni_linux_cow_exec_jump(uint64_t,uint8_t*,uint32_t,int,char**,char**,const amni_linux_auxv_t*);amni_linux_cow_exec_jump(jentry,eimg.stack_base,eimg.stack_size,g_cowargc,g_cowargp,g_cowenvp,&eaux);return -8;}}}
 if(cowx){amni_linux_cow_exec_jump(jentry,eimg.stack_base,eimg.stack_size,g_cowargc,g_cowargp,g_cowenvc?g_cowenvp:0,&eaux);return -8;}
 int eargc=0;if(argv)while(argv[eargc]&&eargc<32)eargc++;
 {extern int amni_linux_in_cowfork_child(void);extern void amni_linux_forkstyle_exec(uint64_t,uint8_t*,uint32_t,int,char**,char**,const amni_linux_auxv_t*);if(amni_linux_in_cowfork_child()){amni_linux_forkstyle_exec(jentry,eimg.stack_base,eimg.stack_size,eargc,argv,envp,&eaux);return -8;}}

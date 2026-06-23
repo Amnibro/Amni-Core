@@ -687,6 +687,26 @@ void amni_dump_pml4(void){
     if(pml4[0]&1){ uint64_t* pd=(uint64_t*)(uintptr_t)(pml4[0]&0x000FFFFFFFFFF000ull); m="| pdpt0[0-7]: "; while(*m)sp(*m++); for(int i=0;i<8;i++){ sp("01234567"[i]);sp(':'); for(int z=60;z>=0;z-=4)sp("0123456789abcdef"[(pd[i]>>z)&0xf]); sp(' '); } }
     sp(']');sp('\n');
 }
+void amni_ppvm_selftest(void){
+    if(!g_syscall_ctx||!g_syscall_ctx->ser_putc) return;
+    void(*sp)(char)=g_syscall_ctx->ser_putc; const char* m;
+    uint64_t orig; __asm__ volatile("mov %%cr3,%0":"=r"(orig));
+    uint64_t va=0x60000000ull; /* 1.5GB, inside wine's PDPT[1] (blanked per-process) */
+    uint64_t a=amni_new_user_cr3(); if(!a){ m="[PPVM cr3a FAIL]\n"; while(*m)sp(*m++); return; }
+    __asm__ volatile("mov %0,%%cr3"::"r"(a):"memory");
+    if(amni_map_high(va,1)!=0){ __asm__ volatile("mov %0,%%cr3"::"r"(orig):"memory"); m="[PPVM map-a FAIL]\n"; while(*m)sp(*m++); return; }
+    *(volatile uint32_t*)(uintptr_t)va=0xaaaa1111u;
+    uint64_t b=amni_new_user_cr3(); if(!b){ __asm__ volatile("mov %0,%%cr3"::"r"(orig):"memory"); m="[PPVM cr3b FAIL]\n"; while(*m)sp(*m++); return; }
+    __asm__ volatile("mov %0,%%cr3"::"r"(b):"memory");
+    if(amni_map_high(va,1)!=0){ __asm__ volatile("mov %0,%%cr3"::"r"(orig):"memory"); m="[PPVM map-b FAIL]\n"; while(*m)sp(*m++); return; }
+    *(volatile uint32_t*)(uintptr_t)va=0xbbbb2222u;
+    uint32_t vb=*(volatile uint32_t*)(uintptr_t)va;
+    __asm__ volatile("mov %0,%%cr3"::"r"(a):"memory");
+    uint32_t vaa=*(volatile uint32_t*)(uintptr_t)va;
+    __asm__ volatile("mov %0,%%cr3"::"r"(orig):"memory");
+    m=(vb==0xbbbb2222u&&vaa==0xaaaa1111u)?"[PPVM SELFTEST PASS per-process isolation works":"[PPVM SELFTEST FAIL";
+    while(*m)sp(*m++); m=" vb="; while(*m)sp(*m++); for(int z=28;z>=0;z-=4)sp("0123456789abcdef"[(vb>>z)&0xf]); m=" va="; while(*m)sp(*m++); for(int z=28;z>=0;z-=4)sp("0123456789abcdef"[(vaa>>z)&0xf]); sp(']'); sp('\n');
+}
 /* COW write-protection fault: present + write to a COW-marked (bit 9) page -> copy + remap RW in the
    faulting CR3. Returns 1 if handled. */
 static int amni_cow_fault(uint64_t cr2) {

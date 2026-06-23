@@ -647,6 +647,24 @@ uint64_t amni_fork_cow_cr3(uint64_t stack_va) {
     if (g_cow_mark_parent) { __asm__ volatile("mov %0,%%cr3" :: "r"(cr3) : "memory"); g_cow_mark_parent = 0; } /* proper-COW: parent leaf PTEs were COW-marked in-place -> flush TLB so parent's writes now fault+copy */
     return ok ? np : 0;
 }
+/* per-process VM keystone: a fresh CR3 with the kernel half (PML4[256..511]) shared + an EMPTY user half
+   (PML4[0..255]). A Linux process exec'd into this gets its OWN independent virtual->physical user AS, so
+   multiple wine instances can each reserve the SAME low virtual range backed by DIFFERENT physical
+   (amni_map_high maps mmap'd pages non-identity into the current CR3). Returns the new PML4 phys, 0 on fail. */
+uint64_t amni_new_user_cr3(void) {
+    if (!g_syscall_ctx || !g_syscall_ctx->bs) return 0;
+    uint64_t cr3, cr0;
+    __asm__ volatile("mov %%cr3,%0" : "=r"(cr3));
+    __asm__ volatile("mov %%cr0,%0" : "=r"(cr0));
+    __asm__ volatile("mov %0,%%cr0" :: "r"(cr0 & ~0x10000ull) : "memory");
+    uint64_t* pml4 = (uint64_t*)(uintptr_t)(cr3 & 0x000FFFFFFFFFF000ull);
+    efi_physical_address_t np = 0;
+    if (g_syscall_ctx->bs->allocate_pages(0, EfiLoaderData, 1, &np) != EFI_SUCCESS || !np) { __asm__ volatile("mov %0,%%cr0" :: "r"(cr0) : "memory"); return 0; }
+    uint64_t* npml4 = (uint64_t*)(uintptr_t)np; memset(npml4, 0, 4096);
+    for (int i = 256; i < 512; i++) npml4[i] = pml4[i]; /* share the kernel half; user half (0..255) stays empty */
+    __asm__ volatile("mov %0,%%cr0" :: "r"(cr0) : "memory");
+    return np;
+}
 /* COW write-protection fault: present + write to a COW-marked (bit 9) page -> copy + remap RW in the
    faulting CR3. Returns 1 if handled. */
 static int amni_cow_fault(uint64_t cr2) {

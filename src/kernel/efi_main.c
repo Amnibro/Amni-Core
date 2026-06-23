@@ -492,6 +492,7 @@ memset((void*)phys,0,pages*4096);
 return(void*)phys;
 }
 static void ser_putc(char c);
+static void ser_puts(const char*s);
 static void* efi_alloc_at(uint64_t addr, uint64_t size){
 uint64_t pages=(size+4095)/4096;
 efi_physical_address_t phys=addr;
@@ -555,6 +556,7 @@ if(!(amni_efi_file_read(&gFiles,iwp,&idp,&isz)&&amni_elf_load(idp,(uint32_t)isz,
 eaux.at_base=iimg2.load_base;jentry=iimg2.entry_addr;
 }
 {extern void amni_efi_exec_cloexec(void);amni_efi_exec_cloexec();} /* close-on-exec: drop CLOEXEC fds so wine's posix_spawn status-pipe read EOFs (= wineserver started) */
+{extern int g_wine_test;extern uint64_t amni_new_user_cr3(void);extern int amni_map_phys(uint64_t,uint64_t,uint64_t);extern int g_lx_ppvm;extern uint64_t g_lx_ppvm_bump;int isw=0;{const char* a="/usr/bin/wine64";const char* b="/usr/bin/wine";int ea=1,eb=1;for(int i=0;;i++){if(a[i]!=path[i]){ea=0;break;}if(!a[i])break;}for(int i=0;;i++){if(b[i]!=path[i]){eb=0;break;}if(!b[i])break;}isw=(ea||eb);}if(g_wine_test&&isw&&!cowx){uint64_t ncr3=amni_new_user_cr3();if(ncr3){uint64_t pb=eimg.load_base&~0x1FFFFFull,ib=(eimg.info.has_interp&&eaux.at_base)?(eaux.at_base&~0x1FFFFFull):0,sb=((uint64_t)(uintptr_t)eimg.stack_base)&~0x1FFFFFull,ssz=eimg.stack_size;__asm__ volatile("mov %0,%%cr3"::"r"(ncr3):"memory");g_lx_ppvm=1;g_lx_ppvm_bump=0x40000000ull;amni_map_phys(pb,pb,0x1000000ull/0x1000ull);if(ib)amni_map_phys(ib,ib,0x1000000ull/0x1000ull);amni_map_phys(sb,sb,(ssz+0x400000ull)/0x1000ull);ser_puts("\n[PPVM-EXEC fresh-CR3 wine]\n");}}}
 if(cowx){amni_linux_cow_exec_jump(jentry,eimg.stack_base,eimg.stack_size,g_cowargc,g_cowargp,g_cowenvc?g_cowenvp:0,&eaux);return -8;}
 int eargc=0;if(argv)while(argv[eargc]&&eargc<32)eargc++;
 {extern int amni_linux_in_cowfork_child(void);extern void amni_linux_forkstyle_exec(uint64_t,uint8_t*,uint32_t,int,char**,char**,const amni_linux_auxv_t*);if(amni_linux_in_cowfork_child()){amni_linux_forkstyle_exec(jentry,eimg.stack_base,eimg.stack_size,eargc,argv,envp,&eaux);return -8;}}

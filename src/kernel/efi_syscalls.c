@@ -549,7 +549,8 @@ extern int g_lx_mmlog; extern int g_lx_low2g; /* defined in efi_main.c: allocate
 /* Map a HIGH virtual address (beyond physical RAM, e.g. wine's 0x7FFFFE... reserve) into the
    ACTIVE page tables (CR3) by allocating fresh low physical pages + creating PML4/PDPT/PD/PT
    entries. UEFI identity-maps RAM, so the page-table memory is reachable at its phys addr. */
-int amni_map_phys(uint64_t va, uint64_t phys, uint64_t pages) { /* per-process VM: map va->given phys (RW) in the CURRENT CR3, non-identity (allocates page-tables as needed) */
+extern int g_lx_ppvm;
+int amni_map_phys(uint64_t va, uint64_t phys, uint64_t pages) { /* per-process VM: map va->given phys (RW) in the CURRENT CR3, non-identity (allocates page-tables as needed; in ppvm mode the page-tables themselves must come from <1GB = the shared PDPT[0], since PDPT[1] is blanked in the fresh CR3) */
     if (!g_syscall_ctx || !g_syscall_ctx->bs || !pages) return -1;
     uint64_t cr3, cr0;
     __asm__ volatile("mov %%cr3,%0":"=r"(cr3));
@@ -560,12 +561,12 @@ int amni_map_phys(uint64_t va, uint64_t phys, uint64_t pages) { /* per-process V
     for (uint64_t p = 0; p < pages; p++) {
         uint64_t v = va + p * 0x1000ull, ph = phys + p * 0x1000ull;
         uint64_t i4=(v>>39)&0x1ff, i3=(v>>30)&0x1ff, i2=(v>>21)&0x1ff, i1=(v>>12)&0x1ff;
-        if (!(pml4[i4]&1)) { efi_physical_address_t t=0; if (g_syscall_ctx->bs->allocate_pages(0,EfiLoaderData,1,&t)!=EFI_SUCCESS) { rc=-1; break; } memset((void*)(uintptr_t)t,0,4096); pml4[i4]=(t&0x000FFFFFFFFFF000ull)|7ull; }
+        if (!(pml4[i4]&1)) { efi_physical_address_t t=g_lx_ppvm?0x40000000ull:0; if (g_syscall_ctx->bs->allocate_pages(g_lx_ppvm?1:0,EfiLoaderData,1,&t)!=EFI_SUCCESS) { rc=-1; break; } memset((void*)(uintptr_t)t,0,4096); pml4[i4]=(t&0x000FFFFFFFFFF000ull)|7ull; }
         uint64_t* pdpt=(uint64_t*)(uintptr_t)(pml4[i4]&0x000FFFFFFFFFF000ull);
-        if (!(pdpt[i3]&1)) { efi_physical_address_t t=0; if (g_syscall_ctx->bs->allocate_pages(0,EfiLoaderData,1,&t)!=EFI_SUCCESS) { rc=-1; break; } memset((void*)(uintptr_t)t,0,4096); pdpt[i3]=(t&0x000FFFFFFFFFF000ull)|7ull; }
+        if (!(pdpt[i3]&1)) { efi_physical_address_t t=g_lx_ppvm?0x40000000ull:0; if (g_syscall_ctx->bs->allocate_pages(g_lx_ppvm?1:0,EfiLoaderData,1,&t)!=EFI_SUCCESS) { rc=-1; break; } memset((void*)(uintptr_t)t,0,4096); pdpt[i3]=(t&0x000FFFFFFFFFF000ull)|7ull; }
         if (pdpt[i3]&0x80ull) { rc=-1; break; }
         uint64_t* pd=(uint64_t*)(uintptr_t)(pdpt[i3]&0x000FFFFFFFFFF000ull);
-        if (!(pd[i2]&1)) { efi_physical_address_t t=0; if (g_syscall_ctx->bs->allocate_pages(0,EfiLoaderData,1,&t)!=EFI_SUCCESS) { rc=-1; break; } memset((void*)(uintptr_t)t,0,4096); pd[i2]=(t&0x000FFFFFFFFFF000ull)|7ull; }
+        if (!(pd[i2]&1)) { efi_physical_address_t t=g_lx_ppvm?0x40000000ull:0; if (g_syscall_ctx->bs->allocate_pages(g_lx_ppvm?1:0,EfiLoaderData,1,&t)!=EFI_SUCCESS) { rc=-1; break; } memset((void*)(uintptr_t)t,0,4096); pd[i2]=(t&0x000FFFFFFFFFF000ull)|7ull; }
         if (pd[i2]&0x80ull) { rc=-1; break; }
         uint64_t* pt=(uint64_t*)(uintptr_t)(pd[i2]&0x000FFFFFFFFFF000ull);
         pt[i1]=(ph&0x000FFFFFFFFFF000ull)|7ull;
@@ -577,8 +578,7 @@ int amni_map_phys(uint64_t va, uint64_t phys, uint64_t pages) { /* per-process V
 static int amni_map_high(uint64_t va, uint64_t pages) { /* allocate fresh contiguous physical + map va->it non-identity in the current CR3 */
     efi_physical_address_t data = 0;
     if (!g_syscall_ctx || !g_syscall_ctx->bs || !pages || g_syscall_ctx->bs->allocate_pages(0, EfiLoaderData, pages, &data) != EFI_SUCCESS || !data) return -1;
-    memset((void*)(uintptr_t)data, 0, pages * 4096);
-    return amni_map_phys(va, (uint64_t)data, pages);
+    int rc=amni_map_phys(va, (uint64_t)data, pages); if(rc==0) memset((void*)(uintptr_t)va, 0, pages * 4096); return rc; /* zero via the VA mapping (not identity) so the backing physical may live anywhere, incl. the fresh CR3's blanked PDPT[1] */
 }
 /* --- full-VM copy-on-write fork: clone the current CR3's USER half (PML4[0..255]) sharing data
    pages copy-on-write; the kernel half (>=256) is shared as-is. Returns the child PML4 phys (child CR3),
@@ -797,10 +797,12 @@ void amni_lazy_pf_uninstall(void) {
     if (g_syscall_ctx && g_syscall_ctx->ser_putc) { const char* m="[pf-uninstall backed="; for(int z=0;m[z];z++) g_syscall_ctx->ser_putc(m[z]); char b[20]; int bi=0; unsigned long v=g_lazy_faults; if(!v)b[bi++]='0'; while(v){b[bi++]=(char)('0'+v%10);v/=10;} while(bi)g_syscall_ctx->ser_putc(b[--bi]); g_syscall_ctx->ser_putc(']'); g_syscall_ctx->ser_putc('\r'); g_syscall_ctx->ser_putc('\n'); }
 }
 /* --- sys_mmap: allocate pages via EFI --- */
+int g_lx_ppvm=0; uint64_t g_lx_ppvm_bump=0; /* per-process VM: when set (a 2nd+ wine instance running in its OWN fresh CR3), mmap maps non-identity into the blanked PDPT[1] via amni_map_high + a per-process virtual bump, so each instance reserves its own 1-2GB and doesn't loop fighting the first instance's mappings */
 static void* efi_sys_mmap_impl(void* addr, uint64_t len, int prot, int flags) {
     if (!g_syscall_ctx || !g_syscall_ctx->bs || len == 0) return 0;
     (prot==0 && len>=0x100000000ull) ? (len=0x10000000ull) : (uint64_t)0;
     uint64_t pages = (len + 4095) / 4096;
+    if (g_lx_ppvm) { uint64_t va = addr ? (((uint64_t)(uintptr_t)addr) & ~0xFFFull) : g_lx_ppvm_bump; if (!addr) g_lx_ppvm_bump += (pages * 4096 + 0x1FFFFFull) & ~0x1FFFFFull; if (prot == 0) return (void*)(uintptr_t)va; return (amni_map_high(va, pages) == 0) ? (void*)(uintptr_t)va : (void*)(uintptr_t)-12; }
     /* MAP_FIXED(0x10) with an address: ld.so places library segments at chosen addrs.
        Honor the requested (page-aligned) address via AllocateAddress; if it's already
        allocated (i.e. inside a region we previously handed out), reuse it in place.

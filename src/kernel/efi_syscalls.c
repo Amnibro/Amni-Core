@@ -660,10 +660,32 @@ uint64_t amni_new_user_cr3(void) {
     uint64_t* pml4 = (uint64_t*)(uintptr_t)(cr3 & 0x000FFFFFFFFFF000ull);
     efi_physical_address_t np = 0;
     if (g_syscall_ctx->bs->allocate_pages(0, EfiLoaderData, 1, &np) != EFI_SUCCESS || !np) { __asm__ volatile("mov %0,%%cr0" :: "r"(cr0) : "memory"); return 0; }
-    uint64_t* npml4 = (uint64_t*)(uintptr_t)np; memset(npml4, 0, 4096);
-    for (int i = 256; i < 512; i++) npml4[i] = pml4[i]; /* share the kernel half; user half (0..255) stays empty */
+    uint64_t* npml4 = (uint64_t*)(uintptr_t)np;
+    for (int i = 0; i < 512; i++) npml4[i] = pml4[i]; /* share EVERYTHING (kernel+EFI+page-tables live in PML4[0]'s 2-4GB PDPTs) */
+    /* then carve wine's user region (PDPT[1] = virtual 1-2GB: wine loads at 0x7e.., its mmaps + KUSER@0x7FFE0000 all here)
+       FRESH per-process: clone PML4[0]'s PDPT, blank entry[1] so this process maps its OWN 1-2GB non-identity (amni_map_high),
+       share PDPT[0] (low), PDPT[2,3] (kernel/EFI/page-tables), PDPT[4+]. Multiple wine instances => independent 1-2GB. */
+    if (pml4[0] & 1) {
+        efi_physical_address_t pp = 0;
+        if (g_syscall_ctx->bs->allocate_pages(0, EfiLoaderData, 1, &pp) == EFI_SUCCESS && pp) {
+            uint64_t* opdpt = (uint64_t*)(uintptr_t)(pml4[0] & 0x000FFFFFFFFFF000ull);
+            uint64_t* npdpt = (uint64_t*)(uintptr_t)pp;
+            for (int i = 0; i < 512; i++) npdpt[i] = (i == 1) ? 0 : opdpt[i];
+            npml4[0] = (pp & 0x000FFFFFFFFFF000ull) | (pml4[0] & 0xFFFull);
+        }
+    }
     __asm__ volatile("mov %0,%%cr0" :: "r"(cr0) : "memory");
     return np;
+}
+void amni_dump_pml4(void){
+    if(!g_syscall_ctx||!g_syscall_ctx->ser_putc) return;
+    void(*sp)(char)=g_syscall_ctx->ser_putc;
+    uint64_t cr3; __asm__ volatile("mov %%cr3,%0":"=r"(cr3));
+    uint64_t* pml4=(uint64_t*)(uintptr_t)(cr3&0x000FFFFFFFFFF000ull);
+    const char* m="\n[MM pml4 "; while(*m)sp(*m++);
+    for(int i=0;i<6;i++){ sp('P');sp("012345"[i]);sp('='); for(int z=60;z>=0;z-=4)sp("0123456789abcdef"[(pml4[i]>>z)&0xf]); sp(' '); }
+    if(pml4[0]&1){ uint64_t* pd=(uint64_t*)(uintptr_t)(pml4[0]&0x000FFFFFFFFFF000ull); m="| pdpt0[0-7]: "; while(*m)sp(*m++); for(int i=0;i<8;i++){ sp("01234567"[i]);sp(':'); for(int z=60;z>=0;z-=4)sp("0123456789abcdef"[(pd[i]>>z)&0xf]); sp(' '); } }
+    sp(']');sp('\n');
 }
 /* COW write-protection fault: present + write to a COW-marked (bit 9) page -> copy + remap RW in the
    faulting CR3. Returns 1 if handled. */

@@ -177,6 +177,8 @@ int64_t amni_linux_dispatch(uint64_t nr, uint64_t a0, uint64_t a1, uint64_t a2, 
         case 202: return lx_futex(a0,a1,a2,a3);
         case 99: { if(a0){ uint8_t* s=(uint8_t*)(uintptr_t)a0; for(int i=0;i<112;i++)s[i]=0; } return 0; }
         case 97: case 302: { uint64_t res=(nr==302)?a1:a0, out=(nr==302)?a3:a1; if(out){ uint64_t* rl=(uint64_t*)(uintptr_t)out; if(res==9){ rl[0]=0x100000000ull; rl[1]=0x100000000ull; } else { rl[0]=8ull*1024*1024; rl[1]=~0ull; } } return 0; }
+        case 95: return 0x12; /* umask: return a plausible previous mask (022); we don't enforce it */
+        case 137: case 138: { if(a1){ uint8_t* b=(uint8_t*)(uintptr_t)a1; for(int i=0;i<120;i++)b[i]=0; uint64_t* f=(uint64_t*)(void*)b; f[0]=0x01021994ull; f[1]=4096; f[2]=1ull<<20; f[3]=1ull<<19; f[4]=1ull<<19; f[5]=1ull<<16; f[6]=1ull<<15; f[8]=255; f[9]=4096; } return 0; } /* statfs(137)/fstatfs(138): fake a tmpfs-like fs so wineboot's prefix probe succeeds (was ENOSYS) */
         default: if(g_lx_enosys_n<24){int dup=0;for(int i=0;i<g_lx_enosys_n;i++)if(g_lx_enosys[i]==(int)nr){dup=1;break;}if(!dup)g_lx_enosys[g_lx_enosys_n++]=(int)nr;} return -38;
     }
 }

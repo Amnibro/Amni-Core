@@ -549,11 +549,8 @@ extern int g_lx_mmlog; extern int g_lx_low2g; /* defined in efi_main.c: allocate
 /* Map a HIGH virtual address (beyond physical RAM, e.g. wine's 0x7FFFFE... reserve) into the
    ACTIVE page tables (CR3) by allocating fresh low physical pages + creating PML4/PDPT/PD/PT
    entries. UEFI identity-maps RAM, so the page-table memory is reachable at its phys addr. */
-static int amni_map_high(uint64_t va, uint64_t pages) {
+int amni_map_phys(uint64_t va, uint64_t phys, uint64_t pages) { /* per-process VM: map va->given phys (RW) in the CURRENT CR3, non-identity (allocates page-tables as needed) */
     if (!g_syscall_ctx || !g_syscall_ctx->bs || !pages) return -1;
-    efi_physical_address_t data = 0;
-    if (g_syscall_ctx->bs->allocate_pages(0, EfiLoaderData, pages, &data) != EFI_SUCCESS || !data) return -1;
-    memset((void*)(uintptr_t)data, 0, pages * 4096);
     uint64_t cr3, cr0;
     __asm__ volatile("mov %%cr3,%0":"=r"(cr3));
     __asm__ volatile("mov %%cr0,%0":"=r"(cr0));
@@ -561,7 +558,7 @@ static int amni_map_high(uint64_t va, uint64_t pages) {
     uint64_t* pml4 = (uint64_t*)(uintptr_t)(cr3 & 0x000FFFFFFFFFF000ull);
     int rc = 0;
     for (uint64_t p = 0; p < pages; p++) {
-        uint64_t v = va + p * 0x1000ull, ph = (uint64_t)data + p * 0x1000ull;
+        uint64_t v = va + p * 0x1000ull, ph = phys + p * 0x1000ull;
         uint64_t i4=(v>>39)&0x1ff, i3=(v>>30)&0x1ff, i2=(v>>21)&0x1ff, i1=(v>>12)&0x1ff;
         if (!(pml4[i4]&1)) { efi_physical_address_t t=0; if (g_syscall_ctx->bs->allocate_pages(0,EfiLoaderData,1,&t)!=EFI_SUCCESS) { rc=-1; break; } memset((void*)(uintptr_t)t,0,4096); pml4[i4]=(t&0x000FFFFFFFFFF000ull)|7ull; }
         uint64_t* pdpt=(uint64_t*)(uintptr_t)(pml4[i4]&0x000FFFFFFFFFF000ull);
@@ -576,6 +573,12 @@ static int amni_map_high(uint64_t va, uint64_t pages) {
     }
     __asm__ volatile("mov %0,%%cr0"::"r"(cr0):"memory"); /* restore CR0.WP */
     return rc;
+}
+static int amni_map_high(uint64_t va, uint64_t pages) { /* allocate fresh contiguous physical + map va->it non-identity in the current CR3 */
+    efi_physical_address_t data = 0;
+    if (!g_syscall_ctx || !g_syscall_ctx->bs || !pages || g_syscall_ctx->bs->allocate_pages(0, EfiLoaderData, pages, &data) != EFI_SUCCESS || !data) return -1;
+    memset((void*)(uintptr_t)data, 0, pages * 4096);
+    return amni_map_phys(va, (uint64_t)data, pages);
 }
 /* --- full-VM copy-on-write fork: clone the current CR3's USER half (PML4[0..255]) sharing data
    pages copy-on-write; the kernel half (>=256) is shared as-is. Returns the child PML4 phys (child CR3),

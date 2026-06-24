@@ -2047,10 +2047,10 @@ static uint8_t br[49152];int got=amni_net_https_req(ip,(uint16_t)port,host,path,
 if(got<=0){const char*m="Fetch failed (no response).";while(*m&&o<16000)gBrowseText[o++]=*m++;gBrowseText[o]=0;return;}
 if(got>=(int)sizeof(br))got=(int)sizeof(br)-1;br[got]=0;
 int bs=0;for(int i=0;i+3<got;i++)if(br[i]=='\r'&&br[i+1]=='\n'&&br[i+2]=='\r'&&br[i+3]=='\n'){bs=i+4;break;}
-int intag=0,lastsp=1,skip=0;
+int intag=0,lastsp=1,skip=0,wantnl=0,wantli=0;
 for(int i=bs;i<got&&o<16000;i++){char ch=(char)br[i];
-if(ch=='<'){intag=1;if(i+6<got&&((br[i+1]|32)=='s')&&(((br[i+2]|32)=='c')||((br[i+2]|32)=='t')))skip=1;if(i+1<got&&br[i+1]=='/')skip=0;continue;}
-if(ch=='>'){intag=0;continue;}
+if(ch=='<'){intag=1;if(i+6<got&&((br[i+1]|32)=='s')&&(((br[i+2]|32)=='c')||((br[i+2]|32)=='t')))skip=1;if(i+1<got&&br[i+1]=='/')skip=0;int j=i+1;int cl=(j<got&&br[j]=='/');if(cl)j++;char a=(j<got)?(char)(br[j]|32):0,b=(j+1<got)?(char)(br[j+1]|32):0,cc=(j+2<got)?(char)(br[j+2]|32):0;int isli=(a=='l'&&b=='i'&&!(cc>='a'&&cc<='z'));if(a=='p'||(a=='b'&&b=='r')||(a=='h'&&((b>='1'&&b<='6')||b=='r'))||isli||(a=='d'&&b=='i'&&cc=='v')||(a=='t'&&b=='r')||(a=='u'&&b=='l')||(a=='o'&&b=='l'))wantnl=1;if(isli&&!cl)wantli=1;continue;}
+if(ch=='>'){intag=0;if(wantnl){if(!lastsp){gBrowseText[o++]='\n';lastsp=1;}wantnl=0;}if(wantli&&o<15997){gBrowseText[o++]=' ';gBrowseText[o++]='*';gBrowseText[o++]=' ';lastsp=0;wantli=0;}continue;}
 if(intag||skip)continue;
 if(ch=='\n'){if(!lastsp){gBrowseText[o++]='\n';lastsp=1;}}
 else if(ch=='\r'||ch=='\t'||ch==' '){if(!lastsp){gBrowseText[o++]=' ';lastsp=1;}}
@@ -7520,6 +7520,7 @@ ser_puts("\r\n");
         if(ch=='<'){intag=1;continue;} if(ch=='>'){intag=0;continue;} if(intag)continue;
         if(ch=='\n'||ch=='\r'||ch=='\t'||ch==' '){if(!lastsp){ser_putc(' ');lastsp=1;outn++;}} else if((uint8_t)ch>=32){ser_putc(ch);lastsp=0;outn++;}}
       ser_puts("\r\n"); }
+    gNetUp=1; amni_browse_fetch(); ser_puts("BROWSE-RENDER (block-aware, |NL|=newline):\r\n"); for(int i=0;gBrowseText[i]&&i<900;i++){char bc=gBrowseText[i]; if(bc=='\n'){ser_puts("|NL|\r\n");} else ser_putc(bc);} ser_puts("\r\n[END BROWSE]\r\n");
   } else { ser_puts("NET-TEST: DNS FAILED rc=");ser_dec((uint32_t)dr);ser_puts("\r\n"); }
 { int dn=amni_download("https://example.com/","dltest.html");
   ser_puts("NET-TEST: download example.com -> dltest.html = ");ser_dec((uint32_t)(dn<0?0:dn));ser_puts(" bytes (rc=");ser_dec((uint32_t)dn);ser_puts(")\r\n");

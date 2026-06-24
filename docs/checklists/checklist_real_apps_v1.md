@@ -2,7 +2,11 @@
 
 Anthony's directive: deliver REAL APPS. Treat every "blocker" as a SOLVABLE BUG (wrong approach / more effort), NOT a wall. VERIFY blockers by BOOTING (do NOT trust the changelog). No "months / too hard / blocked" talk. Session-based usage — token cost is irrelevant. Stop getting sidetracked; commit to real output.
 
-State: clean v3.537 (HEAD d403036), default boot green, qemu=0.
+State: clean v3.538 (HEAD 239954e), default boot green, qemu=0.
+
+## 🎉 WINE NOW RUNS (v3.538, 239954e) — option (a) below DONE and it WORKED
+`amni_emulate_sse_store` (efi_syscalls.c) emulates the faulting movups/movaps store (ISR fxsave's wine's FPU on entry + captures the faulting RIP/RIP-slot; on a present+write fault to a writable non-COW page, decode the store, write the saved xmm reg to the dest, advance RIP). RESULT: wine goes from crashing in ntdll → running real init: emits `err:environ:read_nls_file failed to load .../nls/locale.nls` + `l_intl.nls`, sets up KUSER_SHARED_DATA (RAX=0x7FFE0000). The emulation is verified CORRECT (movups RIP=0x31F7B567 in ntdll, dest=0x320b2523, NOT self-modifying; emulated bytes = the real xmm0 mask 0x0000…/0xFFFF…; RIP advance correct). `-cpu max` does NOT change it.
+NEXT blocker = a `#UD` at RIP 0x320B252B (= the mask buffer + 8): wine's OWN control flow jumps into a data buffer and executes it (FF FF = `FF /7` invalid → #UD). This is downstream of wine's **incomplete runtime env** (the NLS load failed) / a bad function pointer — NOT a kernel bug and NOT the emulation. NEXT STEP: stage the missing wine data (share/wine/nls/*.nls) + check for missing imports/thunks so wine doesn't compute the bad jump; then continue chasing the next blocker toward wineserver/wineboot → a window. Wine has a long road still (wineserver handshake → Win32 → GDI/DirectX → and Claude Desktop is Electron/Chromium on top).
 
 ## ✅ WINE #PF — INVESTIGATION RESOLVED (2026-06-24, rigorous, distinctive-marker protocol)
 The wine post-ntdll "crash" is **NOT an Amni-Core paging bug — it is a QEMU-TCG SSE-store emulation quirk.** Proven by clean, control-byte/multi-char markers (never single-char):

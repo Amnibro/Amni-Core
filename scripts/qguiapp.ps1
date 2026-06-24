@@ -28,11 +28,14 @@ try {
   Start-Sleep -Milliseconds 600; Drain 400; $pre=$sb.Length
   Send $Cmd; Drain ($Secs*1000)
   if($Keys){ $mc=New-Object System.Net.Sockets.TcpClient('127.0.0.1',55610); $msx=$mc.GetStream(); $mw=New-Object IO.StreamWriter($msx); $mw.AutoFlush=$true; Start-Sleep -Milliseconds 300; foreach($k in $Keys.Split(',')){ $mw.WriteLine("sendkey $k"); Start-Sleep -Milliseconds 900; Drain 400 }; $mc.Close() }
-  $qc=New-Object System.Net.Sockets.TcpClient('127.0.0.1',55601); $qs=$qc.GetStream(); $qw=New-Object IO.StreamWriter($qs); $qw.AutoFlush=$true; $qr=New-Object IO.StreamReader($qs)
-  Start-Sleep -Milliseconds 300; $null=$qr.ReadLine(); $qw.WriteLine('{"execute":"qmp_capabilities"}'); Start-Sleep -Milliseconds 300; $null=$qr.ReadLine()
-  $qw.WriteLine('{"execute":"screendump","arguments":{"filename":"'+($png -replace '\\','/')+'","format":"png"}}'); Start-Sleep -Seconds 2; $qc.Close()
-  $sc.Close()
   ($sb.ToString().Substring([Math]::Min($pre,$sb.Length)) -replace "`e\[[0-9;]*m","") | Out-File -FilePath $ser -Encoding utf8
+  try {
+    $qc=New-Object System.Net.Sockets.TcpClient('127.0.0.1',55601); $qs=$qc.GetStream(); $qw=New-Object IO.StreamWriter($qs); $qw.AutoFlush=$true; $qr=New-Object IO.StreamReader($qs)
+    Start-Sleep -Milliseconds 300; $null=$qr.ReadLine(); $qw.WriteLine('{"execute":"qmp_capabilities"}'); Start-Sleep -Milliseconds 300; $null=$qr.ReadLine()
+    $qw.WriteLine('{"execute":"screendump","arguments":{"filename":"'+($png -replace '\\','/')+'","format":"png"}}'); Start-Sleep -Seconds 2; $qc.Close()
+  } catch { Write-Host "QMP screenshot skipped: $_" }
+  Drain 300; ($sb.ToString().Substring([Math]::Min($pre,$sb.Length)) -replace "`e\[[0-9;]*m","") | Out-File -FilePath $ser -Encoding utf8
+  $sc.Close()
   Write-Host ("serial -> {0} ({1} chars after cmd)" -f $ser,($sb.Length-$pre))
   if(Test-Path $png){ Write-Host ("shot -> {0} ({1} bytes)" -f $Out,(Get-Item $png).Length) } else { Write-Host 'no screenshot' }
 } finally {

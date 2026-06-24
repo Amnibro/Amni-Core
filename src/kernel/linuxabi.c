@@ -216,6 +216,11 @@ void amni_linux_syscall0(void){
     { extern volatile int g_preempt_safe; g_preempt_safe=0; } /* in-kernel: NOT preempt-safe (covers dispatch + lx_run_one/lx_park/fork CR3-switches). Re-armed to 1 at the normal return below, so only USER code is preemptible. */
     { extern int g_wine_test; extern int g_wine_spawnbg; static int g_sp_once=0; if(g_wine_spawnbg&&!g_sp_once&&g_wine_test&&!g_lx_clone_cur){ g_sp_once=1; amni_linux_spawn_bg(); } }
     if(g_lx_nr==56){ amni_linux_clone_record(); return; }
+    if(g_lx_nr==435){ /* clone3(struct clone_args*,size): glibc 2.34+ pthread_create. Translate the struct into register-style clone(56) args, then reuse clone_record. clone_args: [0]flags [2]child_tid [3]parent_tid [5]stack(low) [6]stack_size [7]tls; child_stack = stack+stack_size. */
+        uint64_t* ca=(uint64_t*)(uintptr_t)g_lx_a0;
+        if(ca){ uint64_t fl=ca[0],ct=ca[2],pt=ca[3],st=ca[5],ss=ca[6],tl=ca[7]; g_lx_a0=fl; g_lx_a1=st?(st+ss):0; g_lx_a2=pt; g_lx_a3=ct; g_lx_a4=tl; g_lx_a5=0;
+            { extern int g_gui_test,g_wine_test; if((g_gui_test||g_wine_test)&&g_lx_ser){ const char* m="\n[CLONE3 fl="; while(*m)g_lx_ser(*m++); lxhex(g_lx_a0); m=" cs="; while(*m)g_lx_ser(*m++); lxhex(g_lx_a1); m=" tls="; while(*m)g_lx_ser(*m++); lxhex(g_lx_a4); g_lx_ser(']'); } } }
+        amni_linux_clone_record(); return; }
     int64_t r=amni_linux_dispatch(g_lx_nr,g_lx_a0,g_lx_a1,g_lx_a2,g_lx_a3,g_lx_a4,g_lx_a5);
     g_lx_result=(uint64_t)r;
     if(g_lx_setfs){ wrmsr(0xC0000100u,g_lx_fsbase); g_lx_setfs=0; }
@@ -248,7 +253,7 @@ void amni_linux_clone_record(void){
     }
     long tid=++g_lx_tidctr;
     if(g_lx_systrace==1&&g_lx_ser){ g_lx_ser('C'); lxtr((uint64_t)tid); }
-    { extern int g_wine_test; if(g_wine_test&&g_lx_ser){ const char* m="\n[CLONE-TH tid="; while(*m)g_lx_ser(*m++); lxhex((uint64_t)tid); m=" fl="; while(*m)g_lx_ser(*m++); lxhex(flags); m=" cs="; while(*m)g_lx_ser(*m++); lxhex(cs); m=" fn="; while(*m)g_lx_ser(*m++); lxhex(fn); m=" rip="; while(*m)g_lx_ser(*m++); lxhex(g_lx_ret_rip); m=" tls="; while(*m)g_lx_ser(*m++); lxhex(tls); g_lx_ser(']'); g_lx_ser('\n'); } }
+    { extern int g_wine_test,g_gui_test; if((g_wine_test||g_gui_test)&&g_lx_ser){ const char* m="\n[CLONE-TH tid="; while(*m)g_lx_ser(*m++); lxhex((uint64_t)tid); m=" fl="; while(*m)g_lx_ser(*m++); lxhex(flags); m=" cs="; while(*m)g_lx_ser(*m++); lxhex(cs); m=" fn="; while(*m)g_lx_ser(*m++); lxhex(fn); m=" rip="; while(*m)g_lx_ser(*m++); lxhex(g_lx_ret_rip); m=" tls="; while(*m)g_lx_ser(*m++); lxhex(tls); g_lx_ser(']'); g_lx_ser('\n'); } }
     if((flags&0x01000000ull)&&ctid)*(int*)(uintptr_t)ctid=(int)tid;
     if((flags&0x00100000ull)&&ptid)*(int*)(uintptr_t)ptid=(int)tid;
     int i; for(i=0;i<LX_NTH;i++)if(!g_lx_pend[i].used)break;

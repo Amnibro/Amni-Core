@@ -340,7 +340,10 @@ static int efi_path_wide(const char* path, efi_char16_t* wp) {
     if (path[0] == '/') { for (int i = 0; path[i] && ai < 258; i++) abs[ai++] = path[i]; }
     else { for (int i = 0; g_cwd[i] && ai < 258; i++) abs[ai++] = g_cwd[i]; if (ai == 0 || abs[ai-1] != '/') { if (ai < 258) abs[ai++] = '/'; } const char* rp = path; while (rp[0]=='.' && rp[1]=='/') rp += 2; if (rp[0]=='.' && rp[1]==0) rp++; for (int i = 0; rp[i] && ai < 258; i++) abs[ai++] = rp[i]; }
     while (ai > 1 && abs[ai-1] == '/') ai--; abs[ai] = 0;
-    const char* p = abs; while (*p == '/') p++;
+    char nrm[260]; int ni = 0; /* collapse . and .. components (wine uses /usr/bin/../share/wine/nls/...) */
+    for (int i = 0; abs[i]; ) { if (abs[i]=='/') { if (abs[i+1]=='/') { i++; continue; } if (abs[i+1]=='.' && (abs[i+2]=='/'||abs[i+2]==0)) { i+=2; continue; } if (abs[i+1]=='.' && abs[i+2]=='.' && (abs[i+3]=='/'||abs[i+3]==0)) { i+=3; while (ni>0 && nrm[ni-1]!='/') ni--; if (ni>0) ni--; continue; } if (ni<258) nrm[ni++]='/'; i++; } else { if (ni<258) nrm[ni++]=abs[i]; i++; } }
+    if (ni==0) nrm[ni++]='/'; nrm[ni]=0;
+    const char* p = nrm; while (*p == '/') p++;
     const efi_char16_t pfx[] = {'\\','E','F','I','\\','a','m','n','i','\\','p','r','o','g','r','a','m','s','\\',0};
     int wi = 0; for (int i = 0; pfx[i] && wi < 108; i++) wp[wi++] = pfx[i];
     int suf = 0;

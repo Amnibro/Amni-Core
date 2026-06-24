@@ -716,13 +716,34 @@ void amni_ppvm_selftest(void){
 }
 /* COW write-protection fault: present + write to a COW-marked (bit 9) page -> copy + remap RW in the
    faulting CR3. Returns 1 if handled. */
+uint64_t g_flt_rip=0, g_flt_rip_ptr=0;
+uint8_t g_xmm_save[512] __attribute__((aligned(16)));
+/* TCG-only workaround: QEMU TCG mis-faults a 16-byte SSE store (movups/movaps) to a writable page (a regular mov to the same VA succeeds). On real silicon this fault never occurs. When it does, emulate the store: write the saved xmm reg to the dest + advance RIP past the instruction. */
+static int amni_emulate_sse_store(uint64_t cr2, uint64_t* pte) {
+    if (!pte || (*pte & 1ull)==0 || (*pte & 2ull)==0) return 0; /* present + writable only */
+    const uint8_t* ip = (const uint8_t*)(uintptr_t)g_flt_rip; if (!ip) return 0;
+    int i=0, rexR=0;
+    while (ip[i]==0x66||ip[i]==0xF2||ip[i]==0xF3) i++;
+    if ((ip[i]&0xF0)==0x40){ if(ip[i]&4) rexR=8; i++; }
+    if (ip[i]!=0x0F) return 0; i++;
+    uint8_t opc=ip[i]; i++;
+    if (opc!=0x11 && opc!=0x29) return 0; /* movups/movaps [mem],xmm store */
+    uint8_t modrm=ip[i]; i++;
+    int mod=modrm>>6, reg=((modrm>>3)&7)+rexR, rm=modrm&7;
+    if (mod==3) return 0; /* reg->reg, not a memory store */
+    if (rm==4) i++; /* SIB */
+    if (mod==1) i+=1; else if (mod==2) i+=4; else if (mod==0 && rm==5) i+=4; /* disp */
+    memcpy((void*)(uintptr_t)cr2, &g_xmm_save[160+reg*16], 16);
+    if (g_flt_rip_ptr) *(uint64_t*)(uintptr_t)g_flt_rip_ptr = g_flt_rip + (uint64_t)i;
+    return 1;
+}
 static int amni_cow_fault(uint64_t cr2) {
     uint64_t cr3; __asm__ volatile("mov %%cr3,%0" : "=r"(cr3));
     uint64_t* t = (uint64_t*)(uintptr_t)(cr3 & 0x000FFFFFFFFFF000ull);
     uint64_t v = cr2; int idx[4] = { (int)((v>>39)&0x1ff), (int)((v>>30)&0x1ff), (int)((v>>21)&0x1ff), (int)((v>>12)&0x1ff) };
     uint64_t* pte = 0; int hlv = -1;
     for (int lv = 0; lv < 4; lv++) { uint64_t e = t[idx[lv]]; if (!(e & 1ull)) return 0; if (lv == 3) { pte = &t[idx[lv]]; break; } if (e & 0x80ull) { pte = &t[idx[lv]]; hlv = lv; break; } t = (uint64_t*)(uintptr_t)(e & 0x000FFFFFFFFFF000ull); }
-    if (!pte || !(*pte & 0x200ull)) return 0;
+    if (!pte || !(*pte & 0x200ull)) { if (amni_emulate_sse_store(cr2, pte)) return 1; return 0; }
     if (hlv == 2) { /* 2MB HUGE-PAGE COW: split the PDE into a 4KB page table (the other 511 pages stay COW/RO pointing at the original 2MB), then COW the faulting 4KB into a private RW copy. The old code copied 4KB but kept the 2MB huge bit -> corruption. */
         uint64_t hbase = (*pte) & 0x000FFFFFFFE00000ull, hfl = (*pte) & 0xFFFull, ptfl = hfl & ~0x80ull; /* drop huge bit; keep present|US|COW(0x200), RO */
         efi_physical_address_t ptp = 0; if (g_syscall_ctx->bs->allocate_pages(0, EfiLoaderData, 1, &ptp) != EFI_SUCCESS || !ptp) return 0;
@@ -774,12 +795,16 @@ __asm__(
 "  push %rbp\n  push %rax\n  push %rcx\n  push %rdx\n  push %rsi\n  push %rdi\n  push %r8\n  push %r9\n  push %r10\n  push %r11\n"
 "  mov %cr2, %rdi\n"
 "  mov 80(%rsp), %rsi\n"
+"  mov 88(%rsp), %rax\n  mov %rax, g_flt_rip(%rip)\n"
+"  lea 88(%rsp), %rax\n  mov %rax, g_flt_rip_ptr(%rip)\n"
+"  fxsave g_xmm_save(%rip)\n"
 "  mov %rsp, %rbp\n"
 "  and $-16, %rsp\n  sub $32, %rsp\n"
 "  call amni_lazy_pf\n"
 "  mov %rbp, %rsp\n"
 "  test %eax, %eax\n"
 "  jz 1f\n"
+"  fxrstor g_xmm_save(%rip)\n"
 "  pop %r11\n  pop %r10\n  pop %r9\n  pop %r8\n  pop %rdi\n  pop %rsi\n  pop %rdx\n  pop %rcx\n  pop %rax\n  pop %rbp\n"
 "  add $8, %rsp\n  iretq\n"
 "1:\n"

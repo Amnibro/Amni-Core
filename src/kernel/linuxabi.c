@@ -396,7 +396,7 @@ int amni_linux_run(uint64_t entry, uint8_t* stack_base, uint32_t stack_size, con
     }
     for(int i=0;i<16;i++)g_lx_random[i]=(uint8_t)__builtin_ia32_rdtsc();
     amni_linux_auxv_t za={0,0,0,entry}; const amni_linux_auxv_t* a=aux?aux:&za;
-    static const char* env[]={"PATH=/bin:/usr/bin:/EFI/amni/programs","HOME=/","TERM=amni","USER=root","PWD=/","SHELL=/bin/busybox","BUN_JSC_useJIT=0","DISPLAY=:0","SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt","WINEPREFIX=/wineprefix","WINELOADER=/usr/bin/wine64","WINESERVER=/usr/bin/wineserver","WINEARCH=win64","SDL_AUDIODRIVER=dummy","AUDIODEV=null",0};
+    static const char* env[]={"PATH=/bin:/usr/bin:/EFI/amni/programs","HOME=/","TERM=amni","USER=root","PWD=/","SHELL=/bin/busybox","BUN_JSC_useJIT=0","DISPLAY=:0","SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt","WINEPREFIX=/wineprefix","WINELOADER=/usr/bin/wine64","WINESERVER=/usr/bin/wineserver","WINEARCH=win64","WINELOADERNOEXEC=1","SDL_AUDIODRIVER=dummy","AUDIODEV=null",0};
     uint64_t argvp[33]; int n=(argc>0&&argv)?(argc>32?32:argc):0;
     for(int k=0;k<n;k++)argvp[k]=(uint64_t)(uintptr_t)argv[k];
     if(n==0){ argvp[0]=(uint64_t)(uintptr_t)"linux"; n=1; }
@@ -417,7 +417,7 @@ void amni_linux_exec(uint64_t entry, uint8_t* stack_base, uint32_t stack_size, c
     g_lx_vfork_pending=0; g_lx_zpid=0; g_lx_zreaped=1; g_lx_zt_n=0; amni_linux_proc_reset(); g_lx_cow_active=0;
     for(int i=0;i<16;i++)g_lx_random[i]=(uint8_t)__builtin_ia32_rdtsc();
     amni_linux_auxv_t za={0,0,0,entry,0}; const amni_linux_auxv_t* a=aux?aux:&za;
-    static const char* env[]={"PATH=/bin:/usr/bin:/EFI/amni/programs","HOME=/","TERM=amni","USER=root","PWD=/","SHELL=/bin/busybox","BUN_JSC_useJIT=0","DISPLAY=:0","SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt","WINEPREFIX=/wineprefix","WINELOADER=/usr/bin/wine64","WINESERVER=/usr/bin/wineserver","WINEARCH=win64","SDL_AUDIODRIVER=dummy","AUDIODEV=null",0};
+    static const char* env[]={"PATH=/bin:/usr/bin:/EFI/amni/programs","HOME=/","TERM=amni","USER=root","PWD=/","SHELL=/bin/busybox","BUN_JSC_useJIT=0","DISPLAY=:0","SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt","WINEPREFIX=/wineprefix","WINELOADER=/usr/bin/wine64","WINESERVER=/usr/bin/wineserver","WINEARCH=win64","WINELOADERNOEXEC=1","SDL_AUDIODRIVER=dummy","AUDIODEV=null",0};
     uint64_t argvp[33]; int n=(argc>0&&argv)?(argc>32?32:argc):0;
     for(int k=0;k<n;k++)argvp[k]=(uint64_t)(uintptr_t)argv[k];
     if(n==0){ argvp[0]=(uint64_t)(uintptr_t)"exec"; n=1; }
@@ -460,7 +460,7 @@ void amni_linux_forkstyle_exec(uint64_t entry, uint8_t* stack_base, uint32_t sta
 void amni_linux_cow_exec_jump(uint64_t entry, uint8_t* stack_base, uint32_t stack_size, int argc, char** argv, char** xenv, const amni_linux_auxv_t* aux){
     for(int i=0;i<16;i++)g_lx_random[i]=(uint8_t)__builtin_ia32_rdtsc();
     amni_linux_auxv_t za={0,0,0,entry,0}; const amni_linux_auxv_t* a=aux?aux:&za;
-    static const char* env[]={"PATH=/bin:/usr/bin:/EFI/amni/programs","HOME=/","TERM=amni","USER=root","PWD=/","SHELL=/bin/busybox","BUN_JSC_useJIT=0","DISPLAY=:0","SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt","WINEPREFIX=/wineprefix","WINELOADER=/usr/bin/wine64","WINESERVER=/usr/bin/wineserver","WINEARCH=win64","SDL_AUDIODRIVER=dummy","AUDIODEV=null",0};
+    static const char* env[]={"PATH=/bin:/usr/bin:/EFI/amni/programs","HOME=/","TERM=amni","USER=root","PWD=/","SHELL=/bin/busybox","BUN_JSC_useJIT=0","DISPLAY=:0","SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt","WINEPREFIX=/wineprefix","WINELOADER=/usr/bin/wine64","WINESERVER=/usr/bin/wineserver","WINEARCH=win64","WINELOADERNOEXEC=1","SDL_AUDIODRIVER=dummy","AUDIODEV=null",0};
     uint64_t argvp[33]; int n=(argc>0&&argv)?(argc>32?32:argc):0;
     for(int k=0;k<n;k++)argvp[k]=(uint64_t)(uintptr_t)argv[k];
     n?0:(argvp[0]=(uint64_t)(uintptr_t)"exec",n=1);

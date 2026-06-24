@@ -43,6 +43,7 @@ Committed-clean state: v3.537 (d403036); all this session's diagnostic markers r
 - tools: scripts/qwine_boot.ps1 (g_wine_test=1, 1GB, serial)
 
 ## TARGET 2 — Richer Amni-Browse (make the WORKING native browser visibly great)
+- [x] BLOCK-AWARE rendering DONE (v3.539, a92e43d): amni_browse_fetch now breaks lines on block tags (p/h1-6/br/hr/li/div/tr/ul/ol) + `* ` bullets for `<li>` (li vs link/div disambiguated). VERIFIED on live example.com via the NET-TEST `BROWSE-RENDER` serial dump — title/heading/paragraph/link each on its own line. GFX_APP_BROWSER renderer already splits on `\n` so the GUI shows it.
 - [ ] amni_browse_fetch currently strips ALL tags → text only. Add structure: headings/paragraphs/links/lists with formatting
 - [ ] Render images (PNG/JPEG via a decoder → gfx blit)
 - [ ] Basic CSS layout (block/inline, colors)

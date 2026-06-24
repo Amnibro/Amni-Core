@@ -753,18 +753,19 @@ uint64_t g_ovmf_pf_handler = 0;
 unsigned long g_lazy_faults = 0;
 int g_lazy_pfdiag=0;
 int amni_lazy_pf(uint64_t cr2, uint64_t err) {
+    static int g_reent=0; if(g_reent){ if(g_syscall_ctx&&g_syscall_ctx->ser_putc){ const char* mn="[NEST-PF c="; for(int z=0;mn[z];z++)g_syscall_ctx->ser_putc(mn[z]); for(int z=44;z>=0;z-=4){int d=(int)((cr2>>z)&0xf);g_syscall_ctx->ser_putc((char)(d<10?'0'+d:'a'+d-10));} const char* e9=" e="; for(int z=0;e9[z];z++)g_syscall_ctx->ser_putc(e9[z]); g_syscall_ctx->ser_putc((char)('0'+(int)(err&7))); g_syscall_ctx->ser_putc(']'); } return 0; } g_reent=1;
     { if(g_lazy_pfdiag<48 && g_syscall_ctx && g_syscall_ctx->ser_putc){ g_lazy_pfdiag++; const char* m="[pf c="; for(int z=0;m[z];z++) g_syscall_ctx->ser_putc(m[z]); for(int z=44;z>=0;z-=4){int d=(int)((cr2>>z)&0xf); g_syscall_ctx->ser_putc((char)(d<10?'0'+d:'a'+d-10));} const char* ee=" e="; for(int z=0;ee[z];z++) g_syscall_ctx->ser_putc(ee[z]); g_syscall_ctx->ser_putc((char)('0'+(int)(err&7))); g_syscall_ctx->ser_putc(']'); } }
     /* overcommit: back any NOT-PRESENT (err bit0==0) fault in the user address range on demand.
        Covers lazy regions, .bss tails, and any Linux-overcommit reliance. Protection faults
        (err bit0==1) and null/low/kernel-half addresses chain to OVMF (real faults). */
     if ((err & 3ull) == 3ull && cr2 >= 0x10000ull && cr2 < 0x800000000000ull) { /* present+write = COW write-protect fault */
-        if (amni_cow_fault(cr2)) { g_lazy_faults++; return 1; }
+        if (amni_cow_fault(cr2)) { g_lazy_faults++; g_reent=0; return 1; }
     }
     if ((err & 1ull) == 0 && cr2 >= 0x10000ull && cr2 < 0x800000000000ull) {
-        if (amni_map_high(cr2 & ~0xFFFull, 1) == 0) { g_lazy_faults++; return 1; }
+        if (amni_map_high(cr2 & ~0xFFFull, 1) == 0) { g_lazy_faults++; g_reent=0; return 1; }
         if (g_syscall_ctx && g_syscall_ctx->ser_putc) { const char* m="[PFfail@0x"; for(int z=0;m[z];z++) g_syscall_ctx->ser_putc(m[z]); for(int z=44;z>=0;z-=4){int d=(int)((cr2>>z)&0xf); g_syscall_ctx->ser_putc((char)(d<10?'0'+d:'a'+d-10));} g_syscall_ctx->ser_putc(']'); }
     }
-    return 0;
+    g_reent=0; return 0;
 }
 extern void amni_lazy_pf_isr(void);
 __asm__(
@@ -794,10 +795,31 @@ void amni_lazy_pf_install(void) {
     for (int i = 0; i < 16; i++) g_ovmf_pf_gate[i] = gate[i];
     g_ovmf_pf_handler = (uint64_t)(*(uint16_t*)(gate + 0)) | ((uint64_t)(*(uint16_t*)(gate + 6)) << 16) | ((uint64_t)(*(uint32_t*)(gate + 8)) << 32);
     uint64_t my = (uint64_t)(uintptr_t)&amni_lazy_pf_isr;
+    int ist_ok = 0;
+    { /* TSS + IST1 for #PF gate 14: the ISR's register pushes land on the FAULTING app's stack; a wine/ntdll fault with a COW'd/bad RSP double-faults to OVMF before amni_lazy_pf runs. A dedicated IST stack makes the CPU use a known-good stack for the #PF frame. Build a new GDT (copy OVMF's + a TSS descriptor), lgdt+ltr, set gate-14 IST=1. */
+        efi_physical_address_t istp=0, tssp=0, gdtp=0;
+        if (g_syscall_ctx && g_syscall_ctx->bs &&
+            g_syscall_ctx->bs->allocate_pages(0, EfiLoaderData, 8, &istp)==EFI_SUCCESS && istp &&
+            g_syscall_ctx->bs->allocate_pages(0, EfiLoaderData, 1, &tssp)==EFI_SUCCESS && tssp &&
+            g_syscall_ctx->bs->allocate_pages(0, EfiLoaderData, 1, &gdtp)==EFI_SUCCESS && gdtp) {
+            uint8_t* tss=(uint8_t*)(uintptr_t)tssp; for(int i=0;i<104;i++)tss[i]=0;
+            *(uint64_t*)(tss+36)=istp+8*4096ull; *(uint16_t*)(tss+102)=104; /* IST1 = top of an 8-page stack; iomap=limit */
+            struct __attribute__((packed)) { uint16_t limit; uint64_t base; } gr; __asm__ volatile("sgdt %0":"=m"(gr));
+            uint8_t* ng=(uint8_t*)(uintptr_t)gdtp; int olen=(int)gr.limit+1; for(int i=0;i<olen;i++)ng[i]=((uint8_t*)(uintptr_t)gr.base)[i];
+            int sel=(olen+7)&~7; uint8_t* d=ng+sel; uint64_t b=(uint64_t)tssp;
+            d[0]=0x67;d[1]=0;d[2]=(uint8_t)b;d[3]=(uint8_t)(b>>8);d[4]=(uint8_t)(b>>16);d[5]=0x89;d[6]=0;d[7]=(uint8_t)(b>>24);*(uint32_t*)(d+8)=(uint32_t)(b>>32);*(uint32_t*)(d+12)=0;
+            struct __attribute__((packed)) { uint16_t limit; uint64_t base; } ngr; ngr.limit=(uint16_t)(sel+16-1); ngr.base=(uint64_t)gdtp;
+            __asm__ volatile("lgdt %0"::"m"(ngr):"memory");
+            __asm__ volatile("ltr %0"::"r"((uint16_t)sel):"memory");
+            ist_ok=1;
+            if (g_syscall_ctx->ser_putc){ const char* m="[IST sel=0x"; for(int z=0;m[z];z++)g_syscall_ctx->ser_putc(m[z]); for(int z=12;z>=0;z-=4){int x=(sel>>z)&0xf;g_syscall_ctx->ser_putc((char)(x<10?'0'+x:'a'+x-10));} g_syscall_ctx->ser_putc(']'); }
+        }
+    }
     uint64_t cr0; __asm__ volatile("mov %%cr0,%0" : "=r"(cr0)); __asm__ volatile("mov %0,%%cr0" :: "r"(cr0 & ~0x10000ull) : "memory");
     *(uint16_t*)(gate + 0) = (uint16_t)(my & 0xFFFF);
     *(uint16_t*)(gate + 6) = (uint16_t)((my >> 16) & 0xFFFF);
     *(uint32_t*)(gate + 8) = (uint32_t)(my >> 32);
+    if (ist_ok) gate[4] = (uint8_t)((gate[4] & ~0x07) | 0x01); /* #PF uses IST1 */
     __asm__ volatile("mov %0,%%cr0" :: "r"(cr0) : "memory");
     g_lazy_installed = 1;
     if (g_syscall_ctx && g_syscall_ctx->ser_putc) { const char* m="[pf-install ovmf=0x"; for(int z=0;m[z];z++) g_syscall_ctx->ser_putc(m[z]); for(int z=44;z>=0;z-=4){int d=(int)((g_ovmf_pf_handler>>z)&0xf); g_syscall_ctx->ser_putc((char)(d<10?'0'+d:'a'+d-10));} const char* mm=" my=0x"; for(int z=0;mm[z];z++) g_syscall_ctx->ser_putc(mm[z]); for(int z=44;z>=0;z-=4){int d=(int)((my>>z)&0xf); g_syscall_ctx->ser_putc((char)(d<10?'0'+d:'a'+d-10));} g_syscall_ctx->ser_putc(']'); g_syscall_ctx->ser_putc('\r'); g_syscall_ctx->ser_putc('\n'); }

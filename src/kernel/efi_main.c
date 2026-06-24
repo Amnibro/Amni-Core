@@ -7066,7 +7066,7 @@ ser_puts("GUI-THREAD: launching ");ser_puts(fname);ser_puts(" on a kthread, impo
 g_iapp_on_thread=1;amni_kth_create(gui_app_trampoline);return 1;
 }
 /* virtio-gpu B1: reset + feature-negotiate on common-cfg via EFI PciIo Mem access (firmware-mediated -> no MMIO fault for the high BAR). The display still scans out on the std-VGA OVMF GOP; the virtio-gpu is otherwise idle. */
-uint64_t g_tick=0;int g_kgo2_boottest=0;int g_desktop_ebs_test=0;int g_substrate_active=0;int g_pe_app_test=0;int g_dx_test=0;int g_d3d9_test=0;int g_claude_test=0;int g_7z_test=0;int g_wine_test=0;int g_net_test=0;int g_wine_spawnbg=0;
+uint64_t g_tick=0;int g_kgo2_boottest=0;int g_desktop_ebs_test=0;int g_substrate_active=0;int g_pe_app_test=0;int g_dx_test=0;int g_d3d9_test=0;int g_claude_test=0;int g_7z_test=0;int g_wine_test=0;int g_net_test=0;int g_wine_spawnbg=0;int g_gui_test=0;
 uint64_t g_bp_lo=0,g_bp_hi=0;
 __attribute__((used)) void bp_handler(uint64_t rip,uint64_t* sp){ser_puts("\r\nBP-WALK: rip dxgi RVA=0x");ser_hex32((uint32_t)(rip-g_bp_lo));ser_puts("\r\n");for(int i=0;i<96;i++){uint64_t v=sp[i];if(v>=g_bp_lo&&v<g_bp_hi){ser_puts("BP-WALK: stk[");ser_dec(i);ser_puts("] dxgi RVA=0x");ser_hex32((uint32_t)(v-g_bp_lo));ser_puts("\r\n");}}ser_puts("BP-WALK: done (halt)\r\n");}
 __attribute__((naked,used)) static void bp_isr(void){__asm__ volatile("movq 0(%rsp),%rcx\n\tmovq 24(%rsp),%rdx\n\tandq $-16,%rsp\n\tsubq $0x20,%rsp\n\tcall bp_handler\n\t1: hlt\n\tjmp 1b\n\t");}
@@ -7349,6 +7349,7 @@ amni_wm_blit(c->bb,c->stride,c->w,c->h);
 if(g_vgpu_active&&g_vgpu_present_on)amni_vgpu_present();
 c->frame_cnt++;
 }
+static void amni_desktop_pump_render(void){ static unsigned rn=0; if(((++rn)&63u)==0){ extern int g_flip_force_full; g_flip_force_full=1; frame(&gG); } }
 /* Startup script: run programs listed in \EFI\amni\autorun.txt at boot.
    Each non-empty, non-'#' line is "run <elf>" / "wine <exe>" / "mac <macho>"
    resolved from \EFI\amni\programs\. Output goes to the terminal + serial. */
@@ -7684,6 +7685,7 @@ ser_puts("D3D9-TEST: done\r\n");}
 if(g_7z_test){extern int g_unimpl_trace;g_unimpl_trace=1;ser_puts("7Z-TEST: launching real 7-Zip File Manager (7zfm.exe) threaded [unimpl-trace ON]\r\n");}
 if(g_claude_test){ser_puts("CLAUDE-TEST: real Claude Code CLI -- node /claude/cli.js --version\r\n");open_app(&gG,GFX_APP_TERM);term_state_t*ct=&gTerm;const char*cc="linux /usr/bin/node /claude/cli.js --version";int ci=0;while(cc[ci]&&ci<127){ct->cmd[ci]=cc[ci];ci++;}ct->cmd[ci]=0;ct->cmd_len=ci;ct->cmd_pos=ci;term_exec(ct);ser_puts("CLAUDE-TEST: done\r\n");}
 if(g_wine_test){{extern void amni_ppvm_selftest(void);amni_ppvm_selftest();}ser_puts("WINE-TEST: real WINE -- wine64 --version (watchdog: ENOSYS radar + lib loads)\r\n");open_app(&gG,GFX_APP_TERM);term_state_t*ct=&gTerm;const char*cc="linux /usr/bin/wine64 wineboot";int ci=0;while(cc[ci]&&ci<127){ct->cmd[ci]=cc[ci];ci++;}ct->cmd[ci]=0;ct->cmd_len=ci;ct->cmd_pos=ci;term_exec(ct);ser_puts("WINE-TEST: done\r\n");}
+if(g_gui_test){ser_puts("GUI-TEST: deferred composited X11 launch armed (g_gui_test)\r\n");}
 if(g_net_test){ser_puts("NET-TEST: dhcp + dns + claude (internet + real Claude for in-OS debug)\r\n");open_app(&gG,GFX_APP_TERM);term_state_t*ct=&gTerm;static const char*ncmds[3]={"dhcp","dns server 10.0.2.3","claude hello from amni-core debug session"};for(int q=0;q<3;q++){const char*cc=ncmds[q];int ci=0;while(cc[ci]&&ci<127){ct->cmd[ci]=cc[ci];ci++;}ct->cmd[ci]=0;ct->cmd_len=ci;ct->cmd_pos=ci;term_exec(ct);}ser_puts("NET-TEST: done\r\n");}
 amni_kth_start_live();
 amni_gui_launch_threaded(g_7z_test?"7zfm.exe":"winmsg_gui.exe");
@@ -7691,6 +7693,7 @@ while(1){
 {uint64_t idx=0;gBS->wait_for_event(1,&frame_evt,&idx);}
 poll_mouse(&gG);
 amni_kth_tick();
+{extern int g_gui_test;static int gdone=0;if(g_gui_test&&!gdone&&gG.frame_cnt>6){gdone=1;{extern void amni_linux_set_render_pump(void(*)(void));amni_linux_set_render_pump(amni_desktop_pump_render);}ser_puts("GUI-TEST: firing -> linux /xcalc (composited)\r\n");open_app(&gG,GFX_APP_TERM);term_state_t*ct=&gTerm;const char*cc="linux /xcalc";int ci=0;while(cc[ci]&&ci<127){ct->cmd[ci]=cc[ci];ci++;}ct->cmd[ci]=0;ct->cmd_len=ci;ct->cmd_pos=ci;term_exec(ct);}}
 {extern uint32_t gFlipStrips,gFlipStripTotal;if(gG.frame_cnt>0&&gG.frame_cnt%600==0){ser_puts("FLIP strips=");ser_dec(gFlipStrips);ser_puts("/");ser_dec(gFlipStripTotal);ser_puts(" (dirty-rect)\r\n");
 ser_puts("FRAME cyc/frame desk=");ser_dec((uint32_t)(gT_desk/600));ser_puts(" task=");ser_dec((uint32_t)(gT_task/600));ser_puts(" win=");ser_dec((uint32_t)(gT_win/600));ser_puts(" app=");ser_dec((uint32_t)(gT_app/600));ser_puts(" part=");ser_dec((uint32_t)(gT_part/600));ser_puts(" flip=");ser_dec((uint32_t)(gT_flip/600));ser_puts(" hb=");ser_dec(gKthHeartbeat);ser_puts(" guiYield=");ser_dec(g_iapp_gm_yields);ser_puts("\r\n");gT_desk=gT_task=gT_win=gT_app=gT_part=gT_flip=0;}}
 if(gSerialDebug&&gG.frame_cnt%60==0){

@@ -289,16 +289,16 @@ gfx_shadow_layer(c,x-3,y+1,w+6,h+8,18,14,x,y,w,h);
 gfx_shadow_layer(c,x-1,y+3,w+2,h+6,15,20,x,y,w,h);
 gfx_shadow_layer(c,x+2,y+4,w-4,h+2,13,26,x,y,w,h);
 }
-uint32_t gFlipStrips=0,gFlipStripTotal=0;
+uint32_t gFlipStrips=0,gFlipStripTotal=0;int g_flip_force_full=0;
 extern int g_substrate_active;
 void gfx_flip(gfx_ctx_t*c){
 if(g_substrate_active){uint32_t n=c->h*c->stride;for(uint32_t i=0;i<n;i++)c->fb[i]=c->bb[i];return;}
 if(!c->shadow){c->gop->blt(c->gop,(efi_gop_pixel_t*)c->bb,EfiBltBufferToVideo,0,0,0,0,(uint64_t)c->w,(uint64_t)c->h,(uint64_t)c->stride*4);return;}
-int32_t SH=24,blit=0,tot=0;
+int32_t SH=24,blit=0,tot=0;int ff=g_flip_force_full;g_flip_force_full=0;
 for(int32_t y=0;y<(int32_t)c->h;y+=SH){
 int32_t hh=(y+SH<=(int32_t)c->h)?SH:((int32_t)c->h-y);
-uint32_t off=(uint32_t)y*c->stride,cnt=(uint32_t)hh*c->stride,diff=0;
-for(uint32_t i=0;i<cnt;i++){if(c->bb[off+i]!=c->shadow[off+i]){diff=1;break;}}
+uint32_t off=(uint32_t)y*c->stride,cnt=(uint32_t)hh*c->stride,diff=(unsigned)ff;
+for(uint32_t i=0;i<cnt&&!diff;i++){if(c->bb[off+i]!=c->shadow[off+i]){diff=1;break;}}
 tot++;
 if(diff){blit++;c->gop->blt(c->gop,(efi_gop_pixel_t*)c->bb,EfiBltBufferToVideo,0,y,0,y,(uint64_t)c->w,(uint64_t)hh,(uint64_t)c->stride*4);
 for(uint32_t i=0;i<cnt;i++)c->shadow[off+i]=c->bb[off+i];}

@@ -320,7 +320,8 @@ static int64_t lx_futex(uint64_t uaddr,uint64_t op,uint64_t val,uint64_t to){
     if(bop==0||bop==9){ if(!uaddr)return -22; if(*(volatile int*)(uintptr_t)uaddr!=(int)val)return -11; if(g_lx_clone_cur&&g_lx_cur_idx>=0){ int idx=g_lx_cur_idx; if(to){ lx_park(); return 0; } g_lx_pend[idx].fblocked=1; g_lx_pend[idx].fuaddr=uaddr; lx_park(); g_lx_pend[idx].fblocked=0; return 0; } int spins=0; while(*(volatile int*)(uintptr_t)uaddr==(int)val){ if(!lx_run_one())break; if(to&&++spins>200000)break; } return 0; }
     return 0;
 }
-void amni_linux_pump_threads(void){ static int once=0; if(!once&&g_lx_systrace==1&&g_lx_ser){ once=1; g_lx_ser('Q'); } lx_run_one(); }
+static void(*g_lx_render_pump)(void)=0; void amni_linux_set_render_pump(void(*p)(void)){g_lx_render_pump=p;}
+void amni_linux_pump_threads(void){ static int once=0; if(!once&&g_lx_systrace==1&&g_lx_ser){ once=1; g_lx_ser('Q'); } lx_run_one(); if(g_lx_render_pump)g_lx_render_pump(); }
 static void lx_park(void){
     int idx=g_lx_cur_idx;
     if(idx<0||!g_lx_clone_cur){ g_lx_result=0; return; }

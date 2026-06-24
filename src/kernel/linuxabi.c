@@ -33,6 +33,7 @@ int amni_linux_proc_reap(int ppid,int* status){for(int i=0;i<16;i++)if(g_lx_proc
 int amni_linux_proc_state(int pid){int i=amni_linux_proc_find(pid);return i<0?-1:g_lx_proc[i].state;}
 int amni_linux_proc_count(void){int n=0;for(int i=0;i<16;i++)n+=(g_lx_proc[i].state&&g_lx_proc[i].state!=4)?1:0;return n;}
 static amni_jmpbuf_t* g_lx_clone_cur=0; static uint64_t g_lx_clone_ctid=0; static int g_lx_clone_clear=0;
+static uint64_t g_lx_c3func=0,g_lx_c3arg=0; static int g_lx_c3pending=0; /* clone3 (glibc 2.34+ pthread_create): the child reads func from RDX + arg from R8 (both survive the syscall); preserve them into the thread resume */
 #define LX_NTH 16
 static struct { int used,started,parked,forkstyle,fblocked,execd,waitreaped,spawn_exec; uint64_t child_stack,fn,tls,ctid,ret_rip,flags_reg,fs,s_rip,s_rsp,s_flg,s_a0,s_a1,s_a2,s_a3,s_a4,s_a5,s_nr,fk_cr3,fk_progphys,fk_a0,fk_a1,fk_a2,fk_a3,fk_a4,fk_a5,fuaddr,save_rsp; long tid; amni_jmpbuf_t ctx; } g_lx_pend[LX_NTH];
 static int g_lx_cur_idx=-1; static int g_lx_rr=0;
@@ -217,6 +218,7 @@ void amni_linux_syscall0(void){
     { extern int g_wine_test; extern int g_wine_spawnbg; static int g_sp_once=0; if(g_wine_spawnbg&&!g_sp_once&&g_wine_test&&!g_lx_clone_cur){ g_sp_once=1; amni_linux_spawn_bg(); } }
     if(g_lx_nr==56){ amni_linux_clone_record(); return; }
     if(g_lx_nr==435){ /* clone3(struct clone_args*,size): glibc 2.34+ pthread_create. Translate the struct into register-style clone(56) args, then reuse clone_record. clone_args: [0]flags [2]child_tid [3]parent_tid [5]stack(low) [6]stack_size [7]tls; child_stack = stack+stack_size. */
+        g_lx_c3func=g_lx_a2; g_lx_c3arg=g_lx_a4; g_lx_c3pending=1; /* glibc __clone3 child: func in RDX(a2), arg in R8(a4) -- capture BEFORE remap */
         uint64_t* ca=(uint64_t*)(uintptr_t)g_lx_a0;
         if(ca){ uint64_t fl=ca[0],ct=ca[2],pt=ca[3],st=ca[5],ss=ca[6],tl=ca[7]; g_lx_a0=fl; g_lx_a1=st?(st+ss):0; g_lx_a2=pt; g_lx_a3=ct; g_lx_a4=tl; g_lx_a5=0;
             { extern int g_gui_test,g_wine_test; if((g_gui_test||g_wine_test)&&g_lx_ser){ const char* m="\n[CLONE3 fl="; while(*m)g_lx_ser(*m++); lxhex(g_lx_a0); m=" cs="; while(*m)g_lx_ser(*m++); lxhex(g_lx_a1); m=" tls="; while(*m)g_lx_ser(*m++); lxhex(g_lx_a4); g_lx_ser(']'); } } }
@@ -259,6 +261,7 @@ void amni_linux_clone_record(void){
     int i; for(i=0;i<LX_NTH;i++)if(!g_lx_pend[i].used)break;
     if(i==LX_NTH){ g_lx_result=(uint64_t)(int64_t)-11; return; }
     g_lx_pend[i].used=1; g_lx_pend[i].started=0; g_lx_pend[i].parked=0; g_lx_pend[i].forkstyle=0; g_lx_pend[i].fblocked=0; g_lx_pend[i].child_stack=cs; g_lx_pend[i].fn=fn; g_lx_pend[i].tls=tls;
+    g_lx_pend[i].fk_a0=g_lx_c3pending?g_lx_c3func:0; g_lx_pend[i].fk_a1=g_lx_c3pending?g_lx_c3arg:0; g_lx_c3pending=0; /* clone3 thread: fk_a0=func->RDX, fk_a1=arg->R8 at resume (0 for clone(56), where glibc uses the stack) */
     g_lx_pend[i].ctid=(flags&0x00200000ull)?ctid:0; g_lx_pend[i].ret_rip=g_lx_ret_rip; g_lx_pend[i].flags_reg=g_lx_flags; g_lx_pend[i].tid=tid;
     g_lx_result=(uint64_t)tid;
 }
@@ -288,8 +291,8 @@ __attribute__((force_align_arg_pointer)) static int lx_run_one(void){ /* force 1
         if(g_lx_pend[idx].parked){ g_lx_pend[idx].parked=0; wrmsr(0xC0000100u,g_lx_pend[idx].fs); amni_longjmp(&g_lx_pend[idx].ctx,1); }
         g_lx_pend[idx].started=1;
         if(g_lx_pend[idx].tls)wrmsr(0xC0000100u,g_lx_pend[idx].tls);
-        uint64_t cs=g_lx_pend[idx].child_stack,rip=g_lx_pend[idx].ret_rip,fl=g_lx_pend[idx].flags_reg,f9=g_lx_pend[idx].fn;
-        __asm__ volatile("movq %3,%%r9\n\t movq %2,%%r11\n\t pushq %%r11\n\t popfq\n\t movq %0,%%rsp\n\t xorq %%rax,%%rax\n\t xorq %%rbp,%%rbp\n\t jmpq *%1"::"r"(cs),"r"(rip),"r"(fl),"r"(f9):"memory");
+        uint64_t cs=g_lx_pend[idx].child_stack,rip=g_lx_pend[idx].ret_rip,fl=g_lx_pend[idx].flags_reg,f9=g_lx_pend[idx].fn,fnc=g_lx_pend[idx].fk_a0,arg=g_lx_pend[idx].fk_a1;
+        __asm__ volatile("movq %3,%%r9\n\t movq %4,%%rdx\n\t movq %5,%%r8\n\t movq %2,%%r11\n\t pushq %%r11\n\t popfq\n\t movq %0,%%rsp\n\t xorq %%rax,%%rax\n\t xorq %%rbp,%%rbp\n\t jmpq *%1"::"r"(cs),"r"(rip),"r"(fl),"r"(f9),"r"(fnc),"r"(arg):"rdx","r8","memory","cc");
         __builtin_unreachable();
     }
     g_lx_clone_cur=prev; g_lx_clone_ctid=pc; g_lx_clone_clear=pcl; g_lx_cur_idx=pcur;

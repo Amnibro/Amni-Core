@@ -814,9 +814,12 @@ static void* efi_sys_mmap_impl(void* addr, uint64_t len, int prot, int flags) {
        (a file-backed caller -- efi_sys_mmap_fd -- then memcpy's file data over it). */
     if (addr) {
         uint64_t va = ((uint64_t)(uintptr_t)addr) & ~0xFFFull;
-        /* Cap the user address space at 32GB: refuse fixed/hint mmaps above it so wine's address-space
-           probe detects a small user_space_limit -> small flat pages_vprot (instead of 32GB for 128TB). */
-        if (va >= 0x800000000ull) return (void*)(uintptr_t)-12;
+        /* Cap BACKED maps at 32GB (keeps wine's user_space_limit small -> small pages_vprot). A PROT_NONE
+           reservation ABOVE the cap (wine reserves the AS top with MAP_FIXED_NOREPLACE to block it)
+           SUCCEEDS UNBACKED -> zero physical cost, and wine's reserve_area() completes in one big call
+           instead of bisecting down to 64KB leaves on -ENOMEM (the v3.526 mmap/munmap reservation loop).
+           wine commits its real allocations in the low area, never up here. */
+        if (va >= 0x800000000ull) return (prot == 0) ? (void*)(uintptr_t)va : (void*)(uintptr_t)-12;
         efi_physical_address_t phys = (efi_physical_address_t)va;
         uint64_t st = g_syscall_ctx->bs->allocate_pages(2 /* AllocateAddress */, EfiLoaderData, pages, &phys);
         if (st == EFI_SUCCESS) { memset((void*)(uintptr_t)va, 0, pages * 4096); return (void*)(uintptr_t)va; } /* honored the addr (MAP_FIXED or a free hint, e.g. wine KUSER_SHARED_DATA @0x7FFE0000) */

@@ -720,9 +720,22 @@ static int amni_cow_fault(uint64_t cr2) {
     uint64_t cr3; __asm__ volatile("mov %%cr3,%0" : "=r"(cr3));
     uint64_t* t = (uint64_t*)(uintptr_t)(cr3 & 0x000FFFFFFFFFF000ull);
     uint64_t v = cr2; int idx[4] = { (int)((v>>39)&0x1ff), (int)((v>>30)&0x1ff), (int)((v>>21)&0x1ff), (int)((v>>12)&0x1ff) };
-    uint64_t* pte = 0;
-    for (int lv = 0; lv < 4; lv++) { uint64_t e = t[idx[lv]]; if (!(e & 1ull)) return 0; if (lv == 3 || (e & 0x80ull)) { pte = &t[idx[lv]]; break; } t = (uint64_t*)(uintptr_t)(e & 0x000FFFFFFFFFF000ull); }
+    uint64_t* pte = 0; int hlv = -1;
+    for (int lv = 0; lv < 4; lv++) { uint64_t e = t[idx[lv]]; if (!(e & 1ull)) return 0; if (lv == 3) { pte = &t[idx[lv]]; break; } if (e & 0x80ull) { pte = &t[idx[lv]]; hlv = lv; break; } t = (uint64_t*)(uintptr_t)(e & 0x000FFFFFFFFFF000ull); }
     if (!pte || !(*pte & 0x200ull)) return 0;
+    if (hlv == 2) { /* 2MB HUGE-PAGE COW: split the PDE into a 4KB page table (the other 511 pages stay COW/RO pointing at the original 2MB), then COW the faulting 4KB into a private RW copy. The old code copied 4KB but kept the 2MB huge bit -> corruption. */
+        uint64_t hbase = (*pte) & 0x000FFFFFFFE00000ull, hfl = (*pte) & 0xFFFull, ptfl = hfl & ~0x80ull; /* drop huge bit; keep present|US|COW(0x200), RO */
+        efi_physical_address_t ptp = 0; if (g_syscall_ctx->bs->allocate_pages(0, EfiLoaderData, 1, &ptp) != EFI_SUCCESS || !ptp) return 0;
+        uint64_t* npt = (uint64_t*)(uintptr_t)ptp; for (int i = 0; i < 512; i++) npt[i] = (hbase + (uint64_t)i*0x1000ull) | ptfl;
+        int pti = idx[3]; efi_physical_address_t np = 0; if (g_syscall_ctx->bs->allocate_pages(0, EfiLoaderData, 1, &np) != EFI_SUCCESS || !np) return 0;
+        memcpy((void*)(uintptr_t)np, (void*)(uintptr_t)(hbase + (uint64_t)pti*0x1000ull), 4096);
+        npt[pti] = (np & 0x000FFFFFFFFFF000ull) | ((ptfl & ~0x200ull) | 2ull); /* faulting page: present|RW|US, no COW */
+        uint64_t cr0; __asm__ volatile("mov %%cr0,%0" : "=r"(cr0)); __asm__ volatile("mov %0,%%cr0" :: "r"(cr0 & ~0x10000ull) : "memory");
+        *pte = (ptp & 0x000FFFFFFFFFF000ull) | ((hfl & ~0x80ull & ~0x200ull) | 2ull); /* PDE -> PT, present|RW|US, no huge, no COW */
+        __asm__ volatile("mov %0,%%cr0" :: "r"(cr0) : "memory");
+        __asm__ volatile("invlpg (%0)" :: "r"(v) : "memory");
+        return 1;
+    }
     efi_physical_address_t np = 0;
     if (g_syscall_ctx->bs->allocate_pages(0, EfiLoaderData, 1, &np) != EFI_SUCCESS || !np) return 0;
     memcpy((void*)(uintptr_t)np, (void*)(uintptr_t)((*pte) & 0x000FFFFFFFFFF000ull), 4096);

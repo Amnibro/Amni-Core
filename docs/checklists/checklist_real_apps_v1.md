@@ -2,7 +2,28 @@
 
 Anthony's directive: deliver REAL APPS. Treat every "blocker" as a SOLVABLE BUG (wrong approach / more effort), NOT a wall. VERIFY blockers by BOOTING (do NOT trust the changelog). No "months / too hard / blocked" talk. Session-based usage — token cost is irrelevant. Stop getting sidetracked; commit to real output.
 
-State: clean v3.533 (HEAD f171983), default boot green, qemu=0.
+State: clean v3.537 (HEAD d403036), default boot green, qemu=0.
+
+## ⚠️ WINE #PF — INVESTIGATION RESET (2026-06-24). PRIOR ANALYSIS NOT TRUSTED.
+Anthony rejected my analysis (correctly): it flip-flopped (race → deterministic → "Heisenbug/needs-gdb") and leaned on POLLUTED single-char serial markers (`!`=0x21 / `@`=0x40 counts were unreliable — those bytes appear all over the serial). DISCARD every "why" conclusion below this build. Re-investigate from scratch, rigorously.
+
+RELIABLE FACTS ONLY (distinctive `[pf c=` log + the OVMF dump):
+- Wine (g_wine_test=1) reaches ntdll, does a long mmap/munmap reservation walk, creates `[lazy region @0x100000000000]`.
+- Exactly ONE fault reaches amni_lazy_pf and logs: `[pf c=0x320b2523 e=3]` (musl ld.so region; the v3.536 huge-page COW split handles it).
+- Then OVMF #PF and halt. The OVMF dump: CR2=0x100000100000 (inside the lazy region), ExceptionData=0x2 (W:1 P:0 = WRITE to NOT-PRESENT), RIP=0x31F7B567 (ntdll), RCX=0x320B2523, RDI=0x100000000000, CR3=0x3F801000.
+- There is NO `[pf c=0x100000100000]` — so this 2nd fault does NOT reach amni_lazy_pf's first log line.
+
+UNVERIFIED — investigate, do NOT assume:
+- Does amni_lazy_pf_isr (gate 14) even fire for the 2nd fault? (Confirm with a DISTINCTIVE marker.)
+- Is the IST actually used (frame on IST stack vs app stack)? Is TR loaded? Did gate[4]=1 take?
+- Is amni_map_high ever called for 0x100000100000, and what does it return?
+
+RIGOROUS PROTOCOL (do this first next session):
+1. Use DISTINCTIVE, grep-unique markers — NEVER single chars. e.g. ser-puts `<ISRENT>` at ISR entry (raw, pre-push), `<PUSHOK>` after the 10 pushes, amni_lazy_pf already prints `[pf c=`, wrap the amni_map_high call with `<MH cr2=%x r=%d>`, wrap amni_cow_fault with `<CF r=%d>`. Also print TR (str) + gate[4] once at install to confirm the IST.
+2. Boot wine ONCE; extract the exact ordered sequence between `[lazy region` and the OVMF dump. The trace shows UNAMBIGUOUSLY where the 2nd fault dies. No inference from counts.
+3. Only then hypothesize + fix. Verify by booting.
+NOTE: huge-page COW split (v3.536) IS a real committed fix. IST/TSS (v3.537) installs clean + default-boot-green but its effect on wine is UNVERIFIED (the marker data that "confirmed" it was polluted).
+
 
 ## Verified-by-booting facts (NOT from changelog)
 - Kernel net stack FULLY works: boot NET-TEST resolves+HTTPS-fetches+renders example.com (qnettest.ps1, with `-netdev user -device e1000`).

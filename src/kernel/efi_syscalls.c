@@ -549,11 +549,9 @@ extern int g_lx_mmlog; extern int g_lx_low2g; /* defined in efi_main.c: allocate
 /* Map a HIGH virtual address (beyond physical RAM, e.g. wine's 0x7FFFFE... reserve) into the
    ACTIVE page tables (CR3) by allocating fresh low physical pages + creating PML4/PDPT/PD/PT
    entries. UEFI identity-maps RAM, so the page-table memory is reachable at its phys addr. */
-static int amni_cr3_is_ppvm(void){ /* a CR3 is per-process-VM iff its PDPT[1] (wine's 1-2GB) is NOT an identity huge-page (it's blanked or a PD in a fresh ppvm CR3) -> automatically per-process, no sticky global */
-    uint64_t cr3; __asm__ volatile("mov %%cr3,%0":"=r"(cr3));
-    uint64_t* p=(uint64_t*)(uintptr_t)(cr3&0x000FFFFFFFFFF000ull); if(!(p[0]&1)) return 0;
-    uint64_t* d=(uint64_t*)(uintptr_t)(p[0]&0x000FFFFFFFFFF000ull); return !((d[1]&1ull)&&(d[1]&0x80ull));
-}
+static uint64_t g_ppvm_cr3[16]; static int g_ppvm_cr3_n=0; /* registry of fresh per-process-VM CR3s (amni_new_user_cr3); the boot CR3 is never registered -> never misdetected. Replaces the PDPT[1]-huge-page heuristic, which misfired under qemu64 (no pdpe1gb -> OVMF maps 1-2GB as 2MB PD, not a 1GB huge-page) and wrongly flagged the original CR3 as ppvm. */
+static void amni_ppvm_cr3_register(uint64_t cr3){ uint64_t c=cr3&0x000FFFFFFFFFF000ull; for(int i=0;i<g_ppvm_cr3_n;i++)if(g_ppvm_cr3[i]==c)return; if(g_ppvm_cr3_n<16)g_ppvm_cr3[g_ppvm_cr3_n++]=c; }
+static int amni_cr3_is_ppvm(void){ uint64_t cr3; __asm__ volatile("mov %%cr3,%0":"=r"(cr3)); uint64_t c=cr3&0x000FFFFFFFFFF000ull; for(int i=0;i<g_ppvm_cr3_n;i++)if(g_ppvm_cr3[i]==c)return 1; return 0; }
 int amni_map_phys(uint64_t va, uint64_t phys, uint64_t pages) { /* per-process VM: map va->given phys (RW) in the CURRENT CR3, non-identity (allocates page-tables as needed; in ppvm mode the page-tables themselves must come from <1GB = the shared PDPT[0], since PDPT[1] is blanked in the fresh CR3) */
     if (!g_syscall_ctx || !g_syscall_ctx->bs || !pages) return -1;
     uint64_t cr3, cr0;
@@ -683,6 +681,7 @@ uint64_t amni_new_user_cr3(void) {
         }
     }
     __asm__ volatile("mov %0,%%cr0" :: "r"(cr0) : "memory");
+    amni_ppvm_cr3_register(np);
     return np;
 }
 void amni_dump_pml4(void){

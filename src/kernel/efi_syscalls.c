@@ -858,15 +858,20 @@ void amni_lazy_pf_install(void) {
     if (g_syscall_ctx && g_syscall_ctx->ser_putc) { const char* m="[pf-install ovmf=0x"; for(int z=0;m[z];z++) g_syscall_ctx->ser_putc(m[z]); for(int z=44;z>=0;z-=4){int d=(int)((g_ovmf_pf_handler>>z)&0xf); g_syscall_ctx->ser_putc((char)(d<10?'0'+d:'a'+d-10));} const char* mm=" my=0x"; for(int z=0;mm[z];z++) g_syscall_ctx->ser_putc(mm[z]); for(int z=44;z>=0;z-=4){int d=(int)((my>>z)&0xf); g_syscall_ctx->ser_putc((char)(d<10?'0'+d:'a'+d-10));} g_syscall_ctx->ser_putc(']'); g_syscall_ctx->ser_putc('\r'); g_syscall_ctx->ser_putc('\n'); }
 }
 static int g_ud_done=0;
-void amni_ud_dump(uint64_t rip){
+uint64_t g_ud_v[8];
+void amni_ud_dump(void){
   if(g_ud_done||!g_syscall_ctx||!g_syscall_ctx->ser_putc)return;g_ud_done=1;
   void(*sp)(char)=g_syscall_ctx->ser_putc;const char* hx="0123456789abcdef";const char* m;
-  m="\r\n[#UD rip=0x";while(*m)sp(*m++);for(int z=60;z>=0;z-=4)sp(hx[(rip>>z)&0xf]);
-  m=" code=";while(*m)sp(*m++);for(int i=0;i<16;i++){uint8_t x=*(volatile uint8_t*)(uintptr_t)(rip+i);sp(hx[x>>4]);sp(hx[x&0xf]);sp(' ');}
+  uint64_t rip=g_ud_v[0];const char* nm[6]={" rip=0x"," cs=0x"," rfl=0x"," f3=0x"," f4=0x"," rcx=0x"};
+  m="\r\n[#UD";while(*m)sp(*m++);
+  for(int k=0;k<6;k++){m=nm[k];while(*m)sp(*m++);for(int z=60;z>=0;z-=4)sp(hx[(g_ud_v[k]>>z)&0xf]);}
+  m="\r\n code=";while(*m)sp(*m++);for(int i=0;i<16;i++){uint8_t x=*(volatile uint8_t*)(uintptr_t)(rip+i);sp(hx[x>>4]);sp(hx[x&0xf]);sp(' ');}
+  uint64_t st=g_ud_v[3];
+  if(st>0x10000ull&&st<0x100000000ull){m="\r\n stk=";while(*m)sp(*m++);for(int i=0;i<10;i++){sp(' ');uint64_t v=*(volatile uint64_t*)(uintptr_t)(st+i*8);for(int z=60;z>=0;z-=4)sp(hx[(v>>z)&0xf]);}}
   sp('\r');sp('\n');
 }
 extern void amni_ud_isr(void);
-__asm__(".globl amni_ud_isr\namni_ud_isr:\n  push %rbp\n  push %rax\n  push %rcx\n  push %rdx\n  push %rsi\n  push %rdi\n  push %r8\n  push %r9\n  push %r10\n  push %r11\n  mov 80(%rsp), %rdi\n  mov %rsp, %rbp\n  and $-16, %rsp\n  sub $32, %rsp\n  call amni_ud_dump\n  mov %rbp, %rsp\n  cli\n1: hlt\n  jmp 1b\n");
+__asm__(".globl amni_ud_isr\namni_ud_isr:\n  push %rbp\n  push %rax\n  push %rcx\n  push %rdx\n  push %rsi\n  push %rdi\n  push %r8\n  push %r9\n  push %r10\n  push %r11\n  mov 80(%rsp),%rax\n  mov %rax,g_ud_v+0(%rip)\n  mov 88(%rsp),%rax\n  mov %rax,g_ud_v+8(%rip)\n  mov 96(%rsp),%rax\n  mov %rax,g_ud_v+16(%rip)\n  mov 104(%rsp),%rax\n  mov %rax,g_ud_v+24(%rip)\n  mov 112(%rsp),%rax\n  mov %rax,g_ud_v+32(%rip)\n  mov 56(%rsp),%rax\n  mov %rax,g_ud_v+40(%rip)\n  mov %rsp,%rbp\n  and $-16,%rsp\n  sub $32,%rsp\n  call amni_ud_dump\n  mov %rbp,%rsp\n  cli\n1: hlt\n  jmp 1b\n");
 static int g_ud_installed=0;
 void amni_ud_install(void){
   if(g_ud_installed)return;g_ud_installed=1;

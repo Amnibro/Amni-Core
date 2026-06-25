@@ -7110,7 +7110,7 @@ ser_puts("GUI-THREAD: launching ");ser_puts(fname);ser_puts(" on a kthread, impo
 g_iapp_on_thread=1;amni_kth_create(gui_app_trampoline);return 1;
 }
 /* virtio-gpu B1: reset + feature-negotiate on common-cfg via EFI PciIo Mem access (firmware-mediated -> no MMIO fault for the high BAR). The display still scans out on the std-VGA OVMF GOP; the virtio-gpu is otherwise idle. */
-uint64_t g_tick=0;int g_kgo2_boottest=0;int g_desktop_ebs_test=0;int g_substrate_active=0;int g_pe_app_test=0;int g_dx_test=0;int g_d3d9_test=0;int g_claude_test=0;int g_7z_test=0;int g_wine_test=0;int g_net_test=0;int g_wine_spawnbg=0;int g_gui_test=0;int g_py_test=0;int g_wasm_test=0;int g_wasm_draw=0;int g_wasm2_test=0;
+uint64_t g_tick=0;int g_kgo2_boottest=0;int g_desktop_ebs_test=0;int g_substrate_active=0;int g_pe_app_test=0;int g_dx_test=0;int g_d3d9_test=0;int g_claude_test=0;int g_7z_test=0;int g_wine_test=0;int g_net_test=0;int g_wine_spawnbg=0;int g_gui_test=0;int g_py_test=0;int g_wasm_test=0;int g_wasm_draw=0;int g_wasm2_test=0;int g_engine_test=0;
 uint64_t g_bp_lo=0,g_bp_hi=0;
 __attribute__((used)) void bp_handler(uint64_t rip,uint64_t* sp){ser_puts("\r\nBP-WALK: rip dxgi RVA=0x");ser_hex32((uint32_t)(rip-g_bp_lo));ser_puts("\r\n");for(int i=0;i<96;i++){uint64_t v=sp[i];if(v>=g_bp_lo&&v<g_bp_hi){ser_puts("BP-WALK: stk[");ser_dec(i);ser_puts("] dxgi RVA=0x");ser_hex32((uint32_t)(v-g_bp_lo));ser_puts("\r\n");}}ser_puts("BP-WALK: done (halt)\r\n");}
 __attribute__((naked,used)) static void bp_isr(void){__asm__ volatile("movq 0(%rsp),%rcx\n\tmovq 24(%rsp),%rdx\n\tandq $-16,%rsp\n\tsubq $0x20,%rsp\n\tcall bp_handler\n\t1: hlt\n\tjmp 1b\n\t");}
@@ -7390,6 +7390,7 @@ gfx_str(c,4,14,db,COL_YEL,COL_BLK,1);
 }
 amni_wm_blit(c->bb,c->stride,c->w,c->h);
 if(g_wasm_draw){extern void amni_wasm_render(void*,int32_t,int32_t,int32_t,int32_t);amni_wasm_render(c,320,140,260,108);}
+if(g_engine_test){extern void amni_engine_replay(void*,int32_t,int32_t);extern int amni_engine_ncmds(void);if(amni_engine_ncmds()>0){gfx_fill(c,148,62,636,26,(col_t){86,64,44,0xFF});gfx_str_ui(c,158,69,"CoreExplore  --  real Amni-Browse engine (WASM in-kernel)",COL_WHT);amni_engine_replay(c,150,90);}}
 {uint64_t _t=_rd();gfx_flip(c);gT_flip+=_rd()-_t;}
 if(g_vgpu_active&&g_vgpu_present_on)amni_vgpu_present();
 c->frame_cnt++;
@@ -7734,6 +7735,7 @@ if(g_claude_test){ser_puts("CLAUDE-TEST: real Claude Code CLI -- node /claude/cl
 if(g_py_test){ser_puts("PY-TEST: real Alpine CPython3 -- python3 /pyhello.py\r\n");open_app(&gG,GFX_APP_TERM);term_state_t*ct=&gTerm;const char*cc="linux /usr/bin/python3 /pyhello.py";int ci=0;while(cc[ci]&&ci<127){ct->cmd[ci]=cc[ci];ci++;}ct->cmd[ci]=0;ct->cmd_len=ci;ct->cmd_pos=ci;term_exec(ct);ser_puts("PY-TEST: done\r\n");}
 if(g_wasm_test){extern int amni_wasm_selftest(void);ser_puts("WASM-TEST: in-kernel WASM runtime (Rust->WASM hello)\r\n");amni_wasm_selftest();ser_puts("WASM-TEST: done\r\n");}
 if(g_wasm2_test){extern int amni_wasm2_test(void);ser_puts("WASM2-TEST: complete WASM engine\r\n");amni_wasm2_test();ser_puts("WASM2-TEST: done\r\n");}
+if(g_engine_test){extern int amni_engine_run(const uint8_t*,uint32_t,int32_t,int32_t);ser_puts("ENGINE-TEST: real Amni-Browse engine (coreengine.wasm)\r\n");static efi_char16_t epath[]={'\\','E','F','I','\\','a','m','n','i','\\','c','o','r','e','e','n','g','i','n','e','.','w','a','s','m',0};uint8_t* ed=0;uint64_t esz=0;if(amni_efi_file_read(&gFiles,epath,&ed,&esz)&&ed){amni_engine_run(ed,(uint32_t)esz,620,420);}else{ser_puts("ENGINE-TEST: coreengine.wasm NOT FOUND\r\n");}ser_puts("ENGINE-TEST: done\r\n");}
 if(g_wine_test){{extern void amni_ppvm_selftest(void);amni_ppvm_selftest();}ser_puts("WINE-TEST: real WINE -- wine64 --version (watchdog: ENOSYS radar + lib loads)\r\n");open_app(&gG,GFX_APP_TERM);term_state_t*ct=&gTerm;const char*cc="linux /usr/bin/wine64 wineboot";int ci=0;while(cc[ci]&&ci<127){ct->cmd[ci]=cc[ci];ci++;}ct->cmd[ci]=0;ct->cmd_len=ci;ct->cmd_pos=ci;term_exec(ct);ser_puts("WINE-TEST: done\r\n");}
 if(g_gui_test){ser_puts("GUI-TEST: deferred composited X11 launch armed (g_gui_test)\r\n");}
 if(g_net_test){ser_puts("NET-TEST: dhcp + dns + claude (internet + real Claude for in-OS debug)\r\n");open_app(&gG,GFX_APP_TERM);term_state_t*ct=&gTerm;static const char*ncmds[3]={"dhcp","dns server 10.0.2.3","claude hello from amni-core debug session"};for(int q=0;q<3;q++){const char*cc=ncmds[q];int ci=0;while(cc[ci]&&ci<127){ct->cmd[ci]=cc[ci];ci++;}ct->cmd[ci]=0;ct->cmd_len=ci;ct->cmd_pos=ci;term_exec(ct);}ser_puts("NET-TEST: done\r\n");}

@@ -242,6 +242,7 @@ const char* wasm_status_str(wasm_status_t s){
   }
 }
 /* ===================== execution engine ===================== */
+uint64_t g_wasm_steps=0;uint64_t g_wasm_step_budget=0;
 #define VSTACK_MAX 16384
 #define FRAME_MAX  1024
 #define LABEL_MAX  256
@@ -401,6 +402,7 @@ static wasm_status_t exec_run(exec_t* E){
     /* run instructions in this frame until it returns/calls */
     for(;;){
       if(E->inst->exited){ return WASM_OK; }
+      if(g_wasm_step_budget&&++g_wasm_steps>g_wasm_step_budget){ E->status=WASM_TRAP_EXHAUSTED; goto trap; }
       if(ip>=fend){ /* implicit return at end of body */ goto do_return; }
       uint8_t op=*ip++;
       switch(op){

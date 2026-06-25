@@ -71,6 +71,7 @@ static wasm_status_t w_fdwrite(wasm_instance_t* in,void* u,const wasm_val_t* a,u
 static wasm_status_t w_exit(wasm_instance_t* in,void* u,const wasm_val_t* a,uint32_t na,wasm_val_t* r,uint32_t nr){(void)u;(void)r;(void)nr;wasm_force_exit(in,na>=1?a[0].i32:0);return WASM_OK;}
 int amni_engine_run(const uint8_t* wasm,uint32_t len,const uint8_t* html_in,uint32_t hlen_in,int32_t vw,int32_t vh){
   g_atop=0;g_ehits=0;g_nec=0;g_etp=0;g_nlinks=0;g_imgtop=0;
+  extern uint64_t g_wasm_steps,g_wasm_step_budget;g_wasm_steps=0;g_wasm_step_budget=60000000ull;
   sps("[engine] loading coreengine.wasm (");spd(len);sps(" bytes) -- the REAL Amni-Browse engine\r\n");
   wasm_status_t st;
   wasm_module_t* m=wasm_parse(wasm,(size_t)len,&g_wenv,&st);
@@ -104,7 +105,7 @@ int amni_engine_run(const uint8_t* wasm,uint32_t len,const uint8_t* html_in,uint
   wasm_val_t args[4];args[0].i32=(int32_t)hoff;args[1].i32=(int32_t)hlen;args[2].i32=vw;args[3].i32=vh;
   wasm_val_t res[1];uint32_t nres=1;
   st=wasm_call(in,"render",args,4,res,&nres);
-  sps("[engine] render -> ");sps(wasm_status_str(st));sps(" (");spd((uint32_t)g_ehits);sps(" draws, ");spd((uint32_t)g_nlinks);sps(" links) -- REAL ENGINE RENDERED IN KERNEL\r\n");
+  sps("[engine] render -> ");sps(wasm_status_str(st));sps(" (");spd((uint32_t)g_ehits);sps(" draws, ");spd((uint32_t)g_nlinks);sps(" links, ");spd((uint32_t)(g_wasm_steps/1000u));sps("K steps) -- REAL ENGINE RENDERED IN KERNEL\r\n");
   for(int li=0;li<g_nlinks;li++){sps("[engine] link rect ");spd((uint32_t)g_links[li].x);sps(",");spd((uint32_t)g_links[li].y);sps(" ");spd((uint32_t)g_links[li].w);sps("x");spd((uint32_t)g_links[li].h);sps(" href=");sps(g_links[li].href);sps("\r\n");}
   return (st==WASM_OK)?g_ehits:-3;
 }

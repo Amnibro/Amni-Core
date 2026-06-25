@@ -6349,6 +6349,7 @@ if(ch=='\n'||lc>=maxc){if(lineno>=skip){line[lc]=0;gfx_str(c,bx0,ty+row*13,line,
 if(lc<229)line[lc++]=ch;}
 if(lc>0&&lineno>=skip&&row<maxrows){line[lc]=0;gfx_str(c,bx0,ty+row*13,line,(col_t){222,226,236,0xFF},(col_t){0,0,0,0},1);}}
 break;}
+case GFX_APP_WASM:{extern void amni_wasm_render(void*,int32_t,int32_t,int32_t,int32_t);amni_wasm_render(c,w->x+6,w->y+GFX_TITLEBAR_H+6,w->w-12,w->h-GFX_TITLEBAR_H-12);break;}
 case GFX_APP_MAIL:{
 int32_t mxx=w->x+8,myy=w->y+GFX_TITLEBAR_H+8,mph=w->h-GFX_TITLEBAR_H-16;
 gfx_fill_round(c,mxx,myy,120,mph,6,(col_t){30,38,50,0xFF},RC_ALL);
@@ -6942,8 +6943,8 @@ for(int i=0;i<c->win_cnt;i++)
 if(c->wins[i].active&&c->wins[i].app_id==(uint8_t)app_id)return;
 int32_t wx=(int32_t)c->w/2-300+app_id*40;
 int32_t wy=40+app_id*30;
-static const char* titles[]={"Terminal","System Info","Files","Benchmark","Settings","Notepad","Calculator","Task Manager","Image Viewer","Device Manager","Paint","Claude","Web Browser","Mail"};
-static const col_t tbars[]={{120,60,30,0xFF},{40,20,30,0xFF},{35,40,20,0xFF},{30,30,40,0xFF},{200,60,140,0xFF},{180,180,45,0xFF},{220,200,60,0xFF},{40,140,220,0xFF},{80,40,120,0xFF},{60,100,60,0xFF},{60,100,220,0xFF},{200,110,40,0xFF},{40,90,150,0xFF},{40,120,90,0xFF}};
+static const char* titles[]={"Terminal","System Info","Files","Benchmark","Settings","Notepad","Calculator","Task Manager","Image Viewer","Device Manager","Paint","Claude","Web Browser","Mail","WASM App"};
+static const col_t tbars[]={{120,60,30,0xFF},{40,20,30,0xFF},{35,40,20,0xFF},{30,30,40,0xFF},{200,60,140,0xFF},{180,180,45,0xFF},{220,200,60,0xFF},{40,140,220,0xFF},{80,40,120,0xFF},{60,100,60,0xFF},{60,100,220,0xFF},{200,110,40,0xFF},{40,90,150,0xFF},{40,120,90,0xFF},{120,70,180,0xFF}};
 int32_t aw=(app_id==GFX_APP_CALC)?280:(app_id==GFX_APP_TASKMGR||app_id==GFX_APP_DEVMGR)?500:(app_id==GFX_APP_PAINT)?600:600;
 int32_t ah=(app_id==GFX_APP_CALC)?300:(app_id==GFX_APP_IMGVIEW)?450:(app_id==GFX_APP_PAINT)?480:400;
 int idx=gfx_win_open(c,titles[app_id],wx,wy,aw,ah,(uint8_t)app_id,tbars[app_id]);
@@ -7262,7 +7263,7 @@ if(gBgRotate&&c->frame_cnt>0&&c->frame_cnt%720==0){gBgRotIdx=(gBgRotIdx+1)%6;bg_
 if(gWpRotN>0&&c->frame_cnt>0&&c->frame_cnt%1800==0)wp_rotate_next();
 /* Tooltip hover detection */
 {int icon=-1;int got_tip=0;
-static const char*icon_tips[]={"Terminal","System Info","File Browser","Benchmark","Settings","Notepad","Calculator","Task Manager","Image Viewer","Device Manager","Paint","Claude AI","Web Browser","Mail"};
+static const char*icon_tips[]={"Terminal","System Info","File Browser","Benchmark","Settings","Notepad","Calculator","Task Manager","Image Viewer","Device Manager","Paint","Claude AI","Web Browser","Mail","WASM App"};
 if(hit_icon(c,c->mx,c->my,&icon)&&icon<GFX_APP_COUNT){
 const char*tip=icon_tips[icon];int tl=0;while(tip[tl])tl++;
 if(tl>0&&tl<47){for(int i=0;i<tl;i++)gTooltip[i]=tip[i];gTooltip[tl]=0;gTooltipLen=tl;

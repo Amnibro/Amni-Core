@@ -2073,6 +2073,22 @@ int wi=0;while(prefix[wi]){wpath[wi]=prefix[wi];wi++;}for(int i=0;file[i]&&wi<15
 if(!amni_efi_file_write(&gFiles,wpath,dl+bs,(uint64_t)blen))return -4;
 return blen;
 }
+int amni_engine_fetch_url(const char* url,uint8_t* out,uint32_t outcap){
+const char*p=url;int rem=0;while(url[rem])rem++;int port=443;int https=1;
+if(rem>7&&p[0]=='h'&&p[1]=='t'&&p[2]=='t'&&p[3]=='p'){if(p[4]=='s'&&p[5]==':'&&p[6]=='/'&&p[7]=='/'){p+=8;rem-=8;}else if(p[4]==':'&&p[5]=='/'&&p[6]=='/'){p+=7;rem-=7;port=80;https=0;}}
+char host[128];int hi=0;while(rem>0&&*p!='/'&&*p!=':'&&hi<127){host[hi++]=*p++;rem--;}host[hi]=0;
+if(rem>0&&*p==':'){p++;rem--;int pp=0;while(rem>0&&*p>='0'&&*p<='9'){pp=pp*10+(*p-'0');p++;rem--;}if(pp)port=pp;}
+char path[256];int pi=0;if(rem>0&&*p=='/'){while(rem>0&&pi<255){path[pi++]=*p++;rem--;}}else{path[pi++]='/';}path[pi]=0;
+if(!gNetUp||hi==0||!https)return -1;
+uint8_t ip[4];if(amni_net_dns_resolve(host,ip)!=0)return -2;
+static uint8_t idl[262144];int got=amni_net_https_req(ip,(uint16_t)port,host,path,"GET",0,0,0,0,idl,sizeof(idl)-1);
+if(got<=0)return -3;
+int bs=0;for(int i=0;i+3<got;i++)if(idl[i]=='\r'&&idl[i+1]=='\n'&&idl[i+2]=='\r'&&idl[i+3]=='\n'){bs=i+4;break;}
+int blen=got-bs;if(blen<0)blen=0;if((uint32_t)blen>outcap)blen=(int)outcap;
+for(int i=0;i<blen;i++)out[i]=idl[bs+i];
+ser_puts("[img] fetched ");ser_puts(host);ser_puts(path);ser_puts(" -> ");ser_dec((uint32_t)blen);ser_puts(" bytes\r\n");
+return blen;
+}
 static uint8_t* gRawHtmlP=0;static uint32_t gRawHtmlL=0;static int g_engine_nav=0;static int32_t g_engine_scroll=0;
 static void amni_browse_resolve(const char* href){
 if(!href||!href[0])return;

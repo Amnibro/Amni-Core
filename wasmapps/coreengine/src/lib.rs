@@ -14,6 +14,7 @@ extern "C" {
     fn host_text(x: i32, y: i32, ptr: *const u8, len: usize, size: i32, rgba: u32);
     fn host_image(x: i32, y: i32, w: i32, h: i32, ptr: *const u8, len: usize, iw: i32, ih: i32);
     fn host_link(x: i32, y: i32, w: i32, h: i32, ptr: *const u8, len: usize);
+    fn host_fetch(url_ptr: *const u8, url_len: usize, out_ptr: *mut u8, out_cap: usize) -> i32;
 }
 fn pack(c: [u8; 4]) -> u32 {
     ((c[0] as u32) << 24) | ((c[1] as u32) << 16) | ((c[2] as u32) << 8) | (c[3] as u32)
@@ -115,7 +116,15 @@ fn build(html: &str, css_sources: &[&str], vw: f32, vh: f32) -> DisplayList {
     let mut rt_counter = 0usize;
     let render_tree = RenderTree::build_from_dom(&dom.dom.document, &sheets, &mut rt_counter);
     let content_h = rects.values().map(|r| r.y + r.h).fold(vh, f32::max).min(16384.0).max(vh);
-    let images = ImageCache::new(1);
+    let mut images = ImageCache::new(24);
+    for node in render_tree.nodes.values() {
+        let src = node.image_src.clone();
+        if !src.is_empty() && !images.contains(&src) {
+            let mut buf = vec![0u8; 262144];
+            let n = unsafe { host_fetch(src.as_ptr(), src.len(), buf.as_mut_ptr(), buf.len()) };
+            if n > 0 { let _ = images.decode_and_resize(&src, &buf[..n as usize], 320); }
+        }
+    }
     let mut dl = DisplayList::new(vw as u32, content_h as u32);
     build_display_list(&render_tree, &rects, &images, render_tree.root_id, 0.0, 0.0, &mut dl);
     dl

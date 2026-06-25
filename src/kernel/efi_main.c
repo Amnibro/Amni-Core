@@ -1927,6 +1927,7 @@ return 1;
 static int imap_sock_send(void* io,const uint8_t* buf,uint32_t len){return amni_net_sock_send((int)(uintptr_t)io,buf,len)==(int)len?1:0;}
 static int imap_sock_recv(void* io,uint8_t* buf,uint32_t len){int sid=(int)(uintptr_t)io;uint32_t got=0;int zero=0;while(got<len){int r=amni_net_sock_recv(sid,buf+got,len-got);if(r>0){got+=(uint32_t)r;zero=0;}else{zero++;if(zero>60)return 0;}}return 1;}
 /* IMAP-over-TLS transport proof: connect :993, TLS 1.3 handshake (reuses the same stack as HTTPS), read the server greeting. No credentials needed (greeting precedes LOGIN). */
+static int g_mail_connected=0;static char g_mail_greeting[160]={0};
 static int amni_imap_greet(const char* host,uint16_t port){
 uint8_t ip[4];if(amni_net_dns_resolve(host,ip)!=0){ser_puts("[imap] DNS FAIL\r\n");return -1;}
 ser_puts("[imap] DNS ok -> ");ser_dec(ip[0]);ser_putc('.');ser_dec(ip[1]);ser_putc('.');ser_dec(ip[2]);ser_putc('.');ser_dec(ip[3]);ser_puts(" -> TCP :993...\r\n");
@@ -1944,7 +1945,7 @@ static uint8_t ibody[4096];if(!imap_sock_recv((void*)(uintptr_t)sid,ibody,bl))br
 static uint8_t ifull[4101];ifull[0]=hdr[0];ifull[1]=hdr[1];ifull[2]=hdr[2];ifull[3]=hdr[3];ifull[4]=hdr[4];for(uint32_t i=0;i<bl;i++)ifull[5+i]=ibody[i];
 static uint8_t ipt[4096];uint32_t pl=0;uint8_t ct=0;
 if(!amni_tls_unwrap(&itls,ifull,5+bl,ipt,sizeof(ipt),&pl,&ct))continue;
-if(ct==0x17){ser_puts("[imap] GREETING: ");for(uint32_t i=0;i<pl&&i<140;i++)ser_putc((char)(ipt[i]<32?'.':(char)ipt[i]));ser_puts("\r\n");amni_net_sock_close(sid);return 0;}
+if(ct==0x17){ser_puts("[imap] GREETING: ");for(uint32_t i=0;i<pl&&i<140;i++)ser_putc((char)(ipt[i]<32?'.':(char)ipt[i]));ser_puts("\r\n");{uint32_t gl=pl<159?pl:159;for(uint32_t gi=0;gi<gl;gi++)g_mail_greeting[gi]=(ipt[gi]<32?' ':(char)ipt[gi]);g_mail_greeting[gl]=0;}amni_net_sock_close(sid);return 0;}
 }
 ser_puts("[imap] no app-data greeting record\r\n");amni_net_sock_close(sid);return -1;
 }
@@ -6374,9 +6375,9 @@ int32_t lx=mxx+132,ly=myy;
 gfx_str_ui(c,lx,ly+4,"Inbox",COL_WHT);
 gfx_fill(c,lx,ly+24,w->x+w->w-12-lx,1,(col_t){58,68,84,0xFF});
 gfx_str_ui(c,lx,ly+44,"Amni-Mail",(col_t){120,205,165,0xFF});
-gfx_str_ui(c,lx,ly+66,"No account configured yet.",(col_t){205,210,220,0xFF});
-gfx_str_ui(c,lx,ly+86,"IMAP/SMTP over the kernel net stack is coming.",(col_t){152,162,178,0xFF});
-gfx_str_ui(c,lx,ly+104,"Add an account (IMAP host + address + app-password) to connect.",(col_t){152,162,178,0xFF});
+{const char* ms=(g_mail_connected==1)?"Connected to imap.gmail.com  (TLS 1.3)":((g_mail_connected==2)?"Could not reach imap.gmail.com":"Opening connection...");gfx_str_ui(c,lx,ly+66,ms,(col_t){150,210,180,0xFF});}
+if(g_mail_connected==1)gfx_str_ui(c,lx,ly+86,g_mail_greeting,(col_t){152,162,178,0xFF});
+gfx_str_ui(c,lx,ly+108,"Add an IMAP app-password to load your inbox.",(col_t){152,162,178,0xFF});
 break;}
 case 1:
 gfx_str(c,cx,cy,"== System Information ==",COL_LBLU,(col_t){0,0,0,0},1);
@@ -6971,6 +6972,7 @@ if(c->rt)c->rt->get_time(&tm,0);
 evt_push(c,EVT_APP_OPEN,(uint8_t)app_id,&tm);
 if(app_id==GFX_APP_TERM)term_init(&gTerm);
 if(app_id==GFX_APP_WASM){g_engine_nav=1;}
+if(app_id==GFX_APP_MAIL){ser_puts("[CoreMail] connecting to imap.gmail.com:993...\r\n");g_mail_connected=(amni_imap_greet("imap.gmail.com",993)==0)?1:2;}
 if(app_id==GFX_APP_NOTEPAD){
 const char*sample="// Amni Studio - type code, press Run (no compiler needed!)\nlet n = 6\nlet f = 1\nlet i = 1\nwhile (i <= n) { f = f * i  i = i + 1 }\nprint \"factorial of \", n, \" = \", f\n\nprint \"FizzBuzz 1..15:\"\nfor (i = 1; i <= 15; i = i + 1) {\n  if (i % 15 == 0) { print \"FizzBuzz\" }\n  else { if (i % 3 == 0) { print \"Fizz\" }\n  else { if (i % 5 == 0) { print \"Buzz\" }\n  else { print i } } }\n}\n";
 int sl=0;while(sample[sl]&&sl<NP_BUF_SZ-1){gNotepad[sl]=sample[sl];sl++;}gNotepad[sl]=0;gNpLen=sl;

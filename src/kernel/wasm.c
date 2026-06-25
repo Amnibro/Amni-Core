@@ -2,6 +2,7 @@
 #include "wasm_hello.h"
 #include "wasm_list.h"
 #include "wasm_browser.h"
+#include "wasm_coreexplore.h"
 static inline uint8_t winb(uint16_t pt){uint8_t r;__asm__ volatile("inb %1,%0":"=a"(r):"Nd"(pt));return r;}
 static inline void woutb(uint16_t pt,uint8_t v){__asm__ volatile("outb %0,%1"::"a"(v),"Nd"(pt));}
 static void ser_putc(char c){while(!(winb(0x3FD)&0x20)){}woutb(0x3F8,(uint8_t)c);}
@@ -10,6 +11,8 @@ typedef struct{uint8_t b,g,r,a;}col_t;
 extern void gfx_fill(void* c,int32_t x,int32_t y,int32_t w,int32_t h,col_t col);
 extern void gfx_str_ui(void* c,int32_t x,int32_t y,const char* s,col_t col);
 extern int amni_host_fetch(const char* url,int url_len,char* out,int out_max);
+extern void gfx_str(void* c,int32_t x,int32_t y,const char* s,col_t col,col_t bg,int32_t sc);
+extern int32_t gfx_str_w(const char* s,int32_t sc);
 #define WLIN (4u*1024u*1024u)
 static uint8_t wlin[WLIN];
 static uint64_t vs[2048];
@@ -39,6 +42,8 @@ static col_t rgba2col(uint32_t v){col_t c;c.r=(uint8_t)(v>>24);c.g=(uint8_t)(v>>
 static void host_log(uint32_t ptr,uint32_t len){uint32_t i;for(i=0;i<len&&(uint64_t)ptr+i<WLIN;i++)ser_putc((char)wlin[ptr+i]);ser_puts("\r\n");}
 static void host_draw_rect(int32_t x,int32_t y,int32_t w,int32_t h,uint32_t rgba){if(!g_wgfx)return;gfx_fill(g_wgfx,g_wox+x,g_woy+y,w,h,rgba2col(rgba));}
 static void host_draw_text(int32_t x,int32_t y,uint32_t ptr,uint32_t len,uint32_t rgba){if(!g_wgfx)return;char b[256];uint32_t i;for(i=0;i<len&&i<255&&(uint64_t)ptr+i<WLIN;i++)b[i]=(char)wlin[ptr+i];b[i]=0;gfx_str_ui(g_wgfx,g_wox+x,g_woy+y,b,rgba2col(rgba));}
+static void host_text_sz(int32_t x,int32_t y,uint32_t ptr,uint32_t len,uint32_t rgba,int32_t sz){if(!g_wgfx)return;char b[256];uint32_t i;for(i=0;i<len&&i<255&&(uint64_t)ptr+i<WLIN;i++)b[i]=(char)wlin[ptr+i];b[i]=0;col_t z={0,0,0,0};gfx_str(g_wgfx,g_wox+x,g_woy+y,b,rgba2col(rgba),z,sz);}
+static int host_measure(uint32_t ptr,uint32_t len,int32_t sz){char b[256];uint32_t i;for(i=0;i<len&&i<255&&(uint64_t)ptr+i<WLIN;i++)b[i]=(char)wlin[ptr+i];b[i]=0;return (int)gfx_str_w(b,sz);}
 static int wasm_run(const uint8_t* mod,uint32_t len,const char* entry,const uint64_t* args,uint32_t nargs){
   if(len<8||mod[0]!=0x00||mod[1]!=0x61||mod[2]!=0x73||mod[3]!=0x6d){ser_puts("[wasm] bad magic\r\n");return -1;}
   const uint8_t* p=mod+8;const uint8_t* end=mod+len;
@@ -53,7 +58,7 @@ static int wasm_run(const uint8_t* mod,uint32_t len,const char* entry,const uint
         uint32_t ml=rdu(&p);p+=ml;
         uint32_t nl=rdu(&p);const uint8_t* fn=p;p+=nl;
         uint8_t kind=*p++;
-        if(kind==0){rdu(&p);int hid=name_eq(fn,nl,"host_log")?1:name_eq(fn,nl,"host_draw_rect")?2:name_eq(fn,nl,"host_draw_text")?3:name_eq(fn,nl,"host_fetch")?4:0;if(num_imports<16)host_id[num_imports]=hid;num_imports++;}
+        if(kind==0){rdu(&p);int hid=name_eq(fn,nl,"host_log")?1:name_eq(fn,nl,"host_draw_rect")?2:name_eq(fn,nl,"host_draw_text")?3:name_eq(fn,nl,"host_fetch")?4:name_eq(fn,nl,"host_text_sz")?5:name_eq(fn,nl,"host_measure")?6:0;if(num_imports<16)host_id[num_imports]=hid;num_imports++;}
         else if(kind==1){p++;uint8_t fl=*p++;rdu(&p);if(fl&1)rdu(&p);}
         else if(kind==2){uint8_t fl=*p++;rdu(&p);if(fl&1)rdu(&p);}
         else if(kind==3){p+=2;}
@@ -92,7 +97,7 @@ static int wasm_run(const uint8_t* mod,uint32_t len,const char* entry,const uint
     else if(op==0x05){if(nlbl>0){ip=lbl[nlbl-1].tgt;nlbl--;}}
     else if(op==0x0c){uint32_t L=rdu(&ip);if(L<(uint32_t)nlbl){int ti=nlbl-1-(int)L;sp=lbl[ti].spb;ip=lbl[ti].tgt;nlbl=lbl[ti].loop?(nlbl-(int)L):(nlbl-1-(int)L);}}
     else if(op==0x0d){uint32_t L=rdu(&ip);uint32_t cd=(uint32_t)vs[--sp];if(cd&&L<(uint32_t)nlbl){int ti=nlbl-1-(int)L;sp=lbl[ti].spb;ip=lbl[ti].tgt;nlbl=lbl[ti].loop?(nlbl-(int)L):(nlbl-1-(int)L);}}
-    else if(op==0x10){uint32_t f=rdu(&ip);if(f<num_imports){int hid=host_id[f];if(hid==1){uint32_t l=(uint32_t)vs[--sp];uint32_t pt=(uint32_t)vs[--sp];host_log(pt,l);}else if(hid==2){uint32_t rg=(uint32_t)vs[--sp];int32_t h=(int32_t)(uint32_t)vs[--sp];int32_t w=(int32_t)(uint32_t)vs[--sp];int32_t y=(int32_t)(uint32_t)vs[--sp];int32_t x=(int32_t)(uint32_t)vs[--sp];host_draw_rect(x,y,w,h,rg);}else if(hid==3){uint32_t rg=(uint32_t)vs[--sp];uint32_t ln=(uint32_t)vs[--sp];uint32_t pt=(uint32_t)vs[--sp];int32_t y=(int32_t)(uint32_t)vs[--sp];int32_t x=(int32_t)(uint32_t)vs[--sp];host_draw_text(x,y,pt,ln,rg);}else if(hid==4){uint32_t om=(uint32_t)vs[--sp];uint32_t op2=(uint32_t)vs[--sp];uint32_t ul=(uint32_t)vs[--sp];uint32_t up=(uint32_t)vs[--sp];int rn=(up<WLIN&&op2<WLIN&&(uint64_t)op2+om<=WLIN)?amni_host_fetch((const char*)(wlin+up),(int)ul,(char*)(wlin+op2),(int)om):0;vs[sp++]=(uint32_t)rn;}}else{ser_puts("[wasm] nested call unimpl\r\n");}}
+    else if(op==0x10){uint32_t f=rdu(&ip);if(f<num_imports){int hid=host_id[f];if(hid==1){uint32_t l=(uint32_t)vs[--sp];uint32_t pt=(uint32_t)vs[--sp];host_log(pt,l);}else if(hid==2){uint32_t rg=(uint32_t)vs[--sp];int32_t h=(int32_t)(uint32_t)vs[--sp];int32_t w=(int32_t)(uint32_t)vs[--sp];int32_t y=(int32_t)(uint32_t)vs[--sp];int32_t x=(int32_t)(uint32_t)vs[--sp];host_draw_rect(x,y,w,h,rg);}else if(hid==3){uint32_t rg=(uint32_t)vs[--sp];uint32_t ln=(uint32_t)vs[--sp];uint32_t pt=(uint32_t)vs[--sp];int32_t y=(int32_t)(uint32_t)vs[--sp];int32_t x=(int32_t)(uint32_t)vs[--sp];host_draw_text(x,y,pt,ln,rg);}else if(hid==4){uint32_t om=(uint32_t)vs[--sp];uint32_t op2=(uint32_t)vs[--sp];uint32_t ul=(uint32_t)vs[--sp];uint32_t up=(uint32_t)vs[--sp];int rn=(up<WLIN&&op2<WLIN&&(uint64_t)op2+om<=WLIN)?amni_host_fetch((const char*)(wlin+up),(int)ul,(char*)(wlin+op2),(int)om):0;vs[sp++]=(uint32_t)rn;}else if(hid==5){int32_t sz=(int32_t)(uint32_t)vs[--sp];uint32_t rg=(uint32_t)vs[--sp];uint32_t ln=(uint32_t)vs[--sp];uint32_t pt=(uint32_t)vs[--sp];int32_t y=(int32_t)(uint32_t)vs[--sp];int32_t x=(int32_t)(uint32_t)vs[--sp];host_text_sz(x,y,pt,ln,rg,sz);}else if(hid==6){int32_t sz=(int32_t)(uint32_t)vs[--sp];uint32_t ln=(uint32_t)vs[--sp];uint32_t pt=(uint32_t)vs[--sp];vs[sp++]=(uint32_t)host_measure(pt,ln,sz);}}else{ser_puts("[wasm] nested call unimpl\r\n");}}
     else if(op==0x28){rdu(&ip);uint32_t off=rdu(&ip);uint32_t ad=(uint32_t)vs[--sp]+off;uint32_t v=0;if((uint64_t)ad+4<=WLIN)v=(uint32_t)wlin[ad]|((uint32_t)wlin[ad+1]<<8)|((uint32_t)wlin[ad+2]<<16)|((uint32_t)wlin[ad+3]<<24);vs[sp++]=v;}
     else if(op==0x2c||op==0x2d){rdu(&ip);uint32_t off=rdu(&ip);uint32_t ad=(uint32_t)vs[--sp]+off;uint32_t v=(ad<WLIN)?wlin[ad]:0;if(op==0x2c&&(v&0x80))v|=0xffffff00u;vs[sp++]=v;}
     else if(op==0x2e||op==0x2f){rdu(&ip);uint32_t off=rdu(&ip);uint32_t ad=(uint32_t)vs[--sp]+off;uint32_t v=((uint64_t)ad+2<=WLIN)?((uint32_t)wlin[ad]|((uint32_t)wlin[ad+1]<<8)):0;if(op==0x2e&&(v&0x8000))v|=0xffff0000u;vs[sp++]=v;}
@@ -139,5 +144,5 @@ int amni_wasm_selftest(void){
 void amni_wasm_render(void* ctx,int32_t ox,int32_t oy,int32_t ow,int32_t oh){
   g_wgfx=ctx;g_wox=ox;g_woy=oy;
   uint64_t a[2];a[0]=(uint32_t)ow;a[1]=(uint32_t)oh;
-  wasm_run(browser_wasm,browser_wasm_len,"render",a,2);
+  wasm_run(coreexplore_wasm,coreexplore_wasm_len,"render",a,2);
 }

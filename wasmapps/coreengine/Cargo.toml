@@ -1,0 +1,17 @@
+[package]
+name = "coreengine"
+version = "0.1.0"
+edition = "2021"
+[lib]
+crate-type = ["cdylib"]
+[dependencies]
+html5ever = "0.38"
+markup5ever_rcdom = "0.38"
+cssparser = "0.34"
+selectors = "0.26"
+taffy = "0.7"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "bmp"] }
+[profile.release]
+opt-level = 3
+lto = true
+strip = true

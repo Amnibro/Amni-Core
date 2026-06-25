@@ -1927,8 +1927,8 @@ return 1;
 static int imap_sock_send(void* io,const uint8_t* buf,uint32_t len){return amni_net_sock_send((int)(uintptr_t)io,buf,len)==(int)len?1:0;}
 static int imap_sock_recv(void* io,uint8_t* buf,uint32_t len){int sid=(int)(uintptr_t)io;uint32_t got=0;int zero=0;while(got<len){int r=amni_net_sock_recv(sid,buf+got,len-got);if(r>0){got+=(uint32_t)r;zero=0;}else{zero++;if(zero>60)return 0;}}return 1;}
 /* IMAP-over-TLS transport proof: connect :993, TLS 1.3 handshake (reuses the same stack as HTTPS), read the server greeting. No credentials needed (greeting precedes LOGIN). */
-static int g_mail_connected=0;static char g_mail_greeting[160]={0};
-static int amni_imap_greet(const char* host,uint16_t port){
+static int g_mail_connected=0;static char g_mail_greeting[160]={0};static int g_mail_login_status=0;static char g_mail_login_resp[160]={0};static char g_mail_user[128]={0};static char g_mail_pass[160]={0};
+static int amni_imap_greet(const char* host,uint16_t port,const char* user,const char* pass){
 uint8_t ip[4];if(amni_net_dns_resolve(host,ip)!=0){ser_puts("[imap] DNS FAIL\r\n");return -1;}
 ser_puts("[imap] DNS ok -> ");ser_dec(ip[0]);ser_putc('.');ser_dec(ip[1]);ser_putc('.');ser_dec(ip[2]);ser_putc('.');ser_dec(ip[3]);ser_puts(" -> TCP :993...\r\n");
 int sid=amni_net_sock_new(0);if(sid<0){ser_puts("[imap] sock_new FAIL\r\n");return -1;}
@@ -1938,6 +1938,7 @@ static amni_tls_ctx_t itls;amni_tls_init(&itls);
 uint8_t seed[64];https_seed(seed);amni_tls_set_x25519_priv(&itls,seed);amni_tls_set_client_random(&itls,seed+32);
 if(amni_tls_client_handshake(&itls,host,(void*)(uintptr_t)sid,imap_sock_send,imap_sock_recv)!=1){ser_puts("[imap] TLS handshake FAIL\r\n");amni_net_sock_close(sid);return -1;}
 ser_puts("[imap] TLS OK -- reading greeting...\r\n");
+int gg=0;
 for(int rec=0;rec<6;rec++){
 uint8_t hdr[5];if(!imap_sock_recv((void*)(uintptr_t)sid,hdr,5))break;
 uint32_t bl=((uint32_t)hdr[3]<<8)|hdr[4];if(bl>4096)bl=4096;
@@ -1945,9 +1946,24 @@ static uint8_t ibody[4096];if(!imap_sock_recv((void*)(uintptr_t)sid,ibody,bl))br
 static uint8_t ifull[4101];ifull[0]=hdr[0];ifull[1]=hdr[1];ifull[2]=hdr[2];ifull[3]=hdr[3];ifull[4]=hdr[4];for(uint32_t i=0;i<bl;i++)ifull[5+i]=ibody[i];
 static uint8_t ipt[4096];uint32_t pl=0;uint8_t ct=0;
 if(!amni_tls_unwrap(&itls,ifull,5+bl,ipt,sizeof(ipt),&pl,&ct))continue;
-if(ct==0x17){ser_puts("[imap] GREETING: ");for(uint32_t i=0;i<pl&&i<140;i++)ser_putc((char)(ipt[i]<32?'.':(char)ipt[i]));ser_puts("\r\n");{uint32_t gl=pl<159?pl:159;for(uint32_t gi=0;gi<gl;gi++)g_mail_greeting[gi]=(ipt[gi]<32?' ':(char)ipt[gi]);g_mail_greeting[gl]=0;}amni_net_sock_close(sid);return 0;}
+if(ct==0x17){ser_puts("[imap] GREETING: ");for(uint32_t i=0;i<pl&&i<140;i++)ser_putc((char)(ipt[i]<32?'.':(char)ipt[i]));ser_puts("\r\n");{uint32_t gl=pl<159?pl:159;for(uint32_t gi=0;gi<gl;gi++)g_mail_greeting[gi]=(ipt[gi]<32?' ':(char)ipt[gi]);g_mail_greeting[gl]=0;}gg=1;break;}
 }
-ser_puts("[imap] no app-data greeting record\r\n");amni_net_sock_close(sid);return -1;
+if(!gg){ser_puts("[imap] no app-data greeting record\r\n");amni_net_sock_close(sid);return -1;}
+if(!user||!user[0]){amni_net_sock_close(sid);return 0;}
+{char cmd[320];int cl=0;const char* t="a1 LOGIN \"";for(int i=0;t[i];i++)cmd[cl++]=(char)t[i];for(int i=0;user[i]&&cl<200;i++)cmd[cl++]=user[i];cmd[cl++]='"';cmd[cl++]=' ';cmd[cl++]='"';for(int i=0;pass[i]&&cl<300;i++)cmd[cl++]=pass[i];cmd[cl++]='"';cmd[cl++]='\r';cmd[cl++]='\n';
+static uint8_t lrec[640];uint32_t lrl=0;
+if(!amni_tls_wrap(&itls,AMNI_TLS_CT_APPDATA,(const uint8_t*)cmd,(uint32_t)cl,lrec,sizeof(lrec),&lrl)){amni_net_sock_close(sid);return -1;}
+imap_sock_send((void*)(uintptr_t)sid,lrec,lrl);ser_puts("[imap] LOGIN sent, reading response...\r\n");}
+for(int rec=0;rec<12;rec++){
+uint8_t hdr[5];if(!imap_sock_recv((void*)(uintptr_t)sid,hdr,5))break;
+uint32_t bl=((uint32_t)hdr[3]<<8)|hdr[4];if(bl>4096)bl=4096;
+static uint8_t lbody[4096];if(!imap_sock_recv((void*)(uintptr_t)sid,lbody,bl))break;
+static uint8_t lfull[4101];lfull[0]=hdr[0];lfull[1]=hdr[1];lfull[2]=hdr[2];lfull[3]=hdr[3];lfull[4]=hdr[4];for(uint32_t i=0;i<bl;i++)lfull[5+i]=lbody[i];
+static uint8_t lpt[4096];uint32_t pl=0;uint8_t ct=0;
+if(!amni_tls_unwrap(&itls,lfull,5+bl,lpt,sizeof(lpt),&pl,&ct))continue;
+if(ct==0x17){ser_puts("[imap] LOGIN RESP: ");for(uint32_t i=0;i<pl&&i<160;i++)ser_putc((char)(lpt[i]<32?'.':(char)lpt[i]));ser_puts("\r\n");{uint32_t gl=pl<159?pl:159;for(uint32_t gi=0;gi<gl;gi++)g_mail_login_resp[gi]=(lpt[gi]<32?' ':(char)lpt[gi]);g_mail_login_resp[gl]=0;}for(uint32_t i=0;i+4<pl;i++){if(lpt[i]=='a'&&lpt[i+1]=='1'&&lpt[i+2]==' '){char a=lpt[i+3],b=lpt[i+4];if((a|32)=='o'&&(b|32)=='k'){amni_net_sock_close(sid);return 1;}if((a|32)=='n'&&(b|32)=='o'){amni_net_sock_close(sid);return 2;}}}}
+}
+amni_net_sock_close(sid);return 0;
 }
 static int hdr_has(const char*h,const char*k){if(!h)return 0;int kl=0;while(k[kl])kl++;for(int i=0;h[i];i++){int j=0;while(j<kl&&h[i+j]){char a=h[i+j],b=k[j];a=(a>='A'&&a<='Z')?(char)(a+32):a;b=(b>='A'&&b<='Z')?(char)(b+32):b;if(a!=b)break;j++;}if(j==kl)return 1;}return 0;}
 static int https_run_to(const char*method,const uint8_t*body,uint32_t bodylen,const char*xhdr,int require_trust,uint8_t*out,uint32_t outcap,uint32_t*outlen){
@@ -6377,7 +6393,8 @@ gfx_fill(c,lx,ly+24,w->x+w->w-12-lx,1,(col_t){58,68,84,0xFF});
 gfx_str_ui(c,lx,ly+44,"Amni-Mail",(col_t){120,205,165,0xFF});
 {const char* ms=(g_mail_connected==1)?"Connected to imap.gmail.com  (TLS 1.3)":((g_mail_connected==2)?"Could not reach imap.gmail.com":"Opening connection...");gfx_str_ui(c,lx,ly+66,ms,(col_t){150,210,180,0xFF});}
 if(g_mail_connected==1)gfx_str_ui(c,lx,ly+86,g_mail_greeting,(col_t){152,162,178,0xFF});
-gfx_str_ui(c,lx,ly+108,"Add an IMAP app-password to load your inbox.",(col_t){152,162,178,0xFF});
+{const char* ls=(g_mail_login_status==1)?"LOGIN OK -- inbox fetch next":((g_mail_login_status==2)?"LOGIN rejected (need a valid app-password):":"Add an IMAP app-password (EFI/amni/mail.cfg) to log in.");gfx_str_ui(c,lx,ly+108,ls,(col_t){200,180,140,0xFF});}
+if(g_mail_login_status==2)gfx_str_ui(c,lx,ly+128,g_mail_login_resp,(col_t){152,162,178,0xFF});
 break;}
 case 1:
 gfx_str(c,cx,cy,"== System Information ==",COL_LBLU,(col_t){0,0,0,0},1);
@@ -6972,7 +6989,7 @@ if(c->rt)c->rt->get_time(&tm,0);
 evt_push(c,EVT_APP_OPEN,(uint8_t)app_id,&tm);
 if(app_id==GFX_APP_TERM)term_init(&gTerm);
 if(app_id==GFX_APP_WASM){g_engine_nav=1;}
-if(app_id==GFX_APP_MAIL){ser_puts("[CoreMail] connecting to imap.gmail.com:993...\r\n");g_mail_connected=(amni_imap_greet("imap.gmail.com",993)==0)?1:2;}
+if(app_id==GFX_APP_MAIL){g_mail_user[0]=0;g_mail_pass[0]=0;static efi_char16_t mcp[]={'\\','E','F','I','\\','a','m','n','i','\\','m','a','i','l','.','c','f','g',0};uint8_t* md=0;uint64_t ms=0;if(amni_efi_file_read(&gFiles,mcp,&md,&ms)&&md){int p=0,u=0;while(p<(int)ms&&md[p]!='\n'&&md[p]!='\r'&&u<127)g_mail_user[u++]=(char)md[p++];g_mail_user[u]=0;while(p<(int)ms&&(md[p]=='\r'||md[p]=='\n'))p++;int q=0;while(p<(int)ms&&md[p]!='\n'&&md[p]!='\r'&&q<159)g_mail_pass[q++]=(char)md[p++];g_mail_pass[q]=0;}ser_puts("[CoreMail] connecting to imap.gmail.com:993 user='");ser_puts(g_mail_user);ser_puts("'...\r\n");int r=amni_imap_greet("imap.gmail.com",993,g_mail_user,g_mail_pass);g_mail_connected=(r>=0)?1:2;g_mail_login_status=r;}
 if(app_id==GFX_APP_NOTEPAD){
 const char*sample="// Amni Studio - type code, press Run (no compiler needed!)\nlet n = 6\nlet f = 1\nlet i = 1\nwhile (i <= n) { f = f * i  i = i + 1 }\nprint \"factorial of \", n, \" = \", f\n\nprint \"FizzBuzz 1..15:\"\nfor (i = 1; i <= 15; i = i + 1) {\n  if (i % 15 == 0) { print \"FizzBuzz\" }\n  else { if (i % 3 == 0) { print \"Fizz\" }\n  else { if (i % 5 == 0) { print \"Buzz\" }\n  else { print i } } }\n}\n";
 int sl=0;while(sample[sl]&&sl<NP_BUF_SZ-1){gNotepad[sl]=sample[sl];sl++;}gNotepad[sl]=0;gNpLen=sl;
@@ -7580,7 +7597,7 @@ ser_puts("\r\n");
         if(ch=='\n'||ch=='\r'||ch=='\t'||ch==' '){if(!lastsp){ser_putc(' ');lastsp=1;outn++;}} else if((uint8_t)ch>=32){ser_putc(ch);lastsp=0;outn++;}}
       ser_puts("\r\n"); }
     gNetUp=1; amni_browse_fetch(); ser_puts("BROWSE-RENDER (block-aware, |NL|=newline):\r\n"); for(int i=0;gBrowseText[i]&&i<900;i++){char bc=gBrowseText[i]; if(bc=='\n'){ser_puts("|NL|\r\n");} else ser_putc(bc);} ser_puts("\r\n[END BROWSE]\r\n");
-    ser_puts("=== IMAP transport test (imap.gmail.com:993) ===\r\n");amni_imap_greet("imap.gmail.com",993);
+    ser_puts("=== IMAP transport test (imap.gmail.com:993) ===\r\n");amni_imap_greet("imap.gmail.com",993,0,0);
   } else { ser_puts("NET-TEST: DNS FAILED rc=");ser_dec((uint32_t)dr);ser_puts("\r\n"); }
 { int dn=amni_download("https://example.com/","dltest.html");
   ser_puts("NET-TEST: download example.com -> dltest.html = ");ser_dec((uint32_t)(dn<0?0:dn));ser_puts(" bytes (rc=");ser_dec((uint32_t)dn);ser_puts(")\r\n");

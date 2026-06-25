@@ -2057,6 +2057,13 @@ if(!amni_efi_file_write(&gFiles,wpath,dl+bs,(uint64_t)blen))return -4;
 return blen;
 }
 static uint8_t* gRawHtmlP=0;static uint32_t gRawHtmlL=0;static int g_engine_nav=0;static int32_t g_engine_scroll=0;
+static void amni_browse_resolve(const char* href){
+if(!href||!href[0])return;
+char nb[256];int nn=0;
+if(href[0]=='h'&&href[1]=='t'&&href[2]=='t'&&href[3]=='p'){while(href[nn]&&nn<255){nb[nn]=href[nn];nn++;}}
+else if(href[0]=='/'&&href[1]=='/'){const char* p="https:";int pi=0;while(p[pi]&&nn<255)nb[nn++]=p[pi++];for(int j=0;href[j]&&nn<255;j++)nb[nn++]=href[j];}
+else{char host[176];int hn=0;char* hp=gBrowseUrl;int hr=gBrowseUrlLen;if(hr>8&&hp[0]=='h'&&hp[1]=='t'&&hp[2]=='t'&&hp[3]=='p'){if(hp[4]=='s'){hp+=8;hr-=8;}else{hp+=7;hr-=7;}}while(hr>0&&*hp!='/'&&hn<175){host[hn++]=*hp++;hr--;}host[hn]=0;const char* pre="https://";int pi=0;while(pre[pi]&&nn<255)nb[nn++]=pre[pi++];for(int i=0;i<hn&&nn<255;i++)nb[nn++]=host[i];if(href[0]!='/'&&nn<255)nb[nn++]='/';for(int i=0;href[i]&&nn<255;i++)nb[nn++]=href[i];}
+int m=nn>254?254:nn;for(int i=0;i<m;i++)gBrowseUrl[i]=nb[i];gBrowseUrl[m]=0;gBrowseUrlLen=m;g_engine_nav=1;}
 static void amni_browse_fetch(void){
 char*p=gBrowseUrl;int rem=gBrowseUrlLen;int port=443;
 if(rem>7&&p[0]=='h'&&p[1]=='t'&&p[2]=='t'&&p[3]=='p'){if(p[4]=='s'&&p[5]==':'&&p[6]=='/'&&p[7]=='/'){p+=8;rem-=8;}else if(p[4]==':'&&p[5]=='/'&&p[6]=='/'){p+=7;rem-=7;port=80;}}
@@ -8151,7 +8158,7 @@ for(int i=0;i<gG.win_cnt;i++)gG.wins[i].focused=0;
 gG.wins[hit].focused=1;gG.focus_idx=hit;
 /* A3 interactive-GUI: route a client-area click on a Win32 window into its message queue (WM_LBUTTONDOWN/UP) -- consumed by the app's GetMessage once it runs as a thread */
 if(gG.wins[hit].app_id==AMNI_APP_WIN32&&gG.my>=gG.wins[hit].y+GFX_TITLEBAR_H){for(int k=0;k<g_whwnd_n;k++)if(g_whwnd[k].gfx_idx==hit){void*h=(void*)(uint64_t)(0x4000u+(uint32_t)k);int cx=gG.mx-gG.wins[hit].x,cy=gG.my-gG.wins[hit].y-GFX_TITLEBAR_H;uint64_t lp=((uint64_t)(uint16_t)cy<<16)|(uint16_t)(uint32_t)cx;msg_post(h,0x0201u,0x0001u,lp);msg_post(h,0x0202u,0,lp);ser_puts("WIN-GUI routed WM_LBUTTONDOWN @client ");ser_dec((uint32_t)cx);ser_puts(",");ser_dec((uint32_t)cy);ser_puts("\r\n");break;}}
-if(gG.wins[hit].app_id==GFX_APP_WASM&&gG.my>=gG.wins[hit].y+GFX_TITLEBAR_H+30){extern const char* amni_engine_link_at(int32_t,int32_t);int32_t px=gG.mx-(gG.wins[hit].x+8);int32_t py=gG.my-(gG.wins[hit].y+GFX_TITLEBAR_H+32)+g_engine_scroll;const char* href=amni_engine_link_at(px,py);if(href&&href[0]=='h'&&href[1]=='t'&&href[2]=='t'&&href[3]=='p'){int n=0;while(href[n]&&n<254){gBrowseUrl[n]=href[n];n++;}gBrowseUrl[n]=0;gBrowseUrlLen=n;g_engine_nav=1;ser_puts("[CoreExplore] link click -> ");ser_puts(gBrowseUrl);ser_puts("\r\n");}}
+if(gG.wins[hit].app_id==GFX_APP_WASM&&gG.my>=gG.wins[hit].y+GFX_TITLEBAR_H+30){extern const char* amni_engine_link_at(int32_t,int32_t);int32_t px=gG.mx-(gG.wins[hit].x+8);int32_t py=gG.my-(gG.wins[hit].y+GFX_TITLEBAR_H+32)+g_engine_scroll;const char* href=amni_engine_link_at(px,py);if(href&&href[0]){amni_browse_resolve(href);ser_puts("[CoreExplore] link click -> ");ser_puts(gBrowseUrl);ser_puts("\r\n");}}
 if(gfx_hit_close(&gG.wins[hit],gG.mx,gG.my)){
 efi_time_t tm={0,0,0,0,0,0,0,0,0,0,0};
 if(gG.rt)gG.rt->get_time(&tm,0);

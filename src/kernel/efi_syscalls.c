@@ -356,7 +356,9 @@ static uint64_t efi_path_ino(const efi_char16_t* wp) { /* deterministic inode pe
     for (int i = 0; wp[i] && i < 128; i++) { h ^= (uint64_t)(unsigned int)(wp[i] & 0xFFFF); h *= 1099511628211ull; }
     h &= 0x7fffffffull; return h ? h : 1ull;
 }
-
+static struct{efi_char16_t wp[128];uint8_t* data;uint64_t size;int used;}g_fsc[16];
+static int fsc_find(const efi_char16_t* wp){for(int i=0;i<16;i++){if(!g_fsc[i].used)continue;int e=1;for(int j=0;j<128;j++){if(g_fsc[i].wp[j]!=wp[j]){e=0;break;}if(!wp[j])break;}if(e)return i;}return -1;}
+void amni_fs_precache(amni_efi_file_ctx_t* ctx,const char* unixpath){if(!ctx)return;efi_char16_t wp[128];efi_path_wide(unixpath,wp);if(fsc_find(wp)>=0)return;uint8_t* d=0;uint64_t s=0;if(!amni_efi_file_read(ctx,wp,&d,&s))return;int i;for(i=0;i<16;i++)if(!g_fsc[i].used)break;if(i==16)return;for(int j=0;j<128;j++)g_fsc[i].wp[j]=wp[j];g_fsc[i].data=d;g_fsc[i].size=s;g_fsc[i].used=1;fref_add(d);}
 static int64_t efi_sys_open(const char* path, int flags, int mode) {
     (void)mode;
     if (!g_syscall_ctx || !path) return -2;
@@ -412,6 +414,7 @@ static int64_t efi_sys_open(const char* path, int flags, int mode) {
     trc("[open "); trc(path);
     efi_char16_t wp[128]; efi_path_wide(path, wp);
     int writing = (flags & 3) || (flags & 0x40);
+    if(!writing){int ci=fsc_find(wp);if(ci>=0){int cfd=efi_fd_alloc();if(cfd>=0){g_files[cfd].kind=FK_FILE;g_files[cfd].mmaped=0;g_files[cfd].data=g_fsc[ci].data;g_files[cfd].size=g_fsc[ci].size;g_files[cfd].cap=0;g_files[cfd].cloexec=(flags&0x80000)?1:0;g_files[cfd].evcount=efi_path_ino(wp);fref_add(g_fsc[ci].data);trc(" ->fscache]\n");return cfd;}}}
     int fd = -1; for (int i = 3; i < EFI_NFD; i++) if (!g_files[i].used) { fd = i; break; }
     if (fd < 0) return -24;
     g_files[fd].cloexec = (flags & 0x80000) ? 1 : 0; /* O_CLOEXEC -> close on execve */

@@ -1924,6 +1924,30 @@ else idle=0;
 }
 return 1;
 }
+static int imap_sock_send(void* io,const uint8_t* buf,uint32_t len){return amni_net_sock_send((int)(uintptr_t)io,buf,len)==(int)len?1:0;}
+static int imap_sock_recv(void* io,uint8_t* buf,uint32_t len){int sid=(int)(uintptr_t)io;uint32_t got=0;int zero=0;while(got<len){int r=amni_net_sock_recv(sid,buf+got,len-got);if(r>0){got+=(uint32_t)r;zero=0;}else{zero++;if(zero>60)return 0;}}return 1;}
+/* IMAP-over-TLS transport proof: connect :993, TLS 1.3 handshake (reuses the same stack as HTTPS), read the server greeting. No credentials needed (greeting precedes LOGIN). */
+static int amni_imap_greet(const char* host,uint16_t port){
+uint8_t ip[4];if(amni_net_dns_resolve(host,ip)!=0){ser_puts("[imap] DNS FAIL\r\n");return -1;}
+ser_puts("[imap] DNS ok -> ");ser_dec(ip[0]);ser_putc('.');ser_dec(ip[1]);ser_putc('.');ser_dec(ip[2]);ser_putc('.');ser_dec(ip[3]);ser_puts(" -> TCP :993...\r\n");
+int sid=amni_net_sock_new(0);if(sid<0){ser_puts("[imap] sock_new FAIL\r\n");return -1;}
+if(amni_net_sock_connect(sid,ip,port)!=0){ser_puts("[imap] TCP connect FAIL\r\n");amni_net_sock_close(sid);return -1;}
+ser_puts("[imap] TCP up, TLS handshake...\r\n");
+static amni_tls_ctx_t itls;amni_tls_init(&itls);
+uint8_t seed[64];https_seed(seed);amni_tls_set_x25519_priv(&itls,seed);amni_tls_set_client_random(&itls,seed+32);
+if(amni_tls_client_handshake(&itls,host,(void*)(uintptr_t)sid,imap_sock_send,imap_sock_recv)!=1){ser_puts("[imap] TLS handshake FAIL\r\n");amni_net_sock_close(sid);return -1;}
+ser_puts("[imap] TLS OK -- reading greeting...\r\n");
+for(int rec=0;rec<6;rec++){
+uint8_t hdr[5];if(!imap_sock_recv((void*)(uintptr_t)sid,hdr,5))break;
+uint32_t bl=((uint32_t)hdr[3]<<8)|hdr[4];if(bl>4096)bl=4096;
+static uint8_t ibody[4096];if(!imap_sock_recv((void*)(uintptr_t)sid,ibody,bl))break;
+static uint8_t ifull[4101];ifull[0]=hdr[0];ifull[1]=hdr[1];ifull[2]=hdr[2];ifull[3]=hdr[3];ifull[4]=hdr[4];for(uint32_t i=0;i<bl;i++)ifull[5+i]=ibody[i];
+static uint8_t ipt[4096];uint32_t pl=0;uint8_t ct=0;
+if(!amni_tls_unwrap(&itls,ifull,5+bl,ipt,sizeof(ipt),&pl,&ct))continue;
+if(ct==0x17){ser_puts("[imap] GREETING: ");for(uint32_t i=0;i<pl&&i<140;i++)ser_putc((char)(ipt[i]<32?'.':(char)ipt[i]));ser_puts("\r\n");amni_net_sock_close(sid);return 0;}
+}
+ser_puts("[imap] no app-data greeting record\r\n");amni_net_sock_close(sid);return -1;
+}
 static int hdr_has(const char*h,const char*k){if(!h)return 0;int kl=0;while(k[kl])kl++;for(int i=0;h[i];i++){int j=0;while(j<kl&&h[i+j]){char a=h[i+j],b=k[j];a=(a>='A'&&a<='Z')?(char)(a+32):a;b=(b>='A'&&b<='Z')?(char)(b+32):b;if(a!=b)break;j++;}if(j==kl)return 1;}return 0;}
 static int https_run_to(const char*method,const uint8_t*body,uint32_t bodylen,const char*xhdr,int require_trust,uint8_t*out,uint32_t outcap,uint32_t*outlen){
 amni_tls_init(&gHttpsTls);
@@ -7535,6 +7559,7 @@ ser_puts("\r\n");
         if(ch=='\n'||ch=='\r'||ch=='\t'||ch==' '){if(!lastsp){ser_putc(' ');lastsp=1;outn++;}} else if((uint8_t)ch>=32){ser_putc(ch);lastsp=0;outn++;}}
       ser_puts("\r\n"); }
     gNetUp=1; amni_browse_fetch(); ser_puts("BROWSE-RENDER (block-aware, |NL|=newline):\r\n"); for(int i=0;gBrowseText[i]&&i<900;i++){char bc=gBrowseText[i]; if(bc=='\n'){ser_puts("|NL|\r\n");} else ser_putc(bc);} ser_puts("\r\n[END BROWSE]\r\n");
+    ser_puts("=== IMAP transport test (imap.gmail.com:993) ===\r\n");amni_imap_greet("imap.gmail.com",993);
   } else { ser_puts("NET-TEST: DNS FAILED rc=");ser_dec((uint32_t)dr);ser_puts("\r\n"); }
 { int dn=amni_download("https://example.com/","dltest.html");
   ser_puts("NET-TEST: download example.com -> dltest.html = ");ser_dec((uint32_t)(dn<0?0:dn));ser_puts(" bytes (rc=");ser_dec((uint32_t)dn);ser_puts(")\r\n");

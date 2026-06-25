@@ -8499,8 +8499,11 @@ if(gNpScroll<0)gNpScroll=0;
 }else if(gG.wins[fw].active&&gG.wins[fw].app_id==GFX_APP_FILES){
 gFsScroll+=(scroll_delta>0)?2:-2;
 if(gFsScroll<0)gFsScroll=0;
+}else if(gG.wins[fw].active&&gG.wins[fw].app_id==GFX_APP_WASM){
+extern int amni_engine_height(void);int vh=gG.wins[fw].h-GFX_TITLEBAR_H-44;int mx=amni_engine_height()-vh;(mx<0)?(mx=0):0;g_engine_scroll+=(scroll_delta>0)?-48:48;(g_engine_scroll>mx)?(g_engine_scroll=mx):0;(g_engine_scroll<0)?(g_engine_scroll=0):0;
 }
 }
+scroll_delta=0;
 coop_tick_all();
 /* Notify when background tasks finish */
 for(int ci=0;ci<COOP_MAX;ci++){

@@ -2079,7 +2079,7 @@ if(!href||!href[0])return;
 char nb[256];int nn=0;
 if(href[0]=='h'&&href[1]=='t'&&href[2]=='t'&&href[3]=='p'){while(href[nn]&&nn<255){nb[nn]=href[nn];nn++;}}
 else if(href[0]=='/'&&href[1]=='/'){const char* p="https:";int pi=0;while(p[pi]&&nn<255)nb[nn++]=p[pi++];for(int j=0;href[j]&&nn<255;j++)nb[nn++]=href[j];}
-else{char host[176];int hn=0;char* hp=gBrowseUrl;int hr=gBrowseUrlLen;if(hr>8&&hp[0]=='h'&&hp[1]=='t'&&hp[2]=='t'&&hp[3]=='p'){if(hp[4]=='s'){hp+=8;hr-=8;}else{hp+=7;hr-=7;}}while(hr>0&&*hp!='/'&&hn<175){host[hn++]=*hp++;hr--;}host[hn]=0;const char* pre="https://";int pi=0;while(pre[pi]&&nn<255)nb[nn++]=pre[pi++];for(int i=0;i<hn&&nn<255;i++)nb[nn++]=host[i];if(href[0]!='/'&&nn<255)nb[nn++]='/';for(int i=0;href[i]&&nn<255;i++)nb[nn++]=href[i];}
+else{char host[176];int hn=0;char* hp=gBrowseUrl;int hr=gBrowseUrlLen;if(hr>8&&hp[0]=='h'&&hp[1]=='t'&&hp[2]=='t'&&hp[3]=='p'){if(hp[4]=='s'){hp+=8;hr-=8;}else{hp+=7;hr-=7;}}while(hr>0&&*hp!='/'&&hn<175){host[hn++]=*hp++;hr--;}host[hn]=0;char dir[256];int dn=0,lastslash=-1;{char* pp=hp;int pr=hr;while(pr>0&&*pp!=' '&&*pp!='?'&&*pp!='#'&&dn<254){dir[dn]=*pp;if(*pp=='/')lastslash=dn;pp++;pr--;dn++;}}const char* pre="https://";int pi=0;while(pre[pi]&&nn<255)nb[nn++]=pre[pi++];for(int i=0;i<hn&&nn<255;i++)nb[nn++]=host[i];if(href[0]=='/'){for(int i=0;href[i]&&nn<255;i++)nb[nn++]=href[i];}else{if(lastslash>=0){for(int i=0;i<=lastslash&&nn<255;i++)nb[nn++]=dir[i];}else if(nn<255)nb[nn++]='/';for(int i=0;href[i]&&nn<255;i++)nb[nn++]=href[i];}}
 int m=nn>254?254:nn;for(int i=0;i<m;i++)gBrowseUrl[i]=nb[i];gBrowseUrl[m]=0;gBrowseUrlLen=m;g_engine_nav=1;}
 static void amni_browse_fetch(void){
 char*p=gBrowseUrl;int rem=gBrowseUrlLen;int port=443;

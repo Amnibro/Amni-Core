@@ -62,7 +62,7 @@ static wasm_status_t w_zero(wasm_instance_t* in,void* u,const wasm_val_t* a,uint
 static wasm_status_t w_clock(wasm_instance_t* in,void* u,const wasm_val_t* a,uint32_t na,wasm_val_t* r,uint32_t nr){(void)u;if(na>=3){uint8_t* m=wasm_memory(in,(uint32_t)a[2].i32,8);if(m)for(int i=0;i<8;i++)m[i]=0;}if(nr>=1)r[0].i32=0;return WASM_OK;}
 static wasm_status_t w_fdwrite(wasm_instance_t* in,void* u,const wasm_val_t* a,uint32_t na,wasm_val_t* r,uint32_t nr){(void)u;uint32_t tot=0;if(na>=4){uint32_t iovs=(uint32_t)a[1].i32,n=(uint32_t)a[2].i32;for(uint32_t i=0;i<n;i++){uint8_t* iv=wasm_memory(in,iovs+i*8u,8);if(!iv)break;uint32_t p=(uint32_t)iv[0]|((uint32_t)iv[1]<<8)|((uint32_t)iv[2]<<16)|((uint32_t)iv[3]<<24);uint32_t l=(uint32_t)iv[4]|((uint32_t)iv[5]<<8)|((uint32_t)iv[6]<<16)|((uint32_t)iv[7]<<24);uint8_t* d=wasm_memory(in,p,l);if(d)for(uint32_t k=0;k<l;k++){while(!(wir(0x3FD)&0x20)){}wo(0x3F8,d[k]);}tot+=l;}uint8_t* wp=wasm_memory(in,(uint32_t)a[3].i32,4);if(wp){wp[0]=(uint8_t)tot;wp[1]=(uint8_t)(tot>>8);wp[2]=(uint8_t)(tot>>16);wp[3]=(uint8_t)(tot>>24);}}if(nr>=1)r[0].i32=0;return WASM_OK;}
 static wasm_status_t w_exit(wasm_instance_t* in,void* u,const wasm_val_t* a,uint32_t na,wasm_val_t* r,uint32_t nr){(void)u;(void)r;(void)nr;wasm_force_exit(in,na>=1?a[0].i32:0);return WASM_OK;}
-int amni_engine_run(const uint8_t* wasm,uint32_t len,int32_t vw,int32_t vh){
+int amni_engine_run(const uint8_t* wasm,uint32_t len,const uint8_t* html_in,uint32_t hlen_in,int32_t vw,int32_t vh){
   g_atop=0;g_ehits=0;g_nec=0;g_etp=0;
   sps("[engine] loading coreengine.wasm (");spd(len);sps(" bytes) -- the REAL Amni-Browse engine\r\n");
   wasm_status_t st;
@@ -81,12 +81,14 @@ int amni_engine_run(const uint8_t* wasm,uint32_t len,int32_t vw,int32_t vh){
   wasm_register_import(in,"wasi_snapshot_preview1","proc_exit",w_exit,0);
   wasm_register_import(in,"wasi_snapshot_preview1","sched_yield",w_zero,0);
   static const char html[]="<html><body style=\"background:#1e2836\"><h1 style=\"color:#eaf2ff\">CoreEngine on Amni-Core</h1><p style=\"color:#c8d2e0\">The real Amni-Browse engine, compiled to WebAssembly, running on a from-scratch interpreter in the kernel.</p></body></html>";
-  uint32_t hlen=(uint32_t)(sizeof(html)-1);
+  const uint8_t* hsrc=(html_in&&hlen_in>0)?html_in:(const uint8_t*)html;
+  uint32_t hlen=(html_in&&hlen_in>0)?hlen_in:(uint32_t)(sizeof(html)-1);
+  if(hlen>0xF000u)hlen=0xF000u;
   uint32_t memsz=wasm_memory_size_bytes(in);
   uint32_t hoff=(memsz>0x20000u)?(memsz-0x10000u):0;
   uint8_t* hm=wasm_memory(in,hoff,hlen);
   if(!hm){sps("[engine] no mem for html (memsz=");spd(memsz);sps(")\r\n");return -4;}
-  for(uint32_t i=0;i<hlen;i++)hm[i]=(uint8_t)html[i];
+  for(uint32_t i=0;i<hlen;i++)hm[i]=hsrc[i];
   sps("[engine] render(html, vw=800, vh=600) ...\r\n");
   wasm_val_t args[4];args[0].i32=(int32_t)hoff;args[1].i32=(int32_t)hlen;args[2].i32=vw;args[3].i32=vh;
   wasm_val_t res[1];uint32_t nres=1;

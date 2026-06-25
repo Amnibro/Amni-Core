@@ -2056,13 +2056,14 @@ int wi=0;while(prefix[wi]){wpath[wi]=prefix[wi];wi++;}for(int i=0;file[i]&&wi<15
 if(!amni_efi_file_write(&gFiles,wpath,dl+bs,(uint64_t)blen))return -4;
 return blen;
 }
+static uint8_t* gRawHtmlP=0;static uint32_t gRawHtmlL=0;
 static void amni_browse_fetch(void){
 char*p=gBrowseUrl;int rem=gBrowseUrlLen;int port=443;
 if(rem>7&&p[0]=='h'&&p[1]=='t'&&p[2]=='t'&&p[3]=='p'){if(p[4]=='s'&&p[5]==':'&&p[6]=='/'&&p[7]=='/'){p+=8;rem-=8;}else if(p[4]==':'&&p[5]=='/'&&p[6]=='/'){p+=7;rem-=7;port=80;}}
 char host[128];int hi=0;while(rem>0&&*p!='/'&&*p!=' '&&*p!=':'&&hi<127){host[hi++]=*p++;rem--;}host[hi]=0;
 if(rem>0&&*p==':'){p++;rem--;int pp=0;while(rem>0&&*p>='0'&&*p<='9'){pp=pp*10+(*p-'0');p++;rem--;}if(pp)port=pp;}
 char path[256];int pi=0;if(rem>0&&*p=='/'){while(rem>0&&*p!=' '&&pi<255){path[pi++]=*p++;rem--;}}else{path[pi++]='/';}path[pi]=0;
-int o=0;gBrowseScroll=0;
+int o=0;gBrowseScroll=0;gRawHtmlL=0;
 if(!gNetUp){const char*m="Network not up (no NIC attached).";while(*m&&o<16000)gBrowseText[o++]=*m++;gBrowseText[o]=0;return;}
 if(hi==0){const char*m="Bad URL.";while(*m&&o<16000)gBrowseText[o++]=*m++;gBrowseText[o]=0;return;}
 uint8_t ip[4];
@@ -2071,6 +2072,7 @@ static uint8_t br[49152];int got=amni_net_https_req(ip,(uint16_t)port,host,path,
 if(got<=0){const char*m="Fetch failed (no response).";while(*m&&o<16000)gBrowseText[o++]=*m++;gBrowseText[o]=0;return;}
 if(got>=(int)sizeof(br))got=(int)sizeof(br)-1;br[got]=0;
 int bs=0;for(int i=0;i+3<got;i++)if(br[i]=='\r'&&br[i+1]=='\n'&&br[i+2]=='\r'&&br[i+3]=='\n'){bs=i+4;break;}
+gRawHtmlP=br+bs;gRawHtmlL=(uint32_t)(got-bs);
 int intag=0,lastsp=1,skip=0,wantnl=0,wantli=0,pendhref=0,emithref=0,hrefn=0;char hrefb[200];
 for(int i=bs;i<got&&o<16000;i++){char ch=(char)br[i];
 if(ch=='<'){intag=1;if(i+6<got&&((br[i+1]|32)=='s')&&(((br[i+2]|32)=='c'&&(br[i+3]|32)=='r')||((br[i+2]|32)=='t'&&(br[i+3]|32)=='y')))skip=1;if(i+1<got&&br[i+1]=='/')skip=0;int j=i+1;int cl=(j<got&&br[j]=='/');if(cl)j++;char a=(j<got)?(char)(br[j]|32):0,b=(j+1<got)?(char)(br[j+1]|32):0,cc=(j+2<got)?(char)(br[j+2]|32):0;int isli=(a=='l'&&b=='i'&&!(cc>='a'&&cc<='z'));if(a=='p'||(a=='b'&&b=='r')||(a=='h'&&((b>='1'&&b<='6')||b=='r'))||isli||(a=='d'&&b=='i'&&cc=='v')||(a=='t'&&b=='r')||(a=='u'&&b=='l')||(a=='o'&&b=='l'))wantnl=1;if(isli&&!cl)wantli=1;if(a=='a'&&cl)emithref=1;else if(a=='a'&&(b==' '||b=='>'||b=='\t')){pendhref=0;hrefn=0;for(int k=j+1;k+3<got&&br[k]!='>'&&k<j+220;k++){if((br[k]|32)=='h'&&(br[k+1]|32)=='r'&&(br[k+2]|32)=='e'&&(br[k+3]|32)=='f'){int q=k+4;while(q<got&&(br[q]==' '||br[q]=='='||br[q]=='"'||br[q]=='\''))q++;while(q<got&&br[q]!='"'&&br[q]!='\''&&br[q]!='>'&&br[q]!=' '&&hrefn<198)hrefb[hrefn++]=(char)br[q++];hrefb[hrefn]=0;pendhref=(hrefn>0);break;}}}continue;}
@@ -6961,7 +6963,7 @@ efi_time_t tm={0,0,0,0,0,0,0,0,0,0,0};
 if(c->rt)c->rt->get_time(&tm,0);
 evt_push(c,EVT_APP_OPEN,(uint8_t)app_id,&tm);
 if(app_id==GFX_APP_TERM)term_init(&gTerm);
-if(app_id==GFX_APP_WASM){static efi_char16_t cep[]={'\\','E','F','I','\\','a','m','n','i','\\','c','o','r','e','e','n','g','i','n','e','.','w','a','s','m',0};uint8_t* cd=0;uint64_t cs=0;ser_puts("[CoreExplore] opening -- running the real engine...\r\n");if(amni_efi_file_read(&gFiles,cep,&cd,&cs)&&cd){extern int amni_engine_run(const uint8_t*,uint32_t,int32_t,int32_t);amni_engine_run(cd,(uint32_t)cs,560,360);}else{ser_puts("[CoreExplore] coreengine.wasm not found\r\n");}}
+if(app_id==GFX_APP_WASM){static efi_char16_t cep[]={'\\','E','F','I','\\','a','m','n','i','\\','c','o','r','e','e','n','g','i','n','e','.','w','a','s','m',0};uint8_t* cd=0;uint64_t cs=0;ser_puts("[CoreExplore] open -- fetch ");for(int k=0;k<gBrowseUrlLen;k++)ser_putc(gBrowseUrl[k]);ser_puts(" + render real engine\r\n");amni_browse_fetch();ser_puts("[CoreExplore] raw HTML ");ser_dec(gRawHtmlL);ser_puts(" bytes\r\n");if(amni_efi_file_read(&gFiles,cep,&cd,&cs)&&cd){extern int amni_engine_run(const uint8_t*,uint32_t,const uint8_t*,uint32_t,int32_t,int32_t);amni_engine_run(cd,(uint32_t)cs,gRawHtmlP,gRawHtmlL,560,360);}else{ser_puts("[CoreExplore] coreengine.wasm not found\r\n");}}
 if(app_id==GFX_APP_NOTEPAD){
 const char*sample="// Amni Studio - type code, press Run (no compiler needed!)\nlet n = 6\nlet f = 1\nlet i = 1\nwhile (i <= n) { f = f * i  i = i + 1 }\nprint \"factorial of \", n, \" = \", f\n\nprint \"FizzBuzz 1..15:\"\nfor (i = 1; i <= 15; i = i + 1) {\n  if (i % 15 == 0) { print \"FizzBuzz\" }\n  else { if (i % 3 == 0) { print \"Fizz\" }\n  else { if (i % 5 == 0) { print \"Buzz\" }\n  else { print i } } }\n}\n";
 int sl=0;while(sample[sl]&&sl<NP_BUF_SZ-1){gNotepad[sl]=sample[sl];sl++;}gNotepad[sl]=0;gNpLen=sl;
@@ -7736,7 +7738,7 @@ if(g_claude_test){ser_puts("CLAUDE-TEST: real Claude Code CLI -- node /claude/cl
 if(g_py_test){ser_puts("PY-TEST: real Alpine CPython3 -- python3 /pyhello.py\r\n");open_app(&gG,GFX_APP_TERM);term_state_t*ct=&gTerm;const char*cc="linux /usr/bin/python3 /pyhello.py";int ci=0;while(cc[ci]&&ci<127){ct->cmd[ci]=cc[ci];ci++;}ct->cmd[ci]=0;ct->cmd_len=ci;ct->cmd_pos=ci;term_exec(ct);ser_puts("PY-TEST: done\r\n");}
 if(g_wasm_test){extern int amni_wasm_selftest(void);ser_puts("WASM-TEST: in-kernel WASM runtime (Rust->WASM hello)\r\n");amni_wasm_selftest();ser_puts("WASM-TEST: done\r\n");}
 if(g_wasm2_test){extern int amni_wasm2_test(void);ser_puts("WASM2-TEST: complete WASM engine\r\n");amni_wasm2_test();ser_puts("WASM2-TEST: done\r\n");}
-if(g_engine_test){extern int amni_engine_run(const uint8_t*,uint32_t,int32_t,int32_t);ser_puts("ENGINE-TEST: real Amni-Browse engine (coreengine.wasm)\r\n");static efi_char16_t epath[]={'\\','E','F','I','\\','a','m','n','i','\\','c','o','r','e','e','n','g','i','n','e','.','w','a','s','m',0};uint8_t* ed=0;uint64_t esz=0;if(amni_efi_file_read(&gFiles,epath,&ed,&esz)&&ed){amni_engine_run(ed,(uint32_t)esz,620,420);}else{ser_puts("ENGINE-TEST: coreengine.wasm NOT FOUND\r\n");}ser_puts("ENGINE-TEST: done\r\n");}
+if(g_engine_test){extern int amni_engine_run(const uint8_t*,uint32_t,const uint8_t*,uint32_t,int32_t,int32_t);ser_puts("ENGINE-TEST: real Amni-Browse engine (coreengine.wasm)\r\n");static efi_char16_t epath[]={'\\','E','F','I','\\','a','m','n','i','\\','c','o','r','e','e','n','g','i','n','e','.','w','a','s','m',0};uint8_t* ed=0;uint64_t esz=0;if(amni_efi_file_read(&gFiles,epath,&ed,&esz)&&ed){amni_engine_run(ed,(uint32_t)esz,0,0,620,420);}else{ser_puts("ENGINE-TEST: coreengine.wasm NOT FOUND\r\n");}ser_puts("ENGINE-TEST: done\r\n");}
 if(g_wine_test){{extern void amni_ppvm_selftest(void);amni_ppvm_selftest();}ser_puts("WINE-TEST: real WINE -- wine64 --version (watchdog: ENOSYS radar + lib loads)\r\n");open_app(&gG,GFX_APP_TERM);term_state_t*ct=&gTerm;const char*cc="linux /usr/bin/wine64 wineboot";int ci=0;while(cc[ci]&&ci<127){ct->cmd[ci]=cc[ci];ci++;}ct->cmd[ci]=0;ct->cmd_len=ci;ct->cmd_pos=ci;term_exec(ct);ser_puts("WINE-TEST: done\r\n");}
 if(g_gui_test){ser_puts("GUI-TEST: deferred composited X11 launch armed (g_gui_test)\r\n");}
 if(g_net_test){ser_puts("NET-TEST: dhcp + dns + claude (internet + real Claude for in-OS debug)\r\n");open_app(&gG,GFX_APP_TERM);term_state_t*ct=&gTerm;static const char*ncmds[3]={"dhcp","dns server 10.0.2.3","claude hello from amni-core debug session"};for(int q=0;q<3;q++){const char*cc=ncmds[q];int ci=0;while(cc[ci]&&ci<127){ct->cmd[ci]=cc[ci];ci++;}ct->cmd[ci]=0;ct->cmd_len=ci;ct->cmd_pos=ci;term_exec(ct);}ser_puts("NET-TEST: done\r\n");}

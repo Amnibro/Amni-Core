@@ -2056,7 +2056,7 @@ int wi=0;while(prefix[wi]){wpath[wi]=prefix[wi];wi++;}for(int i=0;file[i]&&wi<15
 if(!amni_efi_file_write(&gFiles,wpath,dl+bs,(uint64_t)blen))return -4;
 return blen;
 }
-static uint8_t* gRawHtmlP=0;static uint32_t gRawHtmlL=0;
+static uint8_t* gRawHtmlP=0;static uint32_t gRawHtmlL=0;static int g_engine_nav=0;
 static void amni_browse_fetch(void){
 char*p=gBrowseUrl;int rem=gBrowseUrlLen;int port=443;
 if(rem>7&&p[0]=='h'&&p[1]=='t'&&p[2]=='t'&&p[3]=='p'){if(p[4]=='s'&&p[5]==':'&&p[6]=='/'&&p[7]=='/'){p+=8;rem-=8;}else if(p[4]==':'&&p[5]=='/'&&p[6]=='/'){p+=7;rem-=7;port=80;}}
@@ -6356,7 +6356,7 @@ if(ch=='\n'||lc>=maxc){if(lineno>=skip){line[lc]=0;gfx_str(c,bx0,ty+row*13,line,
 if(lc<229)line[lc++]=ch;}
 if(lc>0&&lineno>=skip&&row<maxrows){line[lc]=0;gfx_str(c,bx0,ty+row*13,line,(col_t){222,226,236,0xFF},(col_t){0,0,0,0},1);}}
 break;}
-case GFX_APP_WASM:{extern void amni_engine_replay(void*,int32_t,int32_t);extern int amni_engine_ncmds(void);if(amni_engine_ncmds()>0)amni_engine_replay(c,w->x+6,w->y+GFX_TITLEBAR_H+6);else{extern void amni_wasm_render(void*,int32_t,int32_t,int32_t,int32_t);amni_wasm_render(c,w->x+6,w->y+GFX_TITLEBAR_H+6,w->w-12,w->h-GFX_TITLEBAR_H-12);}break;}
+case GFX_APP_WASM:{if(g_engine_nav){g_engine_nav=0;amni_browse_fetch();static efi_char16_t cep2[]={'\\','E','F','I','\\','a','m','n','i','\\','c','o','r','e','e','n','g','i','n','e','.','w','a','s','m',0};uint8_t* cd=0;uint64_t cs=0;if(amni_efi_file_read(&gFiles,cep2,&cd,&cs)&&cd){extern int amni_engine_run(const uint8_t*,uint32_t,const uint8_t*,uint32_t,int32_t,int32_t);amni_engine_run(cd,(uint32_t)cs,gRawHtmlP,gRawHtmlL,w->w-16,w->h-GFX_TITLEBAR_H-44);}}gfx_fill_round(c,w->x+6,w->y+GFX_TITLEBAR_H+6,w->w-12,20,4,(col_t){238,240,245,0xFF},RC_ALL);{char ub[280];int un=0;const char* pf="https://";for(int i=0;pf[i]&&un<278;i++)ub[un++]=pf[i];for(int i=0;i<gBrowseUrlLen&&un<278;i++)ub[un++]=gBrowseUrl[i];ub[un]=0;gfx_str_ui(c,w->x+12,w->y+GFX_TITLEBAR_H+9,ub,(col_t){30,34,46,0xFF});}{extern void amni_engine_replay(void*,int32_t,int32_t);extern int amni_engine_ncmds(void);if(amni_engine_ncmds()>0)amni_engine_replay(c,w->x+8,w->y+GFX_TITLEBAR_H+32);}break;}
 case GFX_APP_MAIL:{
 int32_t mxx=w->x+8,myy=w->y+GFX_TITLEBAR_H+8,mph=w->h-GFX_TITLEBAR_H-16;
 gfx_fill_round(c,mxx,myy,120,mph,6,(col_t){30,38,50,0xFF},RC_ALL);
@@ -6963,7 +6963,7 @@ efi_time_t tm={0,0,0,0,0,0,0,0,0,0,0};
 if(c->rt)c->rt->get_time(&tm,0);
 evt_push(c,EVT_APP_OPEN,(uint8_t)app_id,&tm);
 if(app_id==GFX_APP_TERM)term_init(&gTerm);
-if(app_id==GFX_APP_WASM){static efi_char16_t cep[]={'\\','E','F','I','\\','a','m','n','i','\\','c','o','r','e','e','n','g','i','n','e','.','w','a','s','m',0};uint8_t* cd=0;uint64_t cs=0;ser_puts("[CoreExplore] open -- fetch ");for(int k=0;k<gBrowseUrlLen;k++)ser_putc(gBrowseUrl[k]);ser_puts(" + render real engine\r\n");amni_browse_fetch();ser_puts("[CoreExplore] raw HTML ");ser_dec(gRawHtmlL);ser_puts(" bytes\r\n");if(amni_efi_file_read(&gFiles,cep,&cd,&cs)&&cd){extern int amni_engine_run(const uint8_t*,uint32_t,const uint8_t*,uint32_t,int32_t,int32_t);amni_engine_run(cd,(uint32_t)cs,gRawHtmlP,gRawHtmlL,560,360);}else{ser_puts("[CoreExplore] coreengine.wasm not found\r\n");}}
+if(app_id==GFX_APP_WASM){g_engine_nav=1;}
 if(app_id==GFX_APP_NOTEPAD){
 const char*sample="// Amni Studio - type code, press Run (no compiler needed!)\nlet n = 6\nlet f = 1\nlet i = 1\nwhile (i <= n) { f = f * i  i = i + 1 }\nprint \"factorial of \", n, \" = \", f\n\nprint \"FizzBuzz 1..15:\"\nfor (i = 1; i <= 15; i = i + 1) {\n  if (i % 15 == 0) { print \"FizzBuzz\" }\n  else { if (i % 3 == 0) { print \"Fizz\" }\n  else { if (i % 5 == 0) { print \"Buzz\" }\n  else { print i } } }\n}\n";
 int sl=0;while(sample[sl]&&sl<NP_BUF_SZ-1){gNotepad[sl]=sample[sl];sl++;}gNotepad[sl]=0;gNpLen=sl;
@@ -7982,13 +7982,13 @@ gG.wins[next].focused=1;gG.focus_idx=next;gfx_bring_front(&gG,next);
 }
 }else{
 int fw=gG.focus_idx;
-int is_text=(fw>=0&&gG.wins[fw].active&&(gG.wins[fw].app_id==GFX_APP_TERM||gG.wins[fw].app_id==GFX_APP_NOTEPAD||gG.wins[fw].app_id==GFX_APP_CLAUDE||gG.wins[fw].app_id==GFX_APP_BROWSER));
+int is_text=(fw>=0&&gG.wins[fw].active&&(gG.wins[fw].app_id==GFX_APP_TERM||gG.wins[fw].app_id==GFX_APP_NOTEPAD||gG.wins[fw].app_id==GFX_APP_CLAUDE||gG.wins[fw].app_id==GFX_APP_BROWSER||gG.wins[fw].app_id==GFX_APP_WASM));
 if(is_text){
 if(gG.wins[fw].app_id==GFX_APP_TERM)term_key(&gTerm,key);
-else if(gG.wins[fw].app_id==GFX_APP_BROWSER){
+else if(gG.wins[fw].app_id==GFX_APP_BROWSER||gG.wins[fw].app_id==GFX_APP_WASM){
 unsigned cc=key.unicode_char;
 if(cc==0x08){if(gBrowseUrlLen>0)gBrowseUrl[--gBrowseUrlLen]=0;}
-else if(cc==0x0D||cc==0x0A){gBrowsePending=1;}
+else if(cc==0x0D||cc==0x0A){if(gG.wins[fw].app_id==GFX_APP_WASM)g_engine_nav=1;else gBrowsePending=1;}
 else if(cc>=32&&cc<127&&gBrowseUrlLen<254){gBrowseUrl[gBrowseUrlLen++]=(char)cc;gBrowseUrl[gBrowseUrlLen]=0;}
 }
 else if(gG.wins[fw].app_id==GFX_APP_CLAUDE){

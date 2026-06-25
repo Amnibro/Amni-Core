@@ -2,7 +2,7 @@ mod engine;
 mod net;
 mod storage;
 use engine::dom::AmniDom;
-use engine::style::{StyleSheet, ComputedStyle, Color, Display};
+use engine::style::{StyleSheet, ComputedStyle, Color, Display, Dimension, DimUnit};
 use engine::layout::{LayoutEngine, LayoutRect, TextInfo};
 use engine::paint::{RenderTree, DisplayList, PaintCommand, build_display_list};
 use engine::image_decode::ImageCache;
@@ -43,7 +43,7 @@ fn tag_font_defaults(tag: &str, cs: &mut ComputedStyle) {
         _ => {}
     }
 }
-fn build_tree(handle: &Handle, sheets: &[StyleSheet], engine: &mut LayoutEngine, counter: &mut usize, parent_cs: Option<&ComputedStyle>, links: &mut Vec<(usize, String)>, parents: &mut HashMap<usize, usize>) {
+fn build_tree(handle: &Handle, sheets: &[StyleSheet], engine: &mut LayoutEngine, counter: &mut usize, parent_cs: Option<&ComputedStyle>, links: &mut Vec<(usize, String)>, parents: &mut HashMap<usize, usize>, images: &mut ImageCache) {
     let my_id = *counter;
     *counter += 1;
     let mut cs = ComputedStyle::default();
@@ -76,6 +76,7 @@ fn build_tree(handle: &Handle, sheets: &[StyleSheet], engine: &mut LayoutEngine,
             for rule in &inline.rules { cs.apply_declarations(&rule.declarations); }
         }
         tag_font_defaults(&tag, &mut cs);
+        if tag == "img" { if let Some(src) = attrs_map.get("src") { if !src.is_empty() { if !images.contains(src) { let mut buf = vec![0u8; 262144]; let n = unsafe { host_fetch(src.as_ptr(), src.len(), buf.as_mut_ptr(), buf.len()) }; if n > 0 { let _ = images.decode_and_resize(src, &buf[..n as usize], 320); } } if let Some(im) = images.get(src) { let (iw, ih) = (im.width as f32, im.height as f32); if matches!(cs.width.unit, DimUnit::Auto) { cs.width = Dimension { value: iw, unit: DimUnit::Px }; } if matches!(cs.height.unit, DimUnit::Auto) { cs.height = Dimension { value: ih, unit: DimUnit::Px }; } } } } }
     } else if let NodeData::Text { contents } = &handle.data {
         leaf_text = contents.borrow().trim().to_string();
     }
@@ -83,7 +84,7 @@ fn build_tree(handle: &Handle, sheets: &[StyleSheet], engine: &mut LayoutEngine,
     for child in handle.children.borrow().iter() {
         let child_id = *counter;
         parents.insert(child_id, my_id);
-        build_tree(child, sheets, engine, counter, Some(&cs), links, parents);
+        build_tree(child, sheets, engine, counter, Some(&cs), links, parents, images);
         child_ids.push(child_id);
     }
     if child_ids.is_empty() {
@@ -104,7 +105,8 @@ fn build(html: &str, css_sources: &[&str], vw: f32, vh: f32) -> DisplayList {
     let mut counter = 0usize;
     let mut links: Vec<(usize, String)> = Vec::new();
     let mut parents: HashMap<usize, usize> = HashMap::new();
-    build_tree(&dom.dom.document, &sheets, &mut engine, &mut counter, None, &mut links, &mut parents);
+    let mut images = ImageCache::new(24);
+    build_tree(&dom.dom.document, &sheets, &mut engine, &mut counter, None, &mut links, &mut parents, &mut images);
     if counter > 0 { engine.compute(0, vw, vh); }
     let ids: Vec<usize> = (0..counter).collect();
     engine.collect_all(&ids);
@@ -116,15 +118,6 @@ fn build(html: &str, css_sources: &[&str], vw: f32, vh: f32) -> DisplayList {
     let mut rt_counter = 0usize;
     let render_tree = RenderTree::build_from_dom(&dom.dom.document, &sheets, &mut rt_counter);
     let content_h = rects.values().map(|r| r.y + r.h).fold(vh, f32::max).min(16384.0).max(vh);
-    let mut images = ImageCache::new(24);
-    for node in render_tree.nodes.values() {
-        let src = node.image_src.clone();
-        if !src.is_empty() && !images.contains(&src) {
-            let mut buf = vec![0u8; 262144];
-            let n = unsafe { host_fetch(src.as_ptr(), src.len(), buf.as_mut_ptr(), buf.len()) };
-            if n > 0 { let _ = images.decode_and_resize(&src, &buf[..n as usize], 320); }
-        }
-    }
     let mut dl = DisplayList::new(vw as u32, content_h as u32);
     build_display_list(&render_tree, &rects, &images, render_tree.root_id, 0.0, 0.0, &mut dl);
     dl

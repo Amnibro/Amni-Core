@@ -866,8 +866,11 @@ void amni_ud_dump(void){
   m="\r\n[#UD";while(*m)sp(*m++);
   for(int k=0;k<6;k++){m=nm[k];while(*m)sp(*m++);for(int z=60;z>=0;z-=4)sp(hx[(g_ud_v[k]>>z)&0xf]);}
   m="\r\n code=";while(*m)sp(*m++);for(int i=0;i<16;i++){uint8_t x=*(volatile uint8_t*)(uintptr_t)(rip+i);sp(hx[x>>4]);sp(hx[x&0xf]);sp(' ');}
-  uint64_t st=g_ud_v[3];
-  if(st>0x10000ull&&st<0x100000000ull){m="\r\n stk=";while(*m)sp(*m++);for(int i=0;i<10;i++){sp(' ');uint64_t v=*(volatile uint64_t*)(uintptr_t)(st+i*8);for(int z=60;z>=0;z-=4)sp(hx[(v>>z)&0xf]);}}
+  uint64_t st=g_ud_v[3],rip0=g_ud_v[0];
+  if(st>0x10000ull&&st<0x100000000ull){
+    m="\r\n stk=";while(*m)sp(*m++);for(int i=0;i<12;i++){sp(' ');uint64_t v=*(volatile uint64_t*)(uintptr_t)(st+i*8);for(int z=60;z>=0;z-=4)sp(hx[(v>>z)&0xf]);}
+    for(int i=0;i<12;i++){uint64_t v=*(volatile uint64_t*)(uintptr_t)(st+i*8);if(v>rip0-0x200000ull&&v<rip0+0x200000ull&&v!=rip0){m="\r\n caller@0x";while(*m)sp(*m++);for(int z=60;z>=0;z-=4)sp(hx[(v>>z)&0xf]);m=" =";while(*m)sp(*m++);uint8_t* cp=(uint8_t*)(uintptr_t)(v-0x18);for(int z=0;z<40;z++){uint8_t b=cp[z];sp(hx[b>>4]);sp(hx[b&0xf]);sp(' ');}break;}}
+  }
   sp('\r');sp('\n');
 }
 extern void amni_ud_isr(void);

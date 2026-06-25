@@ -6354,7 +6354,7 @@ if(ch=='\n'||lc>=maxc){if(lineno>=skip){line[lc]=0;gfx_str(c,bx0,ty+row*13,line,
 if(lc<229)line[lc++]=ch;}
 if(lc>0&&lineno>=skip&&row<maxrows){line[lc]=0;gfx_str(c,bx0,ty+row*13,line,(col_t){222,226,236,0xFF},(col_t){0,0,0,0},1);}}
 break;}
-case GFX_APP_WASM:{extern void amni_wasm_render(void*,int32_t,int32_t,int32_t,int32_t);amni_wasm_render(c,w->x+6,w->y+GFX_TITLEBAR_H+6,w->w-12,w->h-GFX_TITLEBAR_H-12);break;}
+case GFX_APP_WASM:{extern void amni_engine_replay(void*,int32_t,int32_t);extern int amni_engine_ncmds(void);if(amni_engine_ncmds()>0)amni_engine_replay(c,w->x+6,w->y+GFX_TITLEBAR_H+6);else{extern void amni_wasm_render(void*,int32_t,int32_t,int32_t,int32_t);amni_wasm_render(c,w->x+6,w->y+GFX_TITLEBAR_H+6,w->w-12,w->h-GFX_TITLEBAR_H-12);}break;}
 case GFX_APP_MAIL:{
 int32_t mxx=w->x+8,myy=w->y+GFX_TITLEBAR_H+8,mph=w->h-GFX_TITLEBAR_H-16;
 gfx_fill_round(c,mxx,myy,120,mph,6,(col_t){30,38,50,0xFF},RC_ALL);
@@ -6961,6 +6961,7 @@ efi_time_t tm={0,0,0,0,0,0,0,0,0,0,0};
 if(c->rt)c->rt->get_time(&tm,0);
 evt_push(c,EVT_APP_OPEN,(uint8_t)app_id,&tm);
 if(app_id==GFX_APP_TERM)term_init(&gTerm);
+if(app_id==GFX_APP_WASM){static efi_char16_t cep[]={'\\','E','F','I','\\','a','m','n','i','\\','c','o','r','e','e','n','g','i','n','e','.','w','a','s','m',0};uint8_t* cd=0;uint64_t cs=0;ser_puts("[CoreExplore] opening -- running the real engine...\r\n");if(amni_efi_file_read(&gFiles,cep,&cd,&cs)&&cd){extern int amni_engine_run(const uint8_t*,uint32_t,int32_t,int32_t);amni_engine_run(cd,(uint32_t)cs,560,360);}else{ser_puts("[CoreExplore] coreengine.wasm not found\r\n");}}
 if(app_id==GFX_APP_NOTEPAD){
 const char*sample="// Amni Studio - type code, press Run (no compiler needed!)\nlet n = 6\nlet f = 1\nlet i = 1\nwhile (i <= n) { f = f * i  i = i + 1 }\nprint \"factorial of \", n, \" = \", f\n\nprint \"FizzBuzz 1..15:\"\nfor (i = 1; i <= 15; i = i + 1) {\n  if (i % 15 == 0) { print \"FizzBuzz\" }\n  else { if (i % 3 == 0) { print \"Fizz\" }\n  else { if (i % 5 == 0) { print \"Buzz\" }\n  else { print i } } }\n}\n";
 int sl=0;while(sample[sl]&&sl<NP_BUF_SZ-1){gNotepad[sl]=sample[sl];sl++;}gNotepad[sl]=0;gNpLen=sl;

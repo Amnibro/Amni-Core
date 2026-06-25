@@ -13,6 +13,7 @@ extern "C" {
     fn host_fill_rect(x: i32, y: i32, w: i32, h: i32, rgba: u32);
     fn host_text(x: i32, y: i32, ptr: *const u8, len: usize, size: i32, rgba: u32);
     fn host_image(x: i32, y: i32, w: i32, h: i32, ptr: *const u8, len: usize, iw: i32, ih: i32);
+    fn host_link(x: i32, y: i32, w: i32, h: i32, ptr: *const u8, len: usize);
 }
 fn pack(c: [u8; 4]) -> u32 {
     ((c[0] as u32) << 24) | ((c[1] as u32) << 16) | ((c[2] as u32) << 8) | (c[3] as u32)
@@ -41,7 +42,7 @@ fn tag_font_defaults(tag: &str, cs: &mut ComputedStyle) {
         _ => {}
     }
 }
-fn build_tree(handle: &Handle, sheets: &[StyleSheet], engine: &mut LayoutEngine, counter: &mut usize, parent_cs: Option<&ComputedStyle>) {
+fn build_tree(handle: &Handle, sheets: &[StyleSheet], engine: &mut LayoutEngine, counter: &mut usize, parent_cs: Option<&ComputedStyle>, links: &mut Vec<(usize, String)>, parents: &mut HashMap<usize, usize>) {
     let my_id = *counter;
     *counter += 1;
     let mut cs = ComputedStyle::default();
@@ -61,6 +62,7 @@ fn build_tree(handle: &Handle, sheets: &[StyleSheet], engine: &mut LayoutEngine,
         let id_attr = attrs_map.get("id").cloned().unwrap_or_default();
         let class_attr = attrs_map.get("class").cloned().unwrap_or_default();
         let classes: Vec<&str> = class_attr.split_whitespace().collect();
+        if tag == "a" { if let Some(h) = attrs_map.get("href") { if !h.is_empty() { links.push((my_id, h.clone())); } } }
         for sheet in sheets {
             for rule in &sheet.rules {
                 if selector_matches(&rule.selectors, &tag, &id_attr, &classes) {
@@ -79,7 +81,8 @@ fn build_tree(handle: &Handle, sheets: &[StyleSheet], engine: &mut LayoutEngine,
     let mut child_ids = Vec::new();
     for child in handle.children.borrow().iter() {
         let child_id = *counter;
-        build_tree(child, sheets, engine, counter, Some(&cs));
+        parents.insert(child_id, my_id);
+        build_tree(child, sheets, engine, counter, Some(&cs), links, parents);
         child_ids.push(child_id);
     }
     if child_ids.is_empty() {
@@ -98,7 +101,9 @@ fn build(html: &str, css_sources: &[&str], vw: f32, vh: f32) -> DisplayList {
     for src in css_sources { sheets.push(StyleSheet::parse(src)); }
     let mut engine = LayoutEngine::new();
     let mut counter = 0usize;
-    build_tree(&dom.dom.document, &sheets, &mut engine, &mut counter, None);
+    let mut links: Vec<(usize, String)> = Vec::new();
+    let mut parents: HashMap<usize, usize> = HashMap::new();
+    build_tree(&dom.dom.document, &sheets, &mut engine, &mut counter, None, &mut links, &mut parents);
     if counter > 0 { engine.compute(0, vw, vh); }
     let ids: Vec<usize> = (0..counter).collect();
     engine.collect_all(&ids);
@@ -106,6 +111,7 @@ fn build(html: &str, css_sources: &[&str], vw: f32, vh: f32) -> DisplayList {
     for id in 0..counter {
         if let Some(r) = engine.get_layout(id) { rects.insert(id, r.clone()); }
     }
+    for (id, href) in &links { if let Some(r) = rects.get(id) { let mut ax = r.x; let mut ay = r.y; let mut cur = *id; while let Some(p) = parents.get(&cur) { if let Some(pr) = rects.get(p) { ax += pr.x; ay += pr.y; } cur = *p; } unsafe { host_link(ax as i32, ay as i32, r.w as i32, r.h as i32, href.as_ptr(), href.len()); } } }
     let mut rt_counter = 0usize;
     let render_tree = RenderTree::build_from_dom(&dom.dom.document, &sheets, &mut rt_counter);
     let content_h = rects.values().map(|r| r.y + r.h).fold(vh, f32::max).min(16384.0).max(vh);

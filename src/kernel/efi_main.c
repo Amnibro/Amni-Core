@@ -8151,6 +8151,7 @@ for(int i=0;i<gG.win_cnt;i++)gG.wins[i].focused=0;
 gG.wins[hit].focused=1;gG.focus_idx=hit;
 /* A3 interactive-GUI: route a client-area click on a Win32 window into its message queue (WM_LBUTTONDOWN/UP) -- consumed by the app's GetMessage once it runs as a thread */
 if(gG.wins[hit].app_id==AMNI_APP_WIN32&&gG.my>=gG.wins[hit].y+GFX_TITLEBAR_H){for(int k=0;k<g_whwnd_n;k++)if(g_whwnd[k].gfx_idx==hit){void*h=(void*)(uint64_t)(0x4000u+(uint32_t)k);int cx=gG.mx-gG.wins[hit].x,cy=gG.my-gG.wins[hit].y-GFX_TITLEBAR_H;uint64_t lp=((uint64_t)(uint16_t)cy<<16)|(uint16_t)(uint32_t)cx;msg_post(h,0x0201u,0x0001u,lp);msg_post(h,0x0202u,0,lp);ser_puts("WIN-GUI routed WM_LBUTTONDOWN @client ");ser_dec((uint32_t)cx);ser_puts(",");ser_dec((uint32_t)cy);ser_puts("\r\n");break;}}
+if(gG.wins[hit].app_id==GFX_APP_WASM&&gG.my>=gG.wins[hit].y+GFX_TITLEBAR_H+30){extern const char* amni_engine_link_at(int32_t,int32_t);int32_t px=gG.mx-(gG.wins[hit].x+8);int32_t py=gG.my-(gG.wins[hit].y+GFX_TITLEBAR_H+32)+g_engine_scroll;const char* href=amni_engine_link_at(px,py);if(href&&href[0]=='h'&&href[1]=='t'&&href[2]=='t'&&href[3]=='p'){int n=0;while(href[n]&&n<254){gBrowseUrl[n]=href[n];n++;}gBrowseUrl[n]=0;gBrowseUrlLen=n;g_engine_nav=1;ser_puts("[CoreExplore] link click -> ");ser_puts(gBrowseUrl);ser_puts("\r\n");}}
 if(gfx_hit_close(&gG.wins[hit],gG.mx,gG.my)){
 efi_time_t tm={0,0,0,0,0,0,0,0,0,0,0};
 if(gG.rt)gG.rt->get_time(&tm,0);

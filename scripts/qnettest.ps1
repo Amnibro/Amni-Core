@@ -8,7 +8,7 @@ Copy-Item "C:\Program Files\qemu\share\edk2-i386-vars.fd" "$root\build\efi_vars.
 $a=@('-drive',"if=pflash,format=raw,readonly=on,file=$root\build\efi_code.fd",
  '-drive',"if=pflash,format=raw,file=$root\build\efi_vars.fd",
  '-drive',"file=fat:rw:$root\build\efi_boot,format=raw",
- '-m','4096','-vga','std','-display','none',
+ '-m','4096','-vga','std','-display','none','-device','qemu-xhci,id=xhci','-device','usb-tablet,bus=xhci.0',
  '-netdev','user,id=n0','-device','e1000,netdev=n0',
  '-serial','tcp:127.0.0.1:55596,server,nowait','-no-reboot')
 $p=$null

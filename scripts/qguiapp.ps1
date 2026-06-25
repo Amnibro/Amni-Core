@@ -1,4 +1,4 @@
-param([string]$Cmd='linux /sopwith',[int]$Secs=12,[string]$Out='build/guiapp.png',[string]$Keys='')
+param([string]$Cmd='linux /sopwith',[int]$Secs=12,[string]$Out='build/guiapp.png',[string]$Keys='',[string]$Click='')
 $ErrorActionPreference='Continue'
 $root=(Resolve-Path "$PSScriptRoot\..").Path
 $qemu="C:\Program Files\qemu\qemu-system-x86_64.exe"
@@ -14,7 +14,7 @@ Copy-Item "C:\Program Files\qemu\share\edk2-i386-vars.fd" "$root\build\efi_vars.
 $a=@('-drive',"if=pflash,format=raw,readonly=on,file=$root\build\efi_code.fd",
  '-drive',"if=pflash,format=raw,file=$root\build\efi_vars.fd",
  '-drive',"file=fat:rw:$root\build\efi_boot,format=raw",
- '-m','4096','-vga','std','-display','none','-netdev','user,id=n0','-device','e1000,netdev=n0',
+ '-m','4096','-vga','std','-display','none','-netdev','user,id=n0','-device','e1000,netdev=n0','-device','qemu-xhci,id=xhci','-device','usb-tablet,bus=xhci.0',
  '-serial','tcp:127.0.0.1:55596,server,nowait','-monitor','tcp:127.0.0.1:55610,server,nowait','-qmp','tcp:127.0.0.1:55601,server,nowait','-no-reboot')
 $p=$null
 try {
@@ -32,6 +32,7 @@ try {
   try {
     $qc=New-Object System.Net.Sockets.TcpClient('127.0.0.1',55601); $qs=$qc.GetStream(); $qw=New-Object IO.StreamWriter($qs); $qw.AutoFlush=$true; $qr=New-Object IO.StreamReader($qs)
     Start-Sleep -Milliseconds 300; $null=$qr.ReadLine(); $qw.WriteLine('{"execute":"qmp_capabilities"}'); Start-Sleep -Milliseconds 300; $null=$qr.ReadLine()
+    if($Click){ $cx=[int]($Click.Split(',')[0]); $cy=[int]($Click.Split(',')[1]); $ax=[int]($cx/1920.0*32767); $ay=[int]($cy/1440.0*32767); $qw.WriteLine('{"execute":"input-send-event","arguments":{"events":[{"type":"abs","data":{"axis":"x","value":'+$ax+'}},{"type":"abs","data":{"axis":"y","value":'+$ay+'}}]}}'); Start-Sleep -Milliseconds 350; $qw.WriteLine('{"execute":"input-send-event","arguments":{"events":[{"type":"btn","data":{"button":"left","down":true}}]}}'); Start-Sleep -Milliseconds 250; $qw.WriteLine('{"execute":"input-send-event","arguments":{"events":[{"type":"btn","data":{"button":"left","down":false}}]}}'); Start-Sleep -Seconds 4; Drain 1500 }
     $qw.WriteLine('{"execute":"screendump","arguments":{"filename":"'+($png -replace '\\','/')+'","format":"png"}}'); Start-Sleep -Seconds 2; $qc.Close()
   } catch { Write-Host "QMP screenshot skipped: $_" }
   Drain 300; ($sb.ToString().Substring([Math]::Min($pre,$sb.Length)) -replace "`e\[[0-9;]*m","") | Out-File -FilePath $ser -Encoding utf8

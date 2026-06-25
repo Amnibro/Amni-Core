@@ -2082,6 +2082,11 @@ else if((uint8_t)ch>=32){gBrowseText[o++]=ch;lastsp=0;}
 }
 gBrowseText[o]=0;
 }
+int amni_host_fetch(const char* url,int url_len,char* out,int out_max){
+static int done=0;
+if(!done){done=1;int i;for(i=0;i<url_len&&i<254;i++)gBrowseUrl[i]=url[i];gBrowseUrl[i]=0;gBrowseUrlLen=i;amni_browse_fetch();}
+int n=0;for(n=0;n<out_max-1&&gBrowseText[n];n++)out[n]=gBrowseText[n];out[n]=0;return n;
+}
 static void claude_chat_append(const char*q,const char*a){
 static char turn[4608];int n=0;const char*y="You: ";for(int i=0;y[i];i++)turn[n++]=y[i];
 for(int i=0;q[i]&&n<2000;i++)turn[n++]=q[i];turn[n++]='\n';

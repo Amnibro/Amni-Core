@@ -358,7 +358,7 @@ static uint64_t efi_path_ino(const efi_char16_t* wp) { /* deterministic inode pe
 }
 static struct{efi_char16_t wp[128];uint8_t* data;uint64_t size;int used;}g_fsc[16];
 static int fsc_find(const efi_char16_t* wp){for(int i=0;i<16;i++){if(!g_fsc[i].used)continue;int e=1;for(int j=0;j<128;j++){if(g_fsc[i].wp[j]!=wp[j]){e=0;break;}if(!wp[j])break;}if(e)return i;}return -1;}
-void amni_fs_precache(amni_efi_file_ctx_t* ctx,const char* unixpath){if(!ctx)return;efi_char16_t wp[128];efi_path_wide(unixpath,wp);if(fsc_find(wp)>=0)return;uint8_t* d=0;uint64_t s=0;if(!amni_efi_file_read(ctx,wp,&d,&s))return;int i;for(i=0;i<16;i++)if(!g_fsc[i].used)break;if(i==16)return;for(int j=0;j<128;j++)g_fsc[i].wp[j]=wp[j];g_fsc[i].data=d;g_fsc[i].size=s;g_fsc[i].used=1;fref_add(d);}
+uint64_t amni_fs_precache(amni_efi_file_ctx_t* ctx,const char* unixpath){if(!ctx)return 0;efi_char16_t wp[128];efi_path_wide(unixpath,wp);int ex=fsc_find(wp);if(ex>=0)return g_fsc[ex].size;uint8_t* d=0;uint64_t s=0;int ok=0;for(int r=0;r<64&&!ok;r++)ok=amni_efi_file_read(ctx,wp,&d,&s);if(!ok)return 0;int i;for(i=0;i<16;i++)if(!g_fsc[i].used)break;if(i==16)return 0;for(int j=0;j<128;j++)g_fsc[i].wp[j]=wp[j];g_fsc[i].data=d;g_fsc[i].size=s;g_fsc[i].used=1;fref_add(d);return s;}
 static uint64_t g_warena_base=0,g_warena_top=0,g_warena_end=0;
 uint64_t amni_wine_arena_reserve(amni_efi_file_ctx_t* ctx,uint64_t mb){if(!ctx||!ctx->bs||g_warena_base)return g_warena_end-g_warena_base;uint64_t pg=mb*256ull;efi_physical_address_t bp=0x7FFE0000ull;if(ctx->bs->allocate_pages(1,EfiLoaderData,pg,&bp)==EFI_SUCCESS&&bp&&bp<0x7FFE0000ull){g_warena_base=bp;g_warena_top=bp;g_warena_end=bp+pg*4096ull;return pg*4096ull;}return 0;}
 static int64_t efi_sys_open(const char* path, int flags, int mode) {

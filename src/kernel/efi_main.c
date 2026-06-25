@@ -2108,7 +2108,7 @@ if(!gNetUp){const char*m="Network not up (no NIC attached).";while(*m&&o<16000)g
 if(hi==0){const char*m="Bad URL.";while(*m&&o<16000)gBrowseText[o++]=*m++;gBrowseText[o]=0;return;}
 uint8_t ip[4];
 if(amni_net_dns_resolve(host,ip)!=0){const char*m="DNS resolve failed for ";while(*m&&o<16000)gBrowseText[o++]=*m++;for(int i=0;host[i]&&o<16000;i++)gBrowseText[o++]=host[i];gBrowseText[o]=0;return;}
-static uint8_t br[49152];int got=amni_net_https_req(ip,(uint16_t)port,host,path,"GET",0,0,0,0,br,sizeof(br)-1);
+static uint8_t br[262144];int got=amni_net_https_req(ip,(uint16_t)port,host,path,"GET",0,0,0,0,br,sizeof(br)-1);
 if(got<=0){const char*m="Fetch failed (no response).";while(*m&&o<16000)gBrowseText[o++]=*m++;gBrowseText[o]=0;return;}
 if(got>=(int)sizeof(br))got=(int)sizeof(br)-1;br[got]=0;
 int bs=0;for(int i=0;i+3<got;i++)if(br[i]=='\r'&&br[i+1]=='\n'&&br[i+2]=='\r'&&br[i+3]=='\n'){bs=i+4;break;}
@@ -3951,7 +3951,7 @@ uint8_t ip[4];
 if(amni_net_dns_resolve(host,ip)!=0){term_puts(t,"DNS failed\n");}
 else{
 term_puts(t,"GET ");term_puts(t,host);term_puts(t,path);term_putc(t,'\n');
-static uint8_t br[49152];int got=amni_net_https_req(ip,(uint16_t)port,host,path,"GET",0,0,0,0,br,sizeof(br)-1);
+static uint8_t br[262144];int got=amni_net_https_req(ip,(uint16_t)port,host,path,"GET",0,0,0,0,br,sizeof(br)-1);
 if(got<=0){term_puts(t,"fetch failed\n");}
 else{ if(got>=(int)sizeof(br))got=(int)sizeof(br)-1; br[got]=0;
 int bs=0;for(int i=0;i+3<got;i++)if(br[i]=='\r'&&br[i+1]=='\n'&&br[i+2]=='\r'&&br[i+3]=='\n'){bs=i+4;break;}

@@ -92,9 +92,11 @@ int amni_engine_run(const uint8_t* wasm,uint32_t len,const uint8_t* html_in,uint
   static const char html[]="<html><body style=\"background:#1e2836\"><h1 style=\"color:#eaf2ff\">CoreEngine on Amni-Core</h1><p style=\"color:#c8d2e0\">The real Amni-Browse engine, compiled to WebAssembly, running on a from-scratch interpreter in the kernel.</p></body></html>";
   const uint8_t* hsrc=(html_in&&hlen_in>0)?html_in:(const uint8_t*)html;
   uint32_t hlen=(html_in&&hlen_in>0)?hlen_in:(uint32_t)(sizeof(html)-1);
-  if(hlen>0xF000u)hlen=0xF000u;
   uint32_t memsz=wasm_memory_size_bytes(in);
-  uint32_t hoff=(memsz>0x20000u)?(memsz-0x10000u):0;
+  sps("[engine] memsz=");spd(memsz);sps("\r\n");
+  uint32_t region=(memsz>0x80000u)?0x40000u:0x10000u;
+  uint32_t hoff=(memsz>0x20000u)?(memsz-region):0;
+  if(hlen>region-0x1000u)hlen=region-0x1000u;
   uint8_t* hm=wasm_memory(in,hoff,hlen);
   if(!hm){sps("[engine] no mem for html (memsz=");spd(memsz);sps(")\r\n");return -4;}
   for(uint32_t i=0;i<hlen;i++)hm[i]=hsrc[i];

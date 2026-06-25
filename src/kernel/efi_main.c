@@ -6325,6 +6325,20 @@ if(ch=='\n'||lc>=maxc){if(lineno>=skip){line[lc]=0;gfx_str(c,bx0,ty+row*13,line,
 if(lc<229)line[lc++]=ch;}
 if(lc>0&&lineno>=skip&&row<maxrows){line[lc]=0;gfx_str(c,bx0,ty+row*13,line,(col_t){222,226,236,0xFF},(col_t){0,0,0,0},1);}}
 break;}
+case GFX_APP_MAIL:{
+int32_t mxx=w->x+8,myy=w->y+GFX_TITLEBAR_H+8,mph=w->h-GFX_TITLEBAR_H-16;
+gfx_fill_round(c,mxx,myy,120,mph,6,(col_t){30,38,50,0xFF},RC_ALL);
+static const char* folders[]={"Inbox","Sent","Drafts","Trash"};
+for(int i=0;i<4;i++){int sel=(i==0);gfx_fill_round(c,mxx+4,myy+6+i*26,112,22,4,sel?(col_t){56,120,96,0xFF}:(col_t){30,38,50,0xFF},RC_ALL);gfx_str_ui(c,mxx+14,myy+11+i*26,folders[i],sel?COL_WHT:(col_t){182,192,206,0xFF});}
+gfx_fill_round(c,mxx+4,myy+mph-26,112,20,4,(col_t){44,56,72,0xFF},RC_ALL);gfx_str_ui(c,mxx+12,myy+mph-22,"+ Compose",(col_t){150,210,180,0xFF});
+int32_t lx=mxx+132,ly=myy;
+gfx_str_ui(c,lx,ly+4,"Inbox",COL_WHT);
+gfx_fill(c,lx,ly+24,w->x+w->w-12-lx,1,(col_t){58,68,84,0xFF});
+gfx_str_ui(c,lx,ly+44,"Amni-Mail",(col_t){120,205,165,0xFF});
+gfx_str_ui(c,lx,ly+66,"No account configured yet.",(col_t){205,210,220,0xFF});
+gfx_str_ui(c,lx,ly+86,"IMAP/SMTP over the kernel net stack is coming.",(col_t){152,162,178,0xFF});
+gfx_str_ui(c,lx,ly+104,"Add an account (IMAP host + address + app-password) to connect.",(col_t){152,162,178,0xFF});
+break;}
 case 1:
 gfx_str(c,cx,cy,"== System Information ==",COL_LBLU,(col_t){0,0,0,0},1);
 gfx_str(c,cx,cy+16,"OS:        Amni-Core GPU OS v0.17.0",COL_WHT,(col_t){0,0,0,0},1);

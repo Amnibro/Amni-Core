@@ -190,12 +190,14 @@ static const uint16_t CUR_PTR[16]={
 0x8000,0xC000,0xE000,0xF000,0xF800,0xFC00,0xFE00,0xFF00,
 0xFF80,0xFFC0,0xFFE0,0xFB00,0xE300,0x4380,0x0180,0x0180};
 #define CURBIT(r,col) (((r)>=0&&(r)<16&&(col)>=0&&(col)<16)?((CUR_PTR[r]&(0x8000>>(col)))?1:0):0)
+int g_cursor_link=0;
 void gfx_cursor(gfx_ctx_t* c){
 int32_t mx=c->mx,my=c->my;
 col_t fill,outline;
 if(gCursorStyle==2){fill=gfx_blend(COL_BLK,gTH_accent,55);outline=gTH_accent;}
 else if(gCursorStyle==1){fill=COL(245,245,247);outline=COL(28,28,32);}
 else{fill=COL_WHT;outline=COL_BLK;}
+if(g_cursor_link){fill=gTH_accent;outline=COL_WHT;}
 if(gCursorStyle==2){
 int ph=(int)(c->frame_cnt%50);int tri=ph<25?ph:50-ph;int glow=50+tri*6;
 for(int r=0;r<16;r++)for(int col=0;col<16;col++){

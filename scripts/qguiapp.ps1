@@ -1,4 +1,4 @@
-param([string]$Cmd='linux /sopwith',[int]$Secs=12,[string]$Out='build/guiapp.png',[string]$Keys='',[string]$Click='',[int]$Wheel=0)
+param([string]$Cmd='linux /sopwith',[int]$Secs=12,[string]$Out='build/guiapp.png',[string]$Keys='',[string]$Click='',[int]$Wheel=0,[string]$Move='')
 $ErrorActionPreference='Continue'
 $root=(Resolve-Path "$PSScriptRoot\..").Path
 $qemu="C:\Program Files\qemu\qemu-system-x86_64.exe"
@@ -34,6 +34,7 @@ try {
     Start-Sleep -Milliseconds 300; $null=$qr.ReadLine(); $qw.WriteLine('{"execute":"qmp_capabilities"}'); Start-Sleep -Milliseconds 300; $null=$qr.ReadLine()
     if($Click){ $cx=[int]($Click.Split(',')[0]); $cy=[int]($Click.Split(',')[1]); $ax=[int]($cx/1920.0*32767); $ay=[int]($cy/1440.0*32767); $qw.WriteLine('{"execute":"input-send-event","arguments":{"events":[{"type":"abs","data":{"axis":"x","value":'+$ax+'}},{"type":"abs","data":{"axis":"y","value":'+$ay+'}}]}}'); Start-Sleep -Milliseconds 350; $qw.WriteLine('{"execute":"input-send-event","arguments":{"events":[{"type":"btn","data":{"button":"left","down":true}}]}}'); Start-Sleep -Milliseconds 250; $qw.WriteLine('{"execute":"input-send-event","arguments":{"events":[{"type":"btn","data":{"button":"left","down":false}}]}}'); Start-Sleep -Seconds 4; Drain 1500 }
     if($Wheel -ne 0){ $wd=if($Wheel -gt 0){'wheel-down'}else{'wheel-up'}; for($wi=0;$wi -lt [Math]::Abs($Wheel);$wi++){ $qw.WriteLine('{"execute":"input-send-event","arguments":{"events":[{"type":"btn","data":{"button":"'+$wd+'","down":true}}]}}'); Start-Sleep -Milliseconds 120; $qw.WriteLine('{"execute":"input-send-event","arguments":{"events":[{"type":"btn","data":{"button":"'+$wd+'","down":false}}]}}'); Start-Sleep -Milliseconds 260 }; Start-Sleep -Milliseconds 900; Drain 900 }
+    if($Move){ $mx2=[int]($Move.Split(',')[0]); $my2=[int]($Move.Split(',')[1]); $amx=[int]($mx2/1920.0*32767); $amy=[int]($my2/1440.0*32767); $qw.WriteLine('{"execute":"input-send-event","arguments":{"events":[{"type":"abs","data":{"axis":"x","value":'+$amx+'}},{"type":"abs","data":{"axis":"y","value":'+$amy+'}}]}}'); Start-Sleep -Milliseconds 900; Drain 900 }
     $qw.WriteLine('{"execute":"screendump","arguments":{"filename":"'+($png -replace '\\','/')+'","format":"png"}}'); Start-Sleep -Seconds 2; $qc.Close()
   } catch { Write-Host "QMP screenshot skipped: $_" }
   Drain 300; ($sb.ToString().Substring([Math]::Min($pre,$sb.Length)) -replace "`e\[[0-9;]*m","") | Out-File -FilePath $ser -Encoding utf8

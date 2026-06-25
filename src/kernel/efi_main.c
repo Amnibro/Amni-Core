@@ -7381,6 +7381,7 @@ gfx_fill_round(c,tx,ty,tw,th,7,COL(36,38,48),RC_ALL);
 gfx_rect_round(c,tx,ty,tw,th,7,COL(90,96,120),RC_ALL);
 gfx_str_ui(c,tx+7,ty+4,gTooltip,COL_WHT);
 }
+{extern int g_cursor_link;g_cursor_link=0;int hf=gG.focus_idx;if(hf>=0&&gG.wins[hf].active&&gG.wins[hf].app_id==GFX_APP_WASM&&gG.my>=gG.wins[hf].y+GFX_TITLEBAR_H+30){extern const char* amni_engine_link_at(int32_t,int32_t);int32_t hpx=gG.mx-(gG.wins[hf].x+8);int32_t hpy=gG.my-(gG.wins[hf].y+GFX_TITLEBAR_H+32)+g_engine_scroll;if(amni_engine_link_at(hpx,hpy))g_cursor_link=1;}}
 gfx_cursor(c);
 if(gDbgOverlay){char sv[20];char db[200];int di=0;
 #define DA(lbl_s,val) {const char*_l=lbl_s;while(*_l)db[di++]=*_l++;to_b17(val,sv);for(int _i=0;sv[_i];_i++)db[di++]=sv[_i];db[di++]=' ';}

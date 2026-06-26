@@ -859,22 +859,31 @@ void amni_lazy_pf_install(void) {
 }
 static int g_ud_done=0;
 uint64_t g_ud_v[8];
-void amni_ud_dump(void){
-  if(g_ud_done||!g_syscall_ctx||!g_syscall_ctx->ser_putc)return;g_ud_done=1;
-  void(*sp)(char)=g_syscall_ctx->ser_putc;const char* hx="0123456789abcdef";const char* m;
-  uint64_t rip=g_ud_v[0];const char* nm[6]={" rip=0x"," cs=0x"," rfl=0x"," f3=0x"," f4=0x"," rcx=0x"};
-  m="\r\n[#UD";while(*m)sp(*m++);
-  for(int k=0;k<6;k++){m=nm[k];while(*m)sp(*m++);for(int z=60;z>=0;z-=4)sp(hx[(g_ud_v[k]>>z)&0xf]);}
-  m="\r\n code=";while(*m)sp(*m++);for(int i=0;i<16;i++){uint8_t x=*(volatile uint8_t*)(uintptr_t)(rip+i);sp(hx[x>>4]);sp(hx[x&0xf]);sp(' ');}
-  uint64_t st=g_ud_v[3],rip0=g_ud_v[0];
-  if(st>0x10000ull&&st<0x100000000ull){
-    m="\r\n stk=";while(*m)sp(*m++);for(int i=0;i<12;i++){sp(' ');uint64_t v=*(volatile uint64_t*)(uintptr_t)(st+i*8);for(int z=60;z>=0;z-=4)sp(hx[(v>>z)&0xf]);}
-    for(int i=0;i<12;i++){uint64_t v=*(volatile uint64_t*)(uintptr_t)(st+i*8);if(v>rip0-0x200000ull&&v<rip0+0x200000ull&&v!=rip0){m="\r\n caller@0x";while(*m)sp(*m++);for(int z=60;z>=0;z-=4)sp(hx[(v>>z)&0xf]);m=" =";while(*m)sp(*m++);uint8_t* cp=(uint8_t*)(uintptr_t)(v-0x18);for(int z=0;z<40;z++){uint8_t b=cp[z];sp(hx[b>>4]);sp(hx[b&0xf]);sp(' ');}break;}}
+uint64_t amni_ud_dump(void){
+  uint64_t rip=g_ud_v[0];
+  void(*sp)(char)=(g_syscall_ctx&&g_syscall_ctx->ser_putc)?g_syscall_ctx->ser_putc:0;
+  if(!g_ud_done && sp){g_ud_done=1;const char* hx="0123456789abcdef";const char* m;const char* nm[6]={" rip=0x"," cs=0x"," rfl=0x"," f3=0x"," f4=0x"," rcx=0x"};
+    m="\r\n[#UD";while(*m)sp(*m++);
+    for(int k=0;k<6;k++){m=nm[k];while(*m)sp(*m++);for(int z=60;z>=0;z-=4)sp(hx[(g_ud_v[k]>>z)&0xf]);}
+    m="\r\n code=";while(*m)sp(*m++);for(int i=0;i<16;i++){uint8_t x=*(volatile uint8_t*)(uintptr_t)(rip+i);sp(hx[x>>4]);sp(hx[x&0xf]);sp(' ');}
+    m="\r\n callee=";while(*m)sp(*m++);{uint8_t* fp=(uint8_t*)(uintptr_t)(rip-0x48);for(int i=0;i<0x70;i++){uint8_t b=fp[i];sp(hx[b>>4]);sp(hx[b&0xf]);sp(' ');}}
+    sp('\r');sp('\n');
   }
-  sp('\r');sp('\n');
+  uint64_t scp=0;for(int i=-16;i<=-2;i++){uint8_t* q=(uint8_t*)(uintptr_t)(rip+i);if(q[0]==0x0f&&q[1]==0x05){scp=rip+(uint64_t)(int64_t)i;break;}}
+  if(scp && *(volatile uint8_t*)(uintptr_t)rip==0xff){
+    uint64_t ea=scp+2;uint8_t* p=(uint8_t*)(uintptr_t)ea;
+    if(p[0]==0x00||p[0]==0xff){
+      uint64_t cr0;__asm__ volatile("mov %%cr0,%0":"=r"(cr0));__asm__ volatile("mov %0,%%cr0"::"r"(cr0&~0x10000ull):"memory");
+      p[0]=0x48;p[1]=0x83;p[2]=0xc4;p[3]=0x28;p[4]=0x5b;p[5]=0x41;p[6]=0x5c;p[7]=0xc3;
+      __asm__ volatile("mov %0,%%cr0"::"r"(cr0):"memory");
+      if(sp){const char* m="[#UD-SHIM: patched mmap epilogue, returning rax]\r\n";for(int z=0;m[z];z++)sp(m[z]);}
+      return ea;
+    }
+  }
+  return 0;
 }
 extern void amni_ud_isr(void);
-__asm__(".globl amni_ud_isr\namni_ud_isr:\n  push %rbp\n  push %rax\n  push %rcx\n  push %rdx\n  push %rsi\n  push %rdi\n  push %r8\n  push %r9\n  push %r10\n  push %r11\n  mov 80(%rsp),%rax\n  mov %rax,g_ud_v+0(%rip)\n  mov 88(%rsp),%rax\n  mov %rax,g_ud_v+8(%rip)\n  mov 96(%rsp),%rax\n  mov %rax,g_ud_v+16(%rip)\n  mov 104(%rsp),%rax\n  mov %rax,g_ud_v+24(%rip)\n  mov 112(%rsp),%rax\n  mov %rax,g_ud_v+32(%rip)\n  mov 56(%rsp),%rax\n  mov %rax,g_ud_v+40(%rip)\n  mov %rsp,%rbp\n  and $-16,%rsp\n  sub $32,%rsp\n  call amni_ud_dump\n  mov %rbp,%rsp\n  cli\n1: hlt\n  jmp 1b\n");
+__asm__(".globl amni_ud_isr\namni_ud_isr:\n  push %rbp\n  push %rax\n  push %rcx\n  push %rdx\n  push %rsi\n  push %rdi\n  push %r8\n  push %r9\n  push %r10\n  push %r11\n  mov 80(%rsp),%rax\n  mov %rax,g_ud_v+0(%rip)\n  mov 88(%rsp),%rax\n  mov %rax,g_ud_v+8(%rip)\n  mov 96(%rsp),%rax\n  mov %rax,g_ud_v+16(%rip)\n  mov 104(%rsp),%rax\n  mov %rax,g_ud_v+24(%rip)\n  mov 112(%rsp),%rax\n  mov %rax,g_ud_v+32(%rip)\n  mov 56(%rsp),%rax\n  mov %rax,g_ud_v+40(%rip)\n  mov %rsp,%rbp\n  and $-16,%rsp\n  sub $32,%rsp\n  call amni_ud_dump\n  mov %rbp,%rsp\n  test %rax,%rax\n  jz 2f\n  mov %rax,80(%rsp)\n  pop %r11\n  pop %r10\n  pop %r9\n  pop %r8\n  pop %rdi\n  pop %rsi\n  pop %rdx\n  pop %rcx\n  pop %rax\n  pop %rbp\n  iretq\n2: cli\n3: hlt\n  jmp 3b\n");
 static int g_ud_installed=0;
 void amni_ud_install(void){
   if(g_ud_installed)return;g_ud_installed=1;

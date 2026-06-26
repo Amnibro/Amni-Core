@@ -608,7 +608,7 @@ static uint64_t amni_cow_clone_table(uint64_t tbl, int level, uint64_t base_va) 
         uint64_t e = src[i];
         if (!(e & 1ull)) continue;
         uint64_t va = base_va + (uint64_t)i * stride;
-        if (level > 1 && !(e & 0x80ull)) { uint64_t c = amni_cow_clone_table(e, level - 1, va); if (!c) return 0; dst[i] = (c & 0x000FFFFFFFFFF000ull) | (e & 0xFFFull); }
+        if (level > 1 && !(e & 0x80ull) && va < 0x80000000ull) { uint64_t c = amni_cow_clone_table(e, level - 1, va); if (!c) return 0; dst[i] = (c & 0x000FFFFFFFFFF000ull) | (e & 0xFFFull); }
         else { /* COW only wine's 4K user pages (<2GB, the capped range); the kernel/identity region (>=2GB, e.g. BOOTX64 at 0xB3.., page tables, IDT) is SHARED RW so the child runs kernel code with shared state */
             int cow = (level == 1) && (e & 2ull) && va >= 0x10000ull && va < 0x80000000ull;
             if (cow) { uint64_t cw = (e & ~2ull) | 0x200ull; dst[i] = cw; if (g_cow_mark_parent) src[i] = cw; } else dst[i] = e;
@@ -655,7 +655,7 @@ uint64_t amni_fork_cow_cr3(uint64_t stack_va) {
         int ix[4] = {(int)((stack_va>>39)&0x1ff),(int)((stack_va>>30)&0x1ff),(int)((stack_va>>21)&0x1ff),(int)((stack_va>>12)&0x1ff)};
         for(int lv=0;lv<3;lv++){ uint64_t e=t[ix[lv]]; if(!(e&1ull)){cv=0xdead1;b=1;break;} if(e&0x80ull){ uint64_t pm=(lv==1)?0x3FFFFFFFull:0x1FFFFFull; cv=*(volatile uint64_t*)(uintptr_t)(((e&0x000FFFFFFFFFF000ull)&~pm)+(stack_va&pm)); b=2; break; } t=(uint64_t*)(uintptr_t)(e&0x000FFFFFFFFFF000ull); }
         if(!b){ uint64_t e=t[ix[3]]; if(!(e&1ull))cv=0xdead2; else cv=*(volatile uint64_t*)(uintptr_t)((e&0x000FFFFFFFFFF000ull)+(stack_va&0xFFFull)); }
-        const char* m="[fkvfy pv="; for(int z=0;m[z];z++)g_syscall_ctx->ser_putc(m[z]); for(int z=60;z>=0;z-=4){int d=(int)((pv>>z)&0xf);g_syscall_ctx->ser_putc((char)(d<10?'0'+d:'a'+d-10));} const char* m2=" cv="; for(int z=0;m2[z];z++)g_syscall_ctx->ser_putc(m2[z]); for(int z=60;z>=0;z-=4){int d=(int)((cv>>z)&0xf);g_syscall_ctx->ser_putc((char)(d<10?'0'+d:'a'+d-10));} g_syscall_ctx->ser_putc(']');
+        const char* m="[fkvfy pv="; for(int z=0;m[z];z++)g_syscall_ctx->ser_putc(m[z]); for(int z=60;z>=0;z-=4){int d=(int)((pv>>z)&0xf);g_syscall_ctx->ser_putc((char)(d<10?'0'+d:'a'+d-10));} const char* m2=" cv="; for(int z=0;m2[z];z++)g_syscall_ctx->ser_putc(m2[z]); for(int z=60;z>=0;z-=4){int d=(int)((cv>>z)&0xf);g_syscall_ctx->ser_putc((char)(d<10?'0'+d:'a'+d-10));} const char* m3=" sv="; for(int z=0;m3[z];z++)g_syscall_ctx->ser_putc(m3[z]); for(int z=60;z>=0;z-=4){int d=(int)((stack_va>>z)&0xf);g_syscall_ctx->ser_putc((char)(d<10?'0'+d:'a'+d-10));} const char* m4=" ok="; for(int z=0;m4[z];z++)g_syscall_ctx->ser_putc(m4[z]); g_syscall_ctx->ser_putc((char)('0'+(ok&1))); g_syscall_ctx->ser_putc(']');
     }
     __asm__ volatile("mov %0,%%cr0" :: "r"(cr0) : "memory");
     if (g_cow_mark_parent) { __asm__ volatile("mov %0,%%cr3" :: "r"(cr3) : "memory"); g_cow_mark_parent = 0; } /* proper-COW: parent leaf PTEs were COW-marked in-place -> flush TLB so parent's writes now fault+copy */

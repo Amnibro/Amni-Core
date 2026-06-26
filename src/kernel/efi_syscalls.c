@@ -777,7 +777,7 @@ static int amni_cow_fault(uint64_t cr2) {
 /* --- demand-paging / overcommit for huge sparse anon mmaps (wine's 32GB view-block etc.) ---
    A huge anonymous RW mmap is relocated to a fresh HIGH vaddr (>1TB, beyond RAM) and recorded as a
    lazy region; it returns UNBACKED. A #PF whose CR2 is in a lazy region maps one page on demand. */
-static struct { uint64_t base, end; } g_lazy[32]; static int g_lazy_n = 0; static uint64_t g_lazy_bump = 0x900000000ull;
+static struct { uint64_t base, end; } g_lazy[32]; static int g_lazy_n = 0; static uint64_t g_lazy_bump = 0x200000000ull;
 uint64_t g_ovmf_pf_handler = 0;
 unsigned long g_lazy_faults = 0;
 int g_lazy_pfdiag=0;
@@ -920,6 +920,12 @@ static void* efi_sys_mmap_impl(void* addr, uint64_t len, int prot, int flags) {
        (a file-backed caller -- efi_sys_mmap_fd -- then memcpy's file data over it). */
     if (addr) {
         uint64_t va = ((uint64_t)(uintptr_t)addr) & ~0xFFFull;
+        /* Non-canonical (>=128TB, the x86-64 low-half boundary): FAIL like real Linux. wine's
+           virtual_init probes the host AS limit by mmap'ing down from 0x7fffffffffffffff; if we
+           say yes to non-canonical addrs it concludes the limit is the FULL 64-bit space
+           (0xffffffffffff0000) and builds free_ranges/reserved_areas against it -> find_reserved_free_area
+           assert. Failing >=128TB makes the probe settle at the real canonical limit 0x00007fffffffffff. */
+        if (va >= 0x800000000000ull) return (void*)(uintptr_t)-12;
         /* Cap BACKED maps at 32GB (keeps wine's user_space_limit small -> small pages_vprot). A PROT_NONE
            reservation ABOVE the cap (wine reserves the AS top with MAP_FIXED_NOREPLACE to block it)
            SUCCEEDS UNBACKED -> zero physical cost, and wine's reserve_area() completes in one big call

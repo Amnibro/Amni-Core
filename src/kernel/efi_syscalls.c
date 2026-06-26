@@ -781,6 +781,37 @@ static struct { uint64_t base, end; } g_lazy[32]; static int g_lazy_n = 0; stati
 uint64_t g_ovmf_pf_handler = 0;
 unsigned long g_lazy_faults = 0;
 int g_lazy_pfdiag=0;
+/* On a not-present fault inside a forked CHILD CR3, replicate the BOOT CR3's real mapping for the same VA
+   (the firmware/OVMF working set + Boot-Services pool buffers OVMF allocates during an execve load aren't in
+   the child's COW snapshot -> mapping a BLANK page corrupts OVMF's own structures). Only acts in a non-boot
+   CR3 and only if the VA is actually mapped in the boot CR3; else the caller falls back to a fresh page. */
+extern uint64_t g_lx_fw_cr3;
+static uint64_t* mfb_child_table(uint64_t* parent, int idx) {
+    if (parent[idx] & 0x80ull) return 0;
+    if (!(parent[idx] & 1ull)) { efi_physical_address_t t=0; if (g_syscall_ctx->bs->allocate_pages(0,EfiLoaderData,1,&t)!=EFI_SUCCESS||!t) return 0; memset((void*)(uintptr_t)t,0,4096); parent[idx]=(t&0x000FFFFFFFFFF000ull)|7ull; }
+    return (uint64_t*)(uintptr_t)(parent[idx]&0x000FFFFFFFFFF000ull);
+}
+static int amni_map_from_boot(uint64_t va) {
+    uint64_t cur; __asm__ volatile("mov %%cr3,%0":"=r"(cur));
+    uint64_t boot = g_lx_fw_cr3 & 0x000FFFFFFFFFF000ull;
+    if (!boot || (cur & 0x000FFFFFFFFFF000ull) == boot) return -1;
+    int i4=(va>>39)&0x1ff,i3=(va>>30)&0x1ff,i2=(va>>21)&0x1ff,i1=(va>>12)&0x1ff;
+    uint64_t* bt=(uint64_t*)(uintptr_t)boot; uint64_t be=bt[i4]; if(!(be&1ull)) return -1;
+    bt=(uint64_t*)(uintptr_t)(be&0x000FFFFFFFFFF000ull); be=bt[i3]; if(!(be&1ull)) return -1;
+    uint64_t pa, fl;
+    if (be & 0x80ull) { pa=(be&0x000FFFFFC0000000ull)|(va&0x3FFFF000ull); fl=be&0xFFFull; }
+    else { bt=(uint64_t*)(uintptr_t)(be&0x000FFFFFFFFFF000ull); be=bt[i2]; if(!(be&1ull)) return -1;
+        if (be & 0x80ull) { pa=(be&0x000FFFFFFFE00000ull)|(va&0x1FF000ull); fl=be&0xFFFull; }
+        else { bt=(uint64_t*)(uintptr_t)(be&0x000FFFFFFFFFF000ull); be=bt[i1]; if(!(be&1ull)) return -1; pa=be&0x000FFFFFFFFFF000ull; fl=be&0xFFFull; } }
+    fl = (fl & ~0x80ull) | 3ull;
+    uint64_t cr0; __asm__ volatile("mov %%cr0,%0":"=r"(cr0)); __asm__ volatile("mov %0,%%cr0"::"r"(cr0&~0x10000ull):"memory");
+    uint64_t* ct=(uint64_t*)(uintptr_t)(cur&0x000FFFFFFFFFF000ull);
+    uint64_t* cpdpt=mfb_child_table(ct,i4); uint64_t* cpd=cpdpt?mfb_child_table(cpdpt,i3):0; uint64_t* cpt=cpd?mfb_child_table(cpd,i2):0;
+    int ok=0; if (cpt) { cpt[i1]=(pa&0x000FFFFFFFFFF000ull)|fl; ok=1; }
+    __asm__ volatile("mov %0,%%cr0"::"r"(cr0):"memory");
+    if (ok) __asm__ volatile("invlpg (%0)"::"r"(va):"memory");
+    return ok?0:-1;
+}
 int amni_lazy_pf(uint64_t cr2, uint64_t err) {
     static int g_reent=0; if(g_reent){ if(g_syscall_ctx&&g_syscall_ctx->ser_putc){ const char* mn="[NEST-PF c="; for(int z=0;mn[z];z++)g_syscall_ctx->ser_putc(mn[z]); for(int z=44;z>=0;z-=4){int d=(int)((cr2>>z)&0xf);g_syscall_ctx->ser_putc((char)(d<10?'0'+d:'a'+d-10));} const char* e9=" e="; for(int z=0;e9[z];z++)g_syscall_ctx->ser_putc(e9[z]); g_syscall_ctx->ser_putc((char)('0'+(int)(err&7))); g_syscall_ctx->ser_putc(']'); } return 0; } g_reent=1;
     { if(g_lazy_pfdiag<48 && g_syscall_ctx && g_syscall_ctx->ser_putc){ g_lazy_pfdiag++; const char* m="[pf c="; for(int z=0;m[z];z++) g_syscall_ctx->ser_putc(m[z]); for(int z=44;z>=0;z-=4){int d=(int)((cr2>>z)&0xf); g_syscall_ctx->ser_putc((char)(d<10?'0'+d:'a'+d-10));} const char* ee=" e="; for(int z=0;ee[z];z++) g_syscall_ctx->ser_putc(ee[z]); g_syscall_ctx->ser_putc((char)('0'+(int)(err&7))); g_syscall_ctx->ser_putc(']'); } }
@@ -791,6 +822,7 @@ int amni_lazy_pf(uint64_t cr2, uint64_t err) {
         if (amni_cow_fault(cr2)) { g_lazy_faults++; g_reent=0; return 1; }
     }
     if ((err & 1ull) == 0 && cr2 >= 0x10000ull && cr2 < 0x800000000000ull) {
+        if (amni_map_from_boot(cr2 & ~0xFFFull) == 0) { g_lazy_faults++; g_reent=0; return 1; }
         if (amni_map_high(cr2 & ~0xFFFull, 1) == 0) { g_lazy_faults++; g_reent=0; return 1; }
         if (g_syscall_ctx && g_syscall_ctx->ser_putc) { const char* m="[PFfail@0x"; for(int z=0;m[z];z++) g_syscall_ctx->ser_putc(m[z]); for(int z=44;z>=0;z-=4){int d=(int)((cr2>>z)&0xf); g_syscall_ctx->ser_putc((char)(d<10?'0'+d:'a'+d-10));} g_syscall_ctx->ser_putc(']'); }
     }

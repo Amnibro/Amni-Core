@@ -777,7 +777,7 @@ static int amni_cow_fault(uint64_t cr2) {
 /* --- demand-paging / overcommit for huge sparse anon mmaps (wine's 32GB view-block etc.) ---
    A huge anonymous RW mmap is relocated to a fresh HIGH vaddr (>1TB, beyond RAM) and recorded as a
    lazy region; it returns UNBACKED. A #PF whose CR2 is in a lazy region maps one page on demand. */
-static struct { uint64_t base, end; } g_lazy[32]; static int g_lazy_n = 0; static uint64_t g_lazy_bump = 0x100000000000ull;
+static struct { uint64_t base, end; } g_lazy[32]; static int g_lazy_n = 0; static uint64_t g_lazy_bump = 0x900000000ull;
 uint64_t g_ovmf_pf_handler = 0;
 unsigned long g_lazy_faults = 0;
 int g_lazy_pfdiag=0;

@@ -526,8 +526,10 @@ static uint64_t cow_exec_alloc(uint64_t vstart, uint64_t span){(void)vstart;(voi
 static char g_cowargbuf[1024]; static char* g_cowargp[16]; static int g_cowargc=0;
 static char g_cowenvbuf[2048]; static char* g_cowenvp[24]; static int g_cowenvc=0;
 static amni_loaded_image_t g_ws_eimg;static amni_linux_auxv_t g_ws_eaux;static uint64_t g_ws_jentry=0;int g_ws_preloaded=0;
+uint64_t g_ws_pool_cur=0,g_ws_pool_end=0;
 void amni_lx_preload_wineserver(void){
 if(g_ws_preloaded||!gFiles.initialized)return;
+if(!g_ws_pool_cur){uint64_t PSZ=64ull*1024*1024;void* pp=efi_alloc(PSZ);if(pp){g_ws_pool_cur=(uint64_t)(uintptr_t)pp;g_ws_pool_end=g_ws_pool_cur+PSZ;ser_puts("\n[WS-POOL 64MB @");for(int z=28;z>=0;z-=4){int d=(int)((g_ws_pool_cur>>z)&0xf);ser_putc((char)(d<10?'0'+d:'a'+d-10));}ser_puts("]\n");}}
 const char* pfx="\\EFI\\amni\\programs\\";
 efi_char16_t wp[200];int wi=0;const char* pp="usr/bin/wineserver";
 for(int k=0;pfx[k]&&wi<190;k++)wp[wi++]=(efi_char16_t)(unsigned char)pfx[k];
@@ -548,7 +550,7 @@ if(eok&&iok)g_ws_preloaded=1;
 {const char* m="\n[WS-PRELOAD frok=";for(int z=0;m[z];z++)ser_putc(m[z]);ser_putc((char)('0'+(frok&1)));const char* m2=" eok=";for(int z=0;m2[z];z++)ser_putc(m2[z]);ser_putc((char)('0'+(eok&1)));const char* m3=" iok=";for(int z=0;m3[z];z++)ser_putc(m3[z]);ser_putc((char)('0'+(iok&1)));const char* m4=" je=";for(int z=0;m4[z];z++)ser_putc(m4[z]);for(int z=28;z>=0;z-=4){int d=(int)((g_ws_jentry>>z)&0xf);ser_putc((char)(d<10?'0'+d:'a'+d-10));}ser_putc(']');ser_putc('\n');}}
 static int lx_execve_cb(const char* path, char** argv, char** envp){
 if(!gFiles.initialized||!path)return -2;
-{extern int amni_linux_in_cowfork_child(void);const char* wsp="/usr/bin/wineserver";int wm=1;for(int i=0;;i++){if(wsp[i]!=path[i]){wm=0;break;}if(!wsp[i])break;}if(g_ws_preloaded&&wm&&amni_linux_in_cowfork_child()){int eargc=0;if(argv)while(argv[eargc]&&eargc<32)eargc++;ser_puts("\n[WS-RUN preloaded]\n");extern void amni_linux_forkstyle_exec(uint64_t,uint8_t*,uint32_t,int,char**,char**,const amni_linux_auxv_t*);amni_linux_forkstyle_exec(g_ws_jentry,g_ws_eimg.stack_base,g_ws_eimg.stack_size,eargc,argv,envp,&g_ws_eaux);return -8;}}
+{extern int amni_linux_in_cowfork_child(void);const char* wsp="/usr/bin/wineserver";int wm=1;for(int i=0;;i++){if(wsp[i]!=path[i]){wm=0;break;}if(!wsp[i])break;}if(g_ws_preloaded&&wm&&amni_linux_in_cowfork_child()){int eargc=0;if(argv)while(argv[eargc]&&eargc<32)eargc++;ser_puts("\n[WS-RUN preloaded]\n");{extern int g_lazy_pfdiag;g_lazy_pfdiag=0;}extern void amni_linux_forkstyle_exec(uint64_t,uint8_t*,uint32_t,int,char**,char**,const amni_linux_auxv_t*);amni_linux_forkstyle_exec(g_ws_jentry,g_ws_eimg.stack_base,g_ws_eimg.stack_size,eargc,argv,envp,&g_ws_eaux);return -8;}}
 int ppvmw=0;{extern int g_wine_test;if(g_wine_test){const char* wa="/usr/bin/wine64";const char* wb="/usr/bin/wine";int ea=1,eb=1;for(int i=0;;i++){if(wa[i]!=path[i]){ea=0;break;}if(!wa[i])break;}for(int i=0;;i++){if(wb[i]!=path[i]){eb=0;break;}if(!wb[i])break;}ppvmw=(ea||eb);}}
 uint64_t cow2phys=amni_linux_cow2_exec_phys();
 int cowx=((amni_linux_cow_active()&&amni_linux_cow_child_phys())||cow2phys)?1:0;

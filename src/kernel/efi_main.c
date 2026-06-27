@@ -510,6 +510,16 @@ return 0;
 }
 return(void*)phys;
 }
+uint64_t g_lx_high_bump=0x140000000ull;
+static void* lx_high_alloc(uint64_t size){
+extern int amni_map_phys(uint64_t,uint64_t,uint64_t);
+uint64_t span=(size+0x1FFFFFull)&~0x1FFFFFull;
+void* raw=efi_alloc(span);
+if(!raw)return 0;
+uint64_t vbase=g_lx_high_bump;g_lx_high_bump+=span;
+amni_map_phys(vbase,(uint64_t)(uintptr_t)raw,span/0x1000);
+return (void*)(uintptr_t)vbase;
+}
 static uint64_t lx_window_alloc(uint64_t vstart, uint64_t span){
 uint8_t* raw=(uint8_t*)efi_alloc(span+0x200000);
 if(!raw)return 0;
@@ -588,7 +598,7 @@ uint8_t* ld=0;uint64_t lsz=0;
 if(!amni_efi_file_read(&gFiles,wp,&ld,&lsz))return -2;
 static amni_loaded_image_t eimg;
 cowx?({g_cow_exec_phys=cowphys;amni_elf_set_window_alloc(cow_exec_alloc);0;}):0;
-int eok=amni_elf_load(ld,(uint32_t)lsz,efi_alloc,&eimg);
+int eok=amni_elf_load(ld,(uint32_t)lsz,(g_lx_spawned_wine&&!cowx)?lx_high_alloc:efi_alloc,&eimg);
 cowx?(amni_elf_set_window_alloc(lx_window_alloc),0):0;
 if(!eok)return -8;
 amni_linux_auxv_t eaux;amni_linux_auxv_from_elf(ld,eimg.load_base,eimg.entry_addr,&eaux);
@@ -599,7 +609,7 @@ int vi=0;for(int k=0;pfx[k]&&vi<190;k++)iwp[vi++]=(efi_char16_t)(unsigned char)p
 for(int k=0;ip[k]&&vi<198;k++)iwp[vi++]=(efi_char16_t)(ip[k]=='/'?'\\':(unsigned char)ip[k]);
 iwp[vi]=0;
 uint8_t* idp=0;uint64_t isz=0;static amni_loaded_image_t iimg2;
-if(!(amni_efi_file_read(&gFiles,iwp,&idp,&isz)&&amni_elf_load(idp,(uint32_t)isz,efi_alloc,&iimg2)))return -8;
+if(!(amni_efi_file_read(&gFiles,iwp,&idp,&isz)&&amni_elf_load(idp,(uint32_t)isz,(g_lx_spawned_wine&&!cowx)?lx_high_alloc:efi_alloc,&iimg2)))return -8;
 eaux.at_base=iimg2.load_base;jentry=iimg2.entry_addr;
 }
 {extern void amni_efi_exec_cloexec(void);amni_efi_exec_cloexec();} /* close-on-exec: drop CLOEXEC fds so wine's posix_spawn status-pipe read EOFs (= wineserver started) */

@@ -945,6 +945,11 @@ static void* efi_sys_mmap_impl(void* addr, uint64_t len, int prot, int flags) {
     (prot==0 && len>=0x100000000ull) ? (len=0x10000000ull) : (uint64_t)0;
     uint64_t pages = (len + 4095) / 4096;
     if (amni_cr3_is_ppvm()) { uint64_t va = addr ? (((uint64_t)(uintptr_t)addr) & ~0xFFFull) : g_lx_ppvm_bump; if (!addr) g_lx_ppvm_bump += (pages * 4096 + 0x1FFFFFull) & ~0x1FFFFFull; if (prot == 0) return (void*)(uintptr_t)va; return (amni_map_high(va, pages) == 0) ? (void*)(uintptr_t)va : (void*)(uintptr_t)-12; }
+    { extern int g_lx_spawned_wine; extern uint64_t g_lx_high_bump; if (g_lx_spawned_wine) {
+        if (addr) { uint64_t va = ((uint64_t)(uintptr_t)addr) & ~0xFFFull;
+            if (va >= 0x100000000ull && va < 0x10000000000ull) { if (prot == 0) return (void*)(uintptr_t)va; if (amni_map_high(va, pages) == 0) { memset((void*)(uintptr_t)va, 0, pages * 4096); return (void*)(uintptr_t)va; } return (void*)(uintptr_t)-12; } }
+        else { uint64_t va = g_lx_high_bump; g_lx_high_bump += (pages * 4096 + 0x1FFFFFull) & ~0x1FFFFFull; if (prot == 0) return (void*)(uintptr_t)va; if (amni_map_high(va, pages) == 0) return (void*)(uintptr_t)va; return (void*)(uintptr_t)-12; }
+    } }
     /* MAP_FIXED(0x10) with an address: ld.so places library segments at chosen addrs.
        Honor the requested (page-aligned) address via AllocateAddress; if it's already
        allocated (i.e. inside a region we previously handed out), reuse it in place.

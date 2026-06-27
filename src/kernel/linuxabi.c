@@ -73,8 +73,41 @@ static uint64_t lx_calibrate_tschz(void){ uint8_t p=lx_inb(0x61); lx_outb(0x61,(
 static void lx_clock_init(void){ if(g_lx_tschz)return; g_lx_tschz=lx_calibrate_tschz(); g_lx_tsc0=__builtin_ia32_rdtsc(); uint64_t e=lx_rtc_epoch(); g_lx_epoch0=e?e:1749470000ull; }
 static uint64_t lx_mono_ns(void){ lx_clock_init(); uint64_t d=__builtin_ia32_rdtsc()-g_lx_tsc0,hz=g_lx_tschz; return (d/hz)*1000000000ull+((d%hz)*1000000000ull)/hz; }
 static uint64_t lx_realtime_ns(void){ lx_clock_init(); return g_lx_epoch0*1000000000ull+lx_mono_ns(); }
+extern int g_wine_test; extern int amni_linux_in_cowfork_child(void);
+#define MFS_N 48
+#define MFS_FDB 4096
+static struct { int used,is_dir; char name[192]; uint8_t data[512]; uint32_t size; } g_mfs[MFS_N];
+static struct { int used,ino; uint32_t pos; } g_mfd[MFS_N];
+static char g_mfs_cwd[192]={'/',0};
+static int mfs_seq(const char* a,const char* b){ int i=0; for(;a[i]&&b[i];i++) if(a[i]!=b[i]) return 0; return a[i]==b[i]; }
+static int mfs_isdev(const char* p){ return p&&p[0]=='/'&&p[1]=='d'&&p[2]=='e'&&p[3]=='v'&&p[4]=='/'; }
+static void mfs_resolve(const char* p,char* out){ int o=0; if(!p||!p[0]){ out[0]='/'; out[1]=0; return; } if(p[0]=='/'){ for(int i=0;p[i]&&o<190;i++)out[o++]=p[i]; out[o]=0; return; } if(p[0]=='.'&&p[1]==0){ for(int i=0;g_mfs_cwd[i]&&o<190;i++)out[o++]=g_mfs_cwd[i]; out[o]=0; return; } for(int i=0;g_mfs_cwd[i]&&o<180;i++)out[o++]=g_mfs_cwd[i]; if(o==0||out[o-1]!='/')out[o++]='/'; for(int i=0;p[i]&&o<190;i++)out[o++]=p[i]; out[o]=0; }
+static int mfs_find(const char* abs){ for(int i=0;i<MFS_N;i++) if(g_mfs[i].used&&mfs_seq(g_mfs[i].name,abs)) return i; return -1; }
+static int mfs_make(const char* abs,int is_dir){ int i=mfs_find(abs); if(i>=0)return i; for(i=0;i<MFS_N;i++) if(!g_mfs[i].used){ g_mfs[i].used=1; g_mfs[i].is_dir=is_dir; int j=0; for(;abs[j]&&j<190;j++)g_mfs[i].name[j]=abs[j]; g_mfs[i].name[j]=0; g_mfs[i].size=0; return i; } return -1; }
+static int64_t mfs_open(const char* p,int flags){ char abs[192]; mfs_resolve(p,abs); int i=mfs_find(abs); if(i<0){ if(flags&0x40)i=mfs_make(abs,0); else return -2; } if(i<0)return -24; for(int f=0;f<MFS_N;f++) if(!g_mfd[f].used){ g_mfd[f].used=1; g_mfd[f].ino=i; g_mfd[f].pos=0; return MFS_FDB+f; } return -24; }
+static void mfs_fillstat(int ino,uint8_t* b){ for(int i=0;i<144;i++)b[i]=0; uint32_t mode=g_mfs[ino].is_dir?(040000u|0700u):(0100000u|0600u); *(uint64_t*)(void*)(b+8)=(uint64_t)(ino+1000); *(uint64_t*)(void*)(b+16)=1; *(uint32_t*)(void*)(b+24)=mode; *(uint64_t*)(void*)(b+48)=g_mfs[ino].size; *(uint64_t*)(void*)(b+56)=512; }
+static int64_t mfs_stat(const char* p,uint8_t* sb){ char abs[192]; mfs_resolve(p,abs); int i=mfs_find(abs); if(i<0)return -2; mfs_fillstat(i,sb); return 0; }
+static int mfs_fdok(uint64_t fd){ return fd>=MFS_FDB && (fd-MFS_FDB)<MFS_N && g_mfd[fd-MFS_FDB].used; }
+static int64_t mfs_syscall(uint64_t nr,uint64_t a0,uint64_t a1,uint64_t a2,int* h){ *h=1;
+    switch(nr){
+        case 2: { const char* p=(const char*)(uintptr_t)a0; if(mfs_isdev(p)){*h=0;return 0;} return mfs_open(p,(int)a1); }
+        case 257: { const char* p=(const char*)(uintptr_t)a1; if(mfs_isdev(p)){*h=0;return 0;} return mfs_open(p,(int)a2); }
+        case 4: case 6: { const char* p=(const char*)(uintptr_t)a0; if(mfs_isdev(p)){*h=0;return 0;} return mfs_stat(p,(uint8_t*)(uintptr_t)a1); }
+        case 262: { const char* p=(const char*)(uintptr_t)a1; if(mfs_isdev(p)){*h=0;return 0;} return mfs_stat(p,(uint8_t*)(uintptr_t)a2); }
+        case 21: { const char* p=(const char*)(uintptr_t)a0; if(mfs_isdev(p)){*h=0;return 0;} char abs[192]; mfs_resolve(p,abs); return mfs_find(abs)>=0?0:-2; }
+        case 83: { const char* p=(const char*)(uintptr_t)a0; if(mfs_isdev(p)){*h=0;return 0;} char abs[192]; mfs_resolve(p,abs); mfs_make(abs,1); return 0; }
+        case 80: { const char* p=(const char*)(uintptr_t)a0; char abs[192]; mfs_resolve(p,abs); int o=0; for(;abs[o]&&o<190;o++)g_mfs_cwd[o]=abs[o]; g_mfs_cwd[o]=0; mfs_make(abs,1); return 0; }
+        case 5: if(mfs_fdok(a0)){ mfs_fillstat(g_mfd[a0-MFS_FDB].ino,(uint8_t*)(uintptr_t)a1); return 0; } break;
+        case 0: if(mfs_fdok(a0)){ int f=(int)(a0-MFS_FDB),ino=g_mfd[f].ino; uint32_t pos=g_mfd[f].pos; if(pos>=g_mfs[ino].size)return 0; uint32_t k=g_mfs[ino].size-pos; if(k>a2)k=(uint32_t)a2; uint8_t* d=(uint8_t*)(uintptr_t)a1; for(uint32_t i=0;i<k;i++)d[i]=g_mfs[ino].data[pos+i]; g_mfd[f].pos+=k; return k; } break;
+        case 1: if(mfs_fdok(a0)){ int f=(int)(a0-MFS_FDB),ino=g_mfd[f].ino; uint32_t pos=g_mfd[f].pos; uint64_t n=a2; if(pos+n>512)n=(pos<512)?(512-pos):0; const uint8_t* s=(const uint8_t*)(uintptr_t)a1; for(uint32_t i=0;i<n;i++)g_mfs[ino].data[pos+i]=s[i]; g_mfd[f].pos+=(uint32_t)n; if(g_mfd[f].pos>g_mfs[ino].size)g_mfs[ino].size=g_mfd[f].pos; return (int64_t)a2; } break;
+        case 3: if(mfs_fdok(a0)){ g_mfd[a0-MFS_FDB].used=0; return 0; } break;
+        case 72: case 73: if(mfs_fdok(a0))return 0; break;
+    }
+    *h=0; return 0;
+}
 int64_t amni_linux_dispatch(uint64_t nr, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5){
     (void)a3;(void)a4;(void)a5;
+    if(g_wine_test&&amni_linux_in_cowfork_child()){ int h=0; int64_t mr=mfs_syscall(nr,a0,a1,a2,&h); if(h)return mr; }
     g_lx_sring[(g_lx_srp++)&31]=(uint16_t)nr; if(g_lx_systrace==1&&g_lx_ser)g_lx_ser('s'); lxtr(nr); if(g_lx_systrace==2){ if(((++g_lx_scount)%50000ull)==0) lxhb(); }
     switch(nr){
         case 1: { int64_t wr=(g_lx_api&&g_lx_api->sys_write)?(int64_t)g_lx_api->sys_write((int)a0,(const void*)(uintptr_t)a1,a2):(int64_t)a2; if(g_lx_systrace==1&&g_lx_ser){ g_lx_ser(g_lx_clone_cur?'W':'w'); lxhex(a0); g_lx_ser('='); lxhex((uint64_t)(uint32_t)wr); g_lx_ser(';'); } return wr; }

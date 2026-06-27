@@ -512,15 +512,12 @@ return(void*)phys;
 }
 uint64_t g_lx_high_bump=0x140000000ull;
 static void* lx_high_alloc(uint64_t size){
-extern int amni_map_phys(uint64_t,uint64_t,uint64_t);
 extern uint64_t g_ws_pool_cur,g_ws_pool_end;
 uint64_t span=(size+0xFFFull)&~0xFFFull;
-uint64_t pb=(g_ws_pool_cur+0xFFFull)&~0xFFFull;
+uint64_t pb=(g_ws_pool_cur+0x1FFFFFull)&~0x1FFFFFull;
 if(!g_ws_pool_cur||pb+span>g_ws_pool_end)return 0;
 g_ws_pool_cur=pb+span;
-uint64_t vbase=(g_lx_high_bump+0x1FFFFFull)&~0x1FFFFFull;g_lx_high_bump=vbase+span;
-amni_map_phys(vbase,pb,span/0x1000);
-return (void*)(uintptr_t)vbase;
+return (void*)(uintptr_t)pb;
 }
 static uint64_t lx_window_alloc(uint64_t vstart, uint64_t span){
 uint8_t* raw=(uint8_t*)efi_alloc(span+0x200000);

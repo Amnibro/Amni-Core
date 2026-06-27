@@ -982,6 +982,7 @@ static void* efi_sys_mmap_impl(void* addr, uint64_t len, int prot, int flags) {
             return (void*)(uintptr_t)va;
         }
         if ((flags & 0x10) || va == 0x7ffe0000ull) { memset((void*)(uintptr_t)va, 0, pages * 4096); return (void*)(uintptr_t)va; } /* MAP_FIXED, OR the KUSER_SHARED_DATA page: a shared system page every wine process maps at 0x7ffe0000, but EFI AllocateAddress is global so the 2nd+ process fails it (wine uses MAP_FIXED_NOREPLACE 0x100000 here, not MAP_FIXED) -> reuse in place instead of relocating (was c0000018: failed to map shared user data) */
+        if (flags & 0x100000) { if (amni_map_high(va, pages) == 0) { if (prot != 0) memset((void*)(uintptr_t)va, 0, pages * 4096); return (void*)(uintptr_t)va; } return (void*)(uintptr_t)-12; } /* MAP_FIXED_NOREPLACE at a low va whose IDENTITY physical is taken by the kernel/firmware (AllocateAddress fails): back the va with FRESH physical via page-table map (amni_map_high) instead of falling through to a different addr (which made wine's reserve_area munmap+retry the same va -> 8000-mmap thrash). Now wine gets the va it asked for. */
         /* address hint (not MAP_FIXED) and addr unavailable -> fall through to a normal allocation */
     }
     /* huge sparse anonymous RW mmap (e.g. wine's 32GB view-block) -> relocate to a high lazy vaddr,

@@ -609,7 +609,7 @@ int vi=0;for(int k=0;pfx[k]&&vi<190;k++)iwp[vi++]=(efi_char16_t)(unsigned char)p
 for(int k=0;ip[k]&&vi<198;k++)iwp[vi++]=(efi_char16_t)(ip[k]=='/'?'\\':(unsigned char)ip[k]);
 iwp[vi]=0;
 uint8_t* idp=0;uint64_t isz=0;static amni_loaded_image_t iimg2;
-if(!(amni_efi_file_read(&gFiles,iwp,&idp,&isz)&&amni_elf_load(idp,(uint32_t)isz,(g_lx_spawned_wine&&!cowx)?lx_high_alloc:efi_alloc,&iimg2)))return -8;
+{uint64_t rdok=amni_efi_file_read(&gFiles,iwp,&idp,&isz);if(!rdok){extern uint8_t* amni_mfs_get(const char*,uint32_t*);uint32_t msz=0;uint8_t* md=amni_mfs_get(eimg.info.interp,&msz);if(md&&msz){idp=md;isz=msz;rdok=1;{extern int g_wine_test;if(g_wine_test)ser_puts("\n[interp-from-memfs ok]\n");}}}int ilok=rdok?amni_elf_load(idp,(uint32_t)isz,(g_lx_spawned_wine&&!cowx)?lx_high_alloc:efi_alloc,&iimg2):0;if(!rdok||!ilok)return -8;}
 eaux.at_base=iimg2.load_base;jentry=iimg2.entry_addr;
 }
 {extern void amni_efi_exec_cloexec(void);amni_efi_exec_cloexec();} /* close-on-exec: drop CLOEXEC fds so wine's posix_spawn status-pipe read EOFs (= wineserver started) */

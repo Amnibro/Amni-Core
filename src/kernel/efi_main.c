@@ -510,7 +510,7 @@ return 0;
 }
 return(void*)phys;
 }
-uint64_t g_lx_high_bump=0x140000000ull;
+uint64_t g_lx_high_bump=0x10000000000ull;
 static void* lx_high_alloc(uint64_t size){
 extern uint64_t g_ws_pool_cur,g_ws_pool_end;
 uint64_t span=(size+0xFFFull)&~0xFFFull;

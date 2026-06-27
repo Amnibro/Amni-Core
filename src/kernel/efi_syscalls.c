@@ -587,9 +587,12 @@ int amni_map_phys(uint64_t va, uint64_t phys, uint64_t pages) { /* per-process V
     return rc;
 }
 static int amni_map_high(uint64_t va, uint64_t pages) { /* allocate fresh contiguous physical + map va->it non-identity in the current CR3 */
+    if (!g_syscall_ctx || !g_syscall_ctx->bs || !pages) return -1;
     efi_physical_address_t data = 0;
-    if (!g_syscall_ctx || !g_syscall_ctx->bs || !pages || g_syscall_ctx->bs->allocate_pages(0, EfiLoaderData, pages, &data) != EFI_SUCCESS || !data) return -1;
-    int rc=amni_map_phys(va, (uint64_t)data, pages); if(rc==0) memset((void*)(uintptr_t)va, 0, pages * 4096); return rc; /* zero via the VA mapping (not identity) so the backing physical may live anywhere, incl. the fresh CR3's blanked PDPT[1] */
+    if (g_syscall_ctx->bs->allocate_pages(0, EfiLoaderData, pages, &data) == EFI_SUCCESS && data) { int rc = amni_map_phys(va, (uint64_t)data, pages); if (rc == 0) { memset((void*)(uintptr_t)va, 0, pages * 4096); return 0; } }
+    /* contiguous alloc failed (OVMF is fragmented late in boot -> no 740KB-contiguous block even with physical free): map PAGE-BY-PAGE (1-page allocs always succeed) into the contiguous va. The va is contiguous; the backing physical may be scattered (mapping is per-page). Fixes the spawned ntdll.so whole-span mmap (185 pages). */
+    for (uint64_t p = 0; p < pages; p++) { efi_physical_address_t d1 = 0; if (g_syscall_ctx->bs->allocate_pages(0, EfiLoaderData, 1, &d1) != EFI_SUCCESS || !d1) return -1; if (amni_map_phys(va + p * 0x1000ull, (uint64_t)d1, 1) != 0) return -1; memset((void*)(uintptr_t)(va + p * 0x1000ull), 0, 4096); }
+    return 0;
 }
 /* --- full-VM copy-on-write fork: clone the current CR3's USER half (PML4[0..255]) sharing data
    pages copy-on-write; the kernel half (>=256) is shared as-is. Returns the child PML4 phys (child CR3),
@@ -947,7 +950,7 @@ static void* efi_sys_mmap_impl(void* addr, uint64_t len, int prot, int flags) {
     if (amni_cr3_is_ppvm()) { uint64_t va = addr ? (((uint64_t)(uintptr_t)addr) & ~0xFFFull) : g_lx_ppvm_bump; if (!addr) g_lx_ppvm_bump += (pages * 4096 + 0x1FFFFFull) & ~0x1FFFFFull; if (prot == 0) return (void*)(uintptr_t)va; return (amni_map_high(va, pages) == 0) ? (void*)(uintptr_t)va : (void*)(uintptr_t)-12; }
     { extern int g_lx_spawned_wine; extern uint64_t g_lx_high_bump; if (g_lx_spawned_wine) {
         if (addr) { uint64_t va = ((uint64_t)(uintptr_t)addr) & ~0xFFFull;
-            if (va >= 0x100000000ull && va < 0x10000000000ull) { if (prot == 0) return (void*)(uintptr_t)va; if (amni_map_high(va, pages) == 0) { memset((void*)(uintptr_t)va, 0, pages * 4096); return (void*)(uintptr_t)va; } return (void*)(uintptr_t)-12; } }
+            if (va >= 0x100000000ull && va < 0x800000000000ull) { if (prot == 0) return (void*)(uintptr_t)va; if (amni_map_high(va, pages) == 0) { memset((void*)(uintptr_t)va, 0, pages * 4096); return (void*)(uintptr_t)va; } return (void*)(uintptr_t)-12; } }
         else { uint64_t va = g_lx_high_bump; g_lx_high_bump += (pages * 4096 + 0x1FFFFFull) & ~0x1FFFFFull; if (prot == 0) return (void*)(uintptr_t)va; if (amni_map_high(va, pages) == 0) return (void*)(uintptr_t)va; return (void*)(uintptr_t)-12; }
     } }
     /* MAP_FIXED(0x10) with an address: ld.so places library segments at chosen addrs.

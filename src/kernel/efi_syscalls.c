@@ -729,6 +729,7 @@ void amni_ppvm_selftest(void){
 /* COW write-protection fault: present + write to a COW-marked (bit 9) page -> copy + remap RW in the
    faulting CR3. Returns 1 if handled. */
 uint64_t g_flt_rip=0, g_flt_rip_ptr=0;
+uint64_t g_pf_rax=0,g_pf_rcx=0,g_pf_rsi=0,g_pf_rdi=0,g_pf_rbx=0,g_pf_rdx=0;
 uint8_t g_xmm_save[512] __attribute__((aligned(16)));
 /* TCG-only workaround: QEMU TCG mis-faults a 16-byte SSE store (movups/movaps) to a writable page (a regular mov to the same VA succeeds). On real silicon this fault never occurs. When it does, emulate the store: write the saved xmm reg to the dest + advance RIP past the instruction. */
 static int amni_emulate_sse_store(uint64_t cr2, uint64_t* pte) {
@@ -818,7 +819,7 @@ static int amni_map_from_boot(uint64_t va) {
 }
 int amni_lazy_pf(uint64_t cr2, uint64_t err) {
     static int g_reent=0; if(g_reent){ if(g_syscall_ctx&&g_syscall_ctx->ser_putc){ const char* mn="[NEST-PF c="; for(int z=0;mn[z];z++)g_syscall_ctx->ser_putc(mn[z]); for(int z=44;z>=0;z-=4){int d=(int)((cr2>>z)&0xf);g_syscall_ctx->ser_putc((char)(d<10?'0'+d:'a'+d-10));} const char* e9=" e="; for(int z=0;e9[z];z++)g_syscall_ctx->ser_putc(e9[z]); g_syscall_ctx->ser_putc((char)('0'+(int)(err&7))); g_syscall_ctx->ser_putc(']'); } return 0; } g_reent=1;
-    { if(g_lazy_pfdiag<48 && g_syscall_ctx && g_syscall_ctx->ser_putc){ g_lazy_pfdiag++; const char* m="[pf c="; for(int z=0;m[z];z++) g_syscall_ctx->ser_putc(m[z]); for(int z=44;z>=0;z-=4){int d=(int)((cr2>>z)&0xf); g_syscall_ctx->ser_putc((char)(d<10?'0'+d:'a'+d-10));} const char* ee=" e="; for(int z=0;ee[z];z++) g_syscall_ctx->ser_putc(ee[z]); g_syscall_ctx->ser_putc((char)('0'+(int)(err&7))); const char* rr=" r="; for(int z=0;rr[z];z++) g_syscall_ctx->ser_putc(rr[z]); for(int z=44;z>=0;z-=4){int d=(int)((g_flt_rip>>z)&0xf); g_syscall_ctx->ser_putc((char)(d<10?'0'+d:'a'+d-10));} g_syscall_ctx->ser_putc(']'); } }
+    { if(g_lazy_pfdiag<48 && g_syscall_ctx && g_syscall_ctx->ser_putc){ g_lazy_pfdiag++; const char* m="[pf c="; for(int z=0;m[z];z++) g_syscall_ctx->ser_putc(m[z]); for(int z=44;z>=0;z-=4){int d=(int)((cr2>>z)&0xf); g_syscall_ctx->ser_putc((char)(d<10?'0'+d:'a'+d-10));} const char* ee=" e="; for(int z=0;ee[z];z++) g_syscall_ctx->ser_putc(ee[z]); g_syscall_ctx->ser_putc((char)('0'+(int)(err&7))); const char* rr=" r="; for(int z=0;rr[z];z++) g_syscall_ctx->ser_putc(rr[z]); for(int z=44;z>=0;z-=4){int d=(int)((g_flt_rip>>z)&0xf); g_syscall_ctx->ser_putc((char)(d<10?'0'+d:'a'+d-10));} if(cr2<0x10000ull){ const char* rg[6]={" ax="," bx="," cx="," dx="," si="," di="}; uint64_t rv[6]={g_pf_rax,g_pf_rbx,g_pf_rcx,g_pf_rdx,g_pf_rsi,g_pf_rdi}; for(int k=0;k<6;k++){ for(int z=0;rg[k][z];z++)g_syscall_ctx->ser_putc(rg[k][z]); for(int z=60;z>=0;z-=4){int d=(int)((rv[k]>>z)&0xf); g_syscall_ctx->ser_putc((char)(d<10?'0'+d:'a'+d-10));} } } g_syscall_ctx->ser_putc(']'); } }
     /* overcommit: back any NOT-PRESENT (err bit0==0) fault in the user address range on demand.
        Covers lazy regions, .bss tails, and any Linux-overcommit reliance. Protection faults
        (err bit0==1) and null/low/kernel-half addresses chain to OVMF (real faults). */
@@ -836,11 +837,16 @@ extern void amni_lazy_pf_isr(void);
 __asm__(
 ".globl amni_lazy_pf_isr\n"
 "amni_lazy_pf_isr:\n"
+"  mov %rbx, g_pf_rbx(%rip)\n  mov %rdx, g_pf_rdx(%rip)\n"
 "  push %rbp\n  push %rax\n  push %rcx\n  push %rdx\n  push %rsi\n  push %rdi\n  push %r8\n  push %r9\n  push %r10\n  push %r11\n"
 "  mov %cr2, %rdi\n"
 "  mov 80(%rsp), %rsi\n"
 "  mov 88(%rsp), %rax\n  mov %rax, g_flt_rip(%rip)\n"
 "  lea 88(%rsp), %rax\n  mov %rax, g_flt_rip_ptr(%rip)\n"
+"  mov 64(%rsp), %rax\n  mov %rax, g_pf_rax(%rip)\n"
+"  mov 56(%rsp), %rax\n  mov %rax, g_pf_rcx(%rip)\n"
+"  mov 40(%rsp), %rax\n  mov %rax, g_pf_rsi(%rip)\n"
+"  mov 32(%rsp), %rax\n  mov %rax, g_pf_rdi(%rip)\n"
 "  fxsave g_xmm_save(%rip)\n"
 "  mov %rsp, %rbp\n"
 "  and $-16, %rsp\n  sub $32, %rsp\n"
@@ -944,7 +950,7 @@ void amni_lazy_pf_uninstall(void) {
 }
 /* --- sys_mmap: allocate pages via EFI --- */
 uint64_t g_lx_ppvm_bump=0x40000000ull; /* per-process VM mmap bump (shared monotonic; each ppvm CR3 maps the same bump-addr to its OWN physical, so it's unique-per-process automatically — ppvm-ness is detected from the CR3, no sticky global) */
-uint64_t g_lx_ppvm_hugebump=0x10000000000ull; /* SEPARATE bump for huge (>=4GB) PPVM reservations (wine's ~32GB view-block): placed HIGH (1TB+) so they don't crowd the private 1-2GB region and shove normal allocs out of wine's expected low range */
+uint64_t g_lx_ppvm_hugebump=0x4000000000ull; /* SEPARATE bump for huge (>=4GB) PPVM reservations (wine's ~32GB view-block): placed at 256GB — high enough not to crowd the private 1-2GB region, but WITHIN PML4[0] (<512GB) so amni_map_phys/amni_map_high CAN back it on touch (1TB landed in absent PML4[2] -> unbackable) */
 static void* efi_sys_mmap_impl(void* addr, uint64_t len, int prot, int flags) {
     if (!g_syscall_ctx || !g_syscall_ctx->bs || len == 0) return 0;
     (prot==0 && len>=0x100000000ull) ? (len=0x10000000ull) : (uint64_t)0;

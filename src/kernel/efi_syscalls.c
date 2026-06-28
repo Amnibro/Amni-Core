@@ -830,6 +830,7 @@ int amni_lazy_pf(uint64_t cr2, uint64_t err) {
         if (amni_map_from_boot(cr2 & ~0xFFFull) == 0) { g_lazy_faults++; g_reent=0; return 1; }
         if (amni_map_high(cr2 & ~0xFFFull, 1) == 0) { g_lazy_faults++; g_reent=0; return 1; }
         if (g_syscall_ctx && g_syscall_ctx->ser_putc) { const char* m="[PFfail@0x"; for(int z=0;m[z];z++) g_syscall_ctx->ser_putc(m[z]); for(int z=44;z>=0;z-=4){int d=(int)((cr2>>z)&0xf); g_syscall_ctx->ser_putc((char)(d<10?'0'+d:'a'+d-10));} g_syscall_ctx->ser_putc(']'); }
+        if (amni_cr3_is_ppvm()) { extern int amni_linux_kill_current_spawn(int); g_reent=0; amni_linux_kill_current_spawn(139); g_reent=1; } /* unbackable fault inside a ppvm spawn (e.g. the cowfork-child loses the shared pool mapping -> cr2=0xd5f2000) -> SIGSEGV that spawn gracefully so wineboot --init continues, not an OS halt */
     }
     if ((err & 1ull) == 0 && cr2 < 0x10000ull && amni_cr3_is_ppvm()) { extern int amni_linux_kill_current_spawn(int); g_reent=0; amni_linux_kill_current_spawn(139); g_reent=1; } /* unhandled near-null deref inside a ppvm spawn (e.g. wine's level-3 builtin base=0): SIGSEGV that spawn gracefully + return to the scheduler so wineboot --init continues past it, instead of halting the whole system. (kill longjmps away; if it returns, not a forkstyle child -> fall through to OVMF) */
     g_reent=0; return 0;

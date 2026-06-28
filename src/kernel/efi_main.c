@@ -514,7 +514,7 @@ uint64_t g_lx_high_bump=0x10000000000ull;
 static void* lx_high_alloc(uint64_t size){
 extern uint64_t g_ws_pool_cur,g_ws_pool_end;
 uint64_t span=(size+0xFFFull)&~0xFFFull;
-uint64_t pb=(g_ws_pool_cur+0x1FFFFFull)&~0x1FFFFFull;
+uint64_t pb=(g_ws_pool_cur+0xFFFull)&~0xFFFull; /* 4KB align (was 2MB — wasted ~2MB/alloc + spuriously failed near pool-end when the rounded pb exceeded end though cur+span fit). ELF segments only need 4KB. */
 if(!g_ws_pool_cur||pb+span>g_ws_pool_end)return 0;
 g_ws_pool_cur=pb+span;
 return (void*)(uintptr_t)pb;
@@ -557,7 +557,7 @@ return 1;
 }
 void amni_lx_preload_wineserver(void){
 if(g_ws_preloaded||!gFiles.initialized)return;
-if(!g_ws_pool_cur){uint64_t PSZ=128ull*1024*1024;void* pp=efi_alloc(PSZ);if(pp){g_ws_pool_cur=(uint64_t)(uintptr_t)pp;g_ws_pool_end=g_ws_pool_cur+PSZ;ser_puts("\n[WS-POOL 128MB @");for(int z=28;z>=0;z-=4){int d=(int)((g_ws_pool_cur>>z)&0xf);ser_putc((char)(d<10?'0'+d:'a'+d-10));}ser_puts("]\n");}}
+if(!g_ws_pool_cur){uint64_t PSZ=256ull*1024*1024;void* pp=efi_alloc(PSZ);if(!pp){PSZ=128ull*1024*1024;pp=efi_alloc(PSZ);}if(pp){g_ws_pool_cur=(uint64_t)(uintptr_t)pp;g_ws_pool_end=g_ws_pool_cur+PSZ;ser_puts("\n[WS-POOL @");for(int z=28;z>=0;z-=4){int d=(int)((g_ws_pool_cur>>z)&0xf);ser_putc((char)(d<10?'0'+d:'a'+d-10));}ser_puts("]\n");}}
 {static const char* pre[]={"/lib/ld-musl-x86_64.so.1","/usr/lib/wine/x86_64-unix/ntdll.so",0};for(int n=0;pre[n];n++)amni_lx_cache_real(pre[n]);}
 {static const char* nlsh[]={"usr/share/wine/nls/l_intl.nls","usr/share/wine/nls/locale.nls",0};static const char* nlsg[]={"/usr/share/wine/nls/l_intl.nls","/usr/share/wine/nls/locale.nls",0};extern void amni_mfs_preload(const char*,uint8_t*,uint32_t);for(int n=0;nlsh[n];n++){efi_char16_t w2[200];int wj=0;const char* px="\\EFI\\amni\\programs\\";for(int k=0;px[k]&&wj<190;k++)w2[wj++]=(efi_char16_t)(unsigned char)px[k];for(int k=0;nlsh[n][k]&&wj<198;k++)w2[wj++]=(efi_char16_t)(nlsh[n][k]=='/'?'\\':(unsigned char)nlsh[n][k]);w2[wj]=0;uint8_t* nd=0;uint64_t nz=0;if(amni_efi_file_read(&gFiles,w2,&nd,&nz)&&nd&&nz){void* pg=efi_alloc((nz+4095)&~4095ull);if(pg){for(uint64_t i=0;i<nz;i++)((uint8_t*)pg)[i]=nd[i];amni_mfs_preload(nlsg[n],(uint8_t*)pg,(uint32_t)nz);ser_puts("[WS-NLS ");for(int k=0;nlsg[n][k];k++)ser_putc(nlsg[n][k]);ser_puts(" sz=");for(int z=28;z>=0;z-=4){int d=(int)((nz>>z)&0xf);ser_putc((char)(d<10?'0'+d:'a'+d-10));}ser_puts("]\n");}}}}
 const char* pfx="\\EFI\\amni\\programs\\";

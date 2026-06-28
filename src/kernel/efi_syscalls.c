@@ -572,12 +572,12 @@ int amni_map_phys(uint64_t va, uint64_t phys, uint64_t pages) { /* per-process V
     for (uint64_t p = 0; p < pages; p++) {
         uint64_t v = va + p * 0x1000ull, ph = phys + p * 0x1000ull;
         uint64_t i4=(v>>39)&0x1ff, i3=(v>>30)&0x1ff, i2=(v>>21)&0x1ff, i1=(v>>12)&0x1ff;
-        if (!(pml4[i4]&1)) { efi_physical_address_t t=ppv?0x40000000ull:0; if (g_syscall_ctx->bs->allocate_pages(ppv?1:0,EfiLoaderData,1,&t)!=EFI_SUCCESS) { rc=-1; break; } memset((void*)(uintptr_t)t,0,4096); pml4[i4]=(t&0x000FFFFFFFFFF000ull)|7ull; }
+        if (!(pml4[i4]&1)) { efi_physical_address_t t=0; if(ppv){ extern uint64_t g_ws_pool_cur,g_ws_pool_end; uint64_t pp=(g_ws_pool_cur+0xFFFull)&~0xFFFull; if(g_ws_pool_cur&&pp+0x1000ull<=g_ws_pool_end){ g_ws_pool_cur=pp+0x1000ull; t=(efi_physical_address_t)pp; } } if(!t){ t=ppv?0x40000000ull:0; if (g_syscall_ctx->bs->allocate_pages(ppv?1:0,EfiLoaderData,1,&t)!=EFI_SUCCESS) { rc=-1; break; } } memset((void*)(uintptr_t)t,0,4096); pml4[i4]=(t&0x000FFFFFFFFFF000ull)|7ull; }
         uint64_t* pdpt=(uint64_t*)(uintptr_t)(pml4[i4]&0x000FFFFFFFFFF000ull);
-        if (!(pdpt[i3]&1)) { efi_physical_address_t t=ppv?0x40000000ull:0; if (g_syscall_ctx->bs->allocate_pages(ppv?1:0,EfiLoaderData,1,&t)!=EFI_SUCCESS) { rc=-1; break; } memset((void*)(uintptr_t)t,0,4096); pdpt[i3]=(t&0x000FFFFFFFFFF000ull)|7ull; }
+        if (!(pdpt[i3]&1)) { efi_physical_address_t t=0; if(ppv){ extern uint64_t g_ws_pool_cur,g_ws_pool_end; uint64_t pp=(g_ws_pool_cur+0xFFFull)&~0xFFFull; if(g_ws_pool_cur&&pp+0x1000ull<=g_ws_pool_end){ g_ws_pool_cur=pp+0x1000ull; t=(efi_physical_address_t)pp; } } if(!t){ t=ppv?0x40000000ull:0; if (g_syscall_ctx->bs->allocate_pages(ppv?1:0,EfiLoaderData,1,&t)!=EFI_SUCCESS) { rc=-1; break; } } memset((void*)(uintptr_t)t,0,4096); pdpt[i3]=(t&0x000FFFFFFFFFF000ull)|7ull; }
         if (pdpt[i3]&0x80ull) { rc=-1; break; }
         uint64_t* pd=(uint64_t*)(uintptr_t)(pdpt[i3]&0x000FFFFFFFFFF000ull);
-        if (!(pd[i2]&1)) { efi_physical_address_t t=ppv?0x40000000ull:0; if (g_syscall_ctx->bs->allocate_pages(ppv?1:0,EfiLoaderData,1,&t)!=EFI_SUCCESS) { rc=-1; break; } memset((void*)(uintptr_t)t,0,4096); pd[i2]=(t&0x000FFFFFFFFFF000ull)|7ull; }
+        if (!(pd[i2]&1)) { efi_physical_address_t t=0; if(ppv){ extern uint64_t g_ws_pool_cur,g_ws_pool_end; uint64_t pp=(g_ws_pool_cur+0xFFFull)&~0xFFFull; if(g_ws_pool_cur&&pp+0x1000ull<=g_ws_pool_end){ g_ws_pool_cur=pp+0x1000ull; t=(efi_physical_address_t)pp; } } if(!t){ t=ppv?0x40000000ull:0; if (g_syscall_ctx->bs->allocate_pages(ppv?1:0,EfiLoaderData,1,&t)!=EFI_SUCCESS) { rc=-1; break; } } memset((void*)(uintptr_t)t,0,4096); pd[i2]=(t&0x000FFFFFFFFFF000ull)|7ull; }
         if (pd[i2]&0x80ull) { rc=-1; break; }
         uint64_t* pt=(uint64_t*)(uintptr_t)(pd[i2]&0x000FFFFFFFFFF000ull);
         pt[i1]=(ph&0x000FFFFFFFFFF000ull)|7ull;
@@ -947,7 +947,7 @@ static void* efi_sys_mmap_impl(void* addr, uint64_t len, int prot, int flags) {
     if (!g_syscall_ctx || !g_syscall_ctx->bs || len == 0) return 0;
     (prot==0 && len>=0x100000000ull) ? (len=0x10000000ull) : (uint64_t)0;
     uint64_t pages = (len + 4095) / 4096;
-    if (amni_cr3_is_ppvm()) { uint64_t va = addr ? (((uint64_t)(uintptr_t)addr) & ~0xFFFull) : g_lx_ppvm_bump; if (!addr) g_lx_ppvm_bump += (pages * 4096 + 0x1FFFFFull) & ~0x1FFFFFull; if (prot == 0) return (void*)(uintptr_t)va; return (amni_map_high(va, pages) == 0) ? (void*)(uintptr_t)va : (void*)(uintptr_t)-12; }
+    if (amni_cr3_is_ppvm()) { uint64_t va = addr ? (((uint64_t)(uintptr_t)addr) & ~0xFFFull) : g_lx_ppvm_bump; if (!addr) g_lx_ppvm_bump += (pages * 4096 + 0x1FFFFFull) & ~0x1FFFFFull; if (prot == 0) return (void*)(uintptr_t)va; { extern uint64_t g_ws_pool_cur,g_ws_pool_end; uint64_t pp=(g_ws_pool_cur+0xFFFull)&~0xFFFull, ln=pages*0x1000ull; if(g_ws_pool_cur&&pp+ln<=g_ws_pool_end){ g_ws_pool_cur=pp+ln; if(amni_map_phys(va,pp,pages)==0){ memset((void*)(uintptr_t)va,0,ln); return (void*)(uintptr_t)va; } } } return (amni_map_high(va, pages) == 0) ? (void*)(uintptr_t)va : (void*)(uintptr_t)-12; } /* PPVM mmap: data + page-tables both from the reserved g_ws_pool (not the exhausted general pool) -> the private 1-2GB region is backed without OOM on tight RAM */
     { extern int g_lx_spawned_wine; extern uint64_t g_lx_high_bump; if (g_lx_spawned_wine) {
         if (addr) { uint64_t va = ((uint64_t)(uintptr_t)addr) & ~0xFFFull;
             if (va >= 0x100000000ull && va < 0x800000000000ull) { if (prot == 0) return (void*)(uintptr_t)va; if (amni_map_high(va, pages) == 0) { memset((void*)(uintptr_t)va, 0, pages * 4096); return (void*)(uintptr_t)va; } return (void*)(uintptr_t)-12; } }

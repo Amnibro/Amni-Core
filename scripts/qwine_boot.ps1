@@ -1,4 +1,4 @@
-param([int]$Secs=45,[string]$Out="$PSScriptRoot\..\build\wine_boot_serial.txt",[string]$Accel="",[switch]$Qmp)
+param([int]$Secs=45,[string]$Out="$PSScriptRoot\..\build\wine_boot_serial.txt",[string]$Accel="",[switch]$Qmp,[int]$Mem=1024)
 $ErrorActionPreference='Continue'
 $root=(Resolve-Path "$PSScriptRoot\..").Path
 $qemu="C:\Program Files\qemu\qemu-system-x86_64.exe"
@@ -12,7 +12,7 @@ Copy-Item "C:\Program Files\qemu\share\edk2-i386-vars.fd" "$root\build\efi_vars.
 $a=@('-drive',"if=pflash,format=raw,readonly=on,file=$root\build\efi_code.fd",
  '-drive',"if=pflash,format=raw,file=$root\build\efi_vars.fd",
  '-drive',"file=fat:rw:$root\build\efi_boot,format=raw",
- '-m','1024','-vga','std','-display','none',
+ '-m',"$Mem",'-vga','std','-display','none',
  '-serial','tcp:127.0.0.1:55598,server,nowait','-no-reboot')
 if($Accel){ $a += @('-accel',$Accel) }
 if($Qmp){ $a += @('-qmp','tcp:127.0.0.1:55599,server,nowait') }

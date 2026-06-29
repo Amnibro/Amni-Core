@@ -3,7 +3,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 CLANG=${CLANG:-clang}
 LLD=${LLD:-lld-link}
-CF="-target x86_64-unknown-windows -ffreestanding -fshort-wchar -mno-red-zone -Iinclude -O2 -Wall -Wextra -DWASM_KERNEL"
+CF="-target x86_64-unknown-windows -ffreestanding -fshort-wchar -mno-red-zone -Iinclude -O2 -Wall -Wextra -DWASM_KERNEL -fno-vectorize -fno-slp-vectorize"
 mkdir -p build
 OBJS=(
   kernel/string_efi kernel/gfx kernel/anim kernel/effects kernel/particles

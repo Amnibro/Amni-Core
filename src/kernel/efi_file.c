@@ -48,9 +48,15 @@ int amni_efi_file_read(amni_efi_file_ctx_t* ctx, const efi_char16_t* path,
                        uint8_t** out_data, uint64_t* out_size) {
     if (!ctx || !ctx->initialized || !path || !out_data || !out_size) return 0;
 
+    /* Retry the open too: under VBox the directory read during open() flaky-fails for files in
+       large dirs (e.g. /lib with 100+ wine .so), so a single open() returns not-found. */
     efi_file_protocol_t* file = 0;
-    efi_status_t s = ctx->root->open(ctx->root, &file, (efi_char16_t*)path,
-                                     EFI_FILE_MODE_READ, 0);
+    efi_status_t s = (efi_status_t)0x8000000000000007ull;
+    for (int oa = 0; oa < 64; oa++) {
+        file = 0;
+        s = ctx->root->open(ctx->root, &file, (efi_char16_t*)path, EFI_FILE_MODE_READ, 0);
+        if (s == EFI_SUCCESS && file) break;
+    }
     if (s != EFI_SUCCESS || !file) return 0;
 
     efi_guid_t fi_guid = EFI_FILE_INFO_GUID;

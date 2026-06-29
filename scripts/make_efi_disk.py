@@ -1,8 +1,32 @@
 import struct,sys,os,random,shutil
 BPS=512;SPC=64;CS=BPS*SPC;RESERVED=1;NFATS=2;ROOTENT=512;FATSEC=128
-def to83(name,is_dir):
+def gen83(name,is_dir,used):
     base,ext=(name,'') if is_dir or '.' not in name else name.rsplit('.',1)
-    return (base.upper()[:8].ljust(8)+ext.upper()[:3].ljust(3)).encode('ascii')
+    cl=lambda s:''.join((c if (c.isalnum() or c in '_-') else '_') for c in s.upper())
+    b=cl(base);e=cl(ext)[:3]
+    short=(b[:8].ljust(8)+e.ljust(3))
+    if len(b)<=8 and len(ext)<=3 and short not in used:
+        used.add(short);return short.encode('latin1')
+    i=1
+    while True:
+        suf='~'+str(i);nm=((b[:8-len(suf)]+suf)[:8].ljust(8)+e.ljust(3))
+        if nm not in used:used.add(nm);return nm.encode('latin1')
+        i+=1
+def lfn_cksum(n11):
+    s=0
+    for ch in n11:s=(((s&1)<<7)+(s>>1)+ch)&0xFF
+    return s
+def lfn_block(longname,n11):
+    cks=lfn_cksum(n11);chars=[ord(c) for c in longname]+[0]
+    while len(chars)%13:chars.append(0xFFFF)
+    total=len(chars)//13;out=bytearray()
+    for seq in range(total,0,-1):
+        g=chars[(seq-1)*13:seq*13];en=bytearray(32);en[0]=seq|(0x40 if seq==total else 0);en[11]=0x0F;en[13]=cks
+        for k in range(5):struct.pack_into('<H',en,1+k*2,g[k])
+        for k in range(6):struct.pack_into('<H',en,14+k*2,g[5+k])
+        for k in range(2):struct.pack_into('<H',en,28+k*2,g[11+k])
+        out+=en
+    return bytes(out)
 def de(n11,attr,clust,sz):
     e=bytearray(32);e[0:11]=n11;e[11]=attr
     struct.pack_into('<H',e,26,clust&0xFFFF);struct.pack_into('<I',e,28,sz);return e
@@ -25,12 +49,17 @@ def mk(src,out,mb=32):
     def wdir(path,parent,is_root):
         self_c=0 if is_root else alloc()
         ent=bytearray() if is_root else de(b'.          ',0x10,self_c,0)+de(b'..         ',0x10,parent,0)
+        used=set()
         for ch in sorted(os.listdir(path)):
             if ch=='NvVars':continue
             cp=os.path.join(path,ch)
-            if os.path.isdir(cp):ent=ent+de(to83(ch,True),0x10,wdir(cp,self_c,False),0)
+            isd=os.path.isdir(cp)
+            bn,ex=(ch,'') if (isd or '.' not in ch or ch.startswith('.')) else ch.rsplit('.',1)
+            fits=(len(bn)<=8 and len(ex)<=3 and '.' not in bn and all((c.isalnum() or c in '_-') for c in ch))
+            n11=gen83(ch,isd,used);lfn=b'' if fits else lfn_block(ch,n11)
+            if isd:ent=ent+lfn+de(n11,0x10,wdir(cp,self_c,False),0)
             else:
-                d=open(cp,'rb').read();ent=ent+de(to83(ch,False),0x20,wfile(d),len(d))
+                d=open(cp,'rb').read();ent=ent+lfn+de(n11,0x20,wfile(d),len(d))
         if is_root:
             ro=(RESERVED+NFATS*FATSEC)*BPS
             if len(ent)>ROOTENT*32:raise RuntimeError('root dir overflow')

@@ -357,10 +357,12 @@ static uint64_t efi_path_ino(const efi_char16_t* wp) { /* deterministic inode pe
     h &= 0x7fffffffull; return h ? h : 1ull;
 }
 static struct{efi_char16_t wp[128];uint8_t* data;uint64_t size;int used;}g_fsc[16];
+static uint64_t amni_bs_ap(int ty,int mt,uint64_t pg,efi_physical_address_t* out);
+static uint64_t amni_bs_fp(efi_physical_address_t addr, uint64_t pg);
 static int fsc_find(const efi_char16_t* wp){for(int i=0;i<16;i++){if(!g_fsc[i].used)continue;int e=1;for(int j=0;j<128;j++){if(g_fsc[i].wp[j]!=wp[j]){e=0;break;}if(!wp[j])break;}if(e)return i;}return -1;}
 uint64_t amni_fs_precache(amni_efi_file_ctx_t* ctx,const char* unixpath){if(!ctx)return 0;efi_char16_t wp[128];efi_path_wide(unixpath,wp);int ex=fsc_find(wp);if(ex>=0)return g_fsc[ex].size;uint8_t* d=0;uint64_t s=0;int ok=0;for(int r=0;r<64&&!ok;r++)ok=amni_efi_file_read(ctx,wp,&d,&s);if(!ok)return 0;int i;for(i=0;i<16;i++)if(!g_fsc[i].used)break;if(i==16)return 0;for(int j=0;j<128;j++)g_fsc[i].wp[j]=wp[j];g_fsc[i].data=d;g_fsc[i].size=s;g_fsc[i].used=1;fref_add(d);return s;}
 static uint64_t g_warena_base=0,g_warena_top=0,g_warena_end=0;
-uint64_t amni_wine_arena_reserve(amni_efi_file_ctx_t* ctx,uint64_t mb){if(!ctx||!ctx->bs||g_warena_base)return g_warena_end-g_warena_base;uint64_t pg=mb*256ull;efi_physical_address_t bp=0x7FFE0000ull;if(ctx->bs->allocate_pages(1,EfiLoaderData,pg,&bp)==EFI_SUCCESS&&bp&&bp<0x7FFE0000ull){g_warena_base=bp;g_warena_top=bp;g_warena_end=bp+pg*4096ull;return pg*4096ull;}return 0;}
+uint64_t amni_wine_arena_reserve(amni_efi_file_ctx_t* ctx,uint64_t mb){if(!ctx||!ctx->bs||g_warena_base)return g_warena_end-g_warena_base;uint64_t pg=mb*256ull;efi_physical_address_t bp=0x7FFE0000ull;if(amni_bs_ap(1,EfiLoaderData,pg,&bp)==EFI_SUCCESS&&bp&&bp<0x7FFE0000ull){g_warena_base=bp;g_warena_top=bp;g_warena_end=bp+pg*4096ull;return pg*4096ull;}return 0;}
 static int64_t efi_sys_open(const char* path, int flags, int mode) {
     (void)mode;
     if (!g_syscall_ctx || !path) return -2;
@@ -386,8 +388,8 @@ static int64_t efi_sys_open(const char* path, int flags, int mode) {
         if (body) for (int i=0; i<bodylen && rl<620; i++) req[rl++]=body[i];
         uint8_t* buf = (uint8_t*)efi_sys_mmap(0, EFI_WCAP, 0, 0); if (!buf) return -12;
         int got = g_syscall_ctx->tcp_fetch(ip, port, (const uint8_t*)req, (uint32_t)rl, buf, EFI_WCAP);
-        if (got < 0) { if (g_syscall_ctx->bs) g_syscall_ctx->bs->free_pages((efi_physical_address_t)buf, EFI_WCAP/4096); return got==-2 ? -113 : got==-3 ? -111 : -101; }
-        int fd = efi_fd_alloc(); if (fd < 0) { if (g_syscall_ctx->bs) g_syscall_ctx->bs->free_pages((efi_physical_address_t)buf, EFI_WCAP/4096); return fd; }
+        if (got < 0) { if (g_syscall_ctx->bs) amni_bs_fp((efi_physical_address_t)buf, EFI_WCAP/4096); return got==-2 ? -113 : got==-3 ? -111 : -101; }
+        int fd = efi_fd_alloc(); if (fd < 0) { if (g_syscall_ctx->bs) amni_bs_fp((efi_physical_address_t)buf, EFI_WCAP/4096); return fd; }
         g_files[fd].kind=FK_FILE; g_files[fd].mmaped=1; g_files[fd].data=buf; g_files[fd].size=(uint64_t)got; g_files[fd].pos=0; g_files[fd].cap=EFI_WCAP;
         return fd;
     }
@@ -406,8 +408,8 @@ static int64_t efi_sys_open(const char* path, int flags, int mode) {
             while (body[bodylen]) bodylen++; }
         uint8_t* buf = (uint8_t*)efi_sys_mmap(0, EFI_WCAP, 0, 0); if (!buf) return -12;
         int got = g_syscall_ctx->https_req(ip, port, host, rpath, method, (const uint8_t*)body, bodylen, hdrbuf, require_trust, buf, EFI_WCAP);
-        if (got < 0) { if (g_syscall_ctx->bs) g_syscall_ctx->bs->free_pages((efi_physical_address_t)buf, EFI_WCAP/4096); return got==-2 ? -113 : got==-3 ? -111 : got==-5 ? -71 : -101; }
-        int fd = efi_fd_alloc(); if (fd < 0) { if (g_syscall_ctx->bs) g_syscall_ctx->bs->free_pages((efi_physical_address_t)buf, EFI_WCAP/4096); return fd; }
+        if (got < 0) { if (g_syscall_ctx->bs) amni_bs_fp((efi_physical_address_t)buf, EFI_WCAP/4096); return got==-2 ? -113 : got==-3 ? -111 : got==-5 ? -71 : -101; }
+        int fd = efi_fd_alloc(); if (fd < 0) { if (g_syscall_ctx->bs) amni_bs_fp((efi_physical_address_t)buf, EFI_WCAP/4096); return fd; }
         g_files[fd].kind=FK_FILE; g_files[fd].mmaped=1; g_files[fd].data=buf; g_files[fd].size=(uint64_t)got; g_files[fd].pos=0; g_files[fd].cap=EFI_WCAP;
         return fd;
     }
@@ -482,10 +484,10 @@ static int64_t efi_sys_close(int fd) {
         } else if (g_files[fd].kind == FK_EVENTFD) {
             /* no backing buffer */
         } else if (g_files[fd].mmaped) {
-            if (g_syscall_ctx && g_syscall_ctx->bs && g_files[fd].data) g_syscall_ctx->bs->free_pages((efi_physical_address_t)g_files[fd].data, (g_files[fd].cap + 4095) / 4096);
+            if (g_syscall_ctx && g_syscall_ctx->bs && g_files[fd].data) amni_bs_fp((efi_physical_address_t)g_files[fd].data, (g_files[fd].cap + 4095) / 4096);
         } else if (g_files[fd].writing || g_files[fd].isdir) {
             if (g_files[fd].writing && g_syscall_ctx && g_syscall_ctx->files && g_files[fd].data) amni_efi_file_write(g_syscall_ctx->files, g_files[fd].wpath, g_files[fd].data, g_files[fd].size);
-            if (g_syscall_ctx && g_syscall_ctx->bs && g_files[fd].data) g_syscall_ctx->bs->free_pages((efi_physical_address_t)g_files[fd].data, (g_files[fd].cap + 4095) / 4096);
+            if (g_syscall_ctx && g_syscall_ctx->bs && g_files[fd].data) amni_bs_fp((efi_physical_address_t)g_files[fd].data, (g_files[fd].cap + 4095) / 4096);
         } else if (g_syscall_ctx && g_syscall_ctx->files && g_files[fd].data && g_files[fd].data != g_syscall_ctx->self_exe_data && fref_dec(g_files[fd].data) == 0) {
             amni_efi_file_free(g_syscall_ctx->files, g_files[fd].data);
         }
@@ -560,6 +562,19 @@ extern int g_lx_mmlog; extern int g_lx_low2g; /* defined in efi_main.c: allocate
 static uint64_t g_ppvm_cr3[16]; static int g_ppvm_cr3_n=0; /* registry of fresh per-process-VM CR3s (amni_new_user_cr3); the boot CR3 is never registered -> never misdetected. Replaces the PDPT[1]-huge-page heuristic, which misfired under qemu64 (no pdpe1gb -> OVMF maps 1-2GB as 2MB PD, not a 1GB huge-page) and wrongly flagged the original CR3 as ppvm. */
 static void amni_ppvm_cr3_register(uint64_t cr3){ uint64_t c=cr3&0x000FFFFFFFFFF000ull; for(int i=0;i<g_ppvm_cr3_n;i++)if(g_ppvm_cr3[i]==c)return; if(g_ppvm_cr3_n<16)g_ppvm_cr3[g_ppvm_cr3_n++]=c; }
 static int amni_cr3_is_ppvm(void){ uint64_t cr3; __asm__ volatile("mov %%cr3,%0":"=r"(cr3)); uint64_t c=cr3&0x000FFFFFFFFFF000ull; for(int i=0;i<g_ppvm_cr3_n;i++)if(g_ppvm_cr3[i]==c)return 1; return 0; }
+extern uint64_t g_lx_fw_cr3, g_ws_pool_cur, g_ws_pool_end;
+static uint64_t amni_bs_ap(int ty,int mt,uint64_t pg,efi_physical_address_t* out){ /* see efi_main.c amni_bs_ap: never enter OVMF allocate_pages from a non-boot (wine) CR3 — its allocator's SSE store to 0x3fe8ab30 faults under QEMU; use the reserved pool. */
+    uint64_t cur; __asm__ volatile("mov %%cr3,%0":"=r"(cur)); uint64_t boot=g_lx_fw_cr3&0x000FFFFFFFFFF000ull;
+    if(boot && (cur&0x000FFFFFFFFFF000ull)!=boot && g_ws_pool_cur){ uint64_t pp=(g_ws_pool_cur+0xFFFull)&~0xFFFull, ln=pg*0x1000ull; if(ln && pp+ln<=g_ws_pool_end){ g_ws_pool_cur=pp+ln; if(out)*out=(efi_physical_address_t)pp; return 0; } return 0x8000000000000009ull; }
+    if(!g_syscall_ctx||!g_syscall_ctx->bs) return 0x8000000000000009ull;
+    return (uint64_t)(g_syscall_ctx->bs->allocate_pages)(ty,mt,pg,out);
+}
+static uint64_t amni_bs_fp(efi_physical_address_t addr, uint64_t pg){ /* free_pages ALSO runs OVMF DxeCore -> in a non-boot (wine) CR3 it would fault; skip the free (leak the page) rather than enter OVMF. */
+    uint64_t cur; __asm__ volatile("mov %%cr3,%0":"=r"(cur)); uint64_t boot=g_lx_fw_cr3&0x000FFFFFFFFFF000ull;
+    if(boot && (cur&0x000FFFFFFFFFF000ull)!=boot) return 0;
+    if(!g_syscall_ctx||!g_syscall_ctx->bs) return 0;
+    return (uint64_t)(g_syscall_ctx->bs->free_pages)(addr,pg);
+}
 int amni_map_phys(uint64_t va, uint64_t phys, uint64_t pages) { /* per-process VM: map va->given phys (RW) in the CURRENT CR3, non-identity (allocates page-tables as needed; in ppvm mode the page-tables themselves must come from <1GB = the shared PDPT[0], since PDPT[1] is blanked in the fresh CR3) */
     if (!g_syscall_ctx || !g_syscall_ctx->bs || !pages) return -1;
     uint64_t cr3, cr0;
@@ -572,12 +587,12 @@ int amni_map_phys(uint64_t va, uint64_t phys, uint64_t pages) { /* per-process V
     for (uint64_t p = 0; p < pages; p++) {
         uint64_t v = va + p * 0x1000ull, ph = phys + p * 0x1000ull;
         uint64_t i4=(v>>39)&0x1ff, i3=(v>>30)&0x1ff, i2=(v>>21)&0x1ff, i1=(v>>12)&0x1ff;
-        if (!(pml4[i4]&1)) { efi_physical_address_t t=0; if(ppv){ extern uint64_t g_ws_pool_cur,g_ws_pool_end; uint64_t pp=(g_ws_pool_cur+0xFFFull)&~0xFFFull; if(g_ws_pool_cur&&pp+0x1000ull<=g_ws_pool_end){ g_ws_pool_cur=pp+0x1000ull; t=(efi_physical_address_t)pp; } } if(!t){ t=ppv?0x40000000ull:0; if (g_syscall_ctx->bs->allocate_pages(ppv?1:0,EfiLoaderData,1,&t)!=EFI_SUCCESS) { rc=-1; break; } } memset((void*)(uintptr_t)t,0,4096); pml4[i4]=(t&0x000FFFFFFFFFF000ull)|7ull; }
+        if (!(pml4[i4]&1)) { efi_physical_address_t t=0; if(ppv){ extern uint64_t g_ws_pool_cur,g_ws_pool_end; uint64_t pp=(g_ws_pool_cur+0xFFFull)&~0xFFFull; if(g_ws_pool_cur&&pp+0x1000ull<=g_ws_pool_end){ g_ws_pool_cur=pp+0x1000ull; t=(efi_physical_address_t)pp; } } if(!t){ t=ppv?0x40000000ull:0; if (amni_bs_ap(ppv?1:0,EfiLoaderData,1,&t)!=EFI_SUCCESS) { rc=-1; break; } } memset((void*)(uintptr_t)t,0,4096); pml4[i4]=(t&0x000FFFFFFFFFF000ull)|7ull; }
         uint64_t* pdpt=(uint64_t*)(uintptr_t)(pml4[i4]&0x000FFFFFFFFFF000ull);
-        if (!(pdpt[i3]&1)) { efi_physical_address_t t=0; if(ppv){ extern uint64_t g_ws_pool_cur,g_ws_pool_end; uint64_t pp=(g_ws_pool_cur+0xFFFull)&~0xFFFull; if(g_ws_pool_cur&&pp+0x1000ull<=g_ws_pool_end){ g_ws_pool_cur=pp+0x1000ull; t=(efi_physical_address_t)pp; } } if(!t){ t=ppv?0x40000000ull:0; if (g_syscall_ctx->bs->allocate_pages(ppv?1:0,EfiLoaderData,1,&t)!=EFI_SUCCESS) { rc=-1; break; } } memset((void*)(uintptr_t)t,0,4096); pdpt[i3]=(t&0x000FFFFFFFFFF000ull)|7ull; }
+        if (!(pdpt[i3]&1)) { efi_physical_address_t t=0; if(ppv){ extern uint64_t g_ws_pool_cur,g_ws_pool_end; uint64_t pp=(g_ws_pool_cur+0xFFFull)&~0xFFFull; if(g_ws_pool_cur&&pp+0x1000ull<=g_ws_pool_end){ g_ws_pool_cur=pp+0x1000ull; t=(efi_physical_address_t)pp; } } if(!t){ t=ppv?0x40000000ull:0; if (amni_bs_ap(ppv?1:0,EfiLoaderData,1,&t)!=EFI_SUCCESS) { rc=-1; break; } } memset((void*)(uintptr_t)t,0,4096); pdpt[i3]=(t&0x000FFFFFFFFFF000ull)|7ull; }
         if (pdpt[i3]&0x80ull) { rc=-1; break; }
         uint64_t* pd=(uint64_t*)(uintptr_t)(pdpt[i3]&0x000FFFFFFFFFF000ull);
-        if (!(pd[i2]&1)) { efi_physical_address_t t=0; if(ppv){ extern uint64_t g_ws_pool_cur,g_ws_pool_end; uint64_t pp=(g_ws_pool_cur+0xFFFull)&~0xFFFull; if(g_ws_pool_cur&&pp+0x1000ull<=g_ws_pool_end){ g_ws_pool_cur=pp+0x1000ull; t=(efi_physical_address_t)pp; } } if(!t){ t=ppv?0x40000000ull:0; if (g_syscall_ctx->bs->allocate_pages(ppv?1:0,EfiLoaderData,1,&t)!=EFI_SUCCESS) { rc=-1; break; } } memset((void*)(uintptr_t)t,0,4096); pd[i2]=(t&0x000FFFFFFFFFF000ull)|7ull; }
+        if (!(pd[i2]&1)) { efi_physical_address_t t=0; if(ppv){ extern uint64_t g_ws_pool_cur,g_ws_pool_end; uint64_t pp=(g_ws_pool_cur+0xFFFull)&~0xFFFull; if(g_ws_pool_cur&&pp+0x1000ull<=g_ws_pool_end){ g_ws_pool_cur=pp+0x1000ull; t=(efi_physical_address_t)pp; } } if(!t){ t=ppv?0x40000000ull:0; if (amni_bs_ap(ppv?1:0,EfiLoaderData,1,&t)!=EFI_SUCCESS) { rc=-1; break; } } memset((void*)(uintptr_t)t,0,4096); pd[i2]=(t&0x000FFFFFFFFFF000ull)|7ull; }
         if (pd[i2]&0x80ull) { rc=-1; break; }
         uint64_t* pt=(uint64_t*)(uintptr_t)(pd[i2]&0x000FFFFFFFFFF000ull);
         pt[i1]=(ph&0x000FFFFFFFFFF000ull)|7ull;
@@ -590,9 +605,9 @@ static int amni_map_high(uint64_t va, uint64_t pages) { /* allocate fresh contig
     if (!g_syscall_ctx || !g_syscall_ctx->bs || !pages) return -1;
     if (amni_cr3_is_ppvm()) { extern uint64_t g_ws_pool_cur,g_ws_pool_end; uint64_t pp=(g_ws_pool_cur+0xFFFull)&~0xFFFull, ln=pages*0x1000ull; if(g_ws_pool_cur&&pp+ln<=g_ws_pool_end){ g_ws_pool_cur=pp+ln; if(amni_map_phys(va,pp,pages)==0){ memset((void*)(uintptr_t)va,0,ln); return 0; } } } /* ppv: back from the reserved pool (general pool is exhausted on tight RAM); covers the overcommit #PF handler's lazy touches of huge PPVM reservations */
     efi_physical_address_t data = 0;
-    if (g_syscall_ctx->bs->allocate_pages(0, EfiLoaderData, pages, &data) == EFI_SUCCESS && data) { int rc = amni_map_phys(va, (uint64_t)data, pages); if (rc == 0) { memset((void*)(uintptr_t)va, 0, pages * 4096); return 0; } }
+    if (amni_bs_ap(0, EfiLoaderData, pages, &data) == EFI_SUCCESS && data) { int rc = amni_map_phys(va, (uint64_t)data, pages); if (rc == 0) { memset((void*)(uintptr_t)va, 0, pages * 4096); return 0; } }
     /* contiguous alloc failed (OVMF is fragmented late in boot -> no 740KB-contiguous block even with physical free): map PAGE-BY-PAGE (1-page allocs always succeed) into the contiguous va. The va is contiguous; the backing physical may be scattered (mapping is per-page). Fixes the spawned ntdll.so whole-span mmap (185 pages). */
-    for (uint64_t p = 0; p < pages; p++) { efi_physical_address_t d1 = 0; if (g_syscall_ctx->bs->allocate_pages(0, EfiLoaderData, 1, &d1) != EFI_SUCCESS || !d1) return -1; if (amni_map_phys(va + p * 0x1000ull, (uint64_t)d1, 1) != 0) return -1; memset((void*)(uintptr_t)(va + p * 0x1000ull), 0, 4096); }
+    for (uint64_t p = 0; p < pages; p++) { efi_physical_address_t d1 = 0; if (amni_bs_ap(0, EfiLoaderData, 1, &d1) != EFI_SUCCESS || !d1) return -1; if (amni_map_phys(va + p * 0x1000ull, (uint64_t)d1, 1) != 0) return -1; memset((void*)(uintptr_t)(va + p * 0x1000ull), 0, 4096); }
     return 0;
 }
 /* --- full-VM copy-on-write fork: clone the current CR3's USER half (PML4[0..255]) sharing data
@@ -604,7 +619,7 @@ static int amni_map_high(uint64_t va, uint64_t pages) { /* allocate fresh contig
 int g_cow_mark_parent=0;
 static uint64_t amni_cow_clone_table(uint64_t tbl, int level, uint64_t base_va) {
     efi_physical_address_t np = 0;
-    if (g_syscall_ctx->bs->allocate_pages(0, EfiLoaderData, 1, &np) != EFI_SUCCESS || !np) return 0;
+    if (amni_bs_ap(0, EfiLoaderData, 1, &np) != EFI_SUCCESS || !np) return 0;
     uint64_t* src = (uint64_t*)(uintptr_t)(tbl & 0x000FFFFFFFFFF000ull);
     uint64_t* dst = (uint64_t*)(uintptr_t)np; memset(dst, 0, 4096);
     uint64_t stride = 1ull << (12 + 9 * (level - 1));
@@ -630,7 +645,7 @@ static void amni_uncow_range(uint64_t pml4_phys, uint64_t va_lo, uint64_t va_hi)
         int bad = 0; for (int lv = 0; lv < 3; lv++) { uint64_t e = t[idx[lv]]; if (!(e & 1ull) || (e & 0x80ull)) { bad = 1; break; } t = (uint64_t*)(uintptr_t)(e & 0x000FFFFFFFFFF000ull); }
         if (bad) continue;
         uint64_t* pte = &t[idx[3]]; uint64_t e = *pte; if (!(e & 1ull) || !(e & 0x200ull)) continue;
-        efi_physical_address_t fp = 0; if (g_syscall_ctx->bs->allocate_pages(0, EfiLoaderData, 1, &fp) != EFI_SUCCESS || !fp) continue;
+        efi_physical_address_t fp = 0; if (amni_bs_ap(0, EfiLoaderData, 1, &fp) != EFI_SUCCESS || !fp) continue;
         memcpy((void*)(uintptr_t)fp, (void*)(uintptr_t)(e & 0x000FFFFFFFFFF000ull), 4096);
         *pte = (fp & 0x000FFFFFFFFFF000ull) | ((e & 0xFFFull) & ~0x200ull) | 2ull;
     }
@@ -643,7 +658,7 @@ uint64_t amni_fork_cow_cr3(uint64_t stack_va) {
     __asm__ volatile("mov %0,%%cr0" :: "r"(cr0 & ~0x10000ull) : "memory");
     uint64_t* pml4 = (uint64_t*)(uintptr_t)(cr3 & 0x000FFFFFFFFFF000ull);
     efi_physical_address_t np = 0;
-    if (g_syscall_ctx->bs->allocate_pages(0, EfiLoaderData, 1, &np) != EFI_SUCCESS || !np) { __asm__ volatile("mov %0,%%cr0" :: "r"(cr0) : "memory"); return 0; }
+    if (amni_bs_ap(0, EfiLoaderData, 1, &np) != EFI_SUCCESS || !np) { __asm__ volatile("mov %0,%%cr0" :: "r"(cr0) : "memory"); return 0; }
     uint64_t* npml4 = (uint64_t*)(uintptr_t)np; memset(npml4, 0, 4096);
     int ok = 1;
     for (int i = 0; i < 512; i++) {
@@ -677,7 +692,7 @@ uint64_t amni_new_user_cr3(void) {
     __asm__ volatile("mov %0,%%cr0" :: "r"(cr0 & ~0x10000ull) : "memory");
     uint64_t* pml4 = (uint64_t*)(uintptr_t)(cr3 & 0x000FFFFFFFFFF000ull);
     efi_physical_address_t np = 0;
-    if (g_syscall_ctx->bs->allocate_pages(0, EfiLoaderData, 1, &np) != EFI_SUCCESS || !np) { __asm__ volatile("mov %0,%%cr0" :: "r"(cr0) : "memory"); return 0; }
+    if (amni_bs_ap(0, EfiLoaderData, 1, &np) != EFI_SUCCESS || !np) { __asm__ volatile("mov %0,%%cr0" :: "r"(cr0) : "memory"); return 0; }
     uint64_t* npml4 = (uint64_t*)(uintptr_t)np;
     for (int i = 0; i < 512; i++) npml4[i] = pml4[i]; /* share EVERYTHING (kernel+EFI+page-tables live in PML4[0]'s 2-4GB PDPTs) */
     /* then carve wine's user region (PDPT[1] = virtual 1-2GB: wine loads at 0x7e.., its mmaps + KUSER@0x7FFE0000 all here)
@@ -685,7 +700,7 @@ uint64_t amni_new_user_cr3(void) {
        share PDPT[0] (low), PDPT[2,3] (kernel/EFI/page-tables), PDPT[4+]. Multiple wine instances => independent 1-2GB. */
     if (pml4[0] & 1) {
         efi_physical_address_t pp = 0;
-        if (g_syscall_ctx->bs->allocate_pages(0, EfiLoaderData, 1, &pp) == EFI_SUCCESS && pp) {
+        if (amni_bs_ap(0, EfiLoaderData, 1, &pp) == EFI_SUCCESS && pp) {
             uint64_t* opdpt = (uint64_t*)(uintptr_t)(pml4[0] & 0x000FFFFFFFFFF000ull);
             uint64_t* npdpt = (uint64_t*)(uintptr_t)pp;
             for (int i = 0; i < 512; i++) npdpt[i] = (i == 1) ? 0 : opdpt[i];
@@ -759,9 +774,9 @@ static int amni_cow_fault(uint64_t cr2) {
     if (!pte || !(*pte & 0x200ull)) { if (amni_emulate_sse_store(cr2, pte)) return 1; return 0; }
     if (hlv == 2) { /* 2MB HUGE-PAGE COW: split the PDE into a 4KB page table (the other 511 pages stay COW/RO pointing at the original 2MB), then COW the faulting 4KB into a private RW copy. The old code copied 4KB but kept the 2MB huge bit -> corruption. */
         uint64_t hbase = (*pte) & 0x000FFFFFFFE00000ull, hfl = (*pte) & 0xFFFull, ptfl = hfl & ~0x80ull; /* drop huge bit; keep present|US|COW(0x200), RO */
-        efi_physical_address_t ptp = 0; if (g_syscall_ctx->bs->allocate_pages(0, EfiLoaderData, 1, &ptp) != EFI_SUCCESS || !ptp) return 0;
+        efi_physical_address_t ptp = 0; if (amni_bs_ap(0, EfiLoaderData, 1, &ptp) != EFI_SUCCESS || !ptp) return 0;
         uint64_t* npt = (uint64_t*)(uintptr_t)ptp; for (int i = 0; i < 512; i++) npt[i] = (hbase + (uint64_t)i*0x1000ull) | ptfl;
-        int pti = idx[3]; efi_physical_address_t np = 0; if (g_syscall_ctx->bs->allocate_pages(0, EfiLoaderData, 1, &np) != EFI_SUCCESS || !np) return 0;
+        int pti = idx[3]; efi_physical_address_t np = 0; if (amni_bs_ap(0, EfiLoaderData, 1, &np) != EFI_SUCCESS || !np) return 0;
         memcpy((void*)(uintptr_t)np, (void*)(uintptr_t)(hbase + (uint64_t)pti*0x1000ull), 4096);
         npt[pti] = (np & 0x000FFFFFFFFFF000ull) | ((ptfl & ~0x200ull) | 2ull); /* faulting page: present|RW|US, no COW */
         uint64_t cr0; __asm__ volatile("mov %%cr0,%0" : "=r"(cr0)); __asm__ volatile("mov %0,%%cr0" :: "r"(cr0 & ~0x10000ull) : "memory");
@@ -771,7 +786,7 @@ static int amni_cow_fault(uint64_t cr2) {
         return 1;
     }
     efi_physical_address_t np = 0;
-    if (g_syscall_ctx->bs->allocate_pages(0, EfiLoaderData, 1, &np) != EFI_SUCCESS || !np) return 0;
+    if (amni_bs_ap(0, EfiLoaderData, 1, &np) != EFI_SUCCESS || !np) return 0;
     memcpy((void*)(uintptr_t)np, (void*)(uintptr_t)((*pte) & 0x000FFFFFFFFFF000ull), 4096);
     uint64_t cr0; __asm__ volatile("mov %%cr0,%0" : "=r"(cr0)); __asm__ volatile("mov %0,%%cr0" :: "r"(cr0 & ~0x10000ull) : "memory");
     *pte = (np & 0x000FFFFFFFFFF000ull) | ((*pte & 0xFFFull) & ~0x200ull) | 2ull;
@@ -793,7 +808,7 @@ int g_lazy_pfdiag=0;
 extern uint64_t g_lx_fw_cr3;
 static uint64_t* mfb_child_table(uint64_t* parent, int idx) {
     if (parent[idx] & 0x80ull) return 0;
-    if (!(parent[idx] & 1ull)) { efi_physical_address_t t=0; if (g_syscall_ctx->bs->allocate_pages(0,EfiLoaderData,1,&t)!=EFI_SUCCESS||!t) return 0; memset((void*)(uintptr_t)t,0,4096); parent[idx]=(t&0x000FFFFFFFFFF000ull)|7ull; }
+    if (!(parent[idx] & 1ull)) { efi_physical_address_t t=0; if (amni_bs_ap(0,EfiLoaderData,1,&t)!=EFI_SUCCESS||!t) return 0; memset((void*)(uintptr_t)t,0,4096); parent[idx]=(t&0x000FFFFFFFFFF000ull)|7ull; }
     return (uint64_t*)(uintptr_t)(parent[idx]&0x000FFFFFFFFFF000ull);
 }
 static int amni_map_from_boot(uint64_t va) {
@@ -876,9 +891,9 @@ void amni_lazy_pf_install(void) {
     { /* TSS + IST1 for #PF gate 14: the ISR's register pushes land on the FAULTING app's stack; a wine/ntdll fault with a COW'd/bad RSP double-faults to OVMF before amni_lazy_pf runs. A dedicated IST stack makes the CPU use a known-good stack for the #PF frame. Build a new GDT (copy OVMF's + a TSS descriptor), lgdt+ltr, set gate-14 IST=1. */
         efi_physical_address_t istp=0, tssp=0, gdtp=0;
         if (g_syscall_ctx && g_syscall_ctx->bs &&
-            g_syscall_ctx->bs->allocate_pages(0, EfiLoaderData, 8, &istp)==EFI_SUCCESS && istp &&
-            g_syscall_ctx->bs->allocate_pages(0, EfiLoaderData, 1, &tssp)==EFI_SUCCESS && tssp &&
-            g_syscall_ctx->bs->allocate_pages(0, EfiLoaderData, 1, &gdtp)==EFI_SUCCESS && gdtp) {
+            amni_bs_ap(0, EfiLoaderData, 8, &istp)==EFI_SUCCESS && istp &&
+            amni_bs_ap(0, EfiLoaderData, 1, &tssp)==EFI_SUCCESS && tssp &&
+            amni_bs_ap(0, EfiLoaderData, 1, &gdtp)==EFI_SUCCESS && gdtp) {
             uint8_t* tss=(uint8_t*)(uintptr_t)tssp; for(int i=0;i<104;i++)tss[i]=0;
             *(uint64_t*)(tss+36)=istp+8*4096ull; *(uint16_t*)(tss+102)=104; /* IST1 = top of an 8-page stack; iomap=limit */
             struct __attribute__((packed)) { uint16_t limit; uint64_t base; } gr; __asm__ volatile("sgdt %0":"=m"(gr));
@@ -983,7 +998,7 @@ static void* efi_sys_mmap_impl(void* addr, uint64_t len, int prot, int flags) {
            wine commits its real allocations in the low area, never up here. */
         if (va >= 0x800000000ull) return (prot == 0) ? (void*)(uintptr_t)va : (void*)(uintptr_t)-12;
         efi_physical_address_t phys = (efi_physical_address_t)va;
-        uint64_t st = g_syscall_ctx->bs->allocate_pages(2 /* AllocateAddress */, EfiLoaderData, pages, &phys);
+        uint64_t st = amni_bs_ap(2 /* AllocateAddress */, EfiLoaderData, pages, &phys);
         if (st == EFI_SUCCESS) { memset((void*)(uintptr_t)va, 0, pages * 4096); return (void*)(uintptr_t)va; } /* honored the addr (MAP_FIXED or a free hint, e.g. wine KUSER_SHARED_DATA @0x7FFE0000) */
         if (va >= 0x10000000000ull) {
             /* high vaddr beyond RAM (wine reserve): AllocateAddress can't back it -> page-table map.
@@ -1011,46 +1026,46 @@ static void* efi_sys_mmap_impl(void* addr, uint64_t len, int prot, int flags) {
     if (g_lx_low2g) {
         uint64_t al = (align > 0x1000) ? align : 0x1000; uint64_t ex = al / 4096;
         efi_physical_address_t bp = 0x7FFE0000ull;
-        if (g_syscall_ctx->bs->allocate_pages(1 /* AllocateMaxAddress */, EfiLoaderData, pages + ex, &bp) == EFI_SUCCESS && bp && bp < 0x7FFE0000ull) {
+        if (amni_bs_ap(1 /* AllocateMaxAddress */, EfiLoaderData, pages + ex, &bp) == EFI_SUCCESS && bp && bp < 0x7FFE0000ull) {
             uint64_t base = ((uint64_t)bp + al - 1) & ~(al - 1);
             if (base + pages * 4096 <= 0x7FFE0000ull) { memset((void*)(uintptr_t)base, 0, pages * 4096); return (void*)(uintptr_t)base; }
-            g_syscall_ctx->bs->free_pages(bp, pages + ex);
+            amni_bs_fp(bp, pages + ex);
         }
         /* fall through to the normal paths if <2GB is exhausted */
     }
     if (g_win_hi) {
         uint64_t al = (align > 0x1000) ? align : 0x1000;
         uint64_t ex = al / 4096; efi_physical_address_t bp = 0;
-        if (g_syscall_ctx->bs->allocate_pages(0, EfiLoaderData, pages + ex, &bp) == EFI_SUCCESS && bp) {
+        if (amni_bs_ap(0, EfiLoaderData, pages + ex, &bp) == EFI_SUCCESS && bp) {
             uint64_t base = ((uint64_t)bp + al - 1) & ~(al - 1), end = base + pages * 4096;
             if ((base >= g_win_hi || end <= g_win_lo) && end <= (16ull << 30)) {
-                if (base > (uint64_t)bp) g_syscall_ctx->bs->free_pages(bp, (base - (uint64_t)bp) / 4096);
-                uint64_t en = (uint64_t)bp + (pages + ex) * 4096; if (en > end) g_syscall_ctx->bs->free_pages(end, (en - end) / 4096);
+                if (base > (uint64_t)bp) amni_bs_fp(bp, (base - (uint64_t)bp) / 4096);
+                uint64_t en = (uint64_t)bp + (pages + ex) * 4096; if (en > end) amni_bs_fp(end, (en - end) / 4096);
                 memset((void*)(uintptr_t)base, 0, pages * 4096); return (void*)(uintptr_t)base;
             }
-            g_syscall_ctx->bs->free_pages(bp, pages + ex);
+            amni_bs_fp(bp, pages + ex);
         }
         for (int t = 0; t < 16384; t++) {
             uint64_t cand = (g_mmap_bump + al - 1) & ~(al - 1);
             efi_physical_address_t phys = cand;
-            if (g_syscall_ctx->bs->allocate_pages(2, EfiLoaderData, pages, &phys) == EFI_SUCCESS) { g_mmap_bump = cand + (uint64_t)pages * 4096; memset((void*)(uintptr_t)cand, 0, (size_t)pages * 4096); return (void*)(uintptr_t)cand; }
+            if (amni_bs_ap(2, EfiLoaderData, pages, &phys) == EFI_SUCCESS) { g_mmap_bump = cand + (uint64_t)pages * 4096; memset((void*)(uintptr_t)cand, 0, (size_t)pages * 4096); return (void*)(uintptr_t)cand; }
             g_mmap_bump = cand + al;
         }
         return (void*)(uintptr_t)-12;
     }
     if (align > 0x1000) {
         uint64_t ex = align / 4096; efi_physical_address_t bp = 0;
-        if (g_syscall_ctx->bs->allocate_pages(0, EfiLoaderData, pages + ex, &bp) == EFI_SUCCESS && bp) {
+        if (amni_bs_ap(0, EfiLoaderData, pages + ex, &bp) == EFI_SUCCESS && bp) {
             efi_physical_address_t al = (bp + align - 1) & ~(align - 1);
-            if (al > bp) g_syscall_ctx->bs->free_pages(bp, (al - bp) / 4096);
+            if (al > bp) amni_bs_fp(bp, (al - bp) / 4096);
             efi_physical_address_t tl = al + pages * 4096, en = bp + (pages + ex) * 4096;
-            if (en > tl) g_syscall_ctx->bs->free_pages(tl, (en - tl) / 4096);
+            if (en > tl) amni_bs_fp(tl, (en - tl) / 4096);
             memset((void*)(uintptr_t)al, 0, pages * 4096);
             return (void*)(uintptr_t)al;
         }
     }
     efi_physical_address_t phys = 0;
-    efi_status_t s = g_syscall_ctx->bs->allocate_pages(0 /* AllocateAnyPages */,
+    efi_status_t s = amni_bs_ap(0 /* AllocateAnyPages */,
                                                         EfiLoaderData, pages, &phys);
     if (s != EFI_SUCCESS) { if (!addr && prot != 0 && !(prot & 4) && g_warena_base) { uint64_t need=(len+0xFFFull)&~0xFFFull; if(g_warena_top+need<=g_warena_end){ uint64_t r=g_warena_top; g_warena_top+=need; memset((void*)(uintptr_t)r,0,(size_t)pages*4096); return (void*)(uintptr_t)r; } } return (void*)(uintptr_t)-12; } /* phys run exhausted: a non-exec data mmap (addr=0) draws from the pre-reserved contiguous LOW arena (real <2GB memory, so wine's small-code-model pointer math holds) instead of -ENOMEM */
     memset((void*)phys, 0, pages * 4096);
@@ -1116,7 +1131,7 @@ static void* efi_sys_mmap_fd(void* addr, uint64_t len, int prot, int flags, int 
 static int efi_sys_munmap(void* addr, uint64_t len) {
     if (!g_syscall_ctx || !g_syscall_ctx->bs || !addr) return -1;
     uint64_t pages = (len + 4095) / 4096;
-    g_syscall_ctx->bs->free_pages((efi_physical_address_t)addr, pages);
+    amni_bs_fp((efi_physical_address_t)addr, pages);
     return 0;
 }
 

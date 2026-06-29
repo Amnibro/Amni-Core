@@ -30,6 +30,13 @@ static efi_handle_t gImageHandle;
 static struct efi_simple_text_output_protocol* gOut;
 static struct efi_simple_text_input_protocol* gIn;
 static struct efi_boot_services* gBS;
+extern uint64_t g_lx_fw_cr3, g_ws_pool_cur, g_ws_pool_end;
+static uint64_t amni_bs_ap(int ty,int mt,uint64_t pg,efi_physical_address_t* out){ /* allocate_pages runs OVMF DxeCore in the CURRENT CR3; from a wine/forkstyle CR3 OVMF's allocator does an SSE store to its own data 0x3fe8ab30 that QEMU faults on (the page is writable — the kernel writes it fine — but OVMF's instruction faults in a non-boot CR3) = the "wineserver stall". So in any NON-boot CR3 allocate from the reserved g_ws_pool instead of entering OVMF. Boot CR3 (and g_wine_test=0, fw_cr3==0) -> real allocate_pages. */
+    uint64_t cur; __asm__ volatile("mov %%cr3,%0":"=r"(cur)); uint64_t boot=g_lx_fw_cr3&0x000FFFFFFFFFF000ull;
+    if(boot && (cur&0x000FFFFFFFFFF000ull)!=boot && g_ws_pool_cur){ uint64_t pp=(g_ws_pool_cur+0xFFFull)&~0xFFFull, ln=pg*0x1000ull; if(ln && pp+ln<=g_ws_pool_end){ g_ws_pool_cur=pp+ln; if(out)*out=(efi_physical_address_t)pp; return 0; } return 0x8000000000000009ull; }
+    if(!gBS) return 0x8000000000000009ull;
+    return (uint64_t)(gBS->allocate_pages)(ty,mt,pg,out);
+}
 static struct efi_runtime_services* gRT;
 static struct efi_absolute_pointer* gAbs;
 static gfx_ctx_t gG;
@@ -486,8 +493,8 @@ int g_lx_mmlog=0; /* verbose mmap/so/memfd logging (debug only; off for real run
 static void* efi_alloc(uint64_t size){
 uint64_t pages=(size+4095)/4096;
 efi_physical_address_t phys=0;
-if(g_lx_low2g){ phys=0x7FFE0000ull; if(gBS->allocate_pages(1,EfiLoaderData,pages,&phys)!=EFI_SUCCESS||phys>=0x7FFE0000ull){ phys=0; if(gBS->allocate_pages(0,EfiLoaderData,pages,&phys)!=EFI_SUCCESS)return 0; } }
-else if(gBS->allocate_pages(0,EfiLoaderData,pages,&phys)!=EFI_SUCCESS)return 0;
+if(g_lx_low2g){ phys=0x7FFE0000ull; if(amni_bs_ap(1,EfiLoaderData,pages,&phys)!=EFI_SUCCESS||phys>=0x7FFE0000ull){ phys=0; if(amni_bs_ap(0,EfiLoaderData,pages,&phys)!=EFI_SUCCESS)return 0; } }
+else if(amni_bs_ap(0,EfiLoaderData,pages,&phys)!=EFI_SUCCESS)return 0;
 memset((void*)phys,0,pages*4096);
 return(void*)phys;
 }
@@ -496,7 +503,7 @@ static void ser_puts(const char*s);
 static void* efi_alloc_at(uint64_t addr, uint64_t size){
 uint64_t pages=(size+4095)/4096;
 efi_physical_address_t phys=addr;
-efi_status_t st=gBS->allocate_pages(2,EfiLoaderData,pages,&phys);
+efi_status_t st=amni_bs_ap(2,EfiLoaderData,pages,&phys);
 if(st!=EFI_SUCCESS){
 const char* m="[fixalloc FAIL addr=";
 while(*m)ser_putc(*m++);
@@ -653,7 +660,7 @@ return 0;
 static void* efi_alloc_low(uint64_t size){
 uint64_t pages=(size+4095)/4096;
 efi_physical_address_t phys=0xFFFFFFFF;
-if(gBS->allocate_pages(1,2,pages,&phys)!=EFI_SUCCESS||phys>=0x100000000ull)return 0;
+if(amni_bs_ap(1,2,pages,&phys)!=EFI_SUCCESS||phys>=0x100000000ull)return 0;
 memset((void*)(uint64_t)phys,0,pages*4096);
 return(void*)(uint64_t)phys;
 }
@@ -726,7 +733,7 @@ ser_puts(":");ser_hex8((uint8_t)(did>>8));ser_hex8((uint8_t)(did&0xFF));ser_puts
 if(vid==0x80EE&&did==0xCAFE){
 gVmmPci=pci;
 efi_physical_address_t rpage=0xFFFFFFFF;
-if(gBS->allocate_pages(1,2,1,&rpage)==EFI_SUCCESS){
+if(amni_bs_ap(1,2,1,&rpage)==EFI_SUCCESS){
 vmmdev_req=(vmmdev_mreq_t*)(uint64_t)rpage;
 vmmdev_phys=(uint32_t)rpage;
 ser_puts("  VMMDev req page=0x");ser_hex8((uint8_t)(vmmdev_phys>>24));ser_hex8((uint8_t)((vmmdev_phys>>16)&0xFF));ser_hex8((uint8_t)((vmmdev_phys>>8)&0xFF));ser_hex8((uint8_t)(vmmdev_phys&0xFF));ser_puts("\r\n");
@@ -2791,7 +2798,7 @@ if(!amni_pe_load(data,(uint32_t)sz,efi_alloc_low,&img)){term_puts(t,"  sub-4GB P
 if((uint64_t)img.entry_addr>=0x100000000ull||(uint64_t)(void*)&pe32_gateway>=0x100000000ull||(uint64_t)(uintptr_t)&g_gw_farptr[0]>=0x100000000ull){term_puts(t,"  image/kernel >=4GB, cannot exec\n");return;}
 uint16_t glim=0;uint64_t gbase=0;seg32_read_gdtr(&glim,&gbase);uint16_t cs64=(uint16_t)seg32_read_cs();
 efi_physical_address_t lpg=0xFFFFFFFF;
-if(gBS->allocate_pages(1,2,16,&lpg)!=EFI_SUCCESS||lpg+0x10000>0x100000000ull){term_puts(t,"  sub-4GB tramp alloc failed\n");return;}
+if(amni_bs_ap(1,2,16,&lpg)!=EFI_SUCCESS||lpg+0x10000>0x100000000ull){term_puts(t,"  sub-4GB tramp alloc failed\n");return;}
 uint8_t*pg=(uint8_t*)(uint64_t)lpg;for(uint32_t i=0;i<16*4096;i++)pg[i]=0;
 uint32_t base=(uint32_t)lpg;uint32_t gdtsz=(uint32_t)glim+1;
 for(uint32_t i=0;i<gdtsz&&i<2048;i++)pg[i]=((uint8_t*)gbase)[i];
@@ -4176,7 +4183,7 @@ term_puts(t,"  CS selector=");term_hex(t,cs64);term_putc(t,'\n');
 uint64_t kaddr=(uint64_t)(void*)&seg32_probe;
 term_puts(t,"  kernel code addr=");term_hex(t,kaddr);term_puts(t,(kaddr<0x100000000ull)?" (<4GB, compat-reachable)\n":" (>=4GB)\n");
 efi_physical_address_t lpg=0xFFFFFFFF;
-if(gBS->allocate_pages(1,2,1,&lpg)!=EFI_SUCCESS||lpg>=0x100000000ull){term_puts(t,"  sub-4GB alloc FAILED -- cannot probe\n");}
+if(amni_bs_ap(1,2,1,&lpg)!=EFI_SUCCESS||lpg>=0x100000000ull){term_puts(t,"  sub-4GB alloc FAILED -- cannot probe\n");}
 else{
 uint8_t*pbuf=(uint8_t*)(uint64_t)lpg;for(int i=0;i<4096;i++)pbuf[i]=0;
 uint32_t base32=(uint32_t)lpg;
@@ -4211,7 +4218,7 @@ uint64_t cs64=seg32_read_cs();
 uint64_t kaddr=(uint64_t)(void*)&seg32_run_tramp_probe;
 term_puts(t,"  kernel addr=");term_hex(t,kaddr);term_puts(t,(kaddr<0x100000000ull)?" (<4GB)\n":" (>=4GB)\n");
 efi_physical_address_t lpg=0xFFFFFFFF;
-if(gBS->allocate_pages(1,2,1,&lpg)!=EFI_SUCCESS||lpg>=0x100000000ull){term_puts(t,"  sub-4GB alloc FAILED\n");}
+if(amni_bs_ap(1,2,1,&lpg)!=EFI_SUCCESS||lpg>=0x100000000ull){term_puts(t,"  sub-4GB alloc FAILED\n");}
 else if(kaddr>=0x100000000ull){term_puts(t,"  kernel >=4GB: trampoline skipped\n");}
 else{
 term_puts(t,"  32-bit caller pushes args 0x11,0x07 and calls trampoline...\n");
@@ -4322,7 +4329,7 @@ uint64_t kaddr=(uint64_t)(void*)&pe32_emit_demo;
 if(kaddr>=0x100000000ull){term_puts(t,"  kernel >=4GB: skipped\n");}
 else{
 efi_physical_address_t lpg=0xFFFFFFFF;
-if(gBS->allocate_pages(1,2,16,&lpg)!=EFI_SUCCESS||lpg+0x10000>0x100000000ull){term_puts(t,"  sub-4GB alloc FAILED\n");}
+if(amni_bs_ap(1,2,16,&lpg)!=EFI_SUCCESS||lpg+0x10000>0x100000000ull){term_puts(t,"  sub-4GB alloc FAILED\n");}
 else{
 uint8_t*pg=(uint8_t*)(uint64_t)lpg;for(uint32_t i=0;i<16*4096;i++)pg[i]=0;
 uint32_t base=(uint32_t)lpg;uint32_t gdtsz=(uint32_t)glim+1;
@@ -7317,7 +7324,7 @@ uint16_t nq=0;mr(pio,1,4,co+0x12,1,&nq);(void)hh;
 ser_puts("VIRTIO-GPU init: status=0x");ser_hex8(ds);ser_puts(" feat_lo=0x");ser_hex32(flo);ser_puts(" feat_hi=0x");ser_hex32(fhi);ser_puts(" num_queues=");ser_dec(nq);ser_puts((ds&8u)?" FEATURES_OK\r\n":" FEATURES_REJECTED\r\n");
 if(ds&8u){ uint16_t qsel=0;mw(pio,1,4,co+0x16,1,&qsel); uint16_t qs0=0;mr(pio,1,4,co+0x18,1,&qs0);
   if(qs0>0&&qs0<=1024){ uint64_t ringphys=0;
-    if(gBS->allocate_pages(0,EfiLoaderData,4,&ringphys)==EFI_SUCCESS&&ringphys){
+    if(amni_bs_ap(0,EfiLoaderData,4,&ringphys)==EFI_SUCCESS&&ringphys){
       for(uint64_t i=0;i<4*4096;i++)((uint8_t*)(uintptr_t)ringphys)[i]=0;
       uint64_t desc_p=ringphys, avail_p=ringphys+(uint64_t)qs0*16, used_p=(avail_p+6+(uint64_t)qs0*2+3)&~3ull;
       uint32_t lo,hi;
@@ -7328,7 +7335,7 @@ if(ds&8u){ uint16_t qsel=0;mw(pio,1,4,co+0x16,1,&qsel); uint16_t qs0=0;mr(pio,1,
       g_vgpu_ringphys=ringphys;g_vgpu_qsize=qs0;g_vgpu_avail_p=avail_p;g_vgpu_used_p=used_p;
       ser_puts("VIRTIO-GPU: controlq queue_size=");ser_dec(qs0);ser_puts(" ring@0x");ser_hex32((uint32_t)ringphys);if(enrb==1)ser_puts(" ENABLED\r\n");else{ser_puts(" enable-readback=");ser_dec(enrb);ser_puts("\r\n");}
       if(enrb==1){ uint64_t cmdphys=0;
-        if(gBS->allocate_pages(0,EfiLoaderData,1,&cmdphys)==EFI_SUCCESS&&cmdphys){
+        if(amni_bs_ap(0,EfiLoaderData,1,&cmdphys)==EFI_SUCCESS&&cmdphys){
           uint8_t* cb=(uint8_t*)(uintptr_t)cmdphys;for(int i=0;i<4096;i++)cb[i]=0;
           uint64_t cmd_p=cmdphys,resp_p=cmdphys+512;
           *(uint32_t*)(cb+0)=0x0100u;
@@ -7337,7 +7344,7 @@ if(ds&8u){ uint16_t qsel=0;mw(pio,1,4,co+0x16,1,&qsel); uint16_t qs0=0;mr(pio,1,
           ser_puts("VIRTIO-GPU: GET_DISPLAY_INFO resp=0x");ser_hex32(r0);ser_puts(" display=");ser_dec(dw);ser_puts("x");ser_dec(dh);ser_puts("\r\n");
           (void)dw;(void)dh; uint32_t SW=gG.w,SH=gG.h; if(SW<16||SW>4096)SW=1280; if(SH<16||SH>4096)SH=800;
           uint64_t bbpages=((uint64_t)SW*(uint64_t)SH*4+4095)/4096,bbphys=0;
-          if(gBS->allocate_pages(0,EfiLoaderData,bbpages,&bbphys)==EFI_SUCCESS&&bbphys){
+          if(amni_bs_ap(0,EfiLoaderData,bbpages,&bbphys)==EFI_SUCCESS&&bbphys){
             for(int i=0;i<256;i++)cb[i]=0;*(uint32_t*)(cb+0)=0x0101u;*(uint32_t*)(cb+24)=1;*(uint32_t*)(cb+28)=2;*(uint32_t*)(cb+32)=SW;*(uint32_t*)(cb+36)=SH;
             uint32_t r1=amni_vgpu_cmd(pio,mr,mw,cmd_p,40,resp_p,24);
             for(int i=0;i<256;i++)cb[i]=0;*(uint32_t*)(cb+0)=0x0106u;*(uint32_t*)(cb+24)=1;*(uint32_t*)(cb+28)=1;*(uint64_t*)(cb+32)=bbphys;*(uint32_t*)(cb+40)=(uint32_t)(SW*SH*4);
@@ -7575,6 +7582,7 @@ ser_puts("AUTORUN: done\r\n");
 efi_status_t efi_main(efi_handle_t img,struct efi_system_table* sys){
 gImage=img;
 gST=sys;gImageHandle=img;gOut=sys->con_out;gIn=sys->con_in;gBS=sys->boot_services;gRT=sys->runtime_services;
+{ uint64_t bc; __asm__ volatile("mov %%cr3,%0":"=r"(bc)); g_lx_fw_cr3=bc; } /* capture the OVMF boot CR3 -> lets amni_bs_ap detect a non-boot (wine) CR3 + use the pool there, and makes amni_map_from_boot (which was dead: g_lx_fw_cr3 was never assigned) work */
 ser_init();
 ser_puts("AMNI-CORE SERIAL DEBUG\r\n");
 text_boot();

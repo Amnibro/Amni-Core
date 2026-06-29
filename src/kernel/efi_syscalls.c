@@ -695,15 +695,29 @@ uint64_t amni_new_user_cr3(void) {
     if (amni_bs_ap(0, EfiLoaderData, 1, &np) != EFI_SUCCESS || !np) { __asm__ volatile("mov %0,%%cr0" :: "r"(cr0) : "memory"); return 0; }
     uint64_t* npml4 = (uint64_t*)(uintptr_t)np;
     for (int i = 0; i < 512; i++) npml4[i] = pml4[i]; /* share EVERYTHING (kernel+EFI+page-tables live in PML4[0]'s 2-4GB PDPTs) */
-    /* then carve wine's user region (PDPT[1] = virtual 1-2GB: wine loads at 0x7e.., its mmaps + KUSER@0x7FFE0000 all here)
-       FRESH per-process: clone PML4[0]'s PDPT, blank entry[1] so this process maps its OWN 1-2GB non-identity (amni_map_high),
-       share PDPT[0] (low), PDPT[2,3] (kernel/EFI/page-tables), PDPT[4+]. Multiple wine instances => independent 1-2GB. */
+    /* carve wine's user region in PDPT[1] (virtual 1-2GB). Earlier this BLANKED entry[1] entirely, but VBox-EFI
+       loads the RUNNING kernel/firmware/pool/stack INTO 1-2GB (code 0x6E.., pool 0x5C.., GDT/IDT/fw/stack 0x7B-0x7F)
+       -> blanking it unmaps the kernel and the mov cr3 #PFs. Instead: clone/split PDPT[1]'s PD and blank ONLY the LOW
+       half (PD<192 = 0x40000000-0x57FFFFFF = wine's per-process region, mapped on demand via amni_map_high) while
+       PRESERVING the top (PD>=192 = 0x58000000-0x7FFFFFFF = kernel+firmware). Handles a 1GB huge PDPT entry by
+       re-emitting 2MB identity entries for the preserved range. */
     if (pml4[0] & 1) {
         efi_physical_address_t pp = 0;
         if (amni_bs_ap(0, EfiLoaderData, 1, &pp) == EFI_SUCCESS && pp) {
             uint64_t* opdpt = (uint64_t*)(uintptr_t)(pml4[0] & 0x000FFFFFFFFFF000ull);
             uint64_t* npdpt = (uint64_t*)(uintptr_t)pp;
-            for (int i = 0; i < 512; i++) npdpt[i] = (i == 1) ? 0 : opdpt[i];
+            for (int i = 0; i < 512; i++) npdpt[i] = opdpt[i];
+            if (opdpt[1] & 1) {
+                efi_physical_address_t pdp = 0;
+                if (amni_bs_ap(0, EfiLoaderData, 1, &pdp) == EFI_SUCCESS && pdp) {
+                    uint64_t* npd = (uint64_t*)(uintptr_t)pdp;
+                    int huge = (opdpt[1] & 0x80) ? 1 : 0;
+                    uint64_t* opd = huge ? 0 : (uint64_t*)(uintptr_t)(opdpt[1] & 0x000FFFFFFFFFF000ull);
+                    uint64_t hf = opdpt[1] & 0xFFFull;
+                    for (int i = 0; i < 512; i++) npd[i] = (i < 192) ? 0 : (huge ? ((0x40000000ull + (uint64_t)i * 0x200000ull) | hf) : opd[i]);
+                    npdpt[1] = (pdp & 0x000FFFFFFFFFF000ull) | 0x3;
+                }
+            }
             npml4[0] = (pp & 0x000FFFFFFFFFF000ull) | (pml4[0] & 0xFFFull);
         }
     }

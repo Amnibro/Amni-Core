@@ -1067,7 +1067,7 @@ static void* efi_sys_mmap_impl(void* addr, uint64_t len, int prot, int flags) {
     efi_physical_address_t phys = 0;
     efi_status_t s = amni_bs_ap(0 /* AllocateAnyPages */,
                                                         EfiLoaderData, pages, &phys);
-    if (s != EFI_SUCCESS) { if (!addr && prot != 0 && !(prot & 4) && g_warena_base) { uint64_t need=(len+0xFFFull)&~0xFFFull; if(g_warena_top+need<=g_warena_end){ uint64_t r=g_warena_top; g_warena_top+=need; memset((void*)(uintptr_t)r,0,(size_t)pages*4096); return (void*)(uintptr_t)r; } } return (void*)(uintptr_t)-12; } /* phys run exhausted: a non-exec data mmap (addr=0) draws from the pre-reserved contiguous LOW arena (real <2GB memory, so wine's small-code-model pointer math holds) instead of -ENOMEM */
+    if (s != EFI_SUCCESS) { if (!addr && prot != 0 && !(prot & 4) && g_warena_base) { uint64_t need=(len+0xFFFull)&~0xFFFull; if(g_warena_top+need<=g_warena_end){ uint64_t r=g_warena_top; g_warena_top+=need; memset((void*)(uintptr_t)r,0,(size_t)pages*4096); return (void*)(uintptr_t)r; } } { extern uint64_t g_ws_pool_cur,g_ws_pool_end; if(!addr&&prot!=0){ uint64_t pp=(g_ws_pool_cur+0xFFFull)&~0xFFFull,ln=(uint64_t)pages*0x1000ull; if(g_ws_pool_cur&&pp+ln<=g_ws_pool_end){ g_ws_pool_cur=pp+ln; memset((void*)(uintptr_t)pp,0,(size_t)ln); return (void*)(uintptr_t)pp; } } } return (void*)(uintptr_t)-12; } /* phys run exhausted (or VBox EFI AllocateAnyPages flaky-fails despite free RAM): a non-exec data mmap (addr=0) draws from the pre-reserved LOW arena, else from the reserved wine pool, instead of -ENOMEM */
     memset((void*)phys, 0, pages * 4096);
     return (void*)phys;
 }

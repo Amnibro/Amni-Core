@@ -976,7 +976,7 @@ static void* efi_sys_mmap_impl(void* addr, uint64_t len, int prot, int flags) {
     { extern int g_lx_spawned_wine; extern uint64_t g_lx_high_bump; if (g_lx_spawned_wine) {
         if (addr) { uint64_t va = ((uint64_t)(uintptr_t)addr) & ~0xFFFull;
             if (va >= 0x100000000ull && va < 0x800000000000ull) { if (prot == 0) return (void*)(uintptr_t)va; if (amni_map_high(va, pages) == 0) { memset((void*)(uintptr_t)va, 0, pages * 4096); return (void*)(uintptr_t)va; } return (void*)(uintptr_t)-12; } }
-        else { uint64_t va = g_lx_high_bump; g_lx_high_bump += (pages * 4096 + 0x1FFFFFull) & ~0x1FFFFFull; if (prot == 0) return (void*)(uintptr_t)va; if (amni_map_high(va, pages) == 0) return (void*)(uintptr_t)va; return (void*)(uintptr_t)-12; }
+        else { uint64_t va = g_lx_high_bump; g_lx_high_bump += (pages * 4096 + 0x1FFFFFull) & ~0x1FFFFFull; if (prot == 0) return (void*)(uintptr_t)va; if (amni_map_high(va, pages) == 0) return (void*)(uintptr_t)va; { extern uint64_t g_ws_pool_cur,g_ws_pool_end; uint64_t pp=(g_ws_pool_cur+0xFFFull)&~0xFFFull,ln=(uint64_t)pages*0x1000ull; if(g_ws_pool_cur&&pp+ln<=g_ws_pool_end){ g_ws_pool_cur=pp+ln; memset((void*)(uintptr_t)pp,0,(size_t)ln); return (void*)(uintptr_t)pp; } } return (void*)(uintptr_t)-12; } /* spawn data mmap: amni_map_high flaky-fails under VBox EFI -> fall back to the reserved wine pool (same as the main-process view-block fix) */
     } }
     /* MAP_FIXED(0x10) with an address: ld.so places library segments at chosen addrs.
        Honor the requested (page-aligned) address via AllocateAddress; if it's already

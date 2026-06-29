@@ -53,7 +53,6 @@ int amni_efi_file_read(amni_efi_file_ctx_t* ctx, const efi_char16_t* path,
                                      EFI_FILE_MODE_READ, 0);
     if (s != EFI_SUCCESS || !file) return 0;
 
-    /* Get file size via get_info */
     efi_guid_t fi_guid = EFI_FILE_INFO_GUID;
     uint8_t info_buf[256];
     uint64_t info_size = sizeof(info_buf);
@@ -65,22 +64,34 @@ int amni_efi_file_read(amni_efi_file_ctx_t* ctx, const efi_char16_t* path,
     uint64_t fsize = fi->file_size;
     if (fsize == 0) { file->close(file); return 0; }
 
-    /* Allocate buffer via pool (amni_efi_file_free uses free_pool, so all callers stay correct).
-       Large reads are chunked (a single huge file->read can stall in OVMF's FAT driver). */
     uint8_t* buf = 0;
     s = ctx->bs->allocate_pool(EfiLoaderData, fsize, (void**)&buf);
     if (s != EFI_SUCCESS || !buf) { file->close(file); return 0; }
 
-    uint64_t done = 0;
+    /* VirtualBox's EFI FAT driver intermittently returns EFI_SUCCESS from file->read with 0
+       bytes mid-read; the old `break` then falsely "succeeded" at size 0 (wine64/ld-musl
+       failed to load on VBox). Resume-retry instead — the file position is unchanged, so we
+       just re-read the still-missing bytes (no whole-file re-open, so no slowdown). OVMF/QEMU
+       never returns a short 0 so this is a no-op there. */
+    uint64_t done = 0; int zr = 0;
     while (done < fsize) {
         uint64_t chunk = fsize - done;
         if (chunk > 0x1000000ull) chunk = 0x1000000ull;
         s = file->read(file, &chunk, buf + done);
         if (s != EFI_SUCCESS) { ctx->bs->free_pool(buf); file->close(file); return 0; }
-        if (chunk == 0) break;
-        done += chunk;
+        if (chunk == 0) {
+            /* VBox EFI FAT returns SUCCESS+0 persistently at this position; a fresh open reads it.
+               Re-open + seek to `done` (resume — no whole-file re-read, so large files stay fast). */
+            if (++zr > 64) { ctx->bs->free_pool(buf); file->close(file); return 0; }
+            file->close(file); file = 0;
+            if (ctx->root->open(ctx->root, &file, (efi_char16_t*)path, EFI_FILE_MODE_READ, 0) != EFI_SUCCESS || !file) { ctx->bs->free_pool(buf); return 0; }
+            file->set_position(file, done);
+            continue;
+        }
+        zr = 0; done += chunk;
     }
     file->close(file);
+    if (done != fsize) { ctx->bs->free_pool(buf); return 0; }
     *out_data = buf;
     *out_size = done;
     return 1;

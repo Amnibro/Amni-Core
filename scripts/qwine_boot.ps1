@@ -1,4 +1,4 @@
-param([int]$Secs=45,[string]$Out="$PSScriptRoot\..\build\wine_boot_serial.txt")
+param([int]$Secs=45,[string]$Out="$PSScriptRoot\..\build\wine_boot_serial.txt",[string]$Accel="")
 $ErrorActionPreference='Continue'
 $root=(Resolve-Path "$PSScriptRoot\..").Path
 $qemu="C:\Program Files\qemu\qemu-system-x86_64.exe"
@@ -14,6 +14,7 @@ $a=@('-drive',"if=pflash,format=raw,readonly=on,file=$root\build\efi_code.fd",
  '-drive',"file=fat:rw:$root\build\efi_boot,format=raw",
  '-m','1024','-vga','std','-display','none',
  '-serial','tcp:127.0.0.1:55598,server,nowait','-no-reboot')
+if($Accel){ $a += @('-accel',$Accel) }
 $p=$null
 try {
   $p=Start-Process $qemu -ArgumentList $a -PassThru -WindowStyle Hidden

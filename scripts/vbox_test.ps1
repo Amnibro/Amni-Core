@@ -1,0 +1,35 @@
+param([int]$Secs=180,[string]$Out="$PSScriptRoot\..\build\vbox_serial.txt",[string]$VM="Amni-Core")
+$ErrorActionPreference='Continue'
+$root=(Resolve-Path "$PSScriptRoot\..").Path
+$vbm="C:\Program Files\Oracle\VirtualBox\VBoxManage.exe"
+$img="$root\build\amni_efi.img"
+$vdi="$root\build\amni_efi.vdi"
+if(-not (Test-Path $vbm)){ Write-Host "no VBoxManage"; exit 1 }
+& $vbm controlvm $VM poweroff 2>$null | Out-Null; Start-Sleep -Seconds 2
+Write-Host "[1/6] packaging disk image (make_efi_disk.py)..."
+& python "$root\scripts\make_efi_disk.py" | Out-Null
+Write-Host "[2/6] detaching old disk + removing old VDI..."
+& $vbm storageattach $VM --storagectl "SATA" --port 0 --device 0 --type hdd --medium none 2>$null | Out-Null
+& $vbm closemedium disk "$vdi" --delete 2>$null | Out-Null
+if(Test-Path $vdi){ Remove-Item $vdi -Force -ErrorAction SilentlyContinue }
+Write-Host "[3/6] convertfromraw -> VDI + attach..."
+& $vbm convertfromraw "$img" "$vdi" --format VDI | Out-Null
+& $vbm storageattach $VM --storagectl "SATA" --port 0 --device 0 --type hdd --medium "$vdi" 2>$null | Out-Null
+Write-Host "[4/6] routing COM1 -> tcpserver 55600 ..."
+if(Test-Path $Out){ Remove-Item $Out -Force }
+& $vbm modifyvm $VM --uart1 0x3F8 4 --uartmode1 tcpserver 55600 2>$null | Out-Null
+Write-Host "[5/6] booting headless + capturing serial for $Secs s..."
+& $vbm startvm $VM --type headless 2>$null | Out-Null
+$sc=$null; foreach($t in 1..40){ try{ $sc=New-Object System.Net.Sockets.TcpClient('127.0.0.1',55600); break }catch{ Start-Sleep -Milliseconds 500 } }
+$buf=New-Object System.Text.StringBuilder
+if($sc){ $ss=$sc.GetStream(); $ss.ReadTimeout=300; $end=(Get-Date).AddSeconds($Secs); $tb=New-Object byte[] 8192
+  while((Get-Date) -lt $end){ try{ $n=$ss.Read($tb,0,$tb.Length); if($n -gt 0){[void]$buf.Append([Text.Encoding]::ASCII.GetString($tb,0,$n))} }catch{} }
+  $sc.Close() } else { Write-Host "WARN: no serial TCP connect" }
+($buf.ToString() -replace "`e\[[0-9;=]*[A-Za-z]","") | Out-File -FilePath $Out -Encoding utf8
+& $vbm controlvm $VM screenshotpng "$root\build\vbox_shot.png" 2>$null | Out-Null
+Write-Host "[6/6] powering off (no-leak)..."
+& $vbm controlvm $VM poweroff 2>$null | Out-Null; Start-Sleep -Seconds 3
+$run=(& $vbm list runningvms 2>$null | Select-String $VM)
+Write-Host "POST running count: $(@($run).Count)"
+$sz=0; if(Test-Path $Out){ $sz=(Get-Item $Out).Length }
+Write-Host "serial captured: $sz bytes -> $Out"

@@ -1,5 +1,5 @@
 import struct,sys,os,random,shutil
-BPS=512;SPC=32;CS=BPS*SPC;RESERVED=1;NFATS=2;ROOTENT=512;FATSEC=128
+BPS=512;SPC=64;CS=BPS*SPC;RESERVED=1;NFATS=2;ROOTENT=512;FATSEC=128
 def to83(name,is_dir):
     base,ext=(name,'') if is_dir or '.' not in name else name.rsplit('.',1)
     return (base.upper()[:8].ljust(8)+ext.upper()[:3].ljust(3)).encode('ascii')
@@ -69,4 +69,4 @@ if __name__=='__main__':
     os.path.exists(hello) and shutil.copy(hello,os.path.join(prog,'hello.elf'))
     hwin=os.path.join(root,'build','hellowin.exe')
     os.path.exists(hwin) and shutil.copy(hwin,os.path.join(prog,'hellowin.exe'))
-    mk(stage,out,400)
+    mk(stage,out,896)

@@ -675,7 +675,7 @@ static uint8_t abs_btn_latch=0;
 static efi_input_key_t ps2_kbuf[16];static int ps2_kh=0;
 static inline uint8_t inb(uint16_t port){uint8_t v;__asm__("inb %1,%0":"=a"(v):"Nd"(port));return v;}
 static inline void outb(uint16_t port,uint8_t v){__asm__("outb %0,%1"::"a"(v),"Nd"(port));}
-static void ser_putc(char c){while(!(inb(0x3FD)&0x20)){/* busy wait */}outb(0x3F8,c);}
+static int g_ser_to=0;static void ser_putc(char c){if(g_ser_to<100){int g=0;while(!(inb(0x3FD)&0x20)){if(++g>30000){g_ser_to++;outb(0x3F8,c);return;}}g_ser_to=0;}outb(0x3F8,c);}
 static void ser_puts(const char*s){while(*s)ser_putc(*s++);}
 static void ser_hex8(uint8_t v){const char*h="0123456789ABCDEF";ser_putc(h[(v>>4)&0xF]);ser_putc(h[v&0xF]);}
 static void ser_dec(uint64_t v){char t[21];int i=0;if(!v){ser_putc('0');return;}while(v){t[i++]='0'+(char)(v%10);v/=10;}for(int j=i-1;j>=0;j--)ser_putc(t[j]);}

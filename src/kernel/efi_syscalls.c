@@ -707,6 +707,14 @@ uint64_t amni_new_user_cr3(void) {
             uint64_t* opdpt = (uint64_t*)(uintptr_t)(pml4[0] & 0x000FFFFFFFFFF000ull);
             uint64_t* npdpt = (uint64_t*)(uintptr_t)pp;
             for (int i = 0; i < 512; i++) npdpt[i] = opdpt[i];
+            if ((opdpt[0] & 1) && !(opdpt[0] & 0x80)) { /* clone the 0-1GB PD PRIVATE + set US: wine's low-2MB access (0x7ffff) walks PDPT[0][0] here. PD[0] stays RW-supervisor so the COW splits it PRIVATE in THIS clone (not the shared boot PD -> no corruption), and the upper entry gets US so a ring-3 walk isn't blocked at a supervisor level. */
+                efi_physical_address_t p0 = 0;
+                if (amni_bs_ap(0, EfiLoaderData, 1, &p0) == EFI_SUCCESS && p0) {
+                    uint64_t* npd0 = (uint64_t*)(uintptr_t)p0; uint64_t* opd0 = (uint64_t*)(uintptr_t)(opdpt[0] & 0x000FFFFFFFFFF000ull);
+                    for (int i = 0; i < 512; i++) npd0[i] = opd0[i];
+                    npdpt[0] = (p0 & 0x000FFFFFFFFFF000ull) | (opdpt[0] & 0xFFFull) | 4ull;
+                }
+            }
             if (opdpt[1] & 1) {
                 efi_physical_address_t pdp = 0;
                 if (amni_bs_ap(0, EfiLoaderData, 1, &pdp) == EFI_SUCCESS && pdp) {
@@ -718,7 +726,7 @@ uint64_t amni_new_user_cr3(void) {
                     npdpt[1] = (pdp & 0x000FFFFFFFFFF000ull) | 0x3;
                 }
             }
-            npml4[0] = (pp & 0x000FFFFFFFFFF000ull) | (pml4[0] & 0xFFFull);
+            npml4[0] = (pp & 0x000FFFFFFFFFF000ull) | (pml4[0] & 0xFFFull) | 4ull; /* US: PML4[0] (0-512GB) covers wine's range; lower levels still gate the kernel (0x58-0x80 stays supervisor), so ring-3 reaches only its own low/user pages */
         }
     }
     __asm__ volatile("mov %0,%%cr0" :: "r"(cr0) : "memory");
@@ -761,6 +769,7 @@ uint64_t g_flt_rip=0, g_flt_rip_ptr=0;
 uint64_t g_pf_rax=0,g_pf_rcx=0,g_pf_rsi=0,g_pf_rdi=0,g_pf_rbx=0,g_pf_rdx=0;
 uint8_t g_xmm_save[512] __attribute__((aligned(16)));
 /* TCG-only workaround: QEMU TCG mis-faults a 16-byte SSE store (movups/movaps) to a writable page (a regular mov to the same VA succeeds). On real silicon this fault never occurs. When it does, emulate the store: write the saved xmm reg to the dest + advance RIP past the instruction. */
+static int amni_cow_fault(uint64_t cr2);
 static int amni_emulate_sse_store(uint64_t cr2, uint64_t* pte) {
     if (!pte || (*pte & 1ull)==0 || (*pte & 2ull)==0) return 0; /* present + writable only */
     const uint8_t* ip = (const uint8_t*)(uintptr_t)g_flt_rip; if (!ip) return 0;
@@ -775,9 +784,22 @@ static int amni_emulate_sse_store(uint64_t cr2, uint64_t* pte) {
     if (mod==3) return 0; /* reg->reg, not a memory store */
     if (rm==4) i++; /* SIB */
     if (mod==1) i+=1; else if (mod==2) i+=4; else if (mod==0 && rm==5) i+=4; /* disp */
+    if (((cr2 + 15ull) & ~0xFFFull) != (cr2 & ~0xFFFull)) amni_cow_fault((cr2 & ~0xFFFull) + 0x1000ull); /* the 16-byte XMM store SPANS into the next page (cr2 near a page boundary). The faulting page was just COW'd RW, but the next page is still RO+COW (one of the huge-split's 511 pages) -> this memcpy would nested-fault writing it. COW it first so the write completes in one shot. */
     memcpy((void*)(uintptr_t)cr2, &g_xmm_save[160+reg*16], 16);
     if (g_flt_rip_ptr) *(uint64_t*)(uintptr_t)g_flt_rip_ptr = g_flt_rip + (uint64_t)i;
     return 1;
+}
+static uint64_t amni_cow_pool_page(void) {
+    /* COW page allocator: draw a 4KB page DIRECTLY from g_ws_pool, never entering OVMF allocate_pages
+       (amni_bs_ap enters OVMF when cur==boot, returning LOW ~0x1000 pages that overlap the low-2MB huge
+       page the COW splits -> self-corruption / not-present NEST-PF). Applies the 0x40-0x58 skip. 0 if full. */
+    extern uint64_t g_ws_pool_cur, g_ws_pool_end;
+    if (!g_ws_pool_cur) return 0;
+    uint64_t pp = (g_ws_pool_cur + 0xFFFull) & ~0xFFFull;
+    if (pp < 0x58000000ull && pp + 0x1000ull > 0x40000000ull) pp = 0x58000000ull;
+    if (pp + 0x1000ull > g_ws_pool_end) return 0;
+    g_ws_pool_cur = pp + 0x1000ull;
+    return pp;
 }
 static int amni_cow_fault(uint64_t cr2) {
     uint64_t cr3; __asm__ volatile("mov %%cr3,%0" : "=r"(cr3));
@@ -793,8 +815,8 @@ static int amni_cow_fault(uint64_t cr2) {
         extern uint64_t g_lx_fw_cr3;
         if (pte && (*pte & 1ull) && ((*pte & 6ull) != 6ull) && cr2 >= 0x10000ull && cr2 < 0x800000000000ull
             && g_lx_fw_cr3 && (cr3 & 0x000FFFFFFFFFF000ull) != (g_lx_fw_cr3 & 0x000FFFFFFFFFF000ull)) {
-            efi_physical_address_t np2 = 0;
-            if (amni_bs_ap(0, EfiLoaderData, 1, &np2) == EFI_SUCCESS && np2) {
+            efi_physical_address_t np2 = amni_cow_pool_page();
+            if (np2) {
                 memcpy((void*)(uintptr_t)np2, (void*)(uintptr_t)((*pte) & 0x000FFFFFFFFFF000ull), 4096);
                 uint64_t cr0b; __asm__ volatile("mov %%cr0,%0" : "=r"(cr0b)); __asm__ volatile("mov %0,%%cr0" :: "r"(cr0b & ~0x10000ull) : "memory");
                 *pte = (np2 & 0x000FFFFFFFFFF000ull) | ((*pte & 0xFFFull & ~0x200ull) | 6ull); /* present|RW|US, no COW */
@@ -807,9 +829,9 @@ static int amni_cow_fault(uint64_t cr2) {
     }
     if (hlv == 2) { /* 2MB HUGE-PAGE COW: split the PDE into a 4KB page table (the other 511 pages stay COW/RO pointing at the original 2MB), then COW the faulting 4KB into a private RW copy. The old code copied 4KB but kept the 2MB huge bit -> corruption. */
         uint64_t hbase = (*pte) & 0x000FFFFFFFE00000ull, hfl = (*pte) & 0xFFFull, ptfl = (hfl & ~0x80ull & ~0x2ull) | 0x200ull | 4ull; /* the 511 non-faulting split pages: drop huge bit, FORCE RO+COW+US so a later ring-3 write to one of them COWs it privately (was sharing the original RW low-2MB identity -> corruption / or RW-supervisor -> ring-3 re-fault loop) */
-        efi_physical_address_t ptp = 0; if (amni_bs_ap(0, EfiLoaderData, 1, &ptp) != EFI_SUCCESS || !ptp) return 0;
+        efi_physical_address_t ptp = amni_cow_pool_page(); if (!ptp) return 0;
         uint64_t* npt = (uint64_t*)(uintptr_t)ptp; for (int i = 0; i < 512; i++) npt[i] = (hbase + (uint64_t)i*0x1000ull) | ptfl;
-        int pti = idx[3]; efi_physical_address_t np = 0; if (amni_bs_ap(0, EfiLoaderData, 1, &np) != EFI_SUCCESS || !np) return 0;
+        int pti = idx[3]; efi_physical_address_t np = amni_cow_pool_page(); if (!np) return 0;
         memcpy((void*)(uintptr_t)np, (void*)(uintptr_t)(hbase + (uint64_t)pti*0x1000ull), 4096);
         npt[pti] = (np & 0x000FFFFFFFFFF000ull) | ((ptfl & ~0x200ull) | 2ull); /* faulting page: present|RW|US, no COW */
         uint64_t cr0; __asm__ volatile("mov %%cr0,%0" : "=r"(cr0)); __asm__ volatile("mov %0,%%cr0" :: "r"(cr0 & ~0x10000ull) : "memory");
@@ -818,8 +840,7 @@ static int amni_cow_fault(uint64_t cr2) {
         __asm__ volatile("invlpg (%0)" :: "r"(v) : "memory");
         return 1;
     }
-    efi_physical_address_t np = 0;
-    if (amni_bs_ap(0, EfiLoaderData, 1, &np) != EFI_SUCCESS || !np) return 0;
+    efi_physical_address_t np = amni_cow_pool_page(); if (!np) return 0;
     memcpy((void*)(uintptr_t)np, (void*)(uintptr_t)((*pte) & 0x000FFFFFFFFFF000ull), 4096);
     uint64_t cr0; __asm__ volatile("mov %%cr0,%0" : "=r"(cr0)); __asm__ volatile("mov %0,%%cr0" :: "r"(cr0 & ~0x10000ull) : "memory");
     *pte = (np & 0x000FFFFFFFFFF000ull) | ((*pte & 0xFFFull) & ~0x200ull) | 2ull | 4ull; /* present|RW|US (force US: a ring-3 COW write must land on a user-accessible page) */

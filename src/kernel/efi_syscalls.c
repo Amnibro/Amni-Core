@@ -707,6 +707,7 @@ uint64_t amni_new_user_cr3(void) {
             uint64_t* opdpt = (uint64_t*)(uintptr_t)(pml4[0] & 0x000FFFFFFFFFF000ull);
             uint64_t* npdpt = (uint64_t*)(uintptr_t)pp;
             for (int i = 0; i < 512; i++) npdpt[i] = opdpt[i];
+            { extern uint64_t g_wine_img_base; if (g_wine_img_base) npdpt[2] = 0x80000000ull | 0x87ull; } /* wine near-null fix: force PDPT[2] (2-3GB, the wine reserve) to a 1GB IDENTITY huge page (US+RW) in every wine ppvm CR3. ld-musl's ring-3 GOT relocations then reach the SAME physical wine reads -> relocations stick -> no unrelocated near-null jump. MUST be a huge page: a freshly-built PD here is NOT honored on walk under VBox/VT-x (proven: an all-US identity PD with the same mapping still left the GOT unrelocated, only the 1GB huge entry works). Wine-test-only (g_wine_img_base set only in preload). */
             if ((opdpt[0] & 1) && !(opdpt[0] & 0x80)) { /* clone the 0-1GB PD PRIVATE + set US: wine's low-2MB access (0x7ffff) walks PDPT[0][0] here. PD[0] stays RW-supervisor so the COW splits it PRIVATE in THIS clone (not the shared boot PD -> no corruption), and the upper entry gets US so a ring-3 walk isn't blocked at a supervisor level. */
                 efi_physical_address_t p0 = 0;
                 if (amni_bs_ap(0, EfiLoaderData, 1, &p0) == EFI_SUCCESS && p0) {

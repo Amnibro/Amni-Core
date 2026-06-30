@@ -767,6 +767,7 @@ void amni_ppvm_selftest(void){
    faulting CR3. Returns 1 if handled. */
 uint64_t g_flt_rip=0, g_flt_rip_ptr=0;
 uint64_t g_pf_rax=0,g_pf_rcx=0,g_pf_rsi=0,g_pf_rdi=0,g_pf_rbx=0,g_pf_rdx=0;
+uint64_t g_pf_rbp=0,g_pf_r8=0,g_pf_r9=0,g_pf_r10=0,g_pf_r11=0,g_pf_r12=0,g_pf_r13=0,g_pf_r14=0,g_pf_r15=0;
 uint8_t g_xmm_save[512] __attribute__((aligned(16)));
 /* TCG-only workaround: QEMU TCG mis-faults a 16-byte SSE store (movups/movaps) to a writable page (a regular mov to the same VA succeeds). On real silicon this fault never occurs. When it does, emulate the store: write the saved xmm reg to the dest + advance RIP past the instruction. */
 static int amni_cow_fault(uint64_t cr2);
@@ -904,7 +905,32 @@ int amni_lazy_pf(uint64_t cr2, uint64_t err) {
     }
     if ((err & 1ull) == 0 && cr2 < 0x10000ull && amni_cr3_is_ppvm()) { extern int amni_linux_kill_current_spawn(int); g_reent=0; amni_linux_kill_current_spawn(139); g_reent=1; } /* unhandled near-null deref inside a ppvm spawn (e.g. wine's level-3 builtin base=0): SIGSEGV that spawn gracefully + return to the scheduler so wineboot --init continues past it, instead of halting the whole system. (kill longjmps away; if it returns, not a forkstyle child -> fall through to OVMF) */
     if (cr2 >= 0x10000ull && cr2 < 0x80000000ull && amni_cr3_is_ppvm()) { /* FALLBACK: an unhandled fault in wine's user range under a ppvm CR3 (the err bits disagreed with reality -- handler saw e=1 present, OVMF saw e=2 not-present). Try COW/emulate then overcommit regardless of err so the page gets backed instead of an OS halt. */
-        { uint8_t* ip=(uint8_t*)(uintptr_t)g_flt_rip; if(ip && ip[0]==0x48 && ip[1]==0x89){ uint8_t mr=ip[2]; if((mr>>6)==0 && (mr&7)!=4 && (mr&7)!=5){ int reg=(mr>>3)&7; uint64_t srcs[8]={g_pf_rax,g_pf_rcx,g_pf_rdx,g_pf_rbx,0,0,g_pf_rsi,g_pf_rdi}; uint64_t c0; __asm__ volatile("mov %%cr0,%0":"=r"(c0)); __asm__ volatile("mov %0,%%cr0"::"r"(c0&~0x10000ull):"memory"); *(volatile uint64_t*)(uintptr_t)cr2 = srcs[reg]; __asm__ volatile("mov %0,%%cr0"::"r"(c0):"memory"); if(g_flt_rip_ptr)*(uint64_t*)(uintptr_t)g_flt_rip_ptr = g_flt_rip + 3ull; g_lazy_faults++; g_reent=0; return 1; } } } /* EMULATE `mov [rbx+0],reg` (48 89 /r mod=0): the store keeps write-faulting on a present-RW page (A/D-force + COW + remap all failed to make the CPU's own store stick -- a VBox store-fault quirk). Do the store in software (WP off) + advance RIP past the 3-byte insn so it can't re-fault. */
+        { /* GENERAL mov-store emulator: these wine-image stores keep write-faulting on present pages (NOT a WP fault -- clearing CR0.WP doesn't help; a VBox guest-store quirk on the preserved-region pages). Decode `[66/F2/F3/67]* [REX] {88|89|C6|C7} modrm [SIB] [disp] [imm]`, do the store in software (WP off) to cr2 (= the already-computed target), advance RIP past the insn so it can't re-fault. */
+            uint8_t* ip=(uint8_t*)(uintptr_t)g_flt_rip; int p=0, o16=0, ok=0;
+            if(ip){
+                while(ip[p]==0x66||ip[p]==0x67||ip[p]==0xF2||ip[p]==0xF3){ if(ip[p]==0x66)o16=1; p++; }
+                int rexW=0,rexR=0; if((ip[p]&0xF0)==0x40){ rexW=(ip[p]>>3)&1; rexR=(ip[p]>>2)&1; p++; }
+                uint8_t op=ip[p];
+                if(op==0x88||op==0x89||op==0xC6||op==0xC7){
+                    p++; uint8_t mr=ip[p]; p++; int mod=mr>>6, rm=mr&7;
+                    if(mod!=3){
+                        if(rm==4) p++; /* SIB */
+                        if(mod==1) p+=1; else if(mod==2) p+=4; else if(mod==0 && rm==5) p+=4; else if(mod==0 && rm==4 && (ip[p-1]&7)==5) p+=4; /* disp */
+                        int size=(op==0x88||op==0xC6)?1:(o16?2:(rexW?8:4));
+                        uint64_t val=0;
+                        if(op==0xC6){ val=ip[p]; p+=1; }
+                        else if(op==0xC7){ val=(uint64_t)(int64_t)(*(int32_t*)(ip+p)); p+=4; }
+                        else { int reg=((mr>>3)&7)+(rexR?8:0); uint64_t r[16]={g_pf_rax,g_pf_rcx,g_pf_rdx,g_pf_rbx,0,g_pf_rbp,g_pf_rsi,g_pf_rdi,g_pf_r8,g_pf_r9,g_pf_r10,g_pf_r11,g_pf_r12,g_pf_r13,g_pf_r14,g_pf_r15}; val=r[reg]; }
+                        uint64_t c0; __asm__ volatile("mov %%cr0,%0":"=r"(c0)); __asm__ volatile("mov %0,%%cr0"::"r"(c0&~0x10000ull):"memory");
+                        if(size==1)*(volatile uint8_t*)(uintptr_t)cr2=(uint8_t)val; else if(size==2)*(volatile uint16_t*)(uintptr_t)cr2=(uint16_t)val; else if(size==4)*(volatile uint32_t*)(uintptr_t)cr2=(uint32_t)val; else *(volatile uint64_t*)(uintptr_t)cr2=val;
+                        __asm__ volatile("mov %0,%%cr0"::"r"(c0):"memory");
+                        if(g_flt_rip_ptr)*(uint64_t*)(uintptr_t)g_flt_rip_ptr = g_flt_rip + (uint64_t)p;
+                        ok=1;
+                    }
+                }
+            }
+            if(ok){ g_lazy_faults++; g_reent=0; return 1; }
+        }
         { uint64_t cr3x; __asm__ volatile("mov %%cr3,%0":"=r"(cr3x)); uint64_t* t=(uint64_t*)(uintptr_t)(cr3x&0x000FFFFFFFFFF000ull); int ix[4]={(int)((cr2>>39)&0x1ff),(int)((cr2>>30)&0x1ff),(int)((cr2>>21)&0x1ff),(int)((cr2>>12)&0x1ff)}; uint64_t c0; __asm__ volatile("mov %%cr0,%0":"=r"(c0)); __asm__ volatile("mov %0,%%cr0"::"r"(c0&~0x10000ull):"memory"); int present=1; for(int lv=0;lv<4;lv++){ uint64_t e=t[ix[lv]]; if(!(e&1ull)){present=0;break;} if(lv==3||(e&0x80ull)){ t[ix[lv]]=e|0x67ull; break; } t[ix[lv]]=e|0x27ull; t=(uint64_t*)(uintptr_t)(e&0x000FFFFFFFFFF000ull); } __asm__ volatile("mov %0,%%cr0"::"r"(c0):"memory"); if(present){ __asm__ volatile("invlpg (%0)"::"r"(cr2):"memory"); g_lazy_faults++; g_reent=0; return 1; } } /* PRESENT but write-faulting on a ppvm wine page = the CPU can't set A/D because the page-table is RO in this CR3 -> force P|RW|US|A on the path + |D on the leaf (WP off) + invlpg so the retried store sticks. */
         if (amni_map_from_boot(cr2 & ~0xFFFull) == 0) { g_lazy_faults++; g_reent=0; return 1; }
         if (amni_map_high(cr2 & ~0xFFFull, 1) == 0) { g_lazy_faults++; g_reent=0; return 1; }
@@ -916,6 +942,7 @@ __asm__(
 ".globl amni_lazy_pf_isr\n"
 "amni_lazy_pf_isr:\n"
 "  mov %rbx, g_pf_rbx(%rip)\n  mov %rdx, g_pf_rdx(%rip)\n"
+"  mov %rbp, g_pf_rbp(%rip)\n  mov %r8, g_pf_r8(%rip)\n  mov %r9, g_pf_r9(%rip)\n  mov %r10, g_pf_r10(%rip)\n  mov %r11, g_pf_r11(%rip)\n  mov %r12, g_pf_r12(%rip)\n  mov %r13, g_pf_r13(%rip)\n  mov %r14, g_pf_r14(%rip)\n  mov %r15, g_pf_r15(%rip)\n"
 "  push %rbp\n  push %rax\n  push %rcx\n  push %rdx\n  push %rsi\n  push %rdi\n  push %r8\n  push %r9\n  push %r10\n  push %r11\n"
 "  mov %cr2, %rdi\n"
 "  mov 80(%rsp), %rsi\n"

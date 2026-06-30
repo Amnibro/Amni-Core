@@ -117,7 +117,7 @@ static int64_t mfs_syscall(uint64_t nr,uint64_t a0,uint64_t a1,uint64_t a2,uint6
 }
 int64_t amni_linux_dispatch(uint64_t nr, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5){
     (void)a3;(void)a4;(void)a5;
-    if(g_wine_test){ int child=amni_linux_in_cowfork_child(); if(child||g_lx_spawned_wine){ int h=0; int64_t mr=mfs_syscall(nr,a0,a1,a2,a3,child,&h); if(h)return mr; } }
+    if(g_wine_test){ int child=amni_linux_in_cowfork_child(); if(child||g_lx_spawned_wine){ int h=0; int64_t mr=mfs_syscall(nr,a0,a1,a2,a3,child||g_lx_spawned_wine,&h); if(h)return mr; } } /* route the spawned main wine64's file ops fully through memfs too (not just the cowfork-child): in the ppvm CR3 a real-FS op hits g_lx_api->sys_* -> OVMF, whose 3-4GB code isn't mapped there -> #PF. memfs keeps it in-kernel. */
     g_lx_sring[(g_lx_srp++)&31]=(uint16_t)nr; if(g_lx_systrace==1&&g_lx_ser)g_lx_ser('s'); lxtr(nr); if(g_lx_systrace==2){ if(((++g_lx_scount)%50000ull)==0) lxhb(); }
     switch(nr){
         case 1: { int64_t wr=(g_lx_api&&g_lx_api->sys_write)?(int64_t)g_lx_api->sys_write((int)a0,(const void*)(uintptr_t)a1,a2):(int64_t)a2; if(g_lx_systrace==1&&g_lx_ser){ g_lx_ser(g_lx_clone_cur?'W':'w'); lxhex(a0); g_lx_ser('='); lxhex((uint64_t)(uint32_t)wr); g_lx_ser(';'); } return wr; }

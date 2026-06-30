@@ -565,7 +565,7 @@ static int amni_cr3_is_ppvm(void){ uint64_t cr3; __asm__ volatile("mov %%cr3,%0"
 extern uint64_t g_lx_fw_cr3, g_ws_pool_cur, g_ws_pool_end;
 static uint64_t amni_bs_ap(int ty,int mt,uint64_t pg,efi_physical_address_t* out){ /* see efi_main.c amni_bs_ap: never enter OVMF allocate_pages from a non-boot (wine) CR3 — its allocator's SSE store to 0x3fe8ab30 faults under QEMU; use the reserved pool. */
     uint64_t cur; __asm__ volatile("mov %%cr3,%0":"=r"(cur)); uint64_t boot=g_lx_fw_cr3&0x000FFFFFFFFFF000ull;
-    if(boot && (cur&0x000FFFFFFFFFF000ull)!=boot && g_ws_pool_cur){ uint64_t pp=(g_ws_pool_cur+0xFFFull)&~0xFFFull, ln=pg*0x1000ull; if(ln && pp+ln<=g_ws_pool_end){ g_ws_pool_cur=pp+ln; if(out)*out=(efi_physical_address_t)pp; return 0; } return 0x8000000000000009ull; }
+    if(boot && (cur&0x000FFFFFFFFFF000ull)!=boot && g_ws_pool_cur){ uint64_t pp=(g_ws_pool_cur+0xFFFull)&~0xFFFull, ln=pg*0x1000ull; if(pp<0x58000000ull && pp+ln>0x40000000ull) pp=0x58000000ull; /* SKIP 0x40000000-0x58000000: amni_new_user_cr3 blanks that range (PD<192 of PDPT[1]) in every wine CR3 for wine's per-process AS, so a pool page there is UNMAPPED in a wine CR3 -> an identity-access of it (amni_cow_fault's memcpy/PT-write) faults [NEST-PF]. Pool pages must live in a wine-CR3-mapped range (0-1GB or the preserved 0x58-0x80). */ if(ln && pp+ln<=g_ws_pool_end){ g_ws_pool_cur=pp+ln; if(out)*out=(efi_physical_address_t)pp; return 0; } return 0x8000000000000009ull; }
     if(!g_syscall_ctx||!g_syscall_ctx->bs) return 0x8000000000000009ull;
     return (uint64_t)(g_syscall_ctx->bs->allocate_pages)(ty,mt,pg,out);
 }

@@ -18,6 +18,7 @@ Write-Host "[3/6] convertfromraw -> VDI + attach..."
 Write-Host "[4/6] routing COM1 -> tcpserver 55600 ..."
 if(Test-Path $Out){ Remove-Item $Out -Force }
 & $vbm modifyvm $VM --uart1 0x3F8 4 --uartmode1 tcpserver 55600 2>$null | Out-Null
+& $vbm modifyvm $VM --memory 4096 2>$null | Out-Null
 Write-Host "[5/6] booting headless + capturing serial for $Secs s..."
 & $vbm startvm $VM --type headless 2>$null | Out-Null
 $sc=$null; foreach($t in 1..40){ try{ $sc=New-Object System.Net.Sockets.TcpClient('127.0.0.1',55600); break }catch{ Start-Sleep -Milliseconds 500 } }

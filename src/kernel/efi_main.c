@@ -518,9 +518,11 @@ return 0;
 return(void*)phys;
 }
 uint64_t g_lx_high_bump=0x10000000000ull;
+uint64_t g_wine_img_base=0,g_wine_img_cur=0,g_wine_img_end=0; /* CLEAN unix-high reserve (>=0x80000000, above BOTH wine's Windows reservation 0x10000-0x68000000 AND the VBox-quirky preserved region 0x58-0x80) for the spawned wine IMAGE; reset per-exec. Needs a 4GB VM so 0x80000000+ is backed RAM. */
 static void* lx_high_alloc(uint64_t size){
 extern uint64_t g_ws_pool_cur,g_ws_pool_end;
 uint64_t span=(size+0xFFFull)&~0xFFFull;
+if(g_wine_img_cur){uint64_t rb=(g_wine_img_cur+0xFFFull)&~0xFFFull;if(rb+span<=g_wine_img_end){g_wine_img_cur=rb+span;return (void*)(uintptr_t)rb;}}
 uint64_t pb=(g_ws_pool_cur+0xFFFull)&~0xFFFull; /* 4KB align (was 2MB — wasted ~2MB/alloc + spuriously failed near pool-end when the rounded pb exceeded end though cur+span fit). ELF segments only need 4KB. */
 if(!g_ws_pool_cur||pb+span>g_ws_pool_end)return 0;
 g_ws_pool_cur=pb+span;
@@ -565,6 +567,7 @@ return 1;
 void amni_lx_preload_wineserver(void){
 if(g_ws_preloaded||!gFiles.initialized)return;
 if(!g_ws_pool_cur){uint64_t PSZ=1024ull*1024*1024;void* pp=efi_alloc(PSZ);if(!pp){PSZ=768ull*1024*1024;pp=efi_alloc(PSZ);}if(!pp){PSZ=512ull*1024*1024;pp=efi_alloc(PSZ);}if(!pp){PSZ=256ull*1024*1024;pp=efi_alloc(PSZ);}if(!pp){PSZ=128ull*1024*1024;pp=efi_alloc(PSZ);}if(pp){g_ws_pool_cur=(uint64_t)(uintptr_t)pp;g_ws_pool_end=g_ws_pool_cur+PSZ;ser_puts("\n[WS-POOL @");for(int z=28;z>=0;z-=4){int d=(int)((g_ws_pool_cur>>z)&0xf);ser_putc((char)(d<10?'0'+d:'a'+d-10));}ser_puts(" sz=");for(int z=28;z>=0;z-=4){int d=(int)((PSZ>>z)&0xf);ser_putc((char)(d<10?'0'+d:'a'+d-10));}ser_puts("]\n");}}
+{if(!g_wine_img_base){efi_physical_address_t a=0;for(uint64_t hb=0x80000000ull;hb<=0xE0000000ull&&!g_wine_img_base;hb+=0x10000000ull){a=hb;if(amni_bs_ap(2,EfiLoaderData,0xC000ull,&a)==EFI_SUCCESS&&a==hb){g_wine_img_base=hb;g_wine_img_cur=hb;g_wine_img_end=hb+0xC000000ull;}}ser_puts(g_wine_img_base?"\n[WINE-IMG-RESV @":"\n[WINE-IMG-RESV FAILED");if(g_wine_img_base){for(int z=32;z>=0;z-=4){int d=(int)((g_wine_img_base>>z)&0xf);ser_putc((char)(d<10?'0'+d:'a'+d-10));}ser_putc(']');}ser_putc('\n');}}/* allocate a 192MB clean unix-high reserve at 0x80000000+ (above wine's Windows reservation AND the quirky preserved region) for spawned wine images — needs a 4GB VM */
 {static const char* pre[]={"/lib/ld-musl-x86_64.so.1","/usr/lib/wine/x86_64-unix/ntdll.so","/usr/lib/wine/x86_64-unix/libgcc_s.so.1","/hellowin.exe",0};for(int n=0;pre[n];n++)amni_lx_cache_real(pre[n]);}
 {static const char* nlsh[]={"usr/share/wine/nls/l_intl.nls","usr/share/wine/nls/locale.nls",0};static const char* nlsg[]={"/usr/share/wine/nls/l_intl.nls","/usr/share/wine/nls/locale.nls",0};extern void amni_mfs_preload(const char*,uint8_t*,uint32_t);for(int n=0;nlsh[n];n++){efi_char16_t w2[200];int wj=0;const char* px="\\EFI\\amni\\programs\\";for(int k=0;px[k]&&wj<190;k++)w2[wj++]=(efi_char16_t)(unsigned char)px[k];for(int k=0;nlsh[n][k]&&wj<198;k++)w2[wj++]=(efi_char16_t)(nlsh[n][k]=='/'?'\\':(unsigned char)nlsh[n][k]);w2[wj]=0;uint8_t* nd=0;uint64_t nz=0;if(amni_efi_file_read(&gFiles,w2,&nd,&nz)&&nd&&nz){void* pg=efi_alloc((nz+4095)&~4095ull);if(pg){for(uint64_t i=0;i<nz;i++)((uint8_t*)pg)[i]=nd[i];amni_mfs_preload(nlsg[n],(uint8_t*)pg,(uint32_t)nz);ser_puts("[WS-NLS ");for(int k=0;nlsg[n][k];k++)ser_putc(nlsg[n][k]);ser_puts(" sz=");for(int z=28;z>=0;z-=4){int d=(int)((nz>>z)&0xf);ser_putc((char)(d<10?'0'+d:'a'+d-10));}ser_puts("]\n");}}}}
 const char* pfx="\\EFI\\amni\\programs\\";
@@ -604,8 +607,9 @@ uint8_t* ld=0;uint64_t lsz=0;
 if(!amni_efi_file_read(&gFiles,wp,&ld,&lsz))return -2;
 static amni_loaded_image_t eimg;
 cowx?({g_cow_exec_phys=cowphys;amni_elf_set_window_alloc(cow_exec_alloc);0;}):0;
+{extern uint64_t g_wine_img_base,g_wine_img_cur;if(g_lx_spawned_wine&&!cowx&&g_wine_img_base)g_wine_img_cur=g_wine_img_base;}/* reset the clean unix-high wine-image reserve per-exec */
 int eok=amni_elf_load(ld,(uint32_t)lsz,(g_lx_spawned_wine&&!cowx)?lx_high_alloc:efi_alloc,&eimg);
-{extern int g_wine_test;static int exn=0;if(g_wine_test&&exn++<14){const char* m="\n[exld ";for(int z=0;m[z];z++)ser_putc(m[z]);for(int z=0;path[z]&&z<40;z++)ser_putc(path[z]);ser_puts(" eok=");ser_putc((char)('0'+(eok&1)));ser_puts(" sp=");ser_putc((char)('0'+(g_lx_spawned_wine&1)));ser_puts(" cx=");ser_putc((char)('0'+(cowx&1)));ser_putc(']');}}
+{extern int g_wine_test;static int exn=0;if(g_wine_test&&exn++<14){const char* m="\n[exld ";for(int z=0;m[z];z++)ser_putc(m[z]);for(int z=0;path[z]&&z<40;z++)ser_putc(path[z]);ser_puts(" eok=");ser_putc((char)('0'+(eok&1)));ser_puts(" sp=");ser_putc((char)('0'+(g_lx_spawned_wine&1)));ser_puts(" cx=");ser_putc((char)('0'+(cowx&1)));ser_puts(" lb=");for(int z=44;z>=0;z-=4){int d=(int)((eimg.load_base>>z)&0xf);ser_putc((char)(d<10?'0'+d:'a'+d-10));}ser_putc(']');}}
 cowx?(amni_elf_set_window_alloc(lx_window_alloc),0):0;
 if(!eok)return -8;
 amni_linux_auxv_t eaux;amni_linux_auxv_from_elf(ld,eimg.load_base,eimg.entry_addr,&eaux);

@@ -584,6 +584,7 @@ static uint64_t amni_bs_fp(efi_physical_address_t addr, uint64_t pg){ /* free_pa
     if(!g_syscall_ctx||!g_syscall_ctx->bs) return 0;
     return (uint64_t)(g_syscall_ctx->bs->free_pages)(addr,pg);
 }
+static uint64_t amni_cow_pool_page(void);
 int amni_map_phys(uint64_t va, uint64_t phys, uint64_t pages) { /* per-process VM: map va->given phys (RW) in the CURRENT CR3, non-identity (allocates page-tables as needed; in ppvm mode the page-tables themselves must come from <1GB = the shared PDPT[0], since PDPT[1] is blanked in the fresh CR3) */
     if (!g_syscall_ctx || !g_syscall_ctx->bs || !pages) return -1;
     uint64_t cr3, cr0;
@@ -604,7 +605,16 @@ int amni_map_phys(uint64_t va, uint64_t phys, uint64_t pages) { /* per-process V
         int pdwasabsent=!(pd[i2]&1);
         { extern int g_wine_test; extern uint64_t g_wine_exec_gen; if(g_wine_test&&v>=0x40000000ull&&v<0x42000000ull&&(p&0x1ffull)==0ull){ raw_ser_puts("[AMP-PDCHK gen="); raw_ser_hex64(g_wine_exec_gen); raw_ser_puts(" v="); raw_ser_hex64(v); raw_ser_puts(" pdptr="); raw_ser_hex64((uint64_t)(uintptr_t)pd); raw_ser_puts(" i2="); raw_ser_hex64(i2); raw_ser_puts(" pdival="); raw_ser_hex64(pd[i2]); raw_ser_puts(" pdptre="); raw_ser_hex64(pdpt[i3]); raw_ser_puts("]"); } }
         if (!(pd[i2]&1)) { efi_physical_address_t t=0; int viapool=0; if(ppv){ extern uint64_t g_ws_pool_cur,g_ws_pool_end; uint64_t pp=(g_ws_pool_cur+0xFFFull)&~0xFFFull; if(g_ws_pool_cur&&pp+0x1000ull<=g_ws_pool_end){ g_ws_pool_cur=pp+0x1000ull; t=(efi_physical_address_t)pp; viapool=1; } } int viafallback=0; if(!t){ t=ppv?0x40000000ull:0; viafallback=1; if (amni_bs_ap(ppv?1:0,EfiLoaderData,1,&t)!=EFI_SUCCESS) { extern uint64_t g_mh_pool_cur,g_mh_pool_end; uint64_t mhp=(g_mh_pool_cur+0xFFFull)&~0xFFFull; if(g_mh_pool_cur&&mhp+0x1000ull<=g_mh_pool_end){ g_mh_pool_cur=mhp+0x1000ull; t=(efi_physical_address_t)mhp; } else { { extern int g_wine_test; extern uint64_t g_wine_exec_gen; if(g_wine_test&&v>=0x40000000ull&&v<0x42000000ull){ raw_ser_puts("[AMP-PDFAIL gen="); raw_ser_hex64(g_wine_exec_gen); raw_ser_puts(" v="); raw_ser_hex64(v); raw_ser_puts(" pool="); raw_ser_hex64((uint64_t)viapool); raw_ser_puts("]"); } } rc=-1; break; } } } memset((void*)(uintptr_t)t,0,4096); pd[i2]=(t&0x000FFFFFFFFFF000ull)|7ull; { extern int g_wine_test; extern uint64_t g_wine_exec_gen; if(g_wine_test&&v>=0x40000000ull&&v<0x42000000ull&&pdwasabsent){ raw_ser_puts("[AMP-PDNEW gen="); raw_ser_hex64(g_wine_exec_gen); raw_ser_puts(" v="); raw_ser_hex64(v); raw_ser_puts(" i2="); raw_ser_hex64(i2); raw_ser_puts(" t="); raw_ser_hex64((uint64_t)t); raw_ser_puts(" pool="); raw_ser_hex64((uint64_t)viapool); raw_ser_puts(" fb="); raw_ser_hex64((uint64_t)viafallback); raw_ser_puts(" pdafter="); raw_ser_hex64(pd[i2]); raw_ser_puts("]"); } } }
-        if (pd[i2]&0x80ull) { rc=-1; break; }
+        if (pd[i2]&0x80ull) { /* round 129: a huge PDE is already here. If it's one of amni_map_zero_ro2m's own zero-COW entries (identified by the COW bit, 0x200, which only that code ever sets on a huge PDE), SPLIT it into a real PT instead of failing -- a genuine backing request for one specific page inside a region the wine free-space scan already speculatively zero-mapped must still succeed (this is the NORMAL case: the whole point of that scan is to find, then USE, free space). Mirrors amni_cow_fault's own hlv==2 huge-split logic exactly (same pool, same flag masking), just triggered here (an explicit backing request) instead of a COW write fault. Any OTHER huge PDE (not COW-flagged -- a real, deliberate huge mapping from elsewhere) keeps the original safe bail-out, unchanged. */
+            if (pd[i2]&0x200ull) {
+                uint64_t hbase=pd[i2]&0x000FFFFFFFE00000ull, hfl=pd[i2]&0xFFFull, ptfl=(hfl&~0x80ull&~0x2ull)|0x200ull|4ull;
+                efi_physical_address_t ptp=amni_cow_pool_page();
+                if (!ptp) { rc=-1; break; }
+                uint64_t* npt=(uint64_t*)(uintptr_t)ptp;
+                for (int ii=0; ii<512; ii++) npt[ii]=(hbase+(uint64_t)ii*0x1000ull)|ptfl;
+                pd[i2]=(ptp&0x000FFFFFFFFFF000ull)|((hfl&~0x80ull&~0x200ull)|2ull|4ull);
+            } else { rc=-1; break; }
+        }
         uint64_t* pt=(uint64_t*)(uintptr_t)(pd[i2]&0x000FFFFFFFFFF000ull);
         pt[i1]=(ph&0x000FFFFFFFFFF000ull)|7ull;
         __asm__ volatile("invlpg (%0)"::"r"(v):"memory");
@@ -613,7 +623,21 @@ int amni_map_phys(uint64_t va, uint64_t phys, uint64_t pages) { /* per-process V
     return rc;
 }
 static uint64_t amni_zp_pool_page(void);
-static int amni_map_zero_ro2m(uint64_t va) { /* round 128: fast path -- if the ENTIRE 2MB region containing va is still completely untouched (its own PD entry absent), install ONE PD-level huge zero-COW entry covering all 512 of its own 4KB pages at once, instead of amni_map_zero_ro's own one-PTE-per-touch path below. Only takes this path when pd[i2] is genuinely absent (never clobbers an existing PT with real, individually-backed pages in it); falls through (returns -1) to let the caller retry via amni_map_zero_ro otherwise. Writes still work correctly with NO new code: they present+RO+COW-fault into the ALREADY-EXISTING amni_cow_fault's own hlv==2 huge-split branch (built for wine's own image COW), which needs a genuinely-backed 2MB-aligned physical base with real distinct bytes per 4KB slice -- g_zero_huge_phys (efi_main.c) is exactly that (a real, explicitly-memset 2MB carve, not a single page aliased as if it were 2MB). */
+static int amni_zero_ro2m_install(uint64_t* pml4, uint64_t va2m) { /* round 129c: core installer, CR0.WP-toggle-free -- the CALLER must already have CR0.WP cleared and pml4 already resolved from CR3. Split out of round 128's own amni_zero_ro2m_one specifically so round 129's own batch loop (below) pays the CR3-read + CR0-toggle pair ONCE per #PF exit instead of once per region -- round 129's own first cut (one full CR0 toggle per region, 64x/batch) measured only a ~3.25x speedup despite a 64x cut in VM-exit count, meaning the redundant per-region CR0/CR3 work was eating a meaningful share of the win; this removes it. Installs ONE PD-level huge zero-COW entry for the 2MB region starting at va2m (must already be 2MB-aligned) -- ONLY when that region's own PD entry is genuinely absent (never clobbers an existing PT with real, individually-backed pages, or an existing huge entry of any kind). Returns 0 on success, -1 if the region isn't safely available. */
+    extern uint64_t g_zero_huge_phys;
+    uint64_t i4=(va2m>>39)&0x1ff, i3=(va2m>>30)&0x1ff, i2=(va2m>>21)&0x1ff;
+    if (!(pml4[i4]&1)) { efi_physical_address_t t=amni_zp_pool_page(); if(!t) return -1; memset((void*)(uintptr_t)t,0,4096); pml4[i4]=(t&0x000FFFFFFFFFF000ull)|7ull; }
+    uint64_t* pdpt=(uint64_t*)(uintptr_t)(pml4[i4]&0x000FFFFFFFFFF000ull);
+    if (pdpt[i3]&0x80ull) return -1;
+    if (!(pdpt[i3]&1)) { efi_physical_address_t t=amni_zp_pool_page(); if(!t) return -1; memset((void*)(uintptr_t)t,0,4096); pdpt[i3]=(t&0x000FFFFFFFFFF000ull)|7ull; }
+    uint64_t* pd=(uint64_t*)(uintptr_t)(pdpt[i3]&0x000FFFFFFFFFF000ull);
+    if (pd[i2]&1) return -1; /* already present (huge or a real PT with individually-backed pages) -- never clobber */
+    pd[i2]=(g_zero_huge_phys&0x000FFFFFFFE00000ull)|0x285ull; /* present|US|PS(huge)|COW(0x200), no RW */
+    __asm__ volatile("invlpg (%0)"::"r"(va2m):"memory");
+    return 0;
+}
+static int amni_map_zero_ro2m(uint64_t va) { /* round 128: fast path -- if the ENTIRE 2MB region containing va is still completely untouched, install it in one shot via amni_zero_ro2m_install instead of amni_map_zero_ro's own one-PTE-per-touch path below (falls through, returns -1, to let the caller retry via amni_map_zero_ro otherwise). Writes still work correctly with NO new code: they present+RO+COW-fault into the ALREADY-EXISTING amni_cow_fault's own hlv==2 huge-split branch (built for wine's own image COW), and amni_map_phys (round 129) now also splits gracefully if a REAL backing request lands inside a region this pre-mapped -- both need a genuinely-backed 2MB-aligned physical base with real distinct bytes per 4KB slice, which g_zero_huge_phys (efi_main.c) is (an explicitly-memset 2MB carve, not a single page aliased as if it were 2MB).
+   round 129: BATCH pre-population -- at ~1.16ms/region measured (v3.633's own writeup), a scan spanning up to 128TB (this repo's own historical worst-case estimate) would take about a day at one-region-per-#PF-exit. The observed pattern is a dense, monotonic, DESCENDING run (confirmed across v3.632's 4KB carve and v3.633's own 2MB path -- always exactly sequential, never skipping), so once the CURRENT region installs cleanly, proactively install the NEXT AMNI_ZP2M_BATCH regions immediately below it too, in the SAME fault handler call -- collapsing what would otherwise be that many separate VM-exits into one. Stops the instant a candidate region isn't safely available (already occupied, or the zp-pool's own structure pages run out) rather than ever forcing it -- a partially-filled batch is still a strict win over one-at-a-time, and safety (never clobbering something real) matters more than batch completeness. */
     extern uint64_t g_zero_huge_phys;
     if (!g_syscall_ctx || !g_syscall_ctx->bs || !g_zero_huge_phys) return -1;
     uint64_t cr3, cr0;
@@ -622,19 +646,13 @@ static int amni_map_zero_ro2m(uint64_t va) { /* round 128: fast path -- if the E
     __asm__ volatile("mov %0,%%cr0"::"r"(cr0 & ~0x10000ull):"memory");
     uint64_t* pml4 = (uint64_t*)(uintptr_t)(cr3 & 0x000FFFFFFFFFF000ull);
     uint64_t va2m = va & ~0x1FFFFFull;
-    uint64_t i4=(va2m>>39)&0x1ff, i3=(va2m>>30)&0x1ff, i2=(va2m>>21)&0x1ff;
-    int rc = 0;
-    if (!(pml4[i4]&1)) { efi_physical_address_t t=amni_zp_pool_page(); if(!t){rc=-1;} else { memset((void*)(uintptr_t)t,0,4096); pml4[i4]=(t&0x000FFFFFFFFFF000ull)|7ull; } }
-    if (!rc) {
-        uint64_t* pdpt=(uint64_t*)(uintptr_t)(pml4[i4]&0x000FFFFFFFFFF000ull);
-        if (pdpt[i3]&0x80ull) rc=-1;
-        else { if (!(pdpt[i3]&1)) { efi_physical_address_t t=amni_zp_pool_page(); if(!t){rc=-1;} else { memset((void*)(uintptr_t)t,0,4096); pdpt[i3]=(t&0x000FFFFFFFFFF000ull)|7ull; } }
-            if (!rc) { uint64_t* pd=(uint64_t*)(uintptr_t)(pdpt[i3]&0x000FFFFFFFFFF000ull);
-                if (pd[i2]&1) rc=-1; /* already present (huge or a real PT with individually-backed pages) -- never clobber, let the caller fall back to the 4KB path */
-                else { pd[i2]=(g_zero_huge_phys&0x000FFFFFFFE00000ull)|0x285ull; /* present|US|PS(huge)|COW(0x200), no RW */
-                    __asm__ volatile("invlpg (%0)"::"r"(va):"memory");
-                }
-            }
+    int rc = amni_zero_ro2m_install(pml4, va2m);
+    if (rc == 0) {
+        static const uint64_t AMNI_ZP2M_BATCH = 63; /* + the region just installed = 64 total = 128MB per fault */
+        for (uint64_t k = 1; k <= AMNI_ZP2M_BATCH; k++) {
+            uint64_t nxt = va2m - k*0x200000ull;
+            if (nxt > va2m) break; /* underflow guard (va2m near address-space bottom) */
+            if (amni_zero_ro2m_install(pml4, nxt) != 0) break;
         }
     }
     __asm__ volatile("mov %0,%%cr0"::"r"(cr0):"memory");
@@ -1223,7 +1241,7 @@ int amni_lazy_pf(uint64_t cr2, uint64_t err) {
         if (mh_rc == 0) { { extern uint64_t g_wine_img_base,g_wine_img_end; static int wis2=0; if(wis2<10 && cr2>=g_wine_img_base && cr2<g_wine_img_end && g_syscall_ctx && g_syscall_ctx->ser_putc){ wis2++; void(*pc)(char)=g_syscall_ctx->ser_putc; const char* m="[WI-MH-OK cr2="; for(int z=0;m[z];z++)pc(m[z]); for(int z=44;z>=0;z-=4){int d=(int)((cr2>>z)&0xf);pc((char)(d<10?'0'+d:'a'+d-10));} pc(']'); } } g_lazy_faults++; g_reent=0; return 1; }
         if (mh_rc != 0) { /* round 127: g_ws_pool AND g_mh_pool both spent (a real, reachable case -- see g_zp_pool_cur's own declaration comment for the ~1.7GB downward-scan pattern that gets here) -- last resort before the FW2/PFfail crash-report path below: map this one page onto a shared zero page instead of failing outright. */
             static int zrc2=0; int zr2 = amni_map_zero_ro2m(cr2 & ~0xFFFull); /* round 128: try the WHOLE-2MB-region fast path first -- succeeds silently on almost every touch (each 2MB region's own first touch backs the rest, so later touches in the same region never even fault again) */
-            if (zr2 == 0) { static uint64_t z2n=0; z2n++; if (zrc2++<20 && g_syscall_ctx && g_syscall_ctx->ser_putc) { void(*pc)(char)=g_syscall_ctx->ser_putc; const char* m="[ZP-MAP2M cr2="; for(int z=0;m[z];z++)pc(m[z]); for(int z=44;z>=0;z-=4){int d=(int)((cr2>>z)&0xf);pc((char)(d<10?'0'+d:'a'+d-10));} pc(']'); } else if ((z2n&0xFFFull)==0 && g_syscall_ctx && g_syscall_ctx->ser_putc) { /* round 128b: an UNCAPPED-FREQUENCY (every 4096th call) liveness ping, separate from the capped-at-20 diagnostic above -- distinguishes "still silently churning through the scan" from "genuinely hung/stuck" during a long test, which the capped print alone can't do (round 128's own first two boot tests, 300s and 600s, both stopped producing ANY new serial output at nearly the identical byte offset -- ambiguous without this). */ void(*pc)(char)=g_syscall_ctx->ser_putc; const char* m="[ZP2M-LIVE n="; for(int z=0;m[z];z++)pc(m[z]); for(int z=44;z>=0;z-=4){int d=(int)((z2n>>z)&0xf);pc((char)(d<10?'0'+d:'a'+d-10));} const char* c="c="; for(int z=0;c[z];z++)pc(c[z]); for(int z=44;z>=0;z-=4){int d=(int)((cr2>>z)&0xf);pc((char)(d<10?'0'+d:'a'+d-10));} pc(']'); } g_lazy_faults++; g_reent=0; return 1; }
+            if (zr2 == 0) { static uint64_t z2n=0; z2n++; if (zrc2++<20 && g_syscall_ctx && g_syscall_ctx->ser_putc) { void(*pc)(char)=g_syscall_ctx->ser_putc; const char* m="[ZP-MAP2M cr2="; for(int z=0;m[z];z++)pc(m[z]); for(int z=44;z>=0;z-=4){int d=(int)((cr2>>z)&0xf);pc((char)(d<10?'0'+d:'a'+d-10));} pc(']'); } else if ((z2n&0x3Full)==0 && g_syscall_ctx && g_syscall_ctx->ser_putc) { /* round 129b: every 64th OUTER-fault call (was every 4096th, round 128b) -- round 129's own batch pre-population (up to 64 regions/fault) cuts the outer-fault count by ~64x for the same coverage, so the old 4096 threshold could go a full test run without ever firing (round 129's own first test: exactly this happened, z2n stayed under 4096 the whole 300s, leaving throughput ambiguous). an UNCAPPED-FREQUENCY liveness ping, separate from the capped-at-20 diagnostic above -- distinguishes "still silently churning through the scan" from "genuinely hung/stuck" during a long test, which the capped print alone can't do (round 128's own first two boot tests, 300s and 600s, both stopped producing ANY new serial output at nearly the identical byte offset -- ambiguous without this). */ void(*pc)(char)=g_syscall_ctx->ser_putc; const char* m="[ZP2M-LIVE n="; for(int z=0;m[z];z++)pc(m[z]); for(int z=44;z>=0;z-=4){int d=(int)((z2n>>z)&0xf);pc((char)(d<10?'0'+d:'a'+d-10));} const char* c="c="; for(int z=0;c[z];z++)pc(c[z]); for(int z=44;z>=0;z-=4){int d=(int)((cr2>>z)&0xf);pc((char)(d<10?'0'+d:'a'+d-10));} pc(']'); } g_lazy_faults++; g_reent=0; return 1; }
             static int zrc=0; int zr = amni_map_zero_ro(cr2 & ~0xFFFull); /* round 127: falls back here when the 2MB region wasn't fully untouched (e.g. straddles a partially-mapped span) */
             if (zr == 0) { if (zrc++<20 && g_syscall_ctx && g_syscall_ctx->ser_putc) { void(*pc)(char)=g_syscall_ctx->ser_putc; const char* m="[ZP-MAP cr2="; for(int z=0;m[z];z++)pc(m[z]); for(int z=44;z>=0;z-=4){int d=(int)((cr2>>z)&0xf);pc((char)(d<10?'0'+d:'a'+d-10));} pc(']'); } g_lazy_faults++; g_reent=0; return 1; }
         }

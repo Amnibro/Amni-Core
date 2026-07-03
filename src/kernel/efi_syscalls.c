@@ -2,6 +2,9 @@
 #include "amni_core/efi_syscalls.h"
 
 amni_efi_syscall_ctx_t* g_syscall_ctx = 0;
+static void raw_ser_putc(char c){ uint16_t p=0x3F8; for(int i=0;i<100000;i++){ uint8_t lsr; __asm__ volatile("inb %1,%0":"=a"(lsr):"Nd"((uint16_t)(p+5))); if(lsr&0x20)break; } __asm__ volatile("outb %0,%1"::"a"(c),"Nd"(p)); }
+static void raw_ser_puts(const char* s){ while(*s) raw_ser_putc(*s++); }
+static void raw_ser_hex64(uint64_t v){ for(int z=60;z>=0;z-=4){ int d=(int)((v>>z)&0xf); raw_ser_putc((char)(d<10?'0'+d:'a'+d-10)); } }
 static int g_trc=0;
 static void(*g_pump)(void)=0;
 void amni_efi_syscalls_set_pump(void(*p)(void)){ g_pump=p; }
@@ -84,8 +87,8 @@ static int64_t efi_sys_socket(int domain, int type, int proto){ (void)proto; if(
 static int64_t efi_sys_connect(int fd, uint32_t ip, uint16_t port){ if(fd<3||fd>=EFI_NFD||!g_files[fd].used)return -88; if(g_files[fd].kind==FK_UDP){ g_files[fd].size=((uint64_t)ip<<16)|(uint64_t)port; return 0; } if(g_files[fd].kind!=FK_SOCKET)return -88; if(!g_syscall_ctx||!g_syscall_ctx->tcp_connect)return -101; uint8_t a[4]={(uint8_t)(ip>>24),(uint8_t)(ip>>16),(uint8_t)(ip>>8),(uint8_t)ip}; return g_syscall_ctx->tcp_connect(g_files[fd].pipe_idx,a,port); }
 static int64_t efi_sys_send(int fd, const void* buf, uint64_t len){ if(fd<3||fd>=EFI_NFD||!g_files[fd].used||g_files[fd].kind!=FK_SOCKET||!buf)return -88; if(!g_syscall_ctx||!g_syscall_ctx->tcp_send)return -32; int s=g_syscall_ctx->tcp_send(g_files[fd].pipe_idx,(const uint8_t*)buf,(uint32_t)len); return s<0?-32:(int64_t)s; }
 static int64_t efi_sys_recv(int fd, void* buf, uint64_t len){ if(fd<3||fd>=EFI_NFD||!g_files[fd].used||g_files[fd].kind!=FK_SOCKET||!buf)return -88; if(!g_syscall_ctx||!g_syscall_ctx->tcp_recv)return 0; int r=g_syscall_ctx->tcp_recv(g_files[fd].pipe_idx,(uint8_t*)buf,(uint32_t)len); return (int64_t)r; }
-static int64_t efi_sys_sendto(int fd, const void* buf, uint64_t len, const void* addr){ if(fd<3||fd>=EFI_NFD||!g_files[fd].used||!buf)return -88; if(g_files[fd].kind==FK_UDP){ if(!g_syscall_ctx||!g_syscall_ctx->udp_sendto)return -22; uint32_t ip; uint16_t port; if(addr){ const uint8_t* a=(const uint8_t*)addr; port=(uint16_t)((a[2]<<8)|a[3]); ip=((uint32_t)a[4]<<24)|((uint32_t)a[5]<<16)|((uint32_t)a[6]<<8)|a[7]; } else if(g_files[fd].size){ ip=(uint32_t)(g_files[fd].size>>16); port=(uint16_t)(g_files[fd].size&0xFFFF); } else return -22; int s=g_syscall_ctx->udp_sendto(g_files[fd].pipe_idx,ip,port,(const uint8_t*)buf,(uint32_t)len); return s<0?(int64_t)s:(int64_t)s; } if(g_files[fd].kind==FK_SOCKET){ if(!g_syscall_ctx||!g_syscall_ctx->tcp_send)return -32; int s=g_syscall_ctx->tcp_send(g_files[fd].pipe_idx,(const uint8_t*)buf,(uint32_t)len); return s<0?-32:(int64_t)s; } if(g_files[fd].kind==FK_UNIX){ int pi=g_files[fd].pipe_idx; if(pi<0||pi>=EFI_NPIPE||!g_pipes[pi].used)return -32; uint64_t w=efi_pipe_wr(pi,(const uint8_t*)buf,len); return (w==0&&len&&g_files[fd].nb)?(int64_t)-11:(int64_t)w; } return -88; }
-static int64_t efi_sys_recvfrom(int fd, void* buf, uint64_t len, void* addr){ if(fd<3||fd>=EFI_NFD||!g_files[fd].used||!buf)return -88; if(g_files[fd].kind==FK_UDP){ if(!g_syscall_ctx||!g_syscall_ctx->udp_recvfrom)return 0; uint32_t ip=0; uint16_t port=0; int r=g_syscall_ctx->udp_recvfrom(g_files[fd].pipe_idx,(uint8_t*)buf,(uint32_t)len,&ip,&port); if(r>0&&addr){ uint8_t* a=(uint8_t*)addr; for(int i=0;i<16;i++)a[i]=0; a[0]=2; a[2]=(uint8_t)(port>>8); a[3]=(uint8_t)port; a[4]=(uint8_t)(ip>>24); a[5]=(uint8_t)(ip>>16); a[6]=(uint8_t)(ip>>8); a[7]=(uint8_t)ip; } return (int64_t)r; } if(g_files[fd].kind==FK_SOCKET){ if(!g_syscall_ctx||!g_syscall_ctx->tcp_recv)return 0; int r=g_syscall_ctx->tcp_recv(g_files[fd].pipe_idx,(uint8_t*)buf,(uint32_t)len); return (int64_t)r; } if(g_files[fd].kind==FK_UNIX){ xsrv_pump_fd(fd); int pi=(int)g_files[fd].evcount; if(pi<0||pi>=EFI_NPIPE||!g_pipes[pi].used)return 0; uint64_t avail=g_pipes[pi].wpos-g_pipes[pi].rpos; if(avail==0)return -11; (void)addr; return (int64_t)efi_pipe_rd(pi,(uint8_t*)buf,len); } return -88; }
+static int64_t efi_sys_sendto(int fd, const void* buf, uint64_t len, const void* addr){ if(fd<3||fd>=EFI_NFD||!g_files[fd].used||!buf)return -88; if(g_files[fd].kind==FK_UDP){ if(!g_syscall_ctx||!g_syscall_ctx->udp_sendto)return -22; uint32_t ip; uint16_t port; if(addr){ const uint8_t* a=(const uint8_t*)addr; port=(uint16_t)((a[2]<<8)|a[3]); ip=((uint32_t)a[4]<<24)|((uint32_t)a[5]<<16)|((uint32_t)a[6]<<8)|a[7]; } else if(g_files[fd].size){ ip=(uint32_t)(g_files[fd].size>>16); port=(uint16_t)(g_files[fd].size&0xFFFF); } else return -22; int s=g_syscall_ctx->udp_sendto(g_files[fd].pipe_idx,ip,port,(const uint8_t*)buf,(uint32_t)len); return s<0?(int64_t)s:(int64_t)s; } if(g_files[fd].kind==FK_SOCKET){ if(!g_syscall_ctx||!g_syscall_ctx->tcp_send)return -32; int s=g_syscall_ctx->tcp_send(g_files[fd].pipe_idx,(const uint8_t*)buf,(uint32_t)len); return s<0?-32:(int64_t)s; } if(g_files[fd].kind==FK_UNIX){ int pi=g_files[fd].pipe_idx; if(pi<0||pi>=EFI_NPIPE||!g_pipes[pi].used)return -32; uint64_t w=efi_pipe_wr(pi,(const uint8_t*)buf,len); { extern int g_wine_test; static int st=0; if(g_wine_test&&st++<60&&g_syscall_ctx&&g_syscall_ctx->ser_putc){ void(*pc)(char)=g_syscall_ctx->ser_putc; const char* m="[STW fd="; for(int z=0;m[z];z++)pc(m[z]); pc((char)('0'+(fd/10))); pc((char)('0'+(fd%10))); const char* p2=" pi="; for(int z=0;p2[z];z++)pc(p2[z]); pc((char)('0'+(pi/10))); pc((char)('0'+(pi%10))); const char* l2=" len="; for(int z=0;l2[z];z++)pc(l2[z]); for(int z=16;z>=0;z-=4){int dd=(int)((len>>z)&0xf);pc((char)(dd<10?'0'+dd:'a'+dd-10));} const char* w2=" w="; for(int z=0;w2[z];z++)pc(w2[z]); for(int z=16;z>=0;z-=4){int dd=(int)((w>>z)&0xf);pc((char)(dd<10?'0'+dd:'a'+dd-10));} pc(']'); } } return (w==0&&len&&g_files[fd].nb)?(int64_t)-11:(int64_t)w; } return -88; }
+static int64_t efi_sys_recvfrom(int fd, void* buf, uint64_t len, void* addr){ if(fd<3||fd>=EFI_NFD||!g_files[fd].used||!buf)return -88; if(g_files[fd].kind==FK_UDP){ if(!g_syscall_ctx||!g_syscall_ctx->udp_recvfrom)return 0; uint32_t ip=0; uint16_t port=0; int r=g_syscall_ctx->udp_recvfrom(g_files[fd].pipe_idx,(uint8_t*)buf,(uint32_t)len,&ip,&port); if(r>0&&addr){ uint8_t* a=(uint8_t*)addr; for(int i=0;i<16;i++)a[i]=0; a[0]=2; a[2]=(uint8_t)(port>>8); a[3]=(uint8_t)port; a[4]=(uint8_t)(ip>>24); a[5]=(uint8_t)(ip>>16); a[6]=(uint8_t)(ip>>8); a[7]=(uint8_t)ip; } return (int64_t)r; } if(g_files[fd].kind==FK_SOCKET){ if(!g_syscall_ctx||!g_syscall_ctx->tcp_recv)return 0; int r=g_syscall_ctx->tcp_recv(g_files[fd].pipe_idx,(uint8_t*)buf,(uint32_t)len); return (int64_t)r; } if(g_files[fd].kind==FK_UNIX){ xsrv_pump_fd(fd); int pi=(int)g_files[fd].evcount; if(pi<0||pi>=EFI_NPIPE||!g_pipes[pi].used)return 0; uint64_t avail=g_pipes[pi].wpos-g_pipes[pi].rpos; { extern int g_wine_test; static int rt=0; if(g_wine_test&&avail>0&&rt++<40&&g_syscall_ctx&&g_syscall_ctx->ser_putc){ void(*pc)(char)=g_syscall_ctx->ser_putc; const char* m="[STR fd="; for(int z=0;m[z];z++)pc(m[z]); pc((char)('0'+(fd/10))); pc((char)('0'+(fd%10))); const char* p2=" pi="; for(int z=0;p2[z];z++)pc(p2[z]); pc((char)('0'+(pi/10))); pc((char)('0'+(pi%10))); const char* a2=" avail="; for(int z=0;a2[z];z++)pc(a2[z]); for(int z=16;z>=0;z-=4){int dd=(int)((avail>>z)&0xf);pc((char)(dd<10?'0'+dd:'a'+dd-10));} pc(']'); } } if(avail==0)return -11; (void)addr; return (int64_t)efi_pipe_rd(pi,(uint8_t*)buf,len); } return -88; }
 static int64_t efi_sys_fcntl(int fd, int cmd, int arg){ if(fd<0||fd>=EFI_NFD)return -9; if(cmd==1){ return (fd>=3&&g_files[fd].used&&g_files[fd].cloexec)?1:0; } if(cmd==2){ if(fd>=3&&g_files[fd].used)g_files[fd].cloexec=(arg&1)?1:0; return 0; } if(cmd==0||cmd==1030){ if(fd<3||!g_files[fd].used)return -9; int nf=-1; for(int i=(arg<3?3:arg);i<EFI_NFD;i++)if(!g_files[i].used){nf=i;break;} if(nf<0)return -24; if(efi_sys_dup2(fd,nf)<0)return -24; g_files[nf].cloexec=(cmd==1030)?1:0; return nf; } if(cmd==3){ int nb=(fd>=0&&fd<EFI_NFD&&g_files[fd].used&&g_files[fd].nb)?0x800:0; return (int64_t)(2|nb); } if(cmd==4){ if(fd>=0&&fd<EFI_NFD&&g_files[fd].used)g_files[fd].nb=(arg&0x800)?1:0; if(fd>=3&&g_files[fd].used&&g_files[fd].kind==FK_SOCKET&&g_syscall_ctx&&g_syscall_ctx->tcp_setnb)g_syscall_ctx->tcp_setnb(g_files[fd].pipe_idx,(arg&0x800)?1:0); return 0; } return 0; }
 static int64_t efi_sys_timerfd_create(int clockid, int flags){ (void)clockid;(void)flags; int fd=efi_fd_alloc(); if(fd<0)return fd; g_files[fd].kind=FK_TIMERFD; g_files[fd].evcount=0; g_files[fd].size=0; return fd; }
 static int64_t efi_sys_timerfd_settime(int fd, int flags, const void* newval, void* oldval){ (void)flags; if(fd<3||fd>=EFI_NFD||!g_files[fd].used||g_files[fd].kind!=FK_TIMERFD||!newval)return -9; const uint64_t* t=(const uint64_t*)newval; uint64_t iv=t[0]*1000000000ull+t[1], vv=t[2]*1000000000ull+t[3]; if(oldval){ uint64_t* o=(uint64_t*)oldval; for(int i=0;i<4;i++)o[i]=0; } g_files[fd].size=iv; g_files[fd].evcount=vv?(__builtin_ia32_rdtsc()+vv):0; return 0; }
@@ -113,13 +116,14 @@ static int efi_unix_find(const char* path){ for(int i=0;i<EFI_NUNIX;i++)if(g_uni
 int amni_efi_unix_exists(const char* path){ if(!path||!path[0])return 0; char k[120]; efi_unix_resolve(path,k); return efi_unix_find(k)>=0?1:0; } /* a bound AF_UNIX socket path EXISTS (report S_IFSOCK) for wine64's lstat/stat readiness check -- our sockets live in g_unixln, not the FS, so a plain open() of the path fails */
 static int64_t efi_sys_bind(int fd,const void* addr,int addrlen){ (void)addrlen; if(fd<3||fd>=EFI_NFD||!g_files[fd].used)return -9; if(g_files[fd].kind!=FK_UNIX||!addr)return 0; const char* path=(const char*)addr+2; const char* k0=(path[0]==0)?path+1:path; if(!k0[0])return -22; char k[120]; efi_unix_resolve(k0,k); int s=efi_unix_find(k); if(s>=0&&g_unixln[s].used)return -98; if(s<0){ for(s=0;s<EFI_NUNIX;s++)if(!g_unixln[s].used)break; if(s==EFI_NUNIX)return -28; } g_unixln[s].used=1; g_unixln[s].listening=0; g_unixln[s].lfd=fd; g_unixln[s].qn=0; for(int i=0;i<108;i++){ g_unixln[s].path[i]=k[i]; if(!k[i])break; } return 0; }
 static int64_t efi_sys_listen(int fd,int backlog){ (void)backlog; for(int i=0;i<EFI_NUNIX;i++)if(g_unixln[i].used&&g_unixln[i].lfd==fd){ g_unixln[i].listening=1; return 0; } return 0; }
+void amni_efi_unix_reset_all(void){ for(int i=0;i<EFI_NUNIX;i++){ g_unixln[i].used=0; g_unixln[i].listening=0; g_unixln[i].lfd=0; g_unixln[i].qn=0; } } /* clear ALL AF_UNIX bind/listen registrations (e.g. wineserver's socket lock): g_unixln[] is a global table with no per-close cleanup, so a killed/reexec'd wineserver leaves a permanently-stale "listening" entry that a fresh server can't rebind + a fresh client wrongly treats as a live connectable server ("wine server seems to be running, but I cannot connect to it"). Call this whenever the whole wine session is intentionally restarted (REEXEC) so the new attempt starts with a clean socket namespace. */
 void amni_efi_exec_cloexec(void){ for(int i=3;i<EFI_NFD;i++) if(g_files[i].used && g_files[i].cloexec) efi_sys_close(i); } /* close-on-exec: drop CLOEXEC fds (e.g. wine's posix_spawn status-pipe write end) so the parent's read sees EOF = child started */
 void amni_efi_scm_send(int fd, const int* fds, int nfd){ /* SCM_RIGHTS: dup each passed fd + queue on the socket's WRITE pipe; receiver pops via amni_efi_scm_recv (g_files is global so a dup'd fd number is valid in the receiver) */
     if(fd<3||fd>=EFI_NFD||!g_files[fd].used||g_files[fd].kind!=FK_UNIX)return; int pi=g_files[fd].pipe_idx; if(pi<0||pi>=EFI_NPIPE||!g_pipes[pi].used)return;
     for(int k=0;k<nfd;k++){ if(g_pipes[pi].scmn>=4)break; int nf=(int)efi_sys_dup(fds[k]); if(nf<0)nf=fds[k]; if(nf>=0&&nf<EFI_NFD)g_files[nf].cloexec=0; int sl=g_pipes[pi].scmn; g_pipes[pi].scm[sl]=nf; g_pipes[pi].scmpos[sl]=g_pipes[pi].wpos; g_pipes[pi].scmn++; } /* tag each fd with the WRITE position so a recvmsg only pops fds whose owning bytes it has already read (wine's send_fd = 8 bytes + 1 fd per message; w/o this the first recvmsg drained ALL fds and the 2nd got -1) */
 }
 int amni_efi_scm_recv(int fd, int* out, int max){ if(fd<3||fd>=EFI_NFD||!g_files[fd].used||g_files[fd].kind!=FK_UNIX)return 0; int pi=(int)g_files[fd].evcount; if(pi<0||pi>=EFI_NPIPE||!g_pipes[pi].used)return 0; int n=0; while(n<max && g_pipes[pi].scmn>0 && g_pipes[pi].scmpos[0] <= g_pipes[pi].rpos){ out[n++]=g_pipes[pi].scm[0]; for(int j=1;j<g_pipes[pi].scmn;j++){ g_pipes[pi].scm[j-1]=g_pipes[pi].scm[j]; g_pipes[pi].scmpos[j-1]=g_pipes[pi].scmpos[j]; } g_pipes[pi].scmn--; } return n; }
-static int64_t efi_sys_connect_unix(int fd,const char* path){ if(fd<3||fd>=EFI_NFD||!g_files[fd].used||g_files[fd].kind!=FK_UNIX||!path)return -9; const char* k0=(path[0]==0)?path+1:path; char k[120]; efi_unix_resolve(k0,k); if(xpath_is(k)){ int xc,xs2; for(xc=0;xc<EFI_NPIPE;xc++)if(!g_pipes[xc].used)break; if(xc==EFI_NPIPE)return -111; g_pipes[xc].used=1; for(xs2=0;xs2<EFI_NPIPE;xs2++)if(!g_pipes[xs2].used)break; if(xs2==EFI_NPIPE){ g_pipes[xc].used=0; return -111; } g_pipes[xc].used=1; g_pipes[xc].refs=2; g_pipes[xc].wpos=0; g_pipes[xc].rpos=0; g_pipes[xs2].used=1; g_pipes[xs2].refs=2; g_pipes[xs2].wpos=0; g_pipes[xs2].rpos=0; g_files[fd].pipe_idx=xc; g_files[fd].evcount=(uint64_t)xs2; if(xsrv_open(fd,xc,xs2)<0){ g_pipes[xc].used=0; g_pipes[xs2].used=0; return -111; } return 0; } int s=efi_unix_find(k); if(s<0||!g_unixln[s].listening){ extern void amni_linux_pump_threads(void); for(int pq=0;pq<400&&(s<0||!g_unixln[s].listening);pq++){ amni_linux_pump_threads(); s=efi_unix_find(k); } } if(s<0||!g_unixln[s].listening)return -111; if(g_unixln[s].qn>=4)return -111; int c2s,s2c; for(c2s=0;c2s<EFI_NPIPE;c2s++)if(!g_pipes[c2s].used)break; if(c2s==EFI_NPIPE)return -24; g_pipes[c2s].used=1; for(s2c=0;s2c<EFI_NPIPE;s2c++)if(!g_pipes[s2c].used)break; if(s2c==EFI_NPIPE){ g_pipes[c2s].used=0; return -24; } g_pipes[c2s].used=1; g_pipes[c2s].refs=2; g_pipes[c2s].wpos=0; g_pipes[c2s].rpos=0; g_pipes[s2c].used=1; g_pipes[s2c].refs=2; g_pipes[s2c].wpos=0; g_pipes[s2c].rpos=0; g_files[fd].pipe_idx=c2s; g_files[fd].evcount=(uint64_t)s2c; int q=g_unixln[s].qn++; g_unixln[s].q_c2s[q]=c2s; g_unixln[s].q_s2c[q]=s2c; { extern void amni_linux_pump_threads(void); for(int pp=0;pp<600&&g_unixln[s].qn>q;pp++)amni_linux_pump_threads(); } return 0; } /* synchronous accept: pump the server to accept this just-queued connection now (deterministic wake-on-connect) instead of racing a later pump -- fixes wineserver reliably accepting the 2nd+ client connection under the cooperative scheduler */
+static int64_t efi_sys_connect_unix(int fd,const char* path){ if(fd<3||fd>=EFI_NFD||!g_files[fd].used||g_files[fd].kind!=FK_UNIX||!path)return -9; const char* k0=(path[0]==0)?path+1:path; char k[120]; efi_unix_resolve(k0,k); if(xpath_is(k)){ int xc,xs2; for(xc=0;xc<EFI_NPIPE;xc++)if(!g_pipes[xc].used)break; if(xc==EFI_NPIPE)return -111; g_pipes[xc].used=1; for(xs2=0;xs2<EFI_NPIPE;xs2++)if(!g_pipes[xs2].used)break; if(xs2==EFI_NPIPE){ g_pipes[xc].used=0; return -111; } g_pipes[xc].used=1; g_pipes[xc].refs=2; g_pipes[xc].wpos=0; g_pipes[xc].rpos=0; g_pipes[xs2].used=1; g_pipes[xs2].refs=2; g_pipes[xs2].wpos=0; g_pipes[xs2].rpos=0; g_files[fd].pipe_idx=xc; g_files[fd].evcount=(uint64_t)xs2; if(xsrv_open(fd,xc,xs2)<0){ g_pipes[xc].used=0; g_pipes[xs2].used=0; return -111; } return 0; } int s=efi_unix_find(k); if(s<0||!g_unixln[s].listening){ extern void amni_linux_pump_threads(void); for(int pq=0;pq<400&&(s<0||!g_unixln[s].listening);pq++){ amni_linux_pump_threads(); s=efi_unix_find(k); } } if(s<0||!g_unixln[s].listening){ static int cd1=0; if(cd1++<3){ extern void amni_lx_dump_pend(void); if(g_syscall_ctx&&g_syscall_ctx->ser_putc){const char* m="[CU-FAIL-A s="; while(*m)g_syscall_ctx->ser_putc(*m++); g_syscall_ctx->ser_putc((char)(s<0?'-':'0'+s));g_syscall_ctx->ser_putc(']');} amni_lx_dump_pend(); } return -111; } if(g_unixln[s].qn>=4){ static int cd2=0; if(cd2++<3){ extern void amni_lx_dump_pend(void); if(g_syscall_ctx&&g_syscall_ctx->ser_putc){const char* m="[CU-FAIL-B qn4]"; while(*m)g_syscall_ctx->ser_putc(*m++);} amni_lx_dump_pend(); } return -111; } int c2s,s2c; for(c2s=0;c2s<EFI_NPIPE;c2s++)if(!g_pipes[c2s].used)break; if(c2s==EFI_NPIPE)return -24; g_pipes[c2s].used=1; for(s2c=0;s2c<EFI_NPIPE;s2c++)if(!g_pipes[s2c].used)break; if(s2c==EFI_NPIPE){ g_pipes[c2s].used=0; return -24; } g_pipes[c2s].used=1; g_pipes[c2s].refs=2; g_pipes[c2s].wpos=0; g_pipes[c2s].rpos=0; g_pipes[s2c].used=1; g_pipes[s2c].refs=2; g_pipes[s2c].wpos=0; g_pipes[s2c].rpos=0; g_files[fd].pipe_idx=c2s; g_files[fd].evcount=(uint64_t)s2c; int q=g_unixln[s].qn++; g_unixln[s].q_c2s[q]=c2s; g_unixln[s].q_s2c[q]=s2c; { extern void amni_linux_pump_threads(void); for(int pp=0;pp<600&&g_unixln[s].qn>q;pp++)amni_linux_pump_threads(); } { static int cd=0; if(g_unixln[s].qn>q && cd++<3){ extern void amni_lx_dump_pend(void); if(g_syscall_ctx&&g_syscall_ctx->ser_putc){const char* m="[CU-FAIL-C pumptimeout]"; while(*m)g_syscall_ctx->ser_putc(*m++);} amni_lx_dump_pend(); } } return 0; } /* synchronous accept: pump the server to accept this just-queued connection now (deterministic wake-on-connect) instead of racing a later pump -- fixes wineserver reliably accepting the 2nd+ client connection under the cooperative scheduler */
 static int64_t efi_sys_accept(int fd){ int s=-1; for(int i=0;i<EFI_NUNIX;i++)if(g_unixln[i].used&&g_unixln[i].lfd==fd){ s=i; break; } if(s<0)return -22; if(g_unixln[s].qn<=0)return -11; int c2s=g_unixln[s].q_c2s[0],s2c=g_unixln[s].q_s2c[0]; for(int q=1;q<g_unixln[s].qn;q++){ g_unixln[s].q_c2s[q-1]=g_unixln[s].q_c2s[q]; g_unixln[s].q_s2c[q-1]=g_unixln[s].q_s2c[q]; } g_unixln[s].qn--; int nf=efi_fd_alloc(); if(nf<0)return nf; g_files[nf].kind=FK_UNIX; g_files[nf].pipe_idx=s2c; g_files[nf].evcount=(uint64_t)c2s; return nf; }
 static int64_t efi_sys_memfd_create(const char* name, unsigned int flags){ (void)name; (void)flags; int fd=efi_fd_alloc(); if(fd<0)return fd; g_files[fd].kind=FK_MEMFD; g_files[fd].data=0; g_files[fd].size=0; g_files[fd].cap=0; return fd; }
 static int64_t efi_sys_ftruncate(int fd, uint64_t len){ if(fd<3||fd>=EFI_NFD||!g_files[fd].used)return -9; if(g_files[fd].kind!=FK_MEMFD)return 0; if(len>g_files[fd].cap){ uint8_t* nb=(uint8_t*)efi_sys_mmap(0,len?len:1,0,0); if((uint64_t)(uintptr_t)nb>=(uint64_t)-4095)return -12; if(g_files[fd].data&&g_files[fd].size){ uint64_t o=g_files[fd].size; for(uint64_t i=0;i<o;i++)nb[i]=g_files[fd].data[i]; } g_files[fd].data=nb; g_files[fd].cap=len; } g_files[fd].size=len; return 0; }
@@ -307,7 +311,7 @@ static uint64_t efi_sys_write(int fd, const void* buf, uint64_t len) {
         if (g_files[fd].kind == FK_EVENTFD) { if (len >= 8) { g_files[fd].evcount += *(const uint64_t*)buf; return 8; } return (uint64_t)-22; }
         if (g_files[fd].kind == FK_SOCKET) { if (g_syscall_ctx && g_syscall_ctx->tcp_send) { int s = g_syscall_ctx->tcp_send(g_files[fd].pipe_idx, (const uint8_t*)buf, (uint32_t)len); return s < 0 ? (uint64_t)-32 : (uint64_t)s; } return (uint64_t)-32; }
         if (g_files[fd].kind == FK_PIPE_W) { int pi = g_files[fd].pipe_idx; if (pi < 0 || !g_pipes[pi].used) return 0; uint64_t w=efi_pipe_wr(pi,(const uint8_t*)buf,len); return (w==0&&len&&g_files[fd].nb)?(uint64_t)-11:w; }
-        if (g_files[fd].kind == FK_UNIX) { int pi = g_files[fd].pipe_idx; if (pi < 0 || pi >= EFI_NPIPE || !g_pipes[pi].used) return -32; uint64_t w=efi_pipe_wr(pi,(const uint8_t*)buf,len); return (w==0&&len&&g_files[fd].nb)?(uint64_t)-11:w; }
+        if (g_files[fd].kind == FK_UNIX) { int pi = g_files[fd].pipe_idx; if (pi < 0 || pi >= EFI_NPIPE || !g_pipes[pi].used) return -32; uint64_t w=efi_pipe_wr(pi,(const uint8_t*)buf,len); { extern int g_wine_test; static int wt=0; if(g_wine_test&&wt++<60&&g_syscall_ctx&&g_syscall_ctx->ser_putc){ void(*pc)(char)=g_syscall_ctx->ser_putc; const char* m="[UXW fd="; for(int z=0;m[z];z++)pc(m[z]); pc((char)('0'+(fd/10))); pc((char)('0'+(fd%10))); const char* p2=" pi="; for(int z=0;p2[z];z++)pc(p2[z]); pc((char)('0'+(pi/10))); pc((char)('0'+(pi%10))); const char* l2=" len="; for(int z=0;l2[z];z++)pc(l2[z]); for(int z=16;z>=0;z-=4){int dd=(int)((len>>z)&0xf);pc((char)(dd<10?'0'+dd:'a'+dd-10));} const char* w2=" w="; for(int z=0;w2[z];z++)pc(w2[z]); for(int z=16;z>=0;z-=4){int dd=(int)((w>>z)&0xf);pc((char)(dd<10?'0'+dd:'a'+dd-10));} pc(']'); } } return (w==0&&len&&g_files[fd].nb)?(uint64_t)-11:w; }
         if (g_files[fd].writing) {
             uint64_t room = g_files[fd].cap - g_files[fd].size, n = len < room ? len : room;
             if (n) memcpy(g_files[fd].data + g_files[fd].size, buf, n);
@@ -536,7 +540,7 @@ static uint64_t efi_sys_read(int fd, void* buf, uint64_t len) {
         if (g_files[fd].kind == FK_SOCKET) { if (g_syscall_ctx && g_syscall_ctx->tcp_recv) { int r = g_syscall_ctx->tcp_recv(g_files[fd].pipe_idx, (uint8_t*)buf, (uint32_t)len); return (uint64_t)(int64_t)r; } return 0; }
         if (g_files[fd].kind == FK_TIMERFD) { if (len < 8) return (uint64_t)-22; uint64_t now = __builtin_ia32_rdtsc(); if (g_files[fd].evcount == 0 || now < g_files[fd].evcount) return (uint64_t)-11; uint64_t exp = 1; if (g_files[fd].size) { exp += (now - g_files[fd].evcount) / g_files[fd].size; g_files[fd].evcount = now + g_files[fd].size; } else g_files[fd].evcount = 0; *(uint64_t*)buf = exp; return 8; }
         if (g_files[fd].kind == FK_PIPE_R) { int pi = g_files[fd].pipe_idx; if (pi < 0 || !g_pipes[pi].used) return 0; if (g_pipes[pi].wpos == g_pipes[pi].rpos) return (g_pipes[pi].refs > 1) ? (uint64_t)-11 : 0; return (int64_t)efi_pipe_rd(pi,(uint8_t*)buf,len); }
-        if (g_files[fd].kind == FK_UNIX) { xsrv_pump_fd(fd); int pi = (int)g_files[fd].evcount; if (pi < 0 || pi >= EFI_NPIPE || !g_pipes[pi].used) return 0; uint64_t avail = g_pipes[pi].wpos - g_pipes[pi].rpos; if (avail == 0) return g_pipes[pi].shutwr?0:-11; return (int64_t)efi_pipe_rd(pi,(uint8_t*)buf,len); }
+        if (g_files[fd].kind == FK_UNIX) { xsrv_pump_fd(fd); int pi = (int)g_files[fd].evcount; if (pi < 0 || pi >= EFI_NPIPE || !g_pipes[pi].used) return 0; uint64_t avail = g_pipes[pi].wpos - g_pipes[pi].rpos; { extern int g_wine_test; static int rt=0; if(g_wine_test&&avail>0&&rt++<40&&g_syscall_ctx&&g_syscall_ctx->ser_putc){ void(*pc)(char)=g_syscall_ctx->ser_putc; const char* m="[UXR fd="; for(int z=0;m[z];z++)pc(m[z]); pc((char)('0'+(fd/10))); pc((char)('0'+(fd%10))); const char* p2=" pi="; for(int z=0;p2[z];z++)pc(p2[z]); pc((char)('0'+(pi/10))); pc((char)('0'+(pi%10))); const char* a2=" avail="; for(int z=0;a2[z];z++)pc(a2[z]); for(int z=16;z>=0;z-=4){int dd=(int)((avail>>z)&0xf);pc((char)(dd<10?'0'+dd:'a'+dd-10));} pc(']'); } } if (avail == 0) return g_pipes[pi].shutwr?0:-11; return (int64_t)efi_pipe_rd(pi,(uint8_t*)buf,len); }
         if (g_files[fd].kind == FK_INPUT) { amni_kbd_ps2_poll(); uint64_t got = 0; while (g_inring.rd != g_inring.wr && got + 24 <= len) { uint8_t* e = g_inring.buf + g_inring.rd * 24; for (int i = 0; i < 24; i++) ((uint8_t*)buf)[got + i] = e[i]; g_inring.rd = (g_inring.rd + 1) & 31; got += 24; } return got ? (int64_t)got : -11; }
         if (g_files[fd].kind == FK_FILE) { uint64_t avail = g_files[fd].size - g_files[fd].pos, n = len < avail ? len : avail; if (n) memcpy(buf, g_files[fd].data + g_files[fd].pos, n); g_files[fd].pos += n; return n; }
     }
@@ -559,9 +563,14 @@ extern int g_lx_mmlog; extern int g_lx_low2g; /* defined in efi_main.c: allocate
 /* Map a HIGH virtual address (beyond physical RAM, e.g. wine's 0x7FFFFE... reserve) into the
    ACTIVE page tables (CR3) by allocating fresh low physical pages + creating PML4/PDPT/PD/PT
    entries. UEFI identity-maps RAM, so the page-table memory is reachable at its phys addr. */
-static uint64_t g_ppvm_cr3[16]; static int g_ppvm_cr3_n=0; /* registry of fresh per-process-VM CR3s (amni_new_user_cr3); the boot CR3 is never registered -> never misdetected. Replaces the PDPT[1]-huge-page heuristic, which misfired under qemu64 (no pdpe1gb -> OVMF maps 1-2GB as 2MB PD, not a 1GB huge-page) and wrongly flagged the original CR3 as ppvm. */
-static void amni_ppvm_cr3_register(uint64_t cr3){ uint64_t c=cr3&0x000FFFFFFFFFF000ull; for(int i=0;i<g_ppvm_cr3_n;i++)if(g_ppvm_cr3[i]==c)return; if(g_ppvm_cr3_n<16)g_ppvm_cr3[g_ppvm_cr3_n++]=c; }
+static uint64_t g_ppvm_cr3[128]; static int g_ppvm_cr3_n=0; /* registry of fresh per-process-VM CR3s (amni_new_user_cr3); the boot CR3 is never registered -> never misdetected. Replaces the PDPT[1]-huge-page heuristic, which misfired under qemu64 (no pdpe1gb -> OVMF maps 1-2GB as 2MB PD, not a 1GB huge-page) and wrongly flagged the original CR3 as ppvm.
+   round 68: was [16], silently exhausted by generation ~6 (every wine exec registers a fresh CR3 here and it's never unregistered) -- once full, amni_cr3_is_ppvm() wrongly returns false for later-generation CR3s, skipping the graceful SIGSEGV-the-spawn fallback in amni_lazy_pf (efi_syscalls.c ~line 1008) and letting the fault genuinely "chain to OVMF" (per that function's own comment) -> execution ends up inside OVMF's own exception/debug-print code (observed directly: RIP>4GB disassembling to a real SerialPortWrite routine), not a missing-page issue at all. */
+static void amni_ppvm_cr3_register(uint64_t cr3){ uint64_t c=cr3&0x000FFFFFFFFFF000ull; for(int i=0;i<g_ppvm_cr3_n;i++)if(g_ppvm_cr3[i]==c)return; if(g_ppvm_cr3_n<128)g_ppvm_cr3[g_ppvm_cr3_n++]=c; }
 static int amni_cr3_is_ppvm(void){ uint64_t cr3; __asm__ volatile("mov %%cr3,%0":"=r"(cr3)); uint64_t c=cr3&0x000FFFFFFFFFF000ull; for(int i=0;i<g_ppvm_cr3_n;i++)if(g_ppvm_cr3[i]==c)return 1; return 0; }
+/* amni_safe_peek: walk the CURRENT cr3's page tables (never dereference until the leaf is confirmed present) and read a u64 at va -- returns 1+*out on success, 0 (out untouched) if any level is not-present. Use for ALL crash-forensics reads of guest memory -- a raw *(uint64_t*)va risks a NESTED #PF (seen once this session reading a garbage stack candidate, interrupting the ISR mid-print). */
+static int amni_safe_peek(uint64_t va, uint64_t* out){ uint64_t cr3; __asm__ volatile("mov %%cr3,%0":"=r"(cr3)); uint64_t* t=(uint64_t*)(uintptr_t)(cr3&0x000FFFFFFFFFF000ull); int ix[4]={(int)((va>>39)&0x1ff),(int)((va>>30)&0x1ff),(int)((va>>21)&0x1ff),(int)((va>>12)&0x1ff)}; for(int lv=0;lv<4;lv++){ uint64_t e=t[ix[lv]]; if(!(e&1ull))return 0; if((e&0x80ull)&&lv<3){ *out=*(volatile uint64_t*)(uintptr_t)va; return 1; } t=(uint64_t*)(uintptr_t)(e&0x000FFFFFFFFFF000ull); } *out=*(volatile uint64_t*)(uintptr_t)va; return 1; }
+/* amni_safe_dump: print up to n bytes at va as hex via pc(), page-presence-checked per byte (stops early + prints [...trunc] if it hits an unmapped page) -- safe for dumping instruction bytes / candidate pointers found via stack forensics. */
+static void amni_safe_dump(uint64_t va, int n, void(*pc)(char)){ for(int i=0;i<n;i++){ uint64_t w; if(!amni_safe_peek((va+(uint64_t)i)&~7ull,&w)){ const char* t="[trunc]"; while(*t)pc(*t++); return; } uint8_t b=(uint8_t)(w>>(((va+(uint64_t)i)&7ull)*8)); pc("0123456789abcdef"[b>>4]); pc("0123456789abcdef"[b&15]); } }
 extern uint64_t g_lx_fw_cr3, g_ws_pool_cur, g_ws_pool_end;
 static uint64_t amni_bs_ap(int ty,int mt,uint64_t pg,efi_physical_address_t* out){ /* see efi_main.c amni_bs_ap: never enter OVMF allocate_pages from a non-boot (wine) CR3 — its allocator's SSE store to 0x3fe8ab30 faults under QEMU; use the reserved pool. */
     uint64_t cur; __asm__ volatile("mov %%cr3,%0":"=r"(cur)); uint64_t boot=g_lx_fw_cr3&0x000FFFFFFFFFF000ull;
@@ -587,12 +596,14 @@ int amni_map_phys(uint64_t va, uint64_t phys, uint64_t pages) { /* per-process V
     for (uint64_t p = 0; p < pages; p++) {
         uint64_t v = va + p * 0x1000ull, ph = phys + p * 0x1000ull;
         uint64_t i4=(v>>39)&0x1ff, i3=(v>>30)&0x1ff, i2=(v>>21)&0x1ff, i1=(v>>12)&0x1ff;
-        if (!(pml4[i4]&1)) { efi_physical_address_t t=0; if(ppv){ extern uint64_t g_ws_pool_cur,g_ws_pool_end; uint64_t pp=(g_ws_pool_cur+0xFFFull)&~0xFFFull; if(g_ws_pool_cur&&pp+0x1000ull<=g_ws_pool_end){ g_ws_pool_cur=pp+0x1000ull; t=(efi_physical_address_t)pp; } } if(!t){ t=ppv?0x40000000ull:0; if (amni_bs_ap(ppv?1:0,EfiLoaderData,1,&t)!=EFI_SUCCESS) { rc=-1; break; } } memset((void*)(uintptr_t)t,0,4096); pml4[i4]=(t&0x000FFFFFFFFFF000ull)|7ull; }
+        if (!(pml4[i4]&1)) { efi_physical_address_t t=0; if(ppv){ extern uint64_t g_ws_pool_cur,g_ws_pool_end; uint64_t pp=(g_ws_pool_cur+0xFFFull)&~0xFFFull; if(g_ws_pool_cur&&pp+0x1000ull<=g_ws_pool_end){ g_ws_pool_cur=pp+0x1000ull; t=(efi_physical_address_t)pp; } } if(!t){ t=ppv?0x40000000ull:0; if (amni_bs_ap(ppv?1:0,EfiLoaderData,1,&t)!=EFI_SUCCESS) { extern uint64_t g_mh_pool_cur,g_mh_pool_end; uint64_t mhp=(g_mh_pool_cur+0xFFFull)&~0xFFFull; if(g_mh_pool_cur&&mhp+0x1000ull<=g_mh_pool_end){ g_mh_pool_cur=mhp+0x1000ull; t=(efi_physical_address_t)mhp; } else { rc=-1; break; } } } memset((void*)(uintptr_t)t,0,4096); pml4[i4]=(t&0x000FFFFFFFFFF000ull)|7ull; }
         uint64_t* pdpt=(uint64_t*)(uintptr_t)(pml4[i4]&0x000FFFFFFFFFF000ull);
-        if (!(pdpt[i3]&1)) { efi_physical_address_t t=0; if(ppv){ extern uint64_t g_ws_pool_cur,g_ws_pool_end; uint64_t pp=(g_ws_pool_cur+0xFFFull)&~0xFFFull; if(g_ws_pool_cur&&pp+0x1000ull<=g_ws_pool_end){ g_ws_pool_cur=pp+0x1000ull; t=(efi_physical_address_t)pp; } } if(!t){ t=ppv?0x40000000ull:0; if (amni_bs_ap(ppv?1:0,EfiLoaderData,1,&t)!=EFI_SUCCESS) { rc=-1; break; } } memset((void*)(uintptr_t)t,0,4096); pdpt[i3]=(t&0x000FFFFFFFFFF000ull)|7ull; }
+        if (!(pdpt[i3]&1)) { efi_physical_address_t t=0; if(ppv){ extern uint64_t g_ws_pool_cur,g_ws_pool_end; uint64_t pp=(g_ws_pool_cur+0xFFFull)&~0xFFFull; if(g_ws_pool_cur&&pp+0x1000ull<=g_ws_pool_end){ g_ws_pool_cur=pp+0x1000ull; t=(efi_physical_address_t)pp; } } if(!t){ t=ppv?0x40000000ull:0; if (amni_bs_ap(ppv?1:0,EfiLoaderData,1,&t)!=EFI_SUCCESS) { extern uint64_t g_mh_pool_cur,g_mh_pool_end; uint64_t mhp=(g_mh_pool_cur+0xFFFull)&~0xFFFull; if(g_mh_pool_cur&&mhp+0x1000ull<=g_mh_pool_end){ g_mh_pool_cur=mhp+0x1000ull; t=(efi_physical_address_t)mhp; } else { rc=-1; break; } } } memset((void*)(uintptr_t)t,0,4096); pdpt[i3]=(t&0x000FFFFFFFFFF000ull)|7ull; }
         if (pdpt[i3]&0x80ull) { rc=-1; break; }
         uint64_t* pd=(uint64_t*)(uintptr_t)(pdpt[i3]&0x000FFFFFFFFFF000ull);
-        if (!(pd[i2]&1)) { efi_physical_address_t t=0; if(ppv){ extern uint64_t g_ws_pool_cur,g_ws_pool_end; uint64_t pp=(g_ws_pool_cur+0xFFFull)&~0xFFFull; if(g_ws_pool_cur&&pp+0x1000ull<=g_ws_pool_end){ g_ws_pool_cur=pp+0x1000ull; t=(efi_physical_address_t)pp; } } if(!t){ t=ppv?0x40000000ull:0; if (amni_bs_ap(ppv?1:0,EfiLoaderData,1,&t)!=EFI_SUCCESS) { rc=-1; break; } } memset((void*)(uintptr_t)t,0,4096); pd[i2]=(t&0x000FFFFFFFFFF000ull)|7ull; }
+        int pdwasabsent=!(pd[i2]&1);
+        { extern int g_wine_test; extern uint64_t g_wine_exec_gen; if(g_wine_test&&v>=0x40000000ull&&v<0x42000000ull&&(p&0x1ffull)==0ull){ raw_ser_puts("[AMP-PDCHK gen="); raw_ser_hex64(g_wine_exec_gen); raw_ser_puts(" v="); raw_ser_hex64(v); raw_ser_puts(" pdptr="); raw_ser_hex64((uint64_t)(uintptr_t)pd); raw_ser_puts(" i2="); raw_ser_hex64(i2); raw_ser_puts(" pdival="); raw_ser_hex64(pd[i2]); raw_ser_puts(" pdptre="); raw_ser_hex64(pdpt[i3]); raw_ser_puts("]"); } }
+        if (!(pd[i2]&1)) { efi_physical_address_t t=0; int viapool=0; if(ppv){ extern uint64_t g_ws_pool_cur,g_ws_pool_end; uint64_t pp=(g_ws_pool_cur+0xFFFull)&~0xFFFull; if(g_ws_pool_cur&&pp+0x1000ull<=g_ws_pool_end){ g_ws_pool_cur=pp+0x1000ull; t=(efi_physical_address_t)pp; viapool=1; } } int viafallback=0; if(!t){ t=ppv?0x40000000ull:0; viafallback=1; if (amni_bs_ap(ppv?1:0,EfiLoaderData,1,&t)!=EFI_SUCCESS) { extern uint64_t g_mh_pool_cur,g_mh_pool_end; uint64_t mhp=(g_mh_pool_cur+0xFFFull)&~0xFFFull; if(g_mh_pool_cur&&mhp+0x1000ull<=g_mh_pool_end){ g_mh_pool_cur=mhp+0x1000ull; t=(efi_physical_address_t)mhp; } else { { extern int g_wine_test; extern uint64_t g_wine_exec_gen; if(g_wine_test&&v>=0x40000000ull&&v<0x42000000ull){ raw_ser_puts("[AMP-PDFAIL gen="); raw_ser_hex64(g_wine_exec_gen); raw_ser_puts(" v="); raw_ser_hex64(v); raw_ser_puts(" pool="); raw_ser_hex64((uint64_t)viapool); raw_ser_puts("]"); } } rc=-1; break; } } } memset((void*)(uintptr_t)t,0,4096); pd[i2]=(t&0x000FFFFFFFFFF000ull)|7ull; { extern int g_wine_test; extern uint64_t g_wine_exec_gen; if(g_wine_test&&v>=0x40000000ull&&v<0x42000000ull&&pdwasabsent){ raw_ser_puts("[AMP-PDNEW gen="); raw_ser_hex64(g_wine_exec_gen); raw_ser_puts(" v="); raw_ser_hex64(v); raw_ser_puts(" i2="); raw_ser_hex64(i2); raw_ser_puts(" t="); raw_ser_hex64((uint64_t)t); raw_ser_puts(" pool="); raw_ser_hex64((uint64_t)viapool); raw_ser_puts(" fb="); raw_ser_hex64((uint64_t)viafallback); raw_ser_puts(" pdafter="); raw_ser_hex64(pd[i2]); raw_ser_puts("]"); } } }
         if (pd[i2]&0x80ull) { rc=-1; break; }
         uint64_t* pt=(uint64_t*)(uintptr_t)(pd[i2]&0x000FFFFFFFFFF000ull);
         pt[i1]=(ph&0x000FFFFFFFFFF000ull)|7ull;
@@ -601,13 +612,80 @@ int amni_map_phys(uint64_t va, uint64_t phys, uint64_t pages) { /* per-process V
     __asm__ volatile("mov %0,%%cr0"::"r"(cr0):"memory"); /* restore CR0.WP */
     return rc;
 }
+static uint64_t amni_zp_pool_page(void);
+static int amni_map_zero_ro(uint64_t va) { /* round 127: map va -> the ONE shared g_zero_page_phys, READ-ONLY + COW-bit set, so an unbounded not-present-fault scan (see g_zp_pool_cur's own declaration comment) costs no data-page pool memory at all -- only the occasional new page-table structure page, drawn from the small dedicated zp pool since g_ws_pool/g_mh_pool are already exhausted by the time this fallback is reached. A later WRITE to this va COW-faults normally through the existing amni_cow_fault (present+RO+COW = its own default 4K-copy path), privately copying the (zero) page out -- this function never mutates g_zero_page_phys itself. */
+    extern uint64_t g_zero_page_phys;
+    if (!g_syscall_ctx || !g_syscall_ctx->bs || !g_zero_page_phys) return -1;
+    uint64_t cr3, cr0;
+    __asm__ volatile("mov %%cr3,%0":"=r"(cr3));
+    __asm__ volatile("mov %%cr0,%0":"=r"(cr0));
+    __asm__ volatile("mov %0,%%cr0"::"r"(cr0 & ~0x10000ull):"memory");
+    uint64_t* pml4 = (uint64_t*)(uintptr_t)(cr3 & 0x000FFFFFFFFFF000ull);
+    uint64_t i4=(va>>39)&0x1ff, i3=(va>>30)&0x1ff, i2=(va>>21)&0x1ff, i1=(va>>12)&0x1ff;
+    int rc = 0;
+    if (!(pml4[i4]&1)) { efi_physical_address_t t=amni_zp_pool_page(); if(!t){rc=-1;} else { memset((void*)(uintptr_t)t,0,4096); pml4[i4]=(t&0x000FFFFFFFFFF000ull)|7ull; } }
+    if (!rc) {
+        uint64_t* pdpt=(uint64_t*)(uintptr_t)(pml4[i4]&0x000FFFFFFFFFF000ull);
+        if (pdpt[i3]&0x80ull) rc=-1;
+        else { if (!(pdpt[i3]&1)) { efi_physical_address_t t=amni_zp_pool_page(); if(!t){rc=-1;} else { memset((void*)(uintptr_t)t,0,4096); pdpt[i3]=(t&0x000FFFFFFFFFF000ull)|7ull; } }
+            if (!rc) { uint64_t* pd=(uint64_t*)(uintptr_t)(pdpt[i3]&0x000FFFFFFFFFF000ull);
+                if (pd[i2]&0x80ull) rc=-1;
+                else { if (!(pd[i2]&1)) { efi_physical_address_t t=amni_zp_pool_page(); if(!t){rc=-1;} else { memset((void*)(uintptr_t)t,0,4096); pd[i2]=(t&0x000FFFFFFFFFF000ull)|7ull; } }
+                    if (!rc) { uint64_t* pt=(uint64_t*)(uintptr_t)(pd[i2]&0x000FFFFFFFFFF000ull);
+                        pt[i1]=(g_zero_page_phys&0x000FFFFFFFFFF000ull)|0x205ull; /* present|US|COW(0x200), no RW: a plain read returns zero; a write COW-faults into amni_cow_fault's own default path */
+                        __asm__ volatile("invlpg (%0)"::"r"(va):"memory");
+                    }
+                }
+            }
+        }
+    }
+    __asm__ volatile("mov %0,%%cr0"::"r"(cr0):"memory");
+    return rc;
+}
+/* round 76: variant of amni_map_phys that installs the SAME mapping into an EXPLICIT, non-current target CR3's own page tables (instead of always reading %cr3) -- used to eagerly mirror g_wine_img's high-region allocations into every OTHER already-live wine ppvm CR3 (registered in g_ppvm_cr3[]), since amni_new_user_cr3/amni_cow_clone_table only snapshot PML4 entries at CR3-creation time (a later allocation into ONE cr3's own PML4[3] subtree never becomes visible to a DIFFERENT, already-existing cr3 -- confirmed empirically in round 76, a genuine "different physical PML4 tables, not a live shared view" gap, not fixable by choosing a different snapshot source). No invlpg: the target CR3 is (by construction, since it's a registered ppvm cr3 OTHER than whichever is active right now) not the currently-loaded one, so there is no stale TLB entry for it to flush. */
+static int amni_map_phys_in_cr3(uint64_t target_cr3, uint64_t va, uint64_t phys, uint64_t pages) {
+    if (!g_syscall_ctx || !g_syscall_ctx->bs || !pages || !target_cr3) return -1;
+    uint64_t cr0;
+    __asm__ volatile("mov %%cr0,%0":"=r"(cr0));
+    __asm__ volatile("mov %0,%%cr0"::"r"(cr0 & ~0x10000ull):"memory");
+    uint64_t* pml4 = (uint64_t*)(uintptr_t)(target_cr3 & 0x000FFFFFFFFFF000ull);
+    int rc = 0;
+    for (uint64_t p = 0; p < pages; p++) {
+        uint64_t v = va + p * 0x1000ull, ph = phys + p * 0x1000ull;
+        uint64_t i4=(v>>39)&0x1ff, i3=(v>>30)&0x1ff, i2=(v>>21)&0x1ff, i1=(v>>12)&0x1ff;
+        if (!(pml4[i4]&1)) { efi_physical_address_t t=0; extern uint64_t g_ws_pool_cur,g_ws_pool_end; uint64_t pp=(g_ws_pool_cur+0xFFFull)&~0xFFFull; if(g_ws_pool_cur&&pp+0x1000ull<=g_ws_pool_end){ g_ws_pool_cur=pp+0x1000ull; t=(efi_physical_address_t)pp; } if(!t){ t=0x40000000ull; if (amni_bs_ap(1,EfiLoaderData,1,&t)!=EFI_SUCCESS) { rc=-1; break; } } memset((void*)(uintptr_t)t,0,4096); pml4[i4]=(t&0x000FFFFFFFFFF000ull)|7ull; }
+        uint64_t* pdpt=(uint64_t*)(uintptr_t)(pml4[i4]&0x000FFFFFFFFFF000ull);
+        if (!(pdpt[i3]&1)) { efi_physical_address_t t=0; extern uint64_t g_ws_pool_cur,g_ws_pool_end; uint64_t pp=(g_ws_pool_cur+0xFFFull)&~0xFFFull; if(g_ws_pool_cur&&pp+0x1000ull<=g_ws_pool_end){ g_ws_pool_cur=pp+0x1000ull; t=(efi_physical_address_t)pp; } if(!t){ t=0x40000000ull; if (amni_bs_ap(1,EfiLoaderData,1,&t)!=EFI_SUCCESS) { rc=-1; break; } } memset((void*)(uintptr_t)t,0,4096); pdpt[i3]=(t&0x000FFFFFFFFFF000ull)|7ull; }
+        if (pdpt[i3]&0x80ull) { rc=-1; break; }
+        uint64_t* pd=(uint64_t*)(uintptr_t)(pdpt[i3]&0x000FFFFFFFFFF000ull);
+        if (!(pd[i2]&1)) { efi_physical_address_t t=0; extern uint64_t g_ws_pool_cur,g_ws_pool_end; uint64_t pp=(g_ws_pool_cur+0xFFFull)&~0xFFFull; if(g_ws_pool_cur&&pp+0x1000ull<=g_ws_pool_end){ g_ws_pool_cur=pp+0x1000ull; t=(efi_physical_address_t)pp; } if(!t){ t=0x40000000ull; if (amni_bs_ap(1,EfiLoaderData,1,&t)!=EFI_SUCCESS) { rc=-1; break; } } memset((void*)(uintptr_t)t,0,4096); pd[i2]=(t&0x000FFFFFFFFFF000ull)|7ull; }
+        if (pd[i2]&0x80ull) { rc=-1; break; }
+        uint64_t* pt=(uint64_t*)(uintptr_t)(pd[i2]&0x000FFFFFFFFFF000ull);
+        pt[i1]=(ph&0x000FFFFFFFFFF000ull)|7ull;
+    }
+    __asm__ volatile("mov %0,%%cr0"::"r"(cr0):"memory");
+    return rc;
+}
+/* round 76: mirror ONE g_wine_img allocation (already installed into the CURRENT cr3 by the caller) into every OTHER registered wine ppvm CR3, so a generation/cow-child whose CR3 predates this allocation can still see it. Best-effort (a mirror failure here doesn't undo the caller's own already-successful mapping); g_wine_test-gated diagnostic capped at 40 prints. */
+int amni_wine_img_mirror(uint64_t va, uint64_t phys, uint64_t pages) {
+    uint64_t cur; __asm__ volatile("mov %%cr3,%0":"=r"(cur)); cur &= 0x000FFFFFFFFFF000ull;
+    int fails=0;
+    for (int i=0;i<g_ppvm_cr3_n;i++) {
+        if (g_ppvm_cr3[i]==cur) continue;
+        int rc = amni_map_phys_in_cr3(g_ppvm_cr3[i], va, phys, pages);
+        if (rc!=0) fails++;
+    }
+    { extern int g_wine_test; static int wm=0; if(g_wine_test && wm++<40 && g_syscall_ctx && g_syscall_ctx->ser_putc){ void(*pc)(char)=g_syscall_ctx->ser_putc; const char* m="[WIM va="; for(int z=0;m[z];z++)pc(m[z]); for(int z=44;z>=0;z-=4){int d=(int)((va>>z)&0xf);pc((char)(d<10?'0'+d:'a'+d-10));} const char* m2=" n="; for(int z=0;m2[z];z++)pc(m2[z]); pc((char)('0'+(g_ppvm_cr3_n>9?9:g_ppvm_cr3_n))); const char* m3=" fails="; for(int z=0;m3[z];z++)pc(m3[z]); pc((char)('0'+(fails>9?9:fails))); pc(']'); } }
+    return fails;
+}
 static int amni_map_high(uint64_t va, uint64_t pages) { /* allocate fresh contiguous physical + map va->it non-identity in the current CR3 */
+{extern int g_wine_test;extern uint64_t g_wine_exec_gen;if(g_wine_test&&((va>=0x40000000ull&&va<0x58000000ull)||(va>=0x17ff00000000ull&&va<0x18000000000ull))&&g_syscall_ctx&&g_syscall_ctx->ser_putc){static int mhc=0;if(mhc<60){mhc++;void(*pc)(char)=g_syscall_ctx->ser_putc;int ppv=amni_cr3_is_ppvm();uint64_t cr3x;__asm__ volatile("mov %%cr3,%0":"=r"(cr3x));extern uint64_t g_ws_pool_cur,g_ws_pool_end;const char* m="[MH-CHK gen=";for(int z=0;m[z];z++)pc(m[z]);for(int z=28;z>=0;z-=4){int d=(int)((g_wine_exec_gen>>z)&0xf);pc((char)(d<10?'0'+d:'a'+d-10));}const char* m1=" va=";for(int z=0;m1[z];z++)pc(m1[z]);for(int z=44;z>=0;z-=4){int d=(int)((va>>z)&0xf);pc((char)(d<10?'0'+d:'a'+d-10));}const char* m2=" pages=";for(int z=0;m2[z];z++)pc(m2[z]);for(int z=28;z>=0;z-=4){int d=(int)((pages>>z)&0xf);pc((char)(d<10?'0'+d:'a'+d-10));}const char* m3=" ppv=";for(int z=0;m3[z];z++)pc(m3[z]);pc((char)('0'+(ppv&1)));const char* m4=" cr3=";for(int z=0;m4[z];z++)pc(m4[z]);for(int z=28;z>=0;z-=4){int d=(int)((cr3x>>z)&0xf);pc((char)(d<10?'0'+d:'a'+d-10));}const char* m5=" wscur=";for(int z=0;m5[z];z++)pc(m5[z]);for(int z=44;z>=0;z-=4){int d=(int)((g_ws_pool_cur>>z)&0xf);pc((char)(d<10?'0'+d:'a'+d-10));}pc(']');}}} /* round 122: investigating why amni_map_high's own on-demand backing for the wine per-process private region (0x40000000-0x58000000, where round 120's own confirmed bad address 0x44402000 lives) succeeds for generations 1-5 but not generation 6, per round 121's own finding that the address is INDEPENDENTLY, deterministically recomputed each generation (not inherited). Logs every call into this specific range: which generation, the requested va, whether amni_cr3_is_ppvm() (which branch this function takes) returns true/false, and the live g_ws_pool state. */
     if (!g_syscall_ctx || !g_syscall_ctx->bs || !pages) return -1;
     if (amni_cr3_is_ppvm()) { extern uint64_t g_ws_pool_cur,g_ws_pool_end; uint64_t pp=(g_ws_pool_cur+0xFFFull)&~0xFFFull, ln=pages*0x1000ull; if(g_ws_pool_cur&&pp+ln<=g_ws_pool_end){ g_ws_pool_cur=pp+ln; if(amni_map_phys(va,pp,pages)==0){ memset((void*)(uintptr_t)va,0,ln); return 0; } } } /* ppv: back from the reserved pool (general pool is exhausted on tight RAM); covers the overcommit #PF handler's lazy touches of huge PPVM reservations */
     efi_physical_address_t data = 0;
     if (amni_bs_ap(0, EfiLoaderData, pages, &data) == EFI_SUCCESS && data) { int rc = amni_map_phys(va, (uint64_t)data, pages); if (rc == 0) { memset((void*)(uintptr_t)va, 0, pages * 4096); return 0; } }
     /* contiguous alloc failed (OVMF is fragmented late in boot -> no 740KB-contiguous block even with physical free): map PAGE-BY-PAGE (1-page allocs always succeed) into the contiguous va. The va is contiguous; the backing physical may be scattered (mapping is per-page). Fixes the spawned ntdll.so whole-span mmap (185 pages). */
-    for (uint64_t p = 0; p < pages; p++) { efi_physical_address_t d1 = 0; if (amni_bs_ap(0, EfiLoaderData, 1, &d1) != EFI_SUCCESS || !d1) return -1; if (amni_map_phys(va + p * 0x1000ull, (uint64_t)d1, 1) != 0) return -1; memset((void*)(uintptr_t)(va + p * 0x1000ull), 0, 4096); }
+    for (uint64_t p = 0; p < pages; p++) { efi_physical_address_t d1 = 0; efi_status_t apst = amni_bs_ap(0, EfiLoaderData, 1, &d1); if (apst != EFI_SUCCESS || !d1) { extern uint64_t g_mh_pool_cur,g_mh_pool_end; uint64_t mhp=(g_mh_pool_cur+0xFFFull)&~0xFFFull; int viamh=0; if(g_mh_pool_cur&&mhp+0x1000ull<=g_mh_pool_end){ g_mh_pool_cur=mhp+0x1000ull; d1=(efi_physical_address_t)mhp; viamh=1; } /* round 126: SECOND-LEVEL fallback -- amni_bs_ap's own g_ws_pool source is exhausted (EFI_OUT_OF_RESOURCES); try the SEPARATE, dedicated g_mh_pool instead of failing outright. This pool never shares physical space with g_ws_pool (a genuinely separate efi_alloc reservation), so drawing from it here cannot disturb anything g_ws_pool's own OTHER consumers (lx_high_alloc's own primary path, chiefly) already rely on. */ if(!viamh){ extern int g_wine_test; static int mhf=0; if(g_wine_test&&mhf<20&&g_syscall_ctx&&g_syscall_ctx->ser_putc){mhf++;void(*pc)(char)=g_syscall_ctx->ser_putc;const char* m="[MH-FAIL1 va=";for(int z=0;m[z];z++)pc(m[z]);for(int z=44;z>=0;z-=4){int d=(int)((va>>z)&0xf);pc((char)(d<10?'0'+d:'a'+d-10));}const char* m2=" apst=";for(int z=0;m2[z];z++)pc(m2[z]);for(int z=28;z>=0;z-=4){int d=(int)(((uint64_t)apst>>z)&0xf);pc((char)(d<10?'0'+d:'a'+d-10));}pc(']');} return -1; } } int mprc = amni_map_phys(va + p * 0x1000ull, (uint64_t)d1, 1); if (mprc != 0) { extern int g_wine_test; static int mhf2=0; if(g_wine_test&&mhf2<20&&g_syscall_ctx&&g_syscall_ctx->ser_putc){mhf2++;void(*pc)(char)=g_syscall_ctx->ser_putc;const char* m="[MH-FAIL2 va=";for(int z=0;m[z];z++)pc(m[z]);for(int z=44;z>=0;z-=4){int d=(int)((va>>z)&0xf);pc((char)(d<10?'0'+d:'a'+d-10));}const char* m2=" mprc=";for(int z=0;m2[z];z++)pc(m2[z]);for(int z=28;z>=0;z-=4){int d=(int)(((uint64_t)(int64_t)mprc>>z)&0xf);pc((char)(d<10?'0'+d:'a'+d-10));}pc(']');} return -1; } memset((void*)(uintptr_t)(va + p * 0x1000ull), 0, 4096); }
     return 0;
 }
 /* --- full-VM copy-on-write fork: clone the current CR3's USER half (PML4[0..255]) sharing data
@@ -721,6 +799,14 @@ uint64_t amni_new_user_cr3(void) {
                 if (amni_bs_ap(0, EfiLoaderData, 1, &p0) == EFI_SUCCESS && p0) {
                     uint64_t* npd0 = (uint64_t*)(uintptr_t)p0; uint64_t* opd0 = (uint64_t*)(uintptr_t)(opdpt[0] & 0x000FFFFFFFFFF000ull);
                     for (int i = 0; i < 512; i++) npd0[i] = opd0[i];
+                    if ((npd0[0] & 1ull) && (npd0[0] & 0x80ull)) { /* PD[0] = VA 0-0x1FFFFF as a single PRESENT 2MB huge identity page (physical base 0) -> a wine null-pointer bug (jmp/deref through an unresolved 0 pointer) silently executes/reads/writes raw physical memory at address 0 instead of faulting, producing exactly the confusing near-null-jump crashes seen at RIP~0x6/0x37e. SPLIT into a private 4K page table so VA 0x0-0xFFF (the actual null-guard page) is NOT PRESENT (a real null deref correctly #PFs -> our existing kill/reexec path), while VA 0x1000-0x1FFFFF (incl. 0x7ffff, needed by the v3.624 low-2MB fix) stays identity-mapped exactly as before. */
+                        efi_physical_address_t pt0 = 0;
+                        if (amni_bs_ap(0, EfiLoaderData, 1, &pt0) == EFI_SUCCESS && pt0) {
+                            uint64_t* npt0 = (uint64_t*)(uintptr_t)pt0; uint64_t hf0 = npd0[0] & 0xFFFull;
+                            for (int j = 0; j < 512; j++) npt0[j] = (j == 0) ? 0ull : (((uint64_t)j * 0x1000ull) | (hf0 & ~0x80ull));
+                            npd0[0] = (pt0 & 0x000FFFFFFFFFF000ull) | (hf0 & ~0x80ull);
+                        }
+                    }
                     npdpt[0] = (p0 & 0x000FFFFFFFFFF000ull) | (opdpt[0] & 0xFFFull) | 4ull;
                 }
             }
@@ -774,12 +860,80 @@ void amni_ppvm_selftest(void){
 }
 /* COW write-protection fault: present + write to a COW-marked (bit 9) page -> copy + remap RW in the
    faulting CR3. Returns 1 if handled. */
-uint64_t g_flt_rip=0, g_flt_rip_ptr=0;
+uint64_t g_flt_rip=0, g_flt_rip_ptr=0, g_flt_rsp=0;
+uint64_t g_isr_entry_n=0; /* round 72: truly-unconditional counter, incremented at the very top of amni_lazy_pf (before even g_reent) -- lets us detect whether a SECOND #PF (or any other IST1-routed exception) fired and clobbered the shared g_flt_rip/g_pf_* globals in between this invocation's own entry and its later use of g_flt_rip in the mov-store-emulator block. */
 uint64_t g_pf_rax=0,g_pf_rcx=0,g_pf_rsi=0,g_pf_rdi=0,g_pf_rbx=0,g_pf_rdx=0;
+uint64_t g_pf_cr2_veryearly=0; /* round 124: %cr2 read as the VERY FIRST instruction of amni_lazy_pf_isr, via a safe push/pop-%rax borrow, before any of the other diagnostic captures or the push sequence run -- tests whether a nested #PF during the later push sequence (before the existing "mov %cr2,%rdi" at its own, later position) can overwrite the hardware %cr2 register before the cr2 PARAMETER passed to amni_lazy_pf is ever read, even though g_flt_rip/g_pf_rax (both stack-based, captured from the already-pushed frame) remain correct regardless */
 uint64_t g_pf_rbp=0,g_pf_r8=0,g_pf_r9=0,g_pf_r10=0,g_pf_r11=0,g_pf_r12=0,g_pf_r13=0,g_pf_r14=0,g_pf_r15=0;
 uint8_t g_xmm_save[512] __attribute__((aligned(16)));
 /* TCG-only workaround: QEMU TCG mis-faults a 16-byte SSE store (movups/movaps) to a writable page (a regular mov to the same VA succeeds). On real silicon this fault never occurs. When it does, emulate the store: write the saved xmm reg to the dest + advance RIP past the instruction. */
 static int amni_cow_fault(uint64_t cr2);
+/* LOAD emulator (mov reg,[mem], opcode 0x8B): mirrors amni_emulate_sse_store but for the load direction --
+   read cr2 with WP off, write the value into the destination register's PUSHED stack slot (see
+   amni_lazy_pf_isr's prologue) so it survives the ISR's pop+iretq epilogue, exactly how g_flt_rip_ptr
+   already patches the pushed RIP. Only rax/rcx/rdx/rsi/rdi/r8-r11/rbp are ever pushed there and thus
+   patchable; rbx/rsp/r12-r15 are diagnostic-only globals never restored before iretq, so a load
+   targeting one of those is refused rather than silently doing nothing. */
+static int amni_emulate_gpr_load(uint64_t cr2) {
+    uint8_t* ip=(uint8_t*)(uintptr_t)g_flt_rip;
+    { static int gld=0; if(gld++<60 && g_syscall_ctx && g_syscall_ctx->ser_putc){ void(*pc)(char)=g_syscall_ctx->ser_putc; const char* m="[GLD cr2="; for(int z=0;m[z];z++)pc(m[z]); for(int z=44;z>=0;z-=4){int dd=(int)((cr2>>z)&0xf);pc((char)(dd<10?'0'+dd:'a'+dd-10));} const char* r2=" rip="; for(int z=0;r2[z];z++)pc(r2[z]); for(int z=44;z>=0;z-=4){int dd=(int)((g_flt_rip>>z)&0xf);pc((char)(dd<10?'0'+dd:'a'+dd-10));} const char* pp=" ripptr="; for(int z=0;pp[z];z++)pc(pp[z]); for(int z=44;z>=0;z-=4){int dd=(int)((g_flt_rip_ptr>>z)&0xf);pc((char)(dd<10?'0'+dd:'a'+dd-10));} const char* ib=" b="; for(int z=0;ib[z];z++)pc(ib[z]); amni_safe_dump(g_flt_rip,4,pc); pc(']'); } }
+    if(!ip || !g_flt_rip_ptr) return 0;
+    int p=0, o16=0, rexW=0, rexR=0;
+    while(ip[p]==0x66||ip[p]==0x67||ip[p]==0xF2||ip[p]==0xF3){ if(ip[p]==0x66)o16=1; p++; }
+    if((ip[p]&0xF0)==0x40){ rexW=(ip[p]>>3)&1; rexR=(ip[p]>>2)&1; p++; }
+    if(ip[p]!=0x8B) return 0; p++;
+    uint8_t mr=ip[p]; p++; int mod=mr>>6, rm=mr&7;
+    if(mod==3) return 0;
+    if(rm==4) p++; /* SIB */
+    if(mod==1) p+=1; else if(mod==2) p+=4; else if(mod==0 && rm==5) p+=4; else if(mod==0 && rm==4 && (ip[p-1]&7)==5) p+=4; /* disp */
+    int size=(o16?2:(rexW?8:4));
+    int reg=((mr>>3)&7)+(rexR?8:0);
+    static const int16_t off[16]={-24,-32,-40,999,999,-16,-48,-56,-64,-72,-80,-88,999,999,999,999}; /* rax,rcx,rdx,rbx(x),rsp(x),rbp,rsi,rdi,r8,r9,r10,r11,r12-15(x) */
+    if(off[reg]==999) return 0;
+    uint64_t c0; __asm__ volatile("mov %%cr0,%0":"=r"(c0)); __asm__ volatile("mov %0,%%cr0"::"r"(c0&~0x10000ull):"memory");
+    uint64_t val=0;
+    if(size==2)val=*(volatile uint16_t*)(uintptr_t)cr2; else if(size==4)val=*(volatile uint32_t*)(uintptr_t)cr2; else val=*(volatile uint64_t*)(uintptr_t)cr2;
+    __asm__ volatile("mov %0,%%cr0"::"r"(c0):"memory");
+    uint64_t* slot=(uint64_t*)(uintptr_t)(g_flt_rip_ptr+(int64_t)off[reg]);
+    uint64_t oldv=*slot; uint64_t mask=(size==2)?0xFFFFull:(size==4)?0xFFFFFFFFull:~0ull;
+    *slot=(oldv & ~mask) | (val & mask);
+    *(uint64_t*)(uintptr_t)g_flt_rip_ptr = g_flt_rip + (uint64_t)p;
+    return 1;
+}
+/* CMP r/m,imm8 emulator (opcode 0x83 /7, sign-extended imm8): the same VBox guest-access quirk also hits
+   plain memory-operand compares (wine's own null/version-check style code), which don't write a register
+   at all -- they just read cr2 and set RFLAGS. RFLAGS lives on the CPU-pushed interrupt frame at
+   g_flt_rip_ptr+16 (RIP is at +88 from the post-push rsp per amni_lazy_pf_isr, RFLAGS at +104 -- diff +16),
+   so patch it there the same way g_flt_rip_ptr already patches RIP. Only handles reg==7 (CMP); other
+   Group-1 ops (ADD/OR/ADC/SBB/AND/SUB/XOR) would also need their destination WRITTEN back to memory,
+   which the quirk would presumably also block -- not yet needed/implemented. */
+static int amni_emulate_cmp83(uint64_t cr2) {
+    uint8_t* ip=(uint8_t*)(uintptr_t)g_flt_rip; if(!ip || !g_flt_rip_ptr) return 0;
+    int p=0, o16=0, rexW=0;
+    while(ip[p]==0x66||ip[p]==0x67||ip[p]==0xF2||ip[p]==0xF3){ if(ip[p]==0x66)o16=1; p++; }
+    if((ip[p]&0xF0)==0x40){ rexW=(ip[p]>>3)&1; p++; }
+    if(ip[p]!=0x83) return 0; p++;
+    uint8_t mr=ip[p]; p++; int mod=mr>>6, reg=(mr>>3)&7, rm=mr&7;
+    if(mod==3 || reg!=7) return 0;
+    if(rm==4) p++; /* SIB */
+    if(mod==1) p+=1; else if(mod==2) p+=4; else if(mod==0 && rm==5) p+=4; else if(mod==0 && rm==4 && (ip[p-1]&7)==5) p+=4; /* disp */
+    int size=(o16?2:(rexW?8:4));
+    int8_t imm8=(int8_t)ip[p]; p+=1;
+    uint64_t c0; __asm__ volatile("mov %%cr0,%0":"=r"(c0)); __asm__ volatile("mov %0,%%cr0"::"r"(c0&~0x10000ull):"memory");
+    uint64_t a=0;
+    if(size==2)a=*(volatile uint16_t*)(uintptr_t)cr2; else if(size==4)a=*(volatile uint32_t*)(uintptr_t)cr2; else a=*(volatile uint64_t*)(uintptr_t)cr2;
+    __asm__ volatile("mov %0,%%cr0"::"r"(c0):"memory");
+    uint64_t mask=(size==2)?0xFFFFull:(size==4)?0xFFFFFFFFull:~0ull;
+    uint64_t av=a&mask, bv=(uint64_t)(int64_t)imm8&mask, res=(av-bv)&mask;
+    int signbit=(size==2)?15:(size==4)?31:63;
+    int cf=(av<bv)?1:0, zf=(res==0)?1:0, sf=(int)((res>>signbit)&1), of=(int)(((av^bv)&(av^res))>>signbit)&1;
+    int pf; { uint8_t lb=(uint8_t)res; int cnt=0; for(int k=0;k<8;k++) if((lb>>k)&1) cnt++; pf=(cnt%2==0)?1:0; }
+    uint64_t* flp=(uint64_t*)(uintptr_t)(g_flt_rip_ptr+16);
+    *flp=(*flp & ~0x8C5ull) | (uint64_t)cf | ((uint64_t)pf<<2) | ((uint64_t)zf<<6) | ((uint64_t)sf<<7) | ((uint64_t)of<<11);
+    *(uint64_t*)(uintptr_t)g_flt_rip_ptr = g_flt_rip + (uint64_t)p;
+    { static int cmpn=0; cmpn++; if(cmpn<=4 && g_syscall_ctx && g_syscall_ctx->ser_putc){ const char* m="\n[CMP83-SYSHIST-SNAPSHOT n="; for(int z=0;m[z];z++)g_syscall_ctx->ser_putc(m[z]); g_syscall_ctx->ser_putc((char)('0'+cmpn)); g_syscall_ctx->ser_putc(']'); extern void amni_lx_dump_syshist(void); amni_lx_dump_syshist(); } }
+    return 1;
+}
 static int amni_emulate_sse_store(uint64_t cr2, uint64_t* pte) {
     if (!pte || (*pte & 1ull)==0 || (*pte & 2ull)==0) return 0; /* present + writable only */
     const uint8_t* ip = (const uint8_t*)(uintptr_t)g_flt_rip; if (!ip) return 0;
@@ -799,17 +953,25 @@ static int amni_emulate_sse_store(uint64_t cr2, uint64_t* pte) {
     if (g_flt_rip_ptr) *(uint64_t*)(uintptr_t)g_flt_rip_ptr = g_flt_rip + (uint64_t)i;
     return 1;
 }
+static uint64_t amni_zp_pool_page(void) { /* round 127: page-table STRUCTURE / private-copy allocator for the zero-page fallback path, drawing from the small dedicated g_zp_pool -- used once g_ws_pool (and g_mh_pool) are already fully spent, which is exactly when amni_map_zero_ro's own fallback gets reached. */
+    extern uint64_t g_zp_pool_cur, g_zp_pool_end;
+    if (!g_zp_pool_cur) return 0;
+    uint64_t pp = (g_zp_pool_cur + 0xFFFull) & ~0xFFFull;
+    if (pp + 0x1000ull > g_zp_pool_end) return 0;
+    g_zp_pool_cur = pp + 0x1000ull;
+    return pp;
+}
 static uint64_t amni_cow_pool_page(void) {
     /* COW page allocator: draw a 4KB page DIRECTLY from g_ws_pool, never entering OVMF allocate_pages
        (amni_bs_ap enters OVMF when cur==boot, returning LOW ~0x1000 pages that overlap the low-2MB huge
        page the COW splits -> self-corruption / not-present NEST-PF). Applies the 0x40-0x58 skip. 0 if full. */
     extern uint64_t g_ws_pool_cur, g_ws_pool_end;
-    if (!g_ws_pool_cur) return 0;
-    uint64_t pp = (g_ws_pool_cur + 0xFFFull) & ~0xFFFull;
-    if (pp < 0x58000000ull && pp + 0x1000ull > 0x40000000ull) pp = 0x58000000ull;
-    if (pp + 0x1000ull > g_ws_pool_end) return 0;
-    g_ws_pool_cur = pp + 0x1000ull;
-    return pp;
+    if (g_ws_pool_cur) {
+        uint64_t pp = (g_ws_pool_cur + 0xFFFull) & ~0xFFFull;
+        if (pp < 0x58000000ull && pp + 0x1000ull > 0x40000000ull) pp = 0x58000000ull;
+        if (pp + 0x1000ull <= g_ws_pool_end) { g_ws_pool_cur = pp + 0x1000ull; return pp; }
+    }
+    return amni_zp_pool_page(); /* round 127: g_ws_pool exhausted (now a real, reachable case once a big zero-mapped scan region starts taking writes) -- fall back to the zp pool rather than failing the COW-split outright. */
 }
 static int amni_cow_fault(uint64_t cr2) {
     uint64_t cr3; __asm__ volatile("mov %%cr3,%0" : "=r"(cr3));
@@ -817,6 +979,14 @@ static int amni_cow_fault(uint64_t cr2) {
     uint64_t v = cr2; int idx[4] = { (int)((v>>39)&0x1ff), (int)((v>>30)&0x1ff), (int)((v>>21)&0x1ff), (int)((v>>12)&0x1ff) };
     uint64_t* pte = 0; int hlv = -1;
     for (int lv = 0; lv < 4; lv++) { uint64_t e = t[idx[lv]]; if (!(e & 1ull)) return 0; if (lv == 3) { pte = &t[idx[lv]]; break; } if (e & 0x80ull) { pte = &t[idx[lv]]; hlv = lv; break; } t = (uint64_t*)(uintptr_t)(e & 0x000FFFFFFFFFF000ull); }
+    /* Try the software load/store emulators FIRST, before any COW-split machinery: the documented VBox
+       guest-store quirk on preserved-region pages (see amni_emulate_sse_store's comment) faults EVEN ON
+       a genuinely present+writable page (no WP/COW involved at all) -- a real 2MB-huge COW split (below)
+       would not fix that, since the resulting page is still hit by the same quirk. This also covers the
+       err-bits-disagree-with-reality case where a LOAD gets reported with a write-looking error code. */
+    if (amni_emulate_sse_store(cr2, pte)) return 1;
+    if (amni_emulate_gpr_load(cr2)) return 1;
+    if (amni_emulate_cmp83(cr2)) return 1;
     if (hlv != 2 && (!pte || !(*pte & 0x200ull))) {
         /* non-huge no-COW page: if present but not RW+US (RO or supervisor) and a non-boot (wine) CR3
            write faulted on it, give it a PRIVATE RW-user copy so the write sticks instead of emulating
@@ -835,7 +1005,9 @@ static int amni_cow_fault(uint64_t cr2) {
                 return 1;
             }
         }
-        if (amni_emulate_sse_store(cr2, pte)) return 1; return 0;
+        if (amni_emulate_sse_store(cr2, pte)) return 1;
+        if (amni_emulate_gpr_load(cr2)) return 1;
+        return 0;
     }
     if (hlv == 2) { /* 2MB HUGE-PAGE COW: split the PDE into a 4KB page table (the other 511 pages stay COW/RO pointing at the original 2MB), then COW the faulting 4KB into a private RW copy. The old code copied 4KB but kept the 2MB huge bit -> corruption. */
         uint64_t hbase = (*pte) & 0x000FFFFFFFE00000ull, hfl = (*pte) & 0xFFFull, ptfl = (hfl & ~0x80ull & ~0x2ull) | 0x200ull | 4ull; /* the 511 non-faulting split pages: drop huge bit, FORCE RO+COW+US so a later ring-3 write to one of them COWs it privately (was sharing the original RW low-2MB identity -> corruption / or RW-supervisor -> ring-3 re-fault loop) */
@@ -875,31 +1047,118 @@ static uint64_t* mfb_child_table(uint64_t* parent, int idx) {
     if (!(parent[idx] & 1ull)) { efi_physical_address_t t=0; if (amni_bs_ap(0,EfiLoaderData,1,&t)!=EFI_SUCCESS||!t) return 0; memset((void*)(uintptr_t)t,0,4096); parent[idx]=(t&0x000FFFFFFFFFF000ull)|7ull; }
     return (uint64_t*)(uintptr_t)(parent[idx]&0x000FFFFFFFFFF000ull);
 }
+static void mfb_trc(uint64_t va, int stage, uint64_t be) { static int n=0; if(n>=20 || va<0x80000000ull || va>=0x90000000ull || !g_syscall_ctx || !g_syscall_ctx->ser_putc) return; n++; void(*pc)(char)=g_syscall_ctx->ser_putc; const char* m="[MFB-TRC va="; for(int z=0;m[z];z++)pc(m[z]); for(int z=28;z>=0;z-=4){int d=(int)((va>>z)&0xf);pc((char)(d<10?'0'+d:'a'+d-10));} const char* m3=" stage="; for(int z=0;m3[z];z++)pc(m3[z]); pc((char)('0'+stage)); const char* m2=" be="; for(int z=0;m2[z];z++)pc(m2[z]); for(int z=60;z>=0;z-=4){int d=(int)((be>>z)&0xf);pc((char)(d<10?'0'+d:'a'+d-10));} pc(']'); }
 static int amni_map_from_boot(uint64_t va) {
     uint64_t cur; __asm__ volatile("mov %%cr3,%0":"=r"(cur));
     uint64_t boot = g_lx_fw_cr3 & 0x000FFFFFFFFFF000ull;
-    if (!boot || (cur & 0x000FFFFFFFFFF000ull) == boot) return -1;
+    if (!boot || (cur & 0x000FFFFFFFFFF000ull) == boot) { mfb_trc(va,0,boot); return -1; }
     int i4=(va>>39)&0x1ff,i3=(va>>30)&0x1ff,i2=(va>>21)&0x1ff,i1=(va>>12)&0x1ff;
-    uint64_t* bt=(uint64_t*)(uintptr_t)boot; uint64_t be=bt[i4]; if(!(be&1ull)) return -1;
-    bt=(uint64_t*)(uintptr_t)(be&0x000FFFFFFFFFF000ull); be=bt[i3]; if(!(be&1ull)) return -1;
+    uint64_t* bt=(uint64_t*)(uintptr_t)boot; uint64_t be=bt[i4]; if(!(be&1ull)) { mfb_trc(va,4,be); return -1; }
+    bt=(uint64_t*)(uintptr_t)(be&0x000FFFFFFFFFF000ull); be=bt[i3]; if(!(be&1ull)) { mfb_trc(va,3,be); return -1; }
     uint64_t pa, fl;
     if (be & 0x80ull) { pa=(be&0x000FFFFFC0000000ull)|(va&0x3FFFF000ull); fl=be&0xFFFull; }
-    else { bt=(uint64_t*)(uintptr_t)(be&0x000FFFFFFFFFF000ull); be=bt[i2]; if(!(be&1ull)) return -1;
+    else { bt=(uint64_t*)(uintptr_t)(be&0x000FFFFFFFFFF000ull); be=bt[i2]; if(!(be&1ull)) { mfb_trc(va,2,be); return -1; }
         if (be & 0x80ull) { pa=(be&0x000FFFFFFFE00000ull)|(va&0x1FF000ull); fl=be&0xFFFull; }
-        else { bt=(uint64_t*)(uintptr_t)(be&0x000FFFFFFFFFF000ull); be=bt[i1]; if(!(be&1ull)) return -1; pa=be&0x000FFFFFFFFFF000ull; fl=be&0xFFFull; } }
+        else { bt=(uint64_t*)(uintptr_t)(be&0x000FFFFFFFFFF000ull); be=bt[i1]; if(!(be&1ull)) { mfb_trc(va,1,be); return -1; } pa=be&0x000FFFFFFFFFF000ull; fl=be&0xFFFull; } }
     fl = (fl & ~0x80ull) | 3ull;
     uint64_t cr0; __asm__ volatile("mov %%cr0,%0":"=r"(cr0)); __asm__ volatile("mov %0,%%cr0"::"r"(cr0&~0x10000ull):"memory");
     uint64_t* ct=(uint64_t*)(uintptr_t)(cur&0x000FFFFFFFFFF000ull);
     uint64_t* cpdpt=mfb_child_table(ct,i4); uint64_t* cpd=cpdpt?mfb_child_table(cpdpt,i3):0; uint64_t* cpt=cpd?mfb_child_table(cpd,i2):0;
-    int ok=0; if (cpt) { cpt[i1]=(pa&0x000FFFFFFFFFF000ull)|fl; ok=1; }
+    int ok=0; if (cpt) { cpt[i1]=(pa&0x000FFFFFFFFFF000ull)|fl; ok=1; } else mfb_trc(va,5,(cpdpt?4ull:0)|(cpd?2ull:0)|(cpt?1ull:0));
     __asm__ volatile("mov %0,%%cr0"::"r"(cr0):"memory");
     if (ok) __asm__ volatile("invlpg (%0)"::"r"(va):"memory");
     return ok?0:-1;
 }
 int amni_lazy_pf(uint64_t cr2, uint64_t err) {
+    uint64_t my_entry_n = ++g_isr_entry_n; /* round 72: captured BEFORE g_reent check, so even a bail-out NEST-PF entry counts */
+    uint64_t my_flt_rip_early = g_flt_rip; /* round 72: g_flt_rip as seen the instant THIS invocation starts, before any of its own diagnostic printing (which could itself trigger a nested #PF) runs */
+    uint64_t my_pf_rax_early = g_pf_rax; /* round 123: same early-capture pattern as my_flt_rip_early above, applied to g_pf_rax -- round 122 found g_pf_rax, read LATE (inside [RBC-CHK], after the memory-touching [WI-PRE] block already ran), did not match cr2-0x10 the way the disassembly says it should for the currently-active faulting instruction (movq %r12,0x10(%rax) at file offset 0x45983) -- suspected a nested #PF (possibly self-inflicted by [WI-PRE]'s own amni_safe_peek/amni_safe_dump calls) clobbers g_pf_rax before the late read, per round 72's own already-documented reentrancy-clobbering risk. Capturing here, immediately, before ANY diagnostic code below can touch memory, tests this directly. */
+    uint64_t my_cr2_veryearly = g_pf_cr2_veryearly; /* round 124b: captured here too, before anything else can touch it */
+    { static int rvv=0; if(rvv<8 && my_flt_rip_early==0x1800f878983ull && g_syscall_ctx && g_syscall_ctx->ser_putc){ rvv++; void(*pc)(char)=g_syscall_ctx->ser_putc; const char* m="[RVV cr2param="; for(int z=0;m[z];z++)pc(m[z]); for(int z=44;z>=0;z-=4){int d=(int)((cr2>>z)&0xf);pc((char)(d<10?'0'+d:'a'+d-10));} const char* m2=" cr2veryearly="; for(int z=0;m2[z];z++)pc(m2[z]); for(int z=44;z>=0;z-=4){int d=(int)((my_cr2_veryearly>>z)&0xf);pc((char)(d<10?'0'+d:'a'+d-10));} const char* m3=" match="; for(int z=0;m3[z];z++)pc(m3[z]); pc((char)('0'+(cr2==my_cr2_veryearly?1:0))); pc(']'); } } /* round 124b: gated on my_flt_rip_early (stack-sourced, immune to the push-sequence contamination this diagnostic itself tests for) instead of cr2, so this catches EVERY instance of the 0x45983 fault -- including any where cr2 itself was already corrupted before the existing "mov %cr2,%rdi" read, which the OLD cr2-gated [RBC-CHK] could silently miss entirely (its own gate depends on the very value under test). If cr2param ever differs from cr2veryearly here, that's the smoking gun: this whole investigation's cr2 (0x1800f889523) was never the original fault's own address. */
+    { static int pair=0; if(pair<5 && cr2>=0x80000000ull && cr2<0x90000000ull && g_syscall_ctx && g_syscall_ctx->ser_putc){ pair++; void(*pc)(char)=g_syscall_ctx->ser_putc; const char* m="[PAIR n="; for(int z=0;m[z];z++)pc(m[z]); for(int z=28;z>=0;z-=4){int d=(int)((my_entry_n>>z)&0xf);pc((char)(d<10?'0'+d:'a'+d-10));} const char* m2=" cr2="; for(int z=0;m2[z];z++)pc(m2[z]); for(int z=44;z>=0;z-=4){int d=(int)((cr2>>z)&0xf);pc((char)(d<10?'0'+d:'a'+d-10));} const char* m3=" err="; for(int z=0;m3[z];z++)pc(m3[z]); for(int z=28;z>=0;z-=4){int d=(int)((err>>z)&0xf);pc((char)(d<10?'0'+d:'a'+d-10));} const char* m4=" flt_rip="; for(int z=0;m4[z];z++)pc(m4[z]); for(int z=44;z>=0;z-=4){int d=(int)((my_flt_rip_early>>z)&0xf);pc((char)(d<10?'0'+d:'a'+d-10));} pc(']'); } }
+    { extern int g_wine_test; static int en=0; if(g_wine_test && en++<40){ raw_ser_puts("[LPF-ENTRY cr2="); raw_ser_hex64(cr2); raw_ser_puts(" err="); raw_ser_hex64(err); raw_ser_puts(" ctx="); raw_ser_hex64((uint64_t)(uintptr_t)g_syscall_ctx); raw_ser_puts("]"); } }
     static int g_reent=0; if(g_reent){ if(g_syscall_ctx&&g_syscall_ctx->ser_putc){ const char* mn="[NEST-PF c="; for(int z=0;mn[z];z++)g_syscall_ctx->ser_putc(mn[z]); for(int z=44;z>=0;z-=4){int d=(int)((cr2>>z)&0xf);g_syscall_ctx->ser_putc((char)(d<10?'0'+d:'a'+d-10));} const char* e9=" e="; for(int z=0;e9[z];z++)g_syscall_ctx->ser_putc(e9[z]); g_syscall_ctx->ser_putc((char)('0'+(int)(err&7))); g_syscall_ctx->ser_putc(']'); } return 0; } g_reent=1;
-    { if(g_lazy_pfdiag<48 && g_syscall_ctx && g_syscall_ctx->ser_putc){ g_lazy_pfdiag++; const char* m="[pf c="; for(int z=0;m[z];z++) g_syscall_ctx->ser_putc(m[z]); for(int z=44;z>=0;z-=4){int d=(int)((cr2>>z)&0xf); g_syscall_ctx->ser_putc((char)(d<10?'0'+d:'a'+d-10));} const char* ee=" e="; for(int z=0;ee[z];z++) g_syscall_ctx->ser_putc(ee[z]); g_syscall_ctx->ser_putc((char)('0'+(int)(err&7))); const char* rr=" r="; for(int z=0;rr[z];z++) g_syscall_ctx->ser_putc(rr[z]); for(int z=44;z>=0;z-=4){int d=(int)((g_flt_rip>>z)&0xf); g_syscall_ctx->ser_putc((char)(d<10?'0'+d:'a'+d-10));} if(cr2<0x10000ull){ const char* rg[6]={" ax="," bx="," cx="," dx="," si="," di="}; uint64_t rv[6]={g_pf_rax,g_pf_rbx,g_pf_rcx,g_pf_rdx,g_pf_rsi,g_pf_rdi}; for(int k=0;k<6;k++){ for(int z=0;rg[k][z];z++)g_syscall_ctx->ser_putc(rg[k][z]); for(int z=60;z>=0;z-=4){int d=(int)((rv[k]>>z)&0xf); g_syscall_ctx->ser_putc((char)(d<10?'0'+d:'a'+d-10));} } } g_syscall_ctx->ser_putc(']'); } }
-    if (g_flt_rip && g_flt_rip < 0x10000ull) { extern int amni_linux_kill_current_spawn(int); extern int amni_linux_reexec_on_crash(void); g_reent=0; if(!amni_linux_kill_current_spawn(139)) amni_linux_reexec_on_crash(); g_reent=1; } /* RIP executing at near-null = the process jumped through a garbage GOT/IAT slot or clobbered return. Forkstyle CHILD -> SIGSEGV (longjmp away). The MAIN wine proc (work done) -> staged REEXEC so it still hands off to the user .exe (/hellowin.exe) instead of halting. Both longjmp/exec away on success; if neither applies, restore g_reent + fall through to OVMF. */
+    { extern uint64_t g_wine_img_base,g_wine_img_cur,g_wine_img_end; static int wic=0; if(wic<10 && cr2>=g_wine_img_base && cr2<g_wine_img_end && g_syscall_ctx && g_syscall_ctx->ser_putc){ wic++; void(*pc)(char)=g_syscall_ctx->ser_putc; const char* m="[WIC cr2="; for(int z=0;m[z];z++)pc(m[z]); for(int z=44;z>=0;z-=4){int d=(int)((cr2>>z)&0xf);pc((char)(d<10?'0'+d:'a'+d-10));} const char* m2=" wicur="; for(int z=0;m2[z];z++)pc(m2[z]); for(int z=44;z>=0;z-=4){int d=(int)((g_wine_img_cur>>z)&0xf);pc((char)(d<10?'0'+d:'a'+d-10));} const char* m3=(cr2>=g_wine_img_cur)?" BEYOND-BUMP":" within-allocated"; for(int z=0;m3[z];z++)pc(m3[z]); pc(']'); } } /* round 82: is the new g_wine_img-internal livelock's fault address beyond g_wine_img_cur's own live bump position (never allocated) or within an already-allocated span (a real mapping bug)? */
+    { extern uint64_t g_wine_img_base,g_wine_img_end,g_lx_fw_cr3; static int wpre=0; if(wpre<10 && cr2>=g_wine_img_base && cr2<g_wine_img_end && g_syscall_ctx && g_syscall_ctx->ser_putc){ wpre++; void(*pc)(char)=g_syscall_ctx->ser_putc;
+      uint64_t curc; __asm__ volatile("mov %%cr3,%0":"=r"(curc)); uint64_t bootc = g_lx_fw_cr3 & 0x000FFFFFFFFFF000ull;
+      int i4=(int)((cr2>>39)&0x1ffull),i3=(int)((cr2>>30)&0x1ffull),i2=(int)((cr2>>21)&0x1ffull),i1=(int)((cr2>>12)&0x1ffull);
+      const char* m="[WI-PRE cr2="; for(int z=0;m[z];z++)pc(m[z]); for(int z=44;z>=0;z-=4){int d=(int)((cr2>>z)&0xf);pc((char)(d<10?'0'+d:'a'+d-10));}
+      uint64_t* t=(uint64_t*)(uintptr_t)bootc; uint64_t e4=t[i4]; const char* mp4=" boot_L4="; for(int z=0;mp4[z];z++)pc(mp4[z]); for(int z=60;z>=0;z-=4){int d=(int)((e4>>z)&0xf);pc((char)(d<10?'0'+d:'a'+d-10));}
+      uint64_t e3=0,e2=0,e1=0; int have3=0,have2=0,have1=0;
+      if(e4&1){ t=(uint64_t*)(uintptr_t)(e4&0x000FFFFFFFFFF000ull); e3=t[i3]; have3=1;
+        if((e3&1)&&!(e3&0x80)){ t=(uint64_t*)(uintptr_t)(e3&0x000FFFFFFFFFF000ull); e2=t[i2]; have2=1;
+          if((e2&1)&&!(e2&0x80)){ t=(uint64_t*)(uintptr_t)(e2&0x000FFFFFFFFFF000ull); e1=t[i1]; have1=1; } } }
+      const char* mp3=" L3="; for(int z=0;mp3[z];z++)pc(mp3[z]); if(have3){ for(int z=60;z>=0;z-=4){int d=(int)((e3>>z)&0xf);pc((char)(d<10?'0'+d:'a'+d-10));} } else { pc('-'); }
+      const char* mp2=" L2="; for(int z=0;mp2[z];z++)pc(mp2[z]); if(have2){ for(int z=60;z>=0;z-=4){int d=(int)((e2>>z)&0xf);pc((char)(d<10?'0'+d:'a'+d-10));} } else { pc('-'); }
+      const char* mp1=" L1="; for(int z=0;mp1[z];z++)pc(mp1[z]); if(have1){ for(int z=60;z>=0;z-=4){int d=(int)((e1>>z)&0xf);pc((char)(d<10?'0'+d:'a'+d-10));} } else { pc('-'); }
+      const char* mpr=(have1&&(e1&1))?" BOOT-PT-PRESENT":" BOOT-PT-NOT-PRESENT"; for(int z=0;mpr[z];z++)pc(mpr[z]);
+      if(have1&&(e1&1)){ uint64_t ppa=e1&0x000FFFFFFFFFF000ull; const char* mpp=" ppa="; for(int z=0;mpp[z];z++)pc(mpp[z]); for(int z=44;z>=0;z-=4){int d=(int)((ppa>>z)&0xf);pc((char)(d<10?'0'+d:'a'+d-10));}
+        uint64_t rv=*(volatile uint64_t*)(uintptr_t)ppa; const char* mrv=" phys_read_ok val="; for(int z=0;mrv[z];z++)pc(mrv[z]); for(int z=60;z>=0;z-=4){int d=(int)((rv>>z)&0xf);pc((char)(d<10?'0'+d:'a'+d-10));} }
+      { const char* ms=" samepage="; for(int z=0;ms[z];z++)pc(ms[z]); pc((char)('0'+((cr2>>12ull)==(g_flt_rip>>12ull)?1:0)));
+        int j4=(int)((g_flt_rip>>39)&0x1ffull),j3=(int)((g_flt_rip>>30)&0x1ffull),j2=(int)((g_flt_rip>>21)&0x1ffull),j1=(int)((g_flt_rip>>12)&0x1ffull);
+        uint64_t* rt=(uint64_t*)(uintptr_t)bootc; uint64_t r4=rt[j4]; uint64_t r3=0,r2=0,r1=0; int rh3=0,rh2=0,rh1=0;
+        if(r4&1){ rt=(uint64_t*)(uintptr_t)(r4&0x000FFFFFFFFFF000ull); r3=rt[j3]; rh3=1;
+          if((r3&1)&&!(r3&0x80)){ rt=(uint64_t*)(uintptr_t)(r3&0x000FFFFFFFFFF000ull); r2=rt[j2]; rh2=1;
+            if((r2&1)&&!(r2&0x80)){ rt=(uint64_t*)(uintptr_t)(r2&0x000FFFFFFFFFF000ull); r1=rt[j1]; rh1=1; } } }
+        const char* mrp=" rip_boot_L1="; for(int z=0;mrp[z];z++)pc(mrp[z]); if(rh1){ for(int z=60;z>=0;z-=4){int d=(int)((r1>>z)&0xf);pc((char)(d<10?'0'+d:'a'+d-10));} } else { pc('-'); }
+        const char* mrpr=(rh1&&(r1&1))?" RIP-PT-PRESENT":" RIP-PT-NOT-PRESENT"; for(int z=0;mrpr[z];z++)pc(mrpr[z]);
+      }
+      { static int spawntest=0; uint64_t mlwlo=g_wine_img_base+0xf000000ull,mlwhi=g_wine_img_base+0xfc00000ull; if(!spawntest&&cr2>=mlwlo&&cr2<=mlwhi){ spawntest=1; /* round 98: widened the upper bound from +0xf800000 to +0xfc00000 -- round 96's own kept [INTERP-PAD] relocation shifts the livelock's own address by +4MB (0xf489523->0xf889523), which fell OUTSIDE this gate's original range, causing round 98's own new [FLT-WIDE]/[FLT-INSN] diagnostics to never fire this round. */
+        const char* mst0=" [SPAWN-BISECT2 cr3="; for(int z=0;mst0[z];z++)pc(mst0[z]); for(int z=44;z>=0;z-=4){int d=(int)((curc>>z)&0xf);pc((char)(d<10?'0'+d:'a'+d-10));} pc(']'); pc('\n'); /* round 89: gated to fire only when THIS specific cr2 falls within +0xf000000-+0xf800000 (the main, thousands-of-times-repeating livelock's own ~246MB neighborhood) -- NOT any g_wine_img fault. Round 89's own first attempt at this bisection found it had been firing on a DIFFERENT, rare (~4-occurrence), unrelated fault (a zombie-process-cleanup event at ~184MB, round 85's own finding) whenever THAT happened to occur before the main livelock in a given boot's own non-deterministic ordering -- since g_wine_img_cur is a single global bump pointer, "how far allocations have progressed by the time of the FIRST g_wine_img fault of any kind" varies with WHICH fault fires first, conflating two different questions. This gate ensures the bisection specifically characterizes the main livelock's own neighborhood, not whatever incidental fault happens to be first. */
+        uint64_t exactoff=cr2-g_wine_img_base;
+        uint64_t offs[7]={exactoff-0x1000ull,exactoff-0x8ull,exactoff,exactoff+0x8ull,exactoff+0x1000ull,0xf430000ull,0xf480000ull};
+        for(int oi=0;oi<7;oi++){
+          uint64_t bva=g_wine_img_base+offs[oi];
+          const char* mb0="[SB3 idx="; for(int z=0;mb0[z];z++)pc(mb0[z]); pc((char)('0'+(oi/10))); pc((char)('0'+(oi%10)));
+          const char* mb1=" bva="; for(int z=0;mb1[z];z++)pc(mb1[z]); for(int z=44;z>=0;z-=4){int d=(int)((bva>>z)&0xf);pc((char)(d<10?'0'+d:'a'+d-10));}
+          const char* mb2=" starting]"; for(int z=0;mb2[z];z++)pc(mb2[z]); pc('\n');
+          uint64_t bv=*(volatile uint64_t*)(uintptr_t)bva;
+          const char* mb3="[SB3 idx="; for(int z=0;mb3[z];z++)pc(mb3[z]); pc((char)('0'+(oi/10))); pc((char)('0'+(oi%10)));
+          const char* mb4=" OK val="; for(int z=0;mb4[z];z++)pc(mb4[z]); for(int z=60;z>=0;z-=4){int d=(int)((bv>>z)&0xf);pc((char)(d<10?'0'+d:'a'+d-10));} pc(']'); pc('\n');
+        }
+        { const char* mi="[FLT-INSN rip="; for(int z=0;mi[z];z++)pc(mi[z]); for(int z=44;z>=0;z-=4){int d=(int)((g_flt_rip>>z)&0xf);pc((char)(d<10?'0'+d:'a'+d-10));}
+          const char* mib=" bytes="; for(int z=0;mib[z];z++)pc(mib[z]); amni_safe_dump(g_flt_rip,15,pc); pc(']'); pc('\n');
+        }
+        { uint64_t wstart=g_flt_rip-64ull; const char* mw0="[FLT-WIDE start="; for(int z=0;mw0[z];z++)pc(mw0[z]); for(int z=44;z>=0;z-=4){int d=(int)((wstart>>z)&0xf);pc((char)(d<10?'0'+d:'a'+d-10));}
+          const char* mw1=" before="; for(int z=0;mw1[z];z++)pc(mw1[z]); amni_safe_dump(wstart,64,pc);
+          const char* mw2=" after="; for(int z=0;mw2[z];z++)pc(mw2[z]); amni_safe_dump(g_flt_rip,48,pc); pc(']'); pc('\n');
+        } /* round 98: LIVE dump of 64 bytes BEFORE g_flt_rip plus 48 bytes AFTER, from actual guest memory at fault time -- round 97's own theory about what sets rbp was built from a SEPARATE, offline llvm-objdump session of the on-disk ld-musl-x86_64.so.1 file, then tested and refuted; this reads the AUTHORITATIVE, live bytes directly, so any relocations/patches/differences from the on-disk file are visible, and the actual preceding instructions that set rbp for THIS SPECIFIC execution can be identified rather than assumed from static analysis. */
+        { uint64_t ilb=g_flt_rip-0x29cdbull; const char* mg0="[BSS-GLOBALS load_base="; for(int z=0;mg0[z];z++)pc(mg0[z]); for(int z=44;z>=0;z-=4){int d=(int)((ilb>>z)&0xf);pc((char)(d<10?'0'+d:'a'+d-10));}
+          const char* mg1=" flag@a2ac8="; for(int z=0;mg1[z];z++)pc(mg1[z]); amni_safe_dump(ilb+0xa2ac8ull,8,pc);
+          const char* mg2=" freelist@a2ad0="; for(int z=0;mg2[z];z++)pc(mg2[z]); amni_safe_dump(ilb+0xa2ad0ull,8,pc);
+          const char* mg3=" a2ae0="; for(int z=0;mg3[z];z++)pc(mg3[z]); amni_safe_dump(ilb+0xa2ae0ull,8,pc);
+          const char* mg4=" r12cache@a2ae8="; for(int z=0;mg4[z];z++)pc(mg4[z]); amni_safe_dump(ilb+0xa2ae8ull,8,pc);
+          const char* mg5=" rbpcache@a2b08="; for(int z=0;mg5[z];z++)pc(mg5[z]); amni_safe_dump(ilb+0xa2b08ull,8,pc); pc(']'); pc('\n');
+        } /* round 104: LIVE dump of the cursed allocator function's own gating .bss globals (flag@0xa2ac8, freelist-head@0xa2ad0, remaining-count@0xa2ae0, r12-cache@0xa2ae8, cached-rbp@0xa2b08 -- all relative to the interpreter's own load_base, itself derived from g_flt_rip minus the known static rip offset 0x29cdb), read AT THE MOMENT OF THE FAULT. Cannot retroactively prove pre-call state (this SPECIFIC call's own execution may have already written some of these before reaching the cursed write), but directly shows whether their CURRENT state is consistent with a genuine first-call pattern (freelist-head should be exactly 0 throughout the entire first call, since nothing is ever freed before the first allocation) or reveals an unexpected anomaly -- round 102's own mathematical proof (no runtime allocator can produce an address within the image's own span) directly contradicts the disassembled mmap/brk/cache-reuse code that should otherwise compute rbp on a first call, and rounds 100/103 already ruled out several other explanations for this contradiction. */
+        { uint64_t exactva=g_wine_img_base+exactoff; uint64_t orig=*(volatile uint64_t*)(uintptr_t)exactva;
+          const char* mw0="[WRITE-TEST va="; for(int z=0;mw0[z];z++)pc(mw0[z]); for(int z=44;z>=0;z-=4){int d=(int)((exactva>>z)&0xf);pc((char)(d<10?'0'+d:'a'+d-10));}
+          const char* mw1=" orig="; for(int z=0;mw1[z];z++)pc(mw1[z]); for(int z=60;z>=0;z-=4){int d=(int)((orig>>z)&0xf);pc((char)(d<10?'0'+d:'a'+d-10));}
+          const char* mw2=" writing]"; for(int z=0;mw2[z];z++)pc(mw2[z]); pc('\n');
+          *(volatile uint64_t*)(uintptr_t)exactva=0xDEADBEEFCAFEBABEull;
+          uint64_t after=*(volatile uint64_t*)(uintptr_t)exactva;
+          const char* mw3="[WRITE-TEST-OK readback="; for(int z=0;mw3[z];z++)pc(mw3[z]); for(int z=60;z>=0;z-=4){int d=(int)((after>>z)&0xf);pc((char)(d<10?'0'+d:'a'+d-10));} pc(']'); pc('\n');
+          *(volatile uint64_t*)(uintptr_t)exactva=orig;
+        }
+        { uint64_t scratch=g_wine_img_base+0x2000ull; uint64_t sorig=*(volatile uint64_t*)(uintptr_t)scratch;
+          uint8_t* sp=(uint8_t*)(uintptr_t)scratch; sp[0]=0x48;sp[1]=0x89;sp[2]=0x45;sp[3]=0x00;sp[4]=0xc3; /* mov [rbp],rax; ret */
+          uint64_t exactva=g_wine_img_base+exactoff;
+          uint64_t testrbp=exactva; uint64_t testrax=0xFEEDFACECAFEBEEFull; uint64_t before2=*(volatile uint64_t*)(uintptr_t)exactva;
+          const char* mr0="[RIP-TEST scratch="; for(int z=0;mr0[z];z++)pc(mr0[z]); for(int z=44;z>=0;z-=4){int d=(int)((scratch>>z)&0xf);pc((char)(d<10?'0'+d:'a'+d-10));}
+          const char* mr1=" testrbp="; for(int z=0;mr1[z];z++)pc(mr1[z]); for(int z=44;z>=0;z-=4){int d=(int)((testrbp>>z)&0xf);pc((char)(d<10?'0'+d:'a'+d-10));}
+          const char* mr2=" calling]"; for(int z=0;mr2[z];z++)pc(mr2[z]); pc('\n');
+          __asm__ volatile("push %%rbp\n\tpush %%rax\n\tmov %0,%%rbp\n\tmov %1,%%rax\n\tcall *%2\n\tpop %%rax\n\tpop %%rbp\n\t"::"r"(testrbp),"r"(testrax),"r"(scratch):"memory","cc");
+          uint64_t after2=*(volatile uint64_t*)(uintptr_t)exactva;
+          const char* mr3="[RIP-TEST-OK before="; for(int z=0;mr3[z];z++)pc(mr3[z]); for(int z=60;z>=0;z-=4){int d=(int)((before2>>z)&0xf);pc((char)(d<10?'0'+d:'a'+d-10));}
+          const char* mr4=" after="; for(int z=0;mr4[z];z++)pc(mr4[z]); for(int z=60;z>=0;z-=4){int d=(int)((after2>>z)&0xf);pc((char)(d<10?'0'+d:'a'+d-10));} pc(']'); pc('\n');
+          *(volatile uint64_t*)(uintptr_t)exactva=before2; *(volatile uint64_t*)(uintptr_t)scratch=sorig;
+        }
+      } } /* round 91: the decisive same-instruction-different-rip test. Round 90 decoded the faulting instruction as `mov [rbp],rax` (48 89 45 00) and showed a FRESH write to the exact faulting address, from THIS diagnostic's own code, succeeds cleanly -- ruling out address-unreadability and write-vs-read. This test copies the EXACT SAME instruction bytes (plus a ret, 0xc3) into a scratch buffer at g_wine_img_base+0x2000 (a DIFFERENT physical rip than the original 0x1800f45ccdb, but within the SAME g_wine_img mechanism/CR3 context, already proven present+writable+executable -- NX clear per round 84's own PTE dump), sets up rbp=exactva (the same faulting address) and rax=a sentinel via push/pop-guarded inline asm (rbp/rax saved and restored around the call so this diagnostic's own C stack frame is undisturbed regardless of compiler frame-pointer conventions), calls into the scratch copy, and reads back the result. If this succeeds (readback shows the sentinel value, matching [RIP-TEST-OK]'s own 'after' field), this DEFINITIVELY proves the bug is tied to the specific rip/code-location (0x1800f45ccdb itself), not the instruction bytes, the address, or the operation -- since executing the IDENTICAL bytes from elsewhere works fine. Restores both the faulting address's own original value and the scratch buffer's own original bytes afterward (non-destructive). round 90: decode-the-failure-first per this session's own established methodology (feedback_decode_debug_first.md) -- [FLT-INSN] dumps 15 raw bytes at g_flt_rip (the ORIGINAL, persistently-faulting instruction, not this diagnostic's own code) to identify its actual x86-64 encoding (read vs write, operand size, addressing mode, lock prefix). [WRITE-TEST] directly tests round 89's own open write-vs-read hypothesis: round 89 only ever READ the exact faulting address (always succeeded); this WRITES a sentinel value to the exact same address, reads it back to confirm the write took effect, then restores the original value (non-destructive, safe to leave permanently) -- if this also succeeds cleanly, writes are not the issue either, narrowing the remaining explanation space further. Superseding note: rounds 87-88's own [SPAWN-BISECT]/[SB]/[SPAWN-BISECT2]/[SB2] sequences were measuring the WRONG thing (round 89's own methodological correction: the trigger gate previously fired on an unrelated, rare fault, not the main livelock). With the gate corrected (round 89) to only fire on the main livelock's own cr2 (+0xf000000-+0xf800000), round 89's own [SB3] read-probe already showed the exact address reads cleanly; this round adds the instruction decode and the write test on top. */
+      pc(']');
+    } } /* round 84: read the boot CR3's own PT entry for this exact cr2 BEFORE amni_map_from_boot ever runs -- is the underlying mapping already present in the shared chain (meaning the initial CPU fault itself is the anomaly) or genuinely absent at this point (meaning the original allocation never reached this shared subtree)? */
+    { if(g_lazy_pfdiag<2000 && g_syscall_ctx && g_syscall_ctx->ser_putc){ g_lazy_pfdiag++; const char* m="[pf c="; for(int z=0;m[z];z++) g_syscall_ctx->ser_putc(m[z]); for(int z=44;z>=0;z-=4){int d=(int)((cr2>>z)&0xf); g_syscall_ctx->ser_putc((char)(d<10?'0'+d:'a'+d-10));} const char* ee=" e="; for(int z=0;ee[z];z++) g_syscall_ctx->ser_putc(ee[z]); g_syscall_ctx->ser_putc((char)('0'+(int)(err&7))); const char* rr=" r="; for(int z=0;rr[z];z++) g_syscall_ctx->ser_putc(rr[z]); for(int z=44;z>=0;z-=4){int d=(int)((g_flt_rip>>z)&0xf); g_syscall_ctx->ser_putc((char)(d<10?'0'+d:'a'+d-10));} { uint64_t pfcr3; __asm__ volatile("mov %%cr3,%0":"=r"(pfcr3)); const char* c3m=" cr3="; for(int z=0;c3m[z];z++) g_syscall_ctx->ser_putc(c3m[z]); for(int z=28;z>=0;z-=4){int d=(int)((pfcr3>>z)&0xf); g_syscall_ctx->ser_putc((char)(d<10?'0'+d:'a'+d-10));} } /* round 115: does the repeating post-[HLT-SCAN] page-fault livelock (offset 0x56523 within gen6's own interpreter copy) come from a SINGLE cr3 that never gets fixed, or does cr3 change across occurrences (multiple contexts faulting on the same shared VA, only one of which amni_map_from_boot actually fixes)? */ if(cr2<0x10000ull){ const char* rg[6]={" ax="," bx="," cx="," dx="," si="," di="}; uint64_t rv[6]={g_pf_rax,g_pf_rbx,g_pf_rcx,g_pf_rdx,g_pf_rsi,g_pf_rdi}; for(int k=0;k<6;k++){ for(int z=0;rg[k][z];z++)g_syscall_ctx->ser_putc(rg[k][z]); for(int z=60;z>=0;z-=4){int d=(int)((rv[k]>>z)&0xf); g_syscall_ctx->ser_putc((char)(d<10?'0'+d:'a'+d-10));} } } g_syscall_ctx->ser_putc(']'); } }
+    { static int rib=0; if(rib<10 && cr2==0x1800f889523ull && g_syscall_ctx && g_syscall_ctx->ser_putc){ rib++; void(*pc)(char)=g_syscall_ctx->ser_putc; const char* m="[RIB rip="; for(int z=0;m[z];z++)pc(m[z]); for(int z=44;z>=0;z-=4){int d=(int)((g_flt_rip>>z)&0xf);pc((char)(d<10?'0'+d:'a'+d-10));} const char* m2=" bytes="; for(int z=0;m2[z];z++)pc(m2[z]); amni_safe_dump(g_flt_rip,12,pc); pc(']'); } } /* round 117: round 116 proved the fix's own PTE write genuinely lands and is genuinely readable, with no scheduler code running between the fix and the retry -- so is the RETRIED instruction genuinely byte-identical (same rip, same encoding) on every single one of these ~2000 occurrences, or does it subtly differ despite reporting the same cr2? Hardcoded to this investigation's own specific, already-known problematic cr2 (0x1800f889523) rather than a general address-range gate, since this is a narrowly-targeted follow-up test, not a general-purpose diagnostic. */
+    { static int rbc=0; if(rbc<5 && cr2==0x1800f889523ull && g_syscall_ctx && g_syscall_ctx->ser_putc){ rbc++; void(*pc)(char)=g_syscall_ctx->ser_putc; uint64_t loadbase=cr2-0x56523ull; uint64_t rbcva=loadbase+0xa2b08ull; uint64_t rbcva0=loadbase+0xa2b00ull; extern uint64_t g_ws_pool_cur,g_ws_pool_end; uint64_t rbcval=0; int ok=amni_safe_peek(rbcva,&rbcval); uint64_t rbcval0=0; int ok0=amni_safe_peek(rbcva0,&rbcval0); const char* m="[RBC-CHK loadbase="; for(int z=0;m[z];z++)pc(m[z]); for(int z=44;z>=0;z-=4){int d=(int)((loadbase>>z)&0xf);pc((char)(d<10?'0'+d:'a'+d-10));} const char* m2=" rbc08="; for(int z=0;m2[z];z++)pc(m2[z]); if(ok){for(int z=60;z>=0;z-=4){int d=(int)((rbcval>>z)&0xf);pc((char)(d<10?'0'+d:'a'+d-10));}}else pc('-'); const char* m2b=" rbc00="; for(int z=0;m2b[z];z++)pc(m2b[z]); if(ok0){for(int z=60;z>=0;z-=4){int d=(int)((rbcval0>>z)&0xf);pc((char)(d<10?'0'+d:'a'+d-10));}}else pc('-'); const char* m3=" cr2m10="; for(int z=0;m3[z];z++)pc(m3[z]); for(int z=44;z>=0;z-=4){int d=(int)(((cr2-0x10ull)>>z)&0xf);pc((char)(d<10?'0'+d:'a'+d-10));} const char* m4=" wscur="; for(int z=0;m4[z];z++)pc(m4[z]); for(int z=44;z>=0;z-=4){int d=(int)((g_ws_pool_cur>>z)&0xf);pc((char)(d<10?'0'+d:'a'+d-10));} const char* m5=" pf_rax_late="; for(int z=0;m5[z];z++)pc(m5[z]); for(int z=60;z>=0;z-=4){int d=(int)((g_pf_rax>>z)&0xf);pc((char)(d<10?'0'+d:'a'+d-10));} const char* m6=" pf_rax_early="; for(int z=0;m6[z];z++)pc(m6[z]); for(int z=60;z>=0;z-=4){int d=(int)((my_pf_rax_early>>z)&0xf);pc((char)(d<10?'0'+d:'a'+d-10));} const char* m7=" flt_rip="; for(int z=0;m7[z];z++)pc(m7[z]); for(int z=44;z>=0;z-=4){int d=(int)((g_flt_rip>>z)&0xf);pc((char)(d<10?'0'+d:'a'+d-10));} const char* m8=" pre="; for(int z=0;m8[z];z++)pc(m8[z]); amni_safe_dump(g_flt_rip-8ull,8,pc); const char* m9=" post="; for(int z=0;m9[z];z++)pc(m9[z]); amni_safe_dump(g_flt_rip,8,pc); const char* m10=" cr2param="; for(int z=0;m10[z];z++)pc(m10[z]); for(int z=44;z>=0;z-=4){int d=(int)((cr2>>z)&0xf);pc((char)(d<10?'0'+d:'a'+d-10));} const char* m11=" cr2veryearly="; for(int z=0;m11[z];z++)pc(m11[z]); for(int z=44;z>=0;z-=4){int d=(int)((g_pf_cr2_veryearly>>z)&0xf);pc((char)(d<10?'0'+d:'a'+d-10));} pc(']'); } } /* round 124b: added cr2param (the cr2 PARAMETER this specific amni_lazy_pf invocation received, i.e. what was read via the existing "mov %cr2,%rdi" AFTER the ISR's own 10-register push sequence) alongside cr2veryearly (g_pf_cr2_veryearly, %cr2 read as the VERY FIRST instruction of the ISR, before ANY pushes, via a safe push/pop-%rax borrow) -- tests whether a nested #PF during the push sequence overwrites the hardware %cr2 register before the existing, later read ever happens, even though g_flt_rip/g_pf_rax (both stack-based) stay correct regardless. If cr2veryearly != cr2param, this is the answer: the cr2 this whole investigation has been chasing is not the original fault's own address at all. */ /* round 124: added flt_rip (read from within THIS SAME print, atomically alongside pf_rax_early/pf_rax_late/rbc08/rbc00, eliminating any possibility that separate [RIB]/[RBC-CHK] diagnostics captured from different underlying #PF events despite sharing the same cr2 gate) plus pre/post live byte dumps straddling g_flt_rip, to directly re-verify the instruction boundary and rule out a stray prefix byte, independent of the on-disk file comparison done earlier this round. */ /* round 123: added pf_rax_early (my_pf_rax_early, captured at the VERY TOP of amni_lazy_pf, before any diagnostic/memory-touching code including [WI-PRE] runs) alongside the existing LATE g_pf_rax read (pf_rax_late, unchanged from round 122, taken here after [WI-PRE] has already run) -- if these two differ, it directly confirms round 72's own documented nested-#PF-clobbering risk is what corrupted round 122's own read; if they're identical, that theory is refuted and the rax/cr2 mismatch needs a different explanation. */ /* round 122: CORRECTION -- round 120's own [RBC-CHK] only read 0xa2b08 (0x44402000, a low address, structurally unrelated in magnitude to cr2 itself, 0x1800f889523). Round 117's own disassembly actually showed the fault chain reads FROM 0xa2b00 (29cdf: movq 0xa2b00(rip),%rax), a DIFFERENT, nearby global -- 0xa2b08 gets read once early (29bae) then OVERWRITTEN mid-function (29cb2, advancing to the NEXT arena's own look-ahead base) BEFORE the fault occurs, so round 120's own read may have caught the "next allocation" cache, not the value actually driving the current, faulting chunk. This adds rbc00 (0xa2b00's own live value) and cr2m10 (cr2-0x10, the expected value if 0xa2b00 IS what directly feeds the fault) side by side, to directly resolve which global (or neither) actually explains the fault's own specific high address. */
+    if (g_flt_rip < 0x10000ull) { { static int zp=0; if(zp++<6 && g_syscall_ctx && g_syscall_ctx->ser_putc){ void(*pc)(char)=g_syscall_ctx->ser_putc; uint64_t cr3w; __asm__ volatile("mov %%cr3,%0":"=r"(cr3w)); uint64_t* t=(uint64_t*)(uintptr_t)(cr3w&0x000FFFFFFFFFF000ull); const char* m="[NP0 pv="; for(int z=0;m[z];z++)pc(m[z]); pc((char)('0'+amni_cr3_is_ppvm())); const char* c3="cr3="; for(int z=0;c3[z];z++)pc(c3[z]); for(int z=44;z>=0;z-=4){int dd=(int)((cr3w>>z)&0xf);pc((char)(dd<10?'0'+dd:'a'+dd-10));} for(int lv=0;lv<4;lv++){ uint64_t e=t[0]; pc(' ');pc('L');pc((char)('4'-lv));pc('='); for(int z=60;z>=0;z-=4){int dd=(int)((e>>z)&0xf);pc((char)(dd<10?'0'+dd:'a'+dd-10));} if(!(e&1)){const char* np=" NP";for(int z=0;np[z];z++)pc(np[z]);break;} if((e&0x80)&&lv<3){const char* hp=" HUGE";for(int z=0;hp[z];z++)pc(hp[z]);break;} t=(uint64_t*)(uintptr_t)(e&0x000FFFFFFFFFF000ull);} pc(']'); } } { static int sf=0; if(sf++<10 && g_syscall_ctx && g_syscall_ctx->ser_putc){ void(*pc)(char)=g_syscall_ctx->ser_putc; const char* m0="[SAFE-RIP bytes="; for(int z=0;m0[z];z++)pc(m0[z]); amni_safe_dump(g_flt_rip,16,pc); pc(']'); if(g_flt_rsp>0x10000ull && g_flt_rsp<0x800000000000ull){ int found=0; for(int k=0;k<600 && found<6;k++){ uint64_t v; if(!amni_safe_peek(g_flt_rsp+(uint64_t)k*8ull,&v))continue; if(v<0x1000ull||v>=0x200000000ull)continue; found++; const char* m="[RA k="; for(int z=0;m[z];z++)pc(m[z]); for(int z=8;z>=0;z-=4){int dd=(int)((k>>z)&0xf);pc((char)(dd<10?'0'+dd:'a'+dd-10));} const char* vv=" v="; for(int z=0;vv[z];z++)pc(vv[z]); for(int z=36;z>=0;z-=4){int dd=(int)((v>>z)&0xf);pc((char)(dd<10?'0'+dd:'a'+dd-10));} const char* bb=" b="; for(int z=0;bb[z];z++)pc(bb[z]); amni_safe_dump(v-8ull,10,pc); pc(']'); { uint8_t buf[10]; int ok9=1; for(int z=0;z<10 && ok9;z++){ uint64_t w; if(!amni_safe_peek((v-8ull+(uint64_t)z)&~7ull,&w)){ok9=0;break;} buf[z]=(uint8_t)(w>>((((v-8ull+(uint64_t)z))&7ull)*8)); } if(ok9){ for(int o=0;o<=3;o++){ if(buf[o]==0xFF && (buf[o+1]==0x15||buf[o+1]==0x25)){ int32_t disp=(int32_t)((uint32_t)buf[o+2]|((uint32_t)buf[o+3]<<8)|((uint32_t)buf[o+4]<<16)|((uint32_t)buf[o+5]<<24)); uint64_t nextrip=(v-8ull)+(uint64_t)o+6ull; uint64_t got=nextrip+(int64_t)disp; const char* gg=" GOT@="; for(int z=0;gg[z];z++)pc(gg[z]); for(int z=44;z>=0;z-=4){int dd=(int)((got>>z)&0xf);pc((char)(dd<10?'0'+dd:'a'+dd-10));} uint64_t gval=0; int gok=amni_safe_peek(got,&gval); const char* gv=" gotval="; for(int z=0;gv[z];z++)pc(gv[z]); if(gok){ for(int z=60;z>=0;z-=4){int dd=(int)((gval>>z)&0xf);pc((char)(dd<10?'0'+dd:'a'+dd-10));} } else { const char* na="NP"; while(*na)pc(*na++); } } } } } } } } } extern int amni_linux_kill_current_spawn(int); extern int amni_linux_reexec_on_crash(void); g_reent=0; if(!amni_linux_kill_current_spawn(139)) amni_linux_reexec_on_crash(); g_reent=1; } /* RIP executing at near-null = the process jumped through a garbage GOT/IAT slot or clobbered return. Forkstyle CHILD -> SIGSEGV (longjmp away). The MAIN wine proc (work done) -> staged REEXEC so it still hands off to the user .exe (/hellowin.exe) instead of halting. Both longjmp/exec away on success; if neither applies, restore g_reent + fall through to OVMF. */
     /* overcommit: back any NOT-PRESENT (err bit0==0) fault in the user address range on demand.
        Covers lazy regions, .bss tails, and any Linux-overcommit reliance. Protection faults
        (err bit0==1) and null/low/kernel-half addresses chain to OVMF (real faults). */
@@ -907,15 +1166,52 @@ int amni_lazy_pf(uint64_t cr2, uint64_t err) {
         if (amni_cow_fault(cr2)) { g_lazy_faults++; g_reent=0; return 1; }
     }
     if ((err & 1ull) == 0 && cr2 >= 0x10000ull && cr2 < 0x800000000000ull) {
-        if (amni_map_from_boot(cr2 & ~0xFFFull) == 0) { g_lazy_faults++; g_reent=0; return 1; }
-        if (amni_map_high(cr2 & ~0xFFFull, 1) == 0) { g_lazy_faults++; g_reent=0; return 1; }
+        int mfb_rc = amni_map_from_boot(cr2 & ~0xFFFull);
+        if (mfb_rc == 0) { { extern uint64_t g_wine_img_base,g_wine_img_end; static int wis=0; if(wis<10 && cr2>=g_wine_img_base && cr2<g_wine_img_end && g_syscall_ctx && g_syscall_ctx->ser_putc){ wis++; void(*pc)(char)=g_syscall_ctx->ser_putc; const char* m="[WI-MFB-OK cr2="; for(int z=0;m[z];z++)pc(m[z]); for(int z=44;z>=0;z-=4){int d=(int)((cr2>>z)&0xf);pc((char)(d<10?'0'+d:'a'+d-10));}
+            { uint64_t curc; __asm__ volatile("mov %%cr3,%0":"=r"(curc)); uint64_t bootc = g_lx_fw_cr3 & 0x000FFFFFFFFFF000ull; int i4=(int)((cr2>>39)&0x1ffull);
+              uint64_t* bt=(uint64_t*)(uintptr_t)bootc; uint64_t bpml4e=bt[i4];
+              uint64_t* ct=(uint64_t*)(uintptr_t)(curc&0x000FFFFFFFFFF000ull); uint64_t cpml4e=ct[i4];
+              const char* mb=" boot_pml4e="; for(int z=0;mb[z];z++)pc(mb[z]); for(int z=60;z>=0;z-=4){int d=(int)((bpml4e>>z)&0xf);pc((char)(d<10?'0'+d:'a'+d-10));}
+              const char* mc=" cur_pml4e="; for(int z=0;mc[z];z++)pc(mc[z]); for(int z=60;z>=0;z-=4){int d=(int)((cpml4e>>z)&0xf);pc((char)(d<10?'0'+d:'a'+d-10));}
+              const char* ms=(bpml4e==cpml4e)?" SAME":" DIFFERENT"; for(int z=0;ms[z];z++)pc(ms[z]);
+            }
+            { uint64_t curc2; __asm__ volatile("mov %%cr3,%0":"=r"(curc2)); int i4=(int)((cr2>>39)&0x1ffull),i3=(int)((cr2>>30)&0x1ffull),i2=(int)((cr2>>21)&0x1ffull),i1=(int)((cr2>>12)&0x1ffull);
+              uint64_t* t2=(uint64_t*)(uintptr_t)(curc2&0x000FFFFFFFFFF000ull); uint64_t v4=t2[i4]; uint64_t v3=0,v2=0,v1=0; int hv3=0,hv2=0,hv1=0;
+              if(v4&1){ t2=(uint64_t*)(uintptr_t)(v4&0x000FFFFFFFFFF000ull); v3=t2[i3]; hv3=1;
+                if((v3&1)&&!(v3&0x80)){ t2=(uint64_t*)(uintptr_t)(v3&0x000FFFFFFFFFF000ull); v2=t2[i2]; hv2=1;
+                  if((v2&1)&&!(v2&0x80)){ t2=(uint64_t*)(uintptr_t)(v2&0x000FFFFFFFFFF000ull); v1=t2[i1]; hv1=1; } } }
+              const char* mv="[WI-MFB-VERIFY cr2="; for(int z=0;mv[z];z++)pc(mv[z]); for(int z=44;z>=0;z-=4){int d=(int)((cr2>>z)&0xf);pc((char)(d<10?'0'+d:'a'+d-10));}
+              const char* mv3="  cur_L3="; for(int z=0;mv3[z];z++)pc(mv3[z]); if(hv3){for(int z=60;z>=0;z-=4){int d=(int)((v3>>z)&0xf);pc((char)(d<10?'0'+d:'a'+d-10));}}else pc('-');
+              const char* mv2=" cur_L2="; for(int z=0;mv2[z];z++)pc(mv2[z]); if(hv2){for(int z=60;z>=0;z-=4){int d=(int)((v2>>z)&0xf);pc((char)(d<10?'0'+d:'a'+d-10));}}else pc('-');
+              const char* mv1=" cur_L1="; for(int z=0;mv1[z];z++)pc(mv1[z]); if(hv1){for(int z=60;z>=0;z-=4){int d=(int)((v1>>z)&0xf);pc((char)(d<10?'0'+d:'a'+d-10));}}else pc('-');
+              const char* mvr=(hv1&&(v1&1))?" CUR-PT-PRESENT":" CUR-PT-NOT-PRESENT"; for(int z=0;mvr[z];z++)pc(mvr[z]);
+              { uint64_t rbv=*(volatile uint64_t*)(uintptr_t)cr2; const char* mrb=" readback_ok val="; for(int z=0;mrb[z];z++)pc(mrb[z]); for(int z=60;z>=0;z-=4){int d=(int)((rbv>>z)&0xf);pc((char)(d<10?'0'+d:'a'+d-10));} }
+              pc(']');
+            } /* round 116: does the PTE amni_map_from_boot JUST installed (per [WI-MFB-OK]'s own success path, printed immediately above) actually show PRESENT when the CURRENT cr3's own page tables are re-walked right here, microseconds later, before returning from the fault handler? If CUR-PT-NOT-PRESENT here, the fix's own write never actually took effect despite reporting success (a false positive in amni_map_from_boot's own success path) -- round 83's own kept comment below ("the underlying PTE amni_map_from_boot installs is genuinely wrong/not-present, not a caching artifact") already suspected exactly this for the ORIGINAL livelock; this directly tests it for THIS new one. If CUR-PT-PRESENT here yet the readback (a live, direct memory read of cr2 performed right here, in the SAME cr3/TLB context the CPU will resume into) also succeeds, then the mapping genuinely IS valid at this exact moment -- meaning whatever undoes it must happen LATER, after this handler returns and before the retried instruction re-faults. */
+/* round 117: tested a full CR3 reload here (mov cr3,reg; mov reg,cr3, flushing the entire non-global TLB, more aggressive than amni_map_from_boot's own existing invlpg), right after round 116's own [WI-MFB-VERIFY] confirmed the fix's own PTE write genuinely lands and is genuinely readable microseconds after install -- did NOT resolve the fault (identical [pf] count, ~1998, unchanged). Matches round 83's own historical result for the ORIGINAL, different livelock (below) -- this rules out hypervisor/TLB-level staleness beyond invlpg as the explanation for THIS bug too. Reverted (harmless but pointless overhead). Superseded: round 117's own [RIB] diagnostic (added the same round) decisively found the real explanation -- see the round 117 writeup in project_amni_core_wine_real_state.md: g_flt_rip is NOT within the mmap-adjacent code round 115 mistakenly disassembled (that was cr2's own offset, not g_flt_rip's), it's at offset 0x29ce6, 11 bytes past round 106's own cursed-write NOP at 0x29cdb -- movl $0x65,0x10(%rax), where %rax is reloaded from global 0xa2b00 immediately after that SAME global is cached with %rbp's own value at 0x29cd4 (a sibling instruction round 106 never touched). This new fault IS the same still-unexplained bad-rbp mystery from rounds 89-105, surfacing through a different downstream write. */
+            pc(']'); } } /* round 83: tested a full CR3 reload here (flush all non-global TLB + paging-structure caches) -- did NOT resolve the fault (identical [pf] livelock persisted), ruling out TLB-staleness. Reverted -- the underlying PTE amni_map_from_boot installs is genuinely wrong/not-present, not a caching artifact. */
+        /* round 92: tested a targeted clflush here (BOTH the ORIGINAL faulting instruction's own rip and the faulting cr2's own cache line, right before letting the ISR retry the SAME instruction) -- built cleanly, boot-tested round 94 after a 5-interruption delay, did NOT resolve the fault (identical [pf] livelock persisted, ~1300 occurrences, statistically consistent with every prior round). Reverted -- cache-LINE-level staleness (clflush invalidates a line from all cache levels) is ruled out, joining round 83's own TLB/paging-structure ruling-out. The mystery remains a pure rip-specific phenomenon (rounds 89-91) with no caching-layer explanation found so far. */
+        g_lazy_faults++; g_reent=0; return 1; }
+        int mh_rc = amni_map_high(cr2 & ~0xFFFull, 1);
+        if (mh_rc == 0) { { extern uint64_t g_wine_img_base,g_wine_img_end; static int wis2=0; if(wis2<10 && cr2>=g_wine_img_base && cr2<g_wine_img_end && g_syscall_ctx && g_syscall_ctx->ser_putc){ wis2++; void(*pc)(char)=g_syscall_ctx->ser_putc; const char* m="[WI-MH-OK cr2="; for(int z=0;m[z];z++)pc(m[z]); for(int z=44;z>=0;z-=4){int d=(int)((cr2>>z)&0xf);pc((char)(d<10?'0'+d:'a'+d-10));} pc(']'); } } g_lazy_faults++; g_reent=0; return 1; }
+        if (mh_rc != 0) { /* round 127: g_ws_pool AND g_mh_pool both spent (a real, reachable case -- see g_zp_pool_cur's own declaration comment for the ~1.7GB downward-scan pattern that gets here) -- last resort before the FW2/PFfail crash-report path below: map this one page onto the shared zero page instead of failing outright. */
+            static int zrc=0; int zr = amni_map_zero_ro(cr2 & ~0xFFFull);
+            if (zr == 0) { if (zrc++<20 && g_syscall_ctx && g_syscall_ctx->ser_putc) { void(*pc)(char)=g_syscall_ctx->ser_putc; const char* m="[ZP-MAP cr2="; for(int z=0;m[z];z++)pc(m[z]); for(int z=44;z>=0;z-=4){int d=(int)((cr2>>z)&0xf);pc((char)(d<10?'0'+d:'a'+d-10));} pc(']'); } g_lazy_faults++; g_reent=0; return 1; }
+        }
+        { static int mhdbg=0; if(mhdbg++<10 && cr2>=0x8ff00000ull && cr2<0x90000000ull && g_syscall_ctx && g_syscall_ctx->ser_putc){ void(*pc)(char)=g_syscall_ctx->ser_putc; const char* m="[MHDBG mfb="; for(int z=0;m[z];z++)pc(m[z]); for(int z=28;z>=0;z-=4){int d=(int)(((uint64_t)(int64_t)mfb_rc>>z)&0xf);pc((char)(d<10?'0'+d:'a'+d-10));} const char* m2=" mh="; for(int z=0;m2[z];z++)pc(m2[z]); for(int z=28;z>=0;z-=4){int d=(int)(((uint64_t)(int64_t)mh_rc>>z)&0xf);pc((char)(d<10?'0'+d:'a'+d-10));} const char* m3=" gwib="; for(int z=0;m3[z];z++)pc(m3[z]); extern uint64_t g_wine_img_base,g_wine_img_end; for(int z=28;z>=0;z-=4){int d=(int)((g_wine_img_base>>z)&0xf);pc((char)(d<10?'0'+d:'a'+d-10));} const char* m4="-"; for(int z=0;m4[z];z++)pc(m4[z]); for(int z=28;z>=0;z-=4){int d=(int)((g_wine_img_end>>z)&0xf);pc((char)(d<10?'0'+d:'a'+d-10));} pc(']'); } }
         if (g_syscall_ctx && g_syscall_ctx->ser_putc) { const char* m="[PFfail@0x"; for(int z=0;m[z];z++) g_syscall_ctx->ser_putc(m[z]); for(int z=44;z>=0;z-=4){int d=(int)((cr2>>z)&0xf); g_syscall_ctx->ser_putc((char)(d<10?'0'+d:'a'+d-10));} g_syscall_ctx->ser_putc(']'); }
-        if (amni_cr3_is_ppvm()) { extern int amni_linux_kill_current_spawn(int); g_reent=0; amni_linux_kill_current_spawn(139); g_reent=1; } /* unbackable fault inside a ppvm spawn (e.g. the cowfork-child loses the shared pool mapping -> cr2=0xd5f2000) -> SIGSEGV that spawn gracefully so wineboot --init continues, not an OS halt */
+        if (amni_cr3_is_ppvm()) { extern int amni_linux_kill_current_spawn(int); extern int amni_linux_reexec_on_crash(void); g_reent=0; if(!amni_linux_kill_current_spawn(139)) amni_linux_reexec_on_crash(); g_reent=1; } /* unbackable fault inside a ppvm spawn (e.g. the cowfork-child loses the shared pool mapping -> cr2=0xd5f2000) -> SIGSEGV that spawn gracefully so wineboot --init continues, not an OS halt.
+           round 68: added the "else reexec" fallback (mirrors the cr2<0x10000 branch just below, which already had this). kill_current_spawn is a no-op (returns 0) whenever the CURRENT context isn't a scheduled g_lx_pend[] forkstyle entry -- which is exactly the state round 66's own fix deliberately puts a fresh top-level wine exec in (g_lx_cur_idx=-1, g_lx_clone_cur=0). Verified via a [PFDBG pv=1 kr=0] diagnostic: amni_cr3_is_ppvm() correctly identifies the CR3 as ppvm, but kill_current_spawn silently does nothing for the top-level process itself -- so the SAME unbacked page fault re-fires forever (the #PF handler resumes the same faulting instruction), which is the real mechanism behind the "spin that eventually corrupts into OVMF" observed at fmn=18 -- not a firmware-jump on the first failure, but an infinite loop with no escape hatch for a top-level (non-spawn) context. Reexec is the SAME safe escape hatch already used for c2000018-class errors (rounds 62-63). */
     }
-    if ((err & 1ull) == 0 && cr2 < 0x10000ull && amni_cr3_is_ppvm()) { extern int amni_linux_kill_current_spawn(int); g_reent=0; amni_linux_kill_current_spawn(139); g_reent=1; } /* unhandled near-null deref inside a ppvm spawn (e.g. wine's level-3 builtin base=0): SIGSEGV that spawn gracefully + return to the scheduler so wineboot --init continues past it, instead of halting the whole system. (kill longjmps away; if it returns, not a forkstyle child -> fall through to OVMF) */
-    if (cr2 >= 0x10000ull && cr2 < 0x80000000ull && amni_cr3_is_ppvm()) { /* FALLBACK: an unhandled fault in wine's user range under a ppvm CR3 (the err bits disagreed with reality -- handler saw e=1 present, OVMF saw e=2 not-present). Try COW/emulate then overcommit regardless of err so the page gets backed instead of an OS halt. */
+    if ((err & 1ull) == 0 && cr2 < 0x10000ull) { extern int amni_linux_kill_current_spawn(int); extern int amni_linux_reexec_on_crash(void); g_reent=0; if(!amni_linux_kill_current_spawn(139)) amni_linux_reexec_on_crash(); g_reent=1; } /* unhandled near-null DATA deref (cr2<0x10000, e.g. a null-object vtable call). Dropped the amni_cr3_is_ppvm() gate here: kill_current_spawn (cowfork2-forkstyle guard) and reexec_on_crash (g_lx_cur_idx<0 + g_lx_cow2_live guard) are ALREADY self-gated on linux-personality liveness, independent of ppvm-ness -- the ppvm check was over-restrictive and silently skipped a real crash (RIP=0x8005014A CR2=0, observed NOT ppvm) that both fallbacks would otherwise have handled safely. SIGSEGV a forkstyle spawn gracefully (kill longjmps away); else fall back to the staged REEXEC (wineboot->the user .exe) instead of an OVMF halt. Mirrors the g_flt_rip<0x10000 branch's kill-then-reexec pattern. */
+    if (cr2 >= 0x10000ull && cr2 < 0xC0000000ull && amni_cr3_is_ppvm()) { /* FALLBACK: an unhandled fault in wine's user range under a ppvm CR3 (the err bits disagreed with reality -- handler saw e=1 present, OVMF saw e=2 not-present). Try COW/emulate then overcommit regardless of err so the page gets backed instead of an OS halt. TEMP widened 0x80000000->0xC0000000 (2026-07-01) to test the new load emulator -- revert to 0x80000000 before ending this round unless proven safe across a full 100s run. */
         { /* GENERAL mov-store emulator: these wine-image stores keep write-faulting on present pages (NOT a WP fault -- clearing CR0.WP doesn't help; a VBox guest-store quirk on the preserved-region pages). Decode `[66/F2/F3/67]* [REX] {88|89|C6|C7} modrm [SIB] [disp] [imm]`, do the store in software (WP off) to cr2 (= the already-computed target), advance RIP past the insn so it can't re-fault. */
+            { static int rrc=0; if(rrc<20 && cr2>=0x80000000ull && cr2<0x90000000ull && g_syscall_ctx && g_syscall_ctx->ser_putc){ rrc++; void(*pc)(char)=g_syscall_ctx->ser_putc; const char* m="[ISR-RACE myn="; for(int z=0;m[z];z++)pc(m[z]); for(int z=28;z>=0;z-=4){int d=(int)((my_entry_n>>z)&0xf);pc((char)(d<10?'0'+d:'a'+d-10));} const char* m2=" curn="; for(int z=0;m2[z];z++)pc(m2[z]); for(int z=28;z>=0;z-=4){int d=(int)((g_isr_entry_n>>z)&0xf);pc((char)(d<10?'0'+d:'a'+d-10));} const char* m3=" earlyrip="; for(int z=0;m3[z];z++)pc(m3[z]); for(int z=44;z>=0;z-=4){int d=(int)((my_flt_rip_early>>z)&0xf);pc((char)(d<10?'0'+d:'a'+d-10));} const char* m4=" nowrip="; for(int z=0;m4[z];z++)pc(m4[z]); for(int z=44;z>=0;z-=4){int d=(int)((g_flt_rip>>z)&0xf);pc((char)(d<10?'0'+d:'a'+d-10));} pc(']');
+                const char* m5="[STACK-DUMP ptr="; for(int z=0;m5[z];z++)pc(m5[z]); for(int z=44;z>=0;z-=4){int d=(int)((g_flt_rip_ptr>>z)&0xf);pc((char)(d<10?'0'+d:'a'+d-10));} pc(' ');
+                for(int qi=-2;qi<=6;qi++){ uint64_t addr=g_flt_rip_ptr+(uint64_t)(int64_t)(qi*8); uint64_t val=0; int gok=amni_safe_peek(addr,&val); const char* mo="q["; for(int z=0;mo[z];z++)pc(mo[z]); if(qi<0)pc('-'); int aq=qi<0?-qi:qi; pc((char)('0'+aq)); const char* me="]="; for(int z=0;me[z];z++)pc(me[z]); if(gok){ for(int z=60;z>=0;z-=4){int d=(int)((val>>z)&0xf);pc((char)(d<10?'0'+d:'a'+d-10));} } else { const char* np="NP"; for(int z=0;np[z];z++)pc(np[z]); } pc(' '); }
+                pc(']'); } }
             uint8_t* ip=(uint8_t*)(uintptr_t)g_flt_rip; int p=0, o16=0, ok=0;
+            { static int mse=0; if(mse++<60 && g_syscall_ctx && g_syscall_ctx->ser_putc){ void(*pc)(char)=g_syscall_ctx->ser_putc; const char* m="[MSE cr2="; for(int z=0;m[z];z++)pc(m[z]); for(int z=44;z>=0;z-=4){int dd=(int)((cr2>>z)&0xf);pc((char)(dd<10?'0'+dd:'a'+dd-10));} const char* r2=" rip="; for(int z=0;r2[z];z++)pc(r2[z]); for(int z=44;z>=0;z-=4){int dd=(int)((g_flt_rip>>z)&0xf);pc((char)(dd<10?'0'+dd:'a'+dd-10));} const char* ib=" ip0-4="; for(int z=0;ib[z];z++)pc(ib[z]); amni_safe_dump(g_flt_rip,4,pc); pc(']'); } }
             if(ip){
                 while(ip[p]==0x66||ip[p]==0x67||ip[p]==0xF2||ip[p]==0xF3){ if(ip[p]==0x66)o16=1; p++; }
                 int rexW=0,rexR=0; if((ip[p]&0xF0)==0x40){ rexW=(ip[p]>>3)&1; rexR=(ip[p]>>2)&1; p++; }
@@ -936,26 +1232,36 @@ int amni_lazy_pf(uint64_t cr2, uint64_t err) {
                         if(g_flt_rip_ptr)*(uint64_t*)(uintptr_t)g_flt_rip_ptr = g_flt_rip + (uint64_t)p;
                         ok=1;
                     }
-                }
+                } else if(op==0x8B){ if(amni_emulate_gpr_load(cr2)) ok=1; }
+                else if(op==0x83){ if(amni_emulate_cmp83(cr2)) ok=1; }
             }
+            { static int mso=0; if(mso++<60 && g_syscall_ctx && g_syscall_ctx->ser_putc){ void(*pc)(char)=g_syscall_ctx->ser_putc; const char* m="[MSE-OK ok="; for(int z=0;m[z];z++)pc(m[z]); pc((char)('0'+ok)); pc(']'); } }
             if(ok){ g_lazy_faults++; g_reent=0; return 1; }
+            if(!ok){ /* the GPR mov-store emulator only decodes {0x88,0x89,0xC6,0xC7} -- wine/ntdll's optimized memcpy-style routines also use SSE register stores (0x0F 0x11/0x29 = movups/movaps [mem],xmm), which amni_emulate_sse_store already implements correctly but was only ever wired into the COW write-protect path (err&3==3) -- never into this not-present overcommit path (err bit0==0), so it never got a chance to run here. Walk the page table for a pte pointer and try it too. */
+                uint64_t cr3s; __asm__ volatile("mov %%cr3,%0":"=r"(cr3s)); uint64_t* ts=(uint64_t*)(uintptr_t)(cr3s&0x000FFFFFFFFFF000ull); int ixs[4]={(int)((cr2>>39)&0x1ff),(int)((cr2>>30)&0x1ff),(int)((cr2>>21)&0x1ff),(int)((cr2>>12)&0x1ff)}; uint64_t* ptes=0;
+                for(int lv=0;lv<4;lv++){ uint64_t e=ts[ixs[lv]]; if(!(e&1ull)){ptes=0;break;} if(lv==3||(e&0x80ull)){ptes=&ts[ixs[lv]];break;} ts=(uint64_t*)(uintptr_t)(e&0x000FFFFFFFFFF000ull); }
+                if(ptes && amni_emulate_sse_store(cr2, ptes)) { g_lazy_faults++; g_reent=0; return 1; }
+            }
         }
         { uint64_t cr3x; __asm__ volatile("mov %%cr3,%0":"=r"(cr3x)); uint64_t* t=(uint64_t*)(uintptr_t)(cr3x&0x000FFFFFFFFFF000ull); int ix[4]={(int)((cr2>>39)&0x1ff),(int)((cr2>>30)&0x1ff),(int)((cr2>>21)&0x1ff),(int)((cr2>>12)&0x1ff)}; uint64_t c0; __asm__ volatile("mov %%cr0,%0":"=r"(c0)); __asm__ volatile("mov %0,%%cr0"::"r"(c0&~0x10000ull):"memory"); int present=1; for(int lv=0;lv<4;lv++){ uint64_t e=t[ix[lv]]; if(!(e&1ull)){present=0;break;} if(lv==3||(e&0x80ull)){ t[ix[lv]]=e|0x67ull; break; } t[ix[lv]]=e|0x27ull; t=(uint64_t*)(uintptr_t)(e&0x000FFFFFFFFFF000ull); } __asm__ volatile("mov %0,%%cr0"::"r"(c0):"memory"); if(present){ __asm__ volatile("invlpg (%0)"::"r"(cr2):"memory"); g_lazy_faults++; g_reent=0; return 1; } } /* PRESENT but write-faulting on a ppvm wine page = the CPU can't set A/D because the page-table is RO in this CR3 -> force P|RW|US|A on the path + |D on the leaf (WP off) + invlpg so the retried store sticks. */
         if (amni_map_from_boot(cr2 & ~0xFFFull) == 0) { g_lazy_faults++; g_reent=0; return 1; }
         if (amni_map_high(cr2 & ~0xFFFull, 1) == 0) { g_lazy_faults++; g_reent=0; return 1; }
     }
+    { static int fw2=0; if(fw2++<6 && g_syscall_ctx && g_syscall_ctx->ser_putc){ void(*pc)(char)=g_syscall_ctx->ser_putc; uint64_t cr3w; __asm__ volatile("mov %%cr3,%0":"=r"(cr3w)); uint64_t* t=(uint64_t*)(uintptr_t)(cr3w&0x000FFFFFFFFFF000ull); int ix[4]={(int)((cr2>>39)&0x1ff),(int)((cr2>>30)&0x1ff),(int)((cr2>>21)&0x1ff),(int)((cr2>>12)&0x1ff)}; const char* m="[FW2 cr2="; for(int z=0;m[z];z++)pc(m[z]); for(int z=44;z>=0;z-=4){int dd=(int)((cr2>>z)&0xf);pc((char)(dd<10?'0'+dd:'a'+dd-10));} const char* e2=" err="; for(int z=0;e2[z];z++)pc(e2[z]); pc((char)('0'+(int)(err&7))); const char* r2=" rip="; for(int z=0;r2[z];z++)pc(r2[z]); for(int z=44;z>=0;z-=4){int dd=(int)((g_flt_rip>>z)&0xf);pc((char)(dd<10?'0'+dd:'a'+dd-10));} for(int lv=0;lv<4;lv++){ uint64_t e=t[ix[lv]]; pc(' ');pc('L');pc((char)('4'-lv));pc('='); for(int z=60;z>=0;z-=4){int dd=(int)((e>>z)&0xf);pc((char)(dd<10?'0'+dd:'a'+dd-10));} if(!(e&1ull)){const char* np=" NP";for(int z=0;np[z];z++)pc(np[z]);break;} const char* nxs=(e&0x8000000000000000ull)?" NX":" nx0"; for(int z=0;nxs[z];z++)pc(nxs[z]); if((e&0x80ull)&&lv<3){const char* hp=" HUGE";for(int z=0;hp[z];z++)pc(hp[z]);break;} t=(uint64_t*)(uintptr_t)(e&0x000FFFFFFFFFF000ull);} const char* ib=" ibytes="; for(int z=0;ib[z];z++)pc(ib[z]); amni_safe_dump(g_flt_rip,12,pc); const char* rb=" pfrbp="; for(int z=0;rb[z];z++)pc(rb[z]); for(int z=60;z>=0;z-=4){int dd=(int)((g_pf_rbp>>z)&0xf);pc((char)(dd<10?'0'+dd:'a'+dd-10));} const char* ra=" pfrax="; for(int z=0;ra[z];z++)pc(ra[z]); for(int z=60;z>=0;z-=4){int dd=(int)((g_pf_rax>>z)&0xf);pc((char)(dd<10?'0'+dd:'a'+dd-10));} { extern uint64_t g_lx_ppvm_bump; extern uint64_t g_ws_pool_cur,g_ws_pool_end; const char* pb=" ppvmbump="; for(int z=0;pb[z];z++)pc(pb[z]); for(int z=44;z>=0;z-=4){int dd=(int)((g_lx_ppvm_bump>>z)&0xf);pc((char)(dd<10?'0'+dd:'a'+dd-10));} const char* wp=" wspool="; for(int z=0;wp[z];z++)pc(wp[z]); for(int z=44;z>=0;z-=4){int dd=(int)((g_ws_pool_cur>>z)&0xf);pc((char)(dd<10?'0'+dd:'a'+dd-10));} } pc(']'); } }
     g_reent=0; return 0;
 }
 extern void amni_lazy_pf_isr(void);
 __asm__(
 ".globl amni_lazy_pf_isr\n"
 "amni_lazy_pf_isr:\n"
+"  push %rax\n  mov %cr2, %rax\n  mov %rax, g_pf_cr2_veryearly(%rip)\n  pop %rax\n"
 "  mov %rbx, g_pf_rbx(%rip)\n  mov %rdx, g_pf_rdx(%rip)\n"
 "  mov %rbp, g_pf_rbp(%rip)\n  mov %r8, g_pf_r8(%rip)\n  mov %r9, g_pf_r9(%rip)\n  mov %r10, g_pf_r10(%rip)\n  mov %r11, g_pf_r11(%rip)\n  mov %r12, g_pf_r12(%rip)\n  mov %r13, g_pf_r13(%rip)\n  mov %r14, g_pf_r14(%rip)\n  mov %r15, g_pf_r15(%rip)\n"
 "  push %rbp\n  push %rax\n  push %rcx\n  push %rdx\n  push %rsi\n  push %rdi\n  push %r8\n  push %r9\n  push %r10\n  push %r11\n"
-"  mov %cr2, %rdi\n"
-"  mov 80(%rsp), %rsi\n"
+"  mov g_pf_cr2_veryearly(%rip), %rcx\n" /* round 124d: THE REAL FIX -- round 124c's own attempt set %rdi/%rsi, assuming System V calling convention, but this build targets x86_64-unknown-windows -> clang uses the MICROSOFT x64 ABI (first two integer args in %rcx,%rdx, NOT %rdi,%rsi). Confirmed by objdumping amni_lazy_pf's own compiled prologue: it moves %rcx->%rsi (cr2) and %rdx->%r13 (err). The ORIGINAL "mov %cr2,%rdi"/"mov ...,%rsi" (and round 124c's replacement) were setting registers amni_lazy_pf never actually reads as its own parameters -- cr2 has ACTUALLY been reading the interrupted code's own leftover %rcx this entire time (pushed/restored intact by this same stub, never otherwise set), not the hardware %cr2 register at all. This is why it looked deterministic (this OS is fully deterministic, so leftover %rcx was ALSO reproducible) yet never matched rax+0x10. Safe to set %rcx/%rdx here, after the push sequence already saved their TRUE original values to the stack for both diagnostic capture (g_pf_rcx, line below) and eventual restoration (the pop sequence below restores from the SAVED STACK values, not from post-call register state, so amni_lazy_pf is free to clobber %rcx/%rdx as any C function may). */
+"  mov 80(%rsp), %rdx\n"
 "  mov 88(%rsp), %rax\n  mov %rax, g_flt_rip(%rip)\n"
+"  mov 112(%rsp), %rax\n  mov %rax, g_flt_rsp(%rip)\n"
 "  lea 88(%rsp), %rax\n  mov %rax, g_flt_rip_ptr(%rip)\n"
 "  mov 64(%rsp), %rax\n  mov %rax, g_pf_rax(%rip)\n"
 "  mov 56(%rsp), %rax\n  mov %rax, g_pf_rcx(%rip)\n"
@@ -975,6 +1281,37 @@ __asm__(
 "  pop %r11\n  pop %r10\n  pop %r9\n  pop %r8\n  pop %rdi\n  pop %rsi\n  pop %rdx\n  pop %rcx\n  pop %rax\n  pop %rbp\n"
 "  jmp *g_ovmf_pf_handler(%rip)\n"
 );
+uint64_t g_df_rip=0, g_df_err=0, g_ovmf_df_handler=0;
+void amni_df_log(void){ extern int g_wine_test; if(g_wine_test){ raw_ser_puts("[DF-ENTRY rip="); raw_ser_hex64(g_df_rip); raw_ser_puts(" err="); raw_ser_hex64(g_df_err); raw_ser_puts("]"); } }
+extern void amni_df_isr(void);
+__asm__(
+".globl amni_df_isr\n"
+"amni_df_isr:\n"
+"  push %rax\n"
+"  mov 16(%rsp), %rax\n  mov %rax, g_df_rip(%rip)\n"
+"  mov 8(%rsp), %rax\n  mov %rax, g_df_err(%rip)\n"
+"  mov %rsp, %rbp\n"
+"  and $-16, %rsp\n  sub $32, %rsp\n"
+"  call amni_df_log\n"
+"  mov %rbp, %rsp\n"
+"  pop %rax\n"
+"  jmp *g_ovmf_df_handler(%rip)\n"
+);
+static int g_df_installed = 0;
+void amni_df_install(void) {
+    if (g_df_installed) return;
+    struct __attribute__((packed)) { uint16_t limit; uint64_t base; } idtr;
+    __asm__ volatile("sidt %0" : "=m"(idtr));
+    uint8_t* gate = (uint8_t*)(uintptr_t)idtr.base + 8 * 16;
+    g_ovmf_df_handler = (uint64_t)(*(uint16_t*)(gate + 0)) | ((uint64_t)(*(uint16_t*)(gate + 6)) << 16) | ((uint64_t)(*(uint32_t*)(gate + 8)) << 32);
+    uint64_t my = (uint64_t)(uintptr_t)&amni_df_isr;
+    gate[0] = (uint8_t)my; gate[1] = (uint8_t)(my >> 8);
+    gate[4] = 1; /* IST=1: reuse the SAME IST1 stack #PF already uses (round 34 confirmed mapped+working) */
+    gate[6] = (uint8_t)(my >> 16); gate[7] = (uint8_t)(my >> 24);
+    *(uint32_t*)(gate + 8) = (uint32_t)(my >> 32);
+    g_df_installed = 1;
+    { extern int g_wine_test; if (g_wine_test) { raw_ser_puts("[DF-INSTALLED my="); raw_ser_hex64(my); raw_ser_puts(" orig="); raw_ser_hex64(g_ovmf_df_handler); raw_ser_puts("]"); } }
+}
 static uint8_t g_ovmf_pf_gate[16]; static int g_lazy_installed = 0;
 void amni_lazy_pf_install(void) {
     if (g_lazy_installed) return;
@@ -1002,6 +1339,7 @@ void amni_lazy_pf_install(void) {
             __asm__ volatile("ltr %0"::"r"((uint16_t)sel):"memory");
             ist_ok=1;
             if (g_syscall_ctx->ser_putc){ const char* m="[IST sel=0x"; for(int z=0;m[z];z++)g_syscall_ctx->ser_putc(m[z]); for(int z=12;z>=0;z-=4){int x=(sel>>z)&0xf;g_syscall_ctx->ser_putc((char)(x<10?'0'+x:'a'+x-10));} g_syscall_ctx->ser_putc(']'); }
+            { extern int g_wine_test; if(g_wine_test){ raw_ser_puts("[IST1-STACK istp="); raw_ser_hex64((uint64_t)istp); raw_ser_puts(" top="); raw_ser_hex64((uint64_t)(istp+8*4096ull)); raw_ser_puts(" tssp="); raw_ser_hex64((uint64_t)tssp); raw_ser_puts(" gdtp="); raw_ser_hex64((uint64_t)gdtp); raw_ser_puts("]"); } }
         }
     }
     uint64_t cr0; __asm__ volatile("mov %%cr0,%0" : "=r"(cr0)); __asm__ volatile("mov %0,%%cr0" :: "r"(cr0 & ~0x10000ull) : "memory");
@@ -1017,14 +1355,15 @@ static int g_ud_done=0;
 uint64_t g_ud_v[8];
 uint64_t amni_ud_dump(void){
   uint64_t rip=g_ud_v[0];
-  if (rip && rip < 0x10000ull) { extern int amni_linux_kill_current_spawn(int); extern int amni_linux_reexec_on_crash(void); if(!amni_linux_kill_current_spawn(139)) amni_linux_reexec_on_crash(); } /* near-null #UD = the spawn jumped through a garbage pointer into the low page (garbage VEX/etc bytes decode as #UD). Do NOT read/decode near-null (the code= and rip-0x48 callee dumps underflow + fault). Forkstyle child -> SIGSEGV; MAIN -> staged REEXEC to the user .exe. Both longjmp/exec away on success; if neither applies, fall through to the normal dump. */
+  if (rip && rip < 0x10000ull) { extern int amni_linux_kill_current_spawn(int); extern int amni_linux_reexec_on_crash(void); if(!amni_linux_kill_current_spawn(139)) amni_linux_reexec_on_crash(); } /* near-null #UD = the spawn jumped through a garbage pointer into the low page (garbage VEX/etc bytes decode as #UD). Do NOT read/decode near-null (the code= and rip-0x48 callee dumps underflow + fault). Forkstyle child -> SIGSEGV; MAIN -> staged REEXEC to the user .exe. Both longjmp/exec away on success; if neither applies, fall through to the normal dump. TRIED widening this guard to catch a genuine crash at RIP~0x120000000 (~4.5GB) -- REGRESSED: caused OVMF's OWN CpuDxe driver to crash (a MORE severe failure) instead of our contained #UD dump+halt. Reverted -- kill/reexec is NOT safe to attempt unconditionally for large/non-near-null RIPs; the narrow gate exists for a real reason, not just underflow-avoidance. */
   void(*sp)(char)=(g_syscall_ctx&&g_syscall_ctx->ser_putc)?g_syscall_ctx->ser_putc:0;
-  if(!g_ud_done && sp){g_ud_done=1;const char* hx="0123456789abcdef";const char* m;const char* nm[6]={" rip=0x"," cs=0x"," rfl=0x"," f3=0x"," f4=0x"," rcx=0x"};
+  if(!g_ud_done && sp){g_ud_done=1;{ extern void amni_lx_dump_syshist(void); amni_lx_dump_syshist(); }const char* hx="0123456789abcdef";const char* m;const char* nm[6]={" rip=0x"," cs=0x"," rfl=0x"," f3=0x"," f4=0x"," rcx=0x"};
     m="\r\n[#UD";while(*m)sp(*m++);
-    for(int k=0;k<6;k++){m=nm[k];while(*m)sp(*m++);for(int z=60;z>=0;z-=4)sp(hx[(g_ud_v[k]>>z)&0xf]);}
+    for(int k=0;k<6;k++){sp('\r');sp('\n');m=nm[k];while(*m)sp(*m++);for(int z=60;z>=0;z-=4)sp(hx[(g_ud_v[k]>>z)&0xf]);}
     m="\r\n code=";while(*m)sp(*m++);for(int i=0;i<16;i++){uint8_t x=*(volatile uint8_t*)(uintptr_t)(rip+i);sp(hx[x>>4]);sp(hx[x&0xf]);sp(' ');}
     m="\r\n callee=";while(*m)sp(*m++);{uint8_t* fp=(uint8_t*)(uintptr_t)(rip-0x48);for(int i=0;i<0x70;i++){uint8_t b=fp[i];sp(hx[b>>4]);sp(hx[b&0xf]);sp(' ');}}
     sp('\r');sp('\n');
+    { uint64_t udrsp=g_ud_v[3]; if(udrsp>0x10000ull && udrsp<0x800000000000ull){ int found=0; for(int k=0;k<600 && found<8;k++){ uint64_t v; if(!amni_safe_peek(udrsp+(uint64_t)k*8ull,&v))continue; if(v<0x1000ull||v>=0x800000000000ull)continue; found++; const char* m2="[SK k="; while(*m2)sp(*m2++); for(int z=8;z>=0;z-=4)sp(hx[(k>>z)&0xf]); const char* vv=" v="; while(*vv)sp(*vv++); for(int z=44;z>=0;z-=4)sp(hx[(v>>z)&0xf]); sp(']'); } } }
   }
   uint64_t scp=0;for(int i=-16;i<=-2;i++){uint8_t* q=(uint8_t*)(uintptr_t)(rip+i);if(q[0]==0x0f&&q[1]==0x05){scp=rip+(uint64_t)(int64_t)i;break;}}
   if(scp && *(volatile uint8_t*)(uintptr_t)rip==0xff){
@@ -1067,6 +1406,7 @@ void amni_lazy_pf_uninstall(void) {
 uint64_t g_lx_ppvm_bump=0x40000000ull; /* per-process VM mmap bump (shared monotonic; each ppvm CR3 maps the same bump-addr to its OWN physical, so it's unique-per-process automatically — ppvm-ness is detected from the CR3, no sticky global) */
 uint64_t g_lx_ppvm_hugebump=0x4000000000ull; /* SEPARATE bump for huge (>=4GB) PPVM reservations (wine's ~32GB view-block): placed at 256GB — high enough not to crowd the private 1-2GB region, but WITHIN PML4[0] (<512GB) so amni_map_phys/amni_map_high CAN back it on touch (1TB landed in absent PML4[2] -> unbackable) */
 static void* efi_sys_mmap_impl(void* addr, uint64_t len, int prot, int flags) {
+    { extern int g_wine_test; extern uint64_t g_wine_exec_gen; uint64_t va0=(uint64_t)(uintptr_t)addr; if(g_wine_test && va0 && va0>=0x7ff00000ull && va0<0x80000000ull){ raw_ser_puts("[MMAP-KUSD gen="); raw_ser_hex64(g_wine_exec_gen); raw_ser_puts(" addr="); raw_ser_hex64(va0); raw_ser_puts(" len="); raw_ser_hex64(len); raw_ser_puts(" prot="); raw_ser_hex64((uint64_t)(uint32_t)prot); raw_ser_puts(" flags="); raw_ser_hex64((uint64_t)(uint32_t)flags); raw_ser_puts("]"); } }
     if (!g_syscall_ctx || !g_syscall_ctx->bs || len == 0) return 0;
     (prot==0 && len>=0x100000000ull) ? (len=0x10000000ull) : (uint64_t)0;
     uint64_t pages = (len + 4095) / 4096;
@@ -1097,6 +1437,8 @@ static void* efi_sys_mmap_impl(void* addr, uint64_t len, int prot, int flags) {
         if (va >= 0x800000000ull) return (prot == 0) ? (void*)(uintptr_t)va : (void*)(uintptr_t)-12;
         efi_physical_address_t phys = (efi_physical_address_t)va;
         uint64_t st = amni_bs_ap(2 /* AllocateAddress */, EfiLoaderData, pages, &phys);
+        { extern int g_wine_test; if(g_wine_test && va>=0x7ff00000ull && va<0x80000000ull){ raw_ser_puts("[KUSD-ALLOC va="); raw_ser_hex64(va); raw_ser_puts(" st="); raw_ser_hex64(st); raw_ser_puts("]"); } }
+        { extern int g_wine_test; if(g_wine_test && va>=0x41c00000ull && va<0x41e02000ull){ raw_ser_puts("[G5-AA va="); raw_ser_hex64(va); raw_ser_puts(" pages="); raw_ser_hex64(pages); raw_ser_puts(" st="); raw_ser_hex64(st); raw_ser_puts(" physafter="); raw_ser_hex64((uint64_t)phys); raw_ser_puts("]"); } }
         if (st == EFI_SUCCESS) { memset((void*)(uintptr_t)va, 0, pages * 4096); return (void*)(uintptr_t)va; } /* honored the addr (MAP_FIXED or a free hint, e.g. wine KUSER_SHARED_DATA @0x7FFE0000) */
         if (va >= 0x10000000000ull) {
             /* high vaddr beyond RAM (wine reserve): AllocateAddress can't back it -> page-table map.
@@ -1171,6 +1513,8 @@ static void* efi_sys_mmap_impl(void* addr, uint64_t len, int prot, int flags) {
 }
 static void* efi_sys_mmap(void* addr, uint64_t len, int prot, int flags) {
     void* p = efi_sys_mmap_impl(addr, len, prot, flags);
+    { extern int g_wine_test; uint64_t va1=(uint64_t)(uintptr_t)addr; if(g_wine_test && va1>=0x7ff00000ull && va1<0x80000000ull){ raw_ser_puts("[MMAP-KUSD-RET addr="); raw_ser_hex64(va1); raw_ser_puts(" ret="); raw_ser_hex64((uint64_t)(uintptr_t)p); raw_ser_puts("]"); } }
+    { extern uint64_t g_wine_img_base,g_wine_img_end; extern int g_lx_spawned_wine; static int wmm=0; uint64_t rv=(uint64_t)(uintptr_t)p; if(wmm<20 && rv>=g_wine_img_base && rv<g_wine_img_end && g_syscall_ctx && g_syscall_ctx->ser_putc){ wmm++; void(*pc)(char)=g_syscall_ctx->ser_putc; const char* m="[WI-MMAP addr="; for(int z=0;m[z];z++)pc(m[z]); for(int z=44;z>=0;z-=4){int d=(int)(((uint64_t)(uintptr_t)addr>>z)&0xf);pc((char)(d<10?'0'+d:'a'+d-10));} const char* m2=" len="; for(int z=0;m2[z];z++)pc(m2[z]); for(int z=32;z>=0;z-=4){int d=(int)((len>>z)&0xf);pc((char)(d<10?'0'+d:'a'+d-10));} const char* m3=" prot="; for(int z=0;m3[z];z++)pc(m3[z]); pc((char)('0'+(prot&7))); const char* m4=" flags="; for(int z=0;m4[z];z++)pc(m4[z]); for(int z=20;z>=0;z-=4){int d=(int)(((uint64_t)(uint32_t)flags>>z)&0xf);pc((char)(d<10?'0'+d:'a'+d-10));} const char* m5=" spawned="; for(int z=0;m5[z];z++)pc(m5[z]); pc((char)('0'+g_lx_spawned_wine)); const char* m6=" ret="; for(int z=0;m6[z];z++)pc(m6[z]); for(int z=44;z>=0;z-=4){int d=(int)((rv>>z)&0xf);pc((char)(d<10?'0'+d:'a'+d-10));} pc(']'); pc('\n'); } } /* round 97: narrowly-scoped watcher for any mmap() call whose RETURN value lands within g_wine_img's own range -- round 96's own disassembly of the cursed rip (0x29cdb within ld-musl-x86_64.so.1) showed it's part of musl's internal heap-expansion code, computing rbp from a RUNTIME mmap()'s own return value (not a static ELF load address) -- this confirms/denies that theory directly and shows exactly which efi_sys_mmap_impl branch (g_lx_spawned_wine path, addr-hint path, etc.) produces the cursed address. */
     uint64_t pa = (uint64_t)(uintptr_t)p;
     (pa && pa < (uint64_t)-4095) ? (((prot==0) && (len>=0x100000000ull)) ? (g_mm_guard=pa) : ({ uint64_t end=pa+((len+4095ull)&~4095ull); (!g_mm_lo||pa<g_mm_lo)?(g_mm_lo=pa):0; (end>g_mm_hi)?(g_mm_hi=end):0; 0; })) : 0;
     if (g_lx_mmlog && g_syscall_ctx && g_syscall_ctx->ser_putc && pa && pa < (uint64_t)-4095) {
@@ -1196,6 +1540,7 @@ static void* efi_sys_mmap(void* addr, uint64_t len, int prot, int flags) {
 static void* efi_sys_mmap_fd(void* addr, uint64_t len, int prot, int flags, int fd, uint64_t offset) {
     if (fd >= 3 && fd < EFI_NFD && g_files[fd].used && g_files[fd].kind == FK_MEMFD && g_files[fd].data && offset < g_files[fd].cap) {
         void* mp = (void*)(g_files[fd].data + offset);
+        { extern uint64_t g_wine_img_base,g_wine_img_end; static int wmf=0; uint64_t mpv=(uint64_t)(uintptr_t)mp; if(wmf<20 && mpv>=g_wine_img_base && mpv<g_wine_img_end && g_syscall_ctx && g_syscall_ctx->ser_putc){ wmf++; void(*pc)(char)=g_syscall_ctx->ser_putc; const char* m="[WI-MEMFD fd="; for(int z=0;m[z];z++)pc(m[z]); pc((char)('0'+(fd/10))); pc((char)('0'+(fd%10))); const char* m2=" offset="; for(int z=0;m2[z];z++)pc(m2[z]); for(int z=32;z>=0;z-=4){int d=(int)((offset>>z)&0xf);pc((char)(d<10?'0'+d:'a'+d-10));} const char* m3=" data="; for(int z=0;m3[z];z++)pc(m3[z]); for(int z=44;z>=0;z-=4){int d=(int)(((uint64_t)(uintptr_t)g_files[fd].data>>z)&0xf);pc((char)(d<10?'0'+d:'a'+d-10));} const char* m4=" cap="; for(int z=0;m4[z];z++)pc(m4[z]); for(int z=32;z>=0;z-=4){int d=(int)((g_files[fd].cap>>z)&0xf);pc((char)(d<10?'0'+d:'a'+d-10));} const char* m5=" mp="; for(int z=0;m5[z];z++)pc(m5[z]); for(int z=44;z>=0;z-=4){int d=(int)((mpv>>z)&0xf);pc((char)(d<10?'0'+d:'a'+d-10));} pc(']'); pc('\n'); } } /* round 99: correctly-placed watcher (round 97's own [WI-MMAP], in efi_sys_mmap, missed this entirely since the memfd branch returns g_files[fd].data+offset directly without ever calling efi_sys_mmap) -- directly tests round 98's own memfd-bypass theory: does this specific fast path produce a return value landing within g_wine_img's range, matching the cursed cr2? */
         if (g_lx_mmlog && g_syscall_ctx && g_syscall_ctx->ser_putc) { const char* mf="[memfd @0x"; for(int z=0;mf[z];z++) g_syscall_ctx->ser_putc(mf[z]); uint64_t mq=(uint64_t)(uintptr_t)mp; for(int z=28;z>=0;z-=4){int d=(int)((mq>>z)&0xf); g_syscall_ctx->ser_putc((char)(d<10?'0'+d:'a'+d-10));} const char* ll=" cap0x"; for(int z=0;ll[z];z++) g_syscall_ctx->ser_putc(ll[z]); for(int z=28;z>=0;z-=4){int d=(int)((g_files[fd].cap>>z)&0xf); g_syscall_ctx->ser_putc((char)(d<10?'0'+d:'a'+d-10));} g_syscall_ctx->ser_putc(']'); g_syscall_ctx->ser_putc('\r'); g_syscall_ctx->ser_putc('\n'); }
         if ((flags & 0x10) && addr) { /* MAP_FIXED memfd (e.g. wine KUSER_SHARED_DATA @0x7FFE0000): honor the addr, copy the memfd content there */
             void* mf = efi_sys_mmap(addr, len, prot, flags);
@@ -1234,28 +1579,41 @@ static int efi_sys_munmap(void* addr, uint64_t len) {
 }
 
 /* --- sys_brk: simple heap expansion --- */
+/* efi_sys_brk used a SINGLE heap (g_syscall_ctx->heap_base/heap_end/heap_size) shared by EVERY process --
+   fine for one process, but a fork()'d child (its own COW CR3, e.g. wineserver's internal daemonizing
+   fork() inside open_master_socket, or any nested fork under an already-forked context) would see
+   heap_base ALREADY non-zero (claimed by an earlier, unrelated process) and skip its own heap init;
+   its brk() calls then fall through to "out of range" and silently return a stale heap_end pointer
+   belonging to a DIFFERENT process's address space -- musl's malloc, believing it got a valid heap
+   pointer, corrupts its own bookkeeping using that alien address. Fix: key heap state PER-CR3. */
+#define EFI_NHEAP 16
+static struct { uint64_t cr3; uint8_t* base; uint8_t* end; uint64_t size; } g_heap_tbl[EFI_NHEAP];
 static void* efi_sys_brk(void* addr) {
     if (!g_syscall_ctx) return 0;
+    uint64_t cr3; __asm__ volatile("mov %%cr3,%0":"=r"(cr3)); cr3 &= 0x000FFFFFFFFFF000ull;
+    int hi = -1;
+    for (int i = 0; i < EFI_NHEAP; i++) if (g_heap_tbl[i].cr3 == cr3 && g_heap_tbl[i].base) { hi = i; break; }
+    if (hi < 0) { for (int i = 0; i < EFI_NHEAP; i++) if (!g_heap_tbl[i].base) { hi = i; break; } if (hi < 0) hi = 0; /* table full: reuse slot 0 rather than fail outright */ }
 
-    /* First call: allocate initial heap (256KB) */
-    if (!g_syscall_ctx->heap_base) {
+    /* First call for THIS cr3: allocate its own initial heap (256KB) */
+    if (!g_heap_tbl[hi].base) {
         uint64_t init_size = 256 * 1024;
-        g_syscall_ctx->heap_base = (uint8_t*)efi_sys_mmap(0, init_size, 0, 0);
-        if (!g_syscall_ctx->heap_base || (uint64_t)(uintptr_t)g_syscall_ctx->heap_base > (uint64_t)-4096) { g_syscall_ctx->heap_base = 0; return 0; }
-        g_syscall_ctx->heap_end = g_syscall_ctx->heap_base;
-        g_syscall_ctx->heap_size = init_size;
+        uint8_t* nb = (uint8_t*)efi_sys_mmap(0, init_size, 0, 0);
+        { extern uint64_t g_wine_img_base,g_wine_img_end; uint64_t nbv=(uint64_t)(uintptr_t)nb; if(nbv>=g_wine_img_base&&nbv<g_wine_img_end&&g_syscall_ctx&&g_syscall_ctx->ser_putc){ void(*pc)(char)=g_syscall_ctx->ser_putc; const char* m="[WI-BRK-INIT cr3="; for(int z=0;m[z];z++)pc(m[z]); for(int z=28;z>=0;z-=4){int d=(int)((cr3>>z)&0xf);pc((char)(d<10?'0'+d:'a'+d-10));} const char* m2=" nb="; for(int z=0;m2[z];z++)pc(m2[z]); for(int z=44;z>=0;z-=4){int d=(int)((nbv>>z)&0xf);pc((char)(d<10?'0'+d:'a'+d-10));} pc(']'); pc('\n'); } } /* round 99: efi_sys_brk's own first-call heap init calls efi_sys_mmap directly -- round 97's own [WI-MMAP] watcher (same function) showed zero hits, possibly because this specific, very-early call happened before/outside its own 20-print cap's effective window, or the capture used didn't reach it. This is uncapped/unconditional (fires every time, not just first 20) to directly confirm whether THIS specific brk-init call is what produces the cursed g_wine_img address. */
+        if (!nb || (uint64_t)(uintptr_t)nb > (uint64_t)-4096) return 0;
+        g_heap_tbl[hi].cr3 = cr3; g_heap_tbl[hi].base = nb; g_heap_tbl[hi].end = nb; g_heap_tbl[hi].size = init_size;
     }
 
-    if (!addr) return g_syscall_ctx->heap_end;
+    if (!addr) return g_heap_tbl[hi].end;
 
     uint8_t* new_brk = (uint8_t*)addr;
-    if (new_brk >= g_syscall_ctx->heap_base &&
-        new_brk <= g_syscall_ctx->heap_base + g_syscall_ctx->heap_size) {
-        g_syscall_ctx->heap_end = new_brk;
+    if (new_brk >= g_heap_tbl[hi].base &&
+        new_brk <= g_heap_tbl[hi].base + g_heap_tbl[hi].size) {
+        g_heap_tbl[hi].end = new_brk;
         return new_brk;
     }
 
-    return g_syscall_ctx->heap_end; /* out of range */
+    return g_heap_tbl[hi].end; /* out of range */
 }
 
 /* --- Initialize API table --- */

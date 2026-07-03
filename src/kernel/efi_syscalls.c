@@ -613,6 +613,33 @@ int amni_map_phys(uint64_t va, uint64_t phys, uint64_t pages) { /* per-process V
     return rc;
 }
 static uint64_t amni_zp_pool_page(void);
+static int amni_map_zero_ro2m(uint64_t va) { /* round 128: fast path -- if the ENTIRE 2MB region containing va is still completely untouched (its own PD entry absent), install ONE PD-level huge zero-COW entry covering all 512 of its own 4KB pages at once, instead of amni_map_zero_ro's own one-PTE-per-touch path below. Only takes this path when pd[i2] is genuinely absent (never clobbers an existing PT with real, individually-backed pages in it); falls through (returns -1) to let the caller retry via amni_map_zero_ro otherwise. Writes still work correctly with NO new code: they present+RO+COW-fault into the ALREADY-EXISTING amni_cow_fault's own hlv==2 huge-split branch (built for wine's own image COW), which needs a genuinely-backed 2MB-aligned physical base with real distinct bytes per 4KB slice -- g_zero_huge_phys (efi_main.c) is exactly that (a real, explicitly-memset 2MB carve, not a single page aliased as if it were 2MB). */
+    extern uint64_t g_zero_huge_phys;
+    if (!g_syscall_ctx || !g_syscall_ctx->bs || !g_zero_huge_phys) return -1;
+    uint64_t cr3, cr0;
+    __asm__ volatile("mov %%cr3,%0":"=r"(cr3));
+    __asm__ volatile("mov %%cr0,%0":"=r"(cr0));
+    __asm__ volatile("mov %0,%%cr0"::"r"(cr0 & ~0x10000ull):"memory");
+    uint64_t* pml4 = (uint64_t*)(uintptr_t)(cr3 & 0x000FFFFFFFFFF000ull);
+    uint64_t va2m = va & ~0x1FFFFFull;
+    uint64_t i4=(va2m>>39)&0x1ff, i3=(va2m>>30)&0x1ff, i2=(va2m>>21)&0x1ff;
+    int rc = 0;
+    if (!(pml4[i4]&1)) { efi_physical_address_t t=amni_zp_pool_page(); if(!t){rc=-1;} else { memset((void*)(uintptr_t)t,0,4096); pml4[i4]=(t&0x000FFFFFFFFFF000ull)|7ull; } }
+    if (!rc) {
+        uint64_t* pdpt=(uint64_t*)(uintptr_t)(pml4[i4]&0x000FFFFFFFFFF000ull);
+        if (pdpt[i3]&0x80ull) rc=-1;
+        else { if (!(pdpt[i3]&1)) { efi_physical_address_t t=amni_zp_pool_page(); if(!t){rc=-1;} else { memset((void*)(uintptr_t)t,0,4096); pdpt[i3]=(t&0x000FFFFFFFFFF000ull)|7ull; } }
+            if (!rc) { uint64_t* pd=(uint64_t*)(uintptr_t)(pdpt[i3]&0x000FFFFFFFFFF000ull);
+                if (pd[i2]&1) rc=-1; /* already present (huge or a real PT with individually-backed pages) -- never clobber, let the caller fall back to the 4KB path */
+                else { pd[i2]=(g_zero_huge_phys&0x000FFFFFFFE00000ull)|0x285ull; /* present|US|PS(huge)|COW(0x200), no RW */
+                    __asm__ volatile("invlpg (%0)"::"r"(va):"memory");
+                }
+            }
+        }
+    }
+    __asm__ volatile("mov %0,%%cr0"::"r"(cr0):"memory");
+    return rc;
+}
 static int amni_map_zero_ro(uint64_t va) { /* round 127: map va -> the ONE shared g_zero_page_phys, READ-ONLY + COW-bit set, so an unbounded not-present-fault scan (see g_zp_pool_cur's own declaration comment) costs no data-page pool memory at all -- only the occasional new page-table structure page, drawn from the small dedicated zp pool since g_ws_pool/g_mh_pool are already exhausted by the time this fallback is reached. A later WRITE to this va COW-faults normally through the existing amni_cow_fault (present+RO+COW = its own default 4K-copy path), privately copying the (zero) page out -- this function never mutates g_zero_page_phys itself. */
     extern uint64_t g_zero_page_phys;
     if (!g_syscall_ctx || !g_syscall_ctx->bs || !g_zero_page_phys) return -1;
@@ -1194,8 +1221,10 @@ int amni_lazy_pf(uint64_t cr2, uint64_t err) {
         g_lazy_faults++; g_reent=0; return 1; }
         int mh_rc = amni_map_high(cr2 & ~0xFFFull, 1);
         if (mh_rc == 0) { { extern uint64_t g_wine_img_base,g_wine_img_end; static int wis2=0; if(wis2<10 && cr2>=g_wine_img_base && cr2<g_wine_img_end && g_syscall_ctx && g_syscall_ctx->ser_putc){ wis2++; void(*pc)(char)=g_syscall_ctx->ser_putc; const char* m="[WI-MH-OK cr2="; for(int z=0;m[z];z++)pc(m[z]); for(int z=44;z>=0;z-=4){int d=(int)((cr2>>z)&0xf);pc((char)(d<10?'0'+d:'a'+d-10));} pc(']'); } } g_lazy_faults++; g_reent=0; return 1; }
-        if (mh_rc != 0) { /* round 127: g_ws_pool AND g_mh_pool both spent (a real, reachable case -- see g_zp_pool_cur's own declaration comment for the ~1.7GB downward-scan pattern that gets here) -- last resort before the FW2/PFfail crash-report path below: map this one page onto the shared zero page instead of failing outright. */
-            static int zrc=0; int zr = amni_map_zero_ro(cr2 & ~0xFFFull);
+        if (mh_rc != 0) { /* round 127: g_ws_pool AND g_mh_pool both spent (a real, reachable case -- see g_zp_pool_cur's own declaration comment for the ~1.7GB downward-scan pattern that gets here) -- last resort before the FW2/PFfail crash-report path below: map this one page onto a shared zero page instead of failing outright. */
+            static int zrc2=0; int zr2 = amni_map_zero_ro2m(cr2 & ~0xFFFull); /* round 128: try the WHOLE-2MB-region fast path first -- succeeds silently on almost every touch (each 2MB region's own first touch backs the rest, so later touches in the same region never even fault again) */
+            if (zr2 == 0) { static uint64_t z2n=0; z2n++; if (zrc2++<20 && g_syscall_ctx && g_syscall_ctx->ser_putc) { void(*pc)(char)=g_syscall_ctx->ser_putc; const char* m="[ZP-MAP2M cr2="; for(int z=0;m[z];z++)pc(m[z]); for(int z=44;z>=0;z-=4){int d=(int)((cr2>>z)&0xf);pc((char)(d<10?'0'+d:'a'+d-10));} pc(']'); } else if ((z2n&0xFFFull)==0 && g_syscall_ctx && g_syscall_ctx->ser_putc) { /* round 128b: an UNCAPPED-FREQUENCY (every 4096th call) liveness ping, separate from the capped-at-20 diagnostic above -- distinguishes "still silently churning through the scan" from "genuinely hung/stuck" during a long test, which the capped print alone can't do (round 128's own first two boot tests, 300s and 600s, both stopped producing ANY new serial output at nearly the identical byte offset -- ambiguous without this). */ void(*pc)(char)=g_syscall_ctx->ser_putc; const char* m="[ZP2M-LIVE n="; for(int z=0;m[z];z++)pc(m[z]); for(int z=44;z>=0;z-=4){int d=(int)((z2n>>z)&0xf);pc((char)(d<10?'0'+d:'a'+d-10));} const char* c="c="; for(int z=0;c[z];z++)pc(c[z]); for(int z=44;z>=0;z-=4){int d=(int)((cr2>>z)&0xf);pc((char)(d<10?'0'+d:'a'+d-10));} pc(']'); } g_lazy_faults++; g_reent=0; return 1; }
+            static int zrc=0; int zr = amni_map_zero_ro(cr2 & ~0xFFFull); /* round 127: falls back here when the 2MB region wasn't fully untouched (e.g. straddles a partially-mapped span) */
             if (zr == 0) { if (zrc++<20 && g_syscall_ctx && g_syscall_ctx->ser_putc) { void(*pc)(char)=g_syscall_ctx->ser_putc; const char* m="[ZP-MAP cr2="; for(int z=0;m[z];z++)pc(m[z]); for(int z=44;z>=0;z-=4){int d=(int)((cr2>>z)&0xf);pc((char)(d<10?'0'+d:'a'+d-10));} pc(']'); } g_lazy_faults++; g_reent=0; return 1; }
         }
         { static int mhdbg=0; if(mhdbg++<10 && cr2>=0x8ff00000ull && cr2<0x90000000ull && g_syscall_ctx && g_syscall_ctx->ser_putc){ void(*pc)(char)=g_syscall_ctx->ser_putc; const char* m="[MHDBG mfb="; for(int z=0;m[z];z++)pc(m[z]); for(int z=28;z>=0;z-=4){int d=(int)(((uint64_t)(int64_t)mfb_rc>>z)&0xf);pc((char)(d<10?'0'+d:'a'+d-10));} const char* m2=" mh="; for(int z=0;m2[z];z++)pc(m2[z]); for(int z=28;z>=0;z-=4){int d=(int)(((uint64_t)(int64_t)mh_rc>>z)&0xf);pc((char)(d<10?'0'+d:'a'+d-10));} const char* m3=" gwib="; for(int z=0;m3[z];z++)pc(m3[z]); extern uint64_t g_wine_img_base,g_wine_img_end; for(int z=28;z>=0;z-=4){int d=(int)((g_wine_img_base>>z)&0xf);pc((char)(d<10?'0'+d:'a'+d-10));} const char* m4="-"; for(int z=0;m4[z];z++)pc(m4[z]); for(int z=28;z>=0;z-=4){int d=(int)((g_wine_img_end>>z)&0xf);pc((char)(d<10?'0'+d:'a'+d-10));} pc(']'); } }

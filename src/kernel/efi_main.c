@@ -8150,7 +8150,7 @@ gG.wins[next].focused=1;gG.focus_idx=next;gfx_bring_front(&gG,next);
 }
 }else{
 int fw=gG.focus_idx;
-int is_text=(fw>=0&&gG.wins[fw].active&&(gG.wins[fw].app_id==GFX_APP_TERM||gG.wins[fw].app_id==GFX_APP_NOTEPAD||gG.wins[fw].app_id==GFX_APP_CLAUDE||gG.wins[fw].app_id==GFX_APP_BROWSER||gG.wins[fw].app_id==GFX_APP_WASM));
+int is_text=(fw>=0&&gG.wins[fw].active&&(gG.wins[fw].app_id==GFX_APP_TERM||gG.wins[fw].app_id==GFX_APP_NOTEPAD||gG.wins[fw].app_id==GFX_APP_CLAUDE||gG.wins[fw].app_id==GFX_APP_BROWSER||gG.wins[fw].app_id==GFX_APP_WASM||gG.wins[fw].app_id==AMNI_APP_WIN32));
 if(is_text){
 if(gG.wins[fw].app_id==GFX_APP_TERM)term_key(&gTerm,key);
 else if(gG.wins[fw].app_id==GFX_APP_BROWSER||gG.wins[fw].app_id==GFX_APP_WASM){
@@ -8167,6 +8167,14 @@ if(cc==0x08){if(gClaudePromptLen>0)gClaudePrompt[--gClaudePromptLen]=0;}
 else if(cc==0x0D||cc==0x0A){gClaudePending=1;}
 else if(cc>=32&&cc<127&&gClaudePromptLen<510){gClaudePrompt[gClaudePromptLen++]=(char)cc;gClaudePrompt[gClaudePromptLen]=0;}
 }
+else if(gG.wins[fw].app_id==AMNI_APP_WIN32){for(int k=0;k<g_whwnd_n;k++)if(g_whwnd[k].gfx_idx==fw){void*h=(void*)(uint64_t)(0x4000u+(uint32_t)k);if(key.unicode_char){msg_post(h,0x0102u,(uint64_t)key.unicode_char,1);ser_puts("WIN-GUI routed WM_CHAR 0x");ser_hex8((uint8_t)key.unicode_char);ser_puts("\r\n");}break;}}
+/* round 160: WM_CHAR routing for real Win32 windows (AMNI_APP_WIN32), mirroring the existing WM_LBUTTONDOWN
+   click-routing pattern (efi_main.c ~line 8321) -- proves keyboard input, not just mouse clicks, reaches a
+   real Windows program's own message loop. wParam=the typed character (matching real WM_CHAR semantics),
+   lParam=1 (repeat count, matching the low word of the real Win32 lParam layout for a first keypress).
+   Deliberately WM_CHAR only (not a full WM_KEYDOWN + virtual-key-code translation table) -- sufficient to
+   prove the mechanism cleanly for a program that displays "you typed: X" style feedback, without the added
+   complexity/risk of a scan-code-to-VK mapping table this investigation doesn't otherwise need yet. */
 else if(gG.wins[fw].app_id==GFX_APP_NOTEPAD){
 if(gNpFindActive){
 /* Find bar input */

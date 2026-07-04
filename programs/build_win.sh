@@ -45,5 +45,6 @@ build_one winhello_gui.c winhello_gui
 build_one winmsg_gui.c winmsg_gui
 build_one winpaint_gui.c winpaint_gui
 build_one winclick_gui.c winclick_gui
+build_one winkey_gui.c winkey_gui
 build_one32 win32hi.c win32hi
 build_one32 win32gui.c win32gui

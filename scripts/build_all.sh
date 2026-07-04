@@ -22,6 +22,19 @@ mkdir -p build/efi_boot/EFI/amni/programs/etc
 printf 'nameserver 10.0.2.3\n' > build/efi_boot/EFI/amni/programs/etc/resolv.conf
 printf '127.0.0.1 localhost\n10.0.2.15 amni-core\n' > build/efi_boot/EFI/amni/programs/etc/hosts
 grep -q '^DISPLAY=' build/efi_boot/EFI/amni/programs/etc/amni_env 2>/dev/null || printf 'DISPLAY=:0\n' >> build/efi_boot/EFI/amni/programs/etc/amni_env
+if [ -f build/efi_boot/EFI/amni/programs/etc/amni_env ]; then
+  grep -v '^WINEDEBUG=' build/efi_boot/EFI/amni/programs/etc/amni_env > build/efi_boot/EFI/amni/programs/etc/amni_env.tmp
+  printf 'WINEDEBUG=-all\n' >> build/efi_boot/EFI/amni/programs/etc/amni_env.tmp
+  mv build/efi_boot/EFI/amni/programs/etc/amni_env.tmp build/efi_boot/EFI/amni/programs/etc/amni_env
+fi
+# round 138: WINEDEBUG=+loaddll,+module (however it originally got into this file -- no script in this
+# repo was ever found to set it, so it must have been a manual, unversioned edit to this gitignored
+# build artifact at some point) drives wine's debug-trace module lookup, which falls back to a brute-force
+# backward PE/COFF-header scan (byte disassembly + live register sampling both confirm this exact mechanism,
+# see docs/wine_investigation_status.md) with NO reasonable lower bound -- its only exit conditions are
+# finding a header or its scan pointer reaching exactly 0 from a >1TB start, at a 4-byte stride (~4e11
+# iterations). Forcing WINEDEBUG=-all here (unconditionally, stripping any prior value) makes the fix
+# durable/reproducible from a fresh checkout instead of depending on an unversioned build-artifact edit.
 echo "  staged etc/resolv.conf + etc/hosts (guest /etc for getaddrinfo)"
 printf 'echo SH_START
 for i in a b c; do echo LOOP_$i; done

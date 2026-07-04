@@ -22,6 +22,29 @@ mkdir -p build/efi_boot/EFI/amni/programs/etc
 printf 'nameserver 10.0.2.3\n' > build/efi_boot/EFI/amni/programs/etc/resolv.conf
 printf '127.0.0.1 localhost\n10.0.2.15 amni-core\n' > build/efi_boot/EFI/amni/programs/etc/hosts
 grep -q '^DISPLAY=' build/efi_boot/EFI/amni/programs/etc/amni_env 2>/dev/null || printf 'DISPLAY=:0\n' >> build/efi_boot/EFI/amni/programs/etc/amni_env
+# round 138b: ALL of these (AMNIENV/SSL_CERT_FILE/HOME/WINE*) were found to be pure manual, unversioned
+# edits to this gitignored build artifact -- no script in this repo (including fetch_node.sh, which only
+# ever wrote AMNIENV/ANTHROPIC_API_KEY/SSL_CERT_FILE/NODE_EXTRA_CA_CERTS, and fetch_wine.sh, which only
+# stages binaries, never touches amni_env) was ever the source. Proven the hard way: running `bash
+# scripts/build_all.sh` alone (its own "rm -rf build/efi_boot" wipes everything, by design -- see fetch_wine.sh's
+# own header, which documents it must run AFTER this script) silently destroyed every one of these except
+# DISPLAY/WINEDEBUG (the only two previously made idempotent-durable here) -- wine would very likely fail to
+# even initialize without WINEPREFIX/WINEARCH/WINESERVER/WINELOADER. Each is now appended idempotently
+# (only if not already set, so a user's own custom value is never clobbered) so a truly fresh checkout +
+# build_all.sh + fetch_wine.sh reproduces the FULL working environment, not just the two pieces that
+# happened to matter for the v3.637/v3.638 wine-livelock fixes specifically.
+_amni_env_default() { grep -q "^$1=" build/efi_boot/EFI/amni/programs/etc/amni_env 2>/dev/null || printf '%s=%s\n' "$1" "$2" >> build/efi_boot/EFI/amni/programs/etc/amni_env; }
+_amni_env_default AMNIENV envpass17
+_amni_env_default SSL_CERT_FILE /etc/ca.pem
+_amni_env_default HOME /
+_amni_env_default WINEPREFIX /wineprefix
+_amni_env_default WINEDLLOVERRIDES 'mscoree,mshtml='
+_amni_env_default TEMP /tmp
+_amni_env_default TMP /tmp
+_amni_env_default WINEARCH win64
+_amni_env_default WINELOADERNOEXEC 1
+_amni_env_default WINESERVER /usr/bin/wineserver
+_amni_env_default WINELOADER /usr/bin/wine64
 if [ -f build/efi_boot/EFI/amni/programs/etc/amni_env ]; then
   grep -v '^WINEDEBUG=' build/efi_boot/EFI/amni/programs/etc/amni_env > build/efi_boot/EFI/amni/programs/etc/amni_env.tmp
   printf 'WINEDEBUG=-all\n' >> build/efi_boot/EFI/amni/programs/etc/amni_env.tmp

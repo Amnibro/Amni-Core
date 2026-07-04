@@ -1,5 +1,5 @@
 import struct,sys,os,random,shutil
-BPS=512;SPC=64;CS=BPS*SPC;RESERVED=1;NFATS=2;ROOTENT=512;FATSEC=128
+BPS=512;SPC=64;CS=BPS*SPC;RESERVED=1;NFATS=2;ROOTENT=512
 def gen83(name,is_dir,used):
     base,ext=(name,'') if is_dir or '.' not in name else name.rsplit('.',1)
     cl=lambda s:''.join((c if (c.isalnum() or c in '_-') else '_') for c in s.upper())
@@ -32,6 +32,18 @@ def de(n11,attr,clust,sz):
     struct.pack_into('<H',e,26,clust&0xFFFF);struct.pack_into('<I',e,28,sz);return e
 def mk(src,out,mb=32):
     ts=mb*1024*1024//BPS;rds=(ROOTENT*32+BPS-1)//BPS
+    # FATSEC (sectors per FAT copy) must scale with disk size: it was a fixed 128 sectors (32,766-entry
+    # capacity, ~896MB max at SPC=64) -- a 2000MB disk needs ~64,000 clusters, DOUBLE that capacity, and the
+    # FAT-table write below (struct.pack_into over the full `fat` array) has no bounds check against FATSEC's
+    # own reserved space, so exceeding it silently overflows into the root directory / data region instead of
+    # raising an error -- produces a corrupted, unbootable image with NO error message (confirmed the hard way:
+    # a naive `mk(...,2000)` produced a 2000MB image that Python reported as "created" successfully, but OVMF's
+    # own BdsDxe reported "failed to load Boot0001 ... Not Found" on boot). Compute FATSEC generously up front
+    # (ignoring FATSEC's own small, self-referential contribution to dss/tc -- negligible: a few hundred sectors
+    # against millions) so cluster count always fits, with a safety margin, rather than hardcoding a value only
+    # verified for one specific disk size.
+    approx_tc=ts//SPC
+    FATSEC=max(128,((approx_tc+64)*2+BPS-1)//BPS)
     dss=RESERVED+NFATS*FATSEC+rds;tc=(ts-dss)//SPC
     img=bytearray(ts*BPS);fat=[0]*(tc+2);fat[0]=0xFFF8;fat[1]=0xFFFF;nf=[2]
     def alloc():
@@ -98,4 +110,4 @@ if __name__=='__main__':
     os.path.exists(hello) and shutil.copy(hello,os.path.join(prog,'hello.elf'))
     hwin=os.path.join(root,'build','hellowin.exe')
     os.path.exists(hwin) and shutil.copy(hwin,os.path.join(prog,'hellowin.exe'))
-    mk(stage,out,896)
+    mk(stage,out,2000)

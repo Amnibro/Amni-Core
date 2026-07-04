@@ -60,6 +60,31 @@ for b in wine wine64 wineserver wineboot winecfg wine-preloader wine64-preloader
 done
 # wine's own lib tree (builtin Windows DLLs as .so + .dll) -- copy whole dir
 if [ -d root/usr/lib/wine ]; then mkdir -p "$P/usr/lib/wine"; cp -rf root/usr/lib/wine/* "$P/usr/lib/wine/" 2>/dev/null || true; fi
+# round 143: ntdll.so's own loader needs libgcc_s.so.1 CO-LOCATED in its own x86_64-unix dir specifically
+# (confirmed via a live boot test: "wine: could not load ntdll.so: Error loading shared library
+# libgcc_s.so.1: No such file or directory (needed by /usr/bin/../lib/wine/x86_64-unix/ntdll.so)" --
+# the general /lib and /usr/lib copies above are NOT enough, even though libgcc_s.so.1 IS a general system
+# lib staged there correctly). This was ANOTHER pure manual, unversioned fix to the gitignored build
+# artifact from some earlier round -- never captured in this script -- silently lost the moment this
+# script re-derives $P/lib and $P/usr/lib from the apk closure, since it never populates
+# $P/usr/lib/wine/*-unix/ with anything beyond what's already packaged inside the wine apk itself. Copy
+# it in explicitly now so a fresh run reproduces the working state. Source from the RAW apk extraction
+# (root/usr/lib/libgcc_s.so.1, still carrying its real ".1" suffix) -- NOT $P/lib/libgcc_s.so.1, which
+# doesn't exist: the "shared libraries by soname" step above (its own sed strips the trailing version
+# number, "libgcc_s.so.1" -> "libgcc_s.so") stages the UNVERSIONED name only, a real bug in that step's
+# own regex for any lib whose soname itself ends in a bare ".N", not just a fetch_wine-specific issue,
+# but out of scope to fix generally here -- this targeted copy sidesteps it for the one case that matters.
+for src in root/usr/lib/libgcc_s.so.1 root/lib/libgcc_s.so.1 "$(find root -name 'libgcc_s.so.1' 2>/dev/null | head -1)"; do
+  [ -n "$src" ] && [ -f "$src" ] && { GCCS="$src"; break; }
+done
+if [ -n "${GCCS:-}" ]; then
+  for d in "$P/usr/lib/wine/x86_64-unix" "$P/usr/lib/wine/i386-unix"; do
+    [ -d "$d" ] && cp -f "$GCCS" "$d/libgcc_s.so.1"
+  done
+  echo "  staged libgcc_s.so.1 (from $GCCS) into wine's own unix libdir(s)"
+else
+  echo "  [WARN] libgcc_s.so.1 not found anywhere in the fetched closure -- wine's ntdll.so will likely fail to load"
+fi
 # musl ld search path
 printf '/lib:/usr/lib\n' > "$P/etc/ld-musl-x86_64.path"
 echo "fetch_wine: staged $n libs; wine bins: $(ls "$P/usr/bin" | grep -c wine) ; wine libdir: $([ -d "$P/usr/lib/wine" ] && find "$P/usr/lib/wine" -type f | wc -l || echo 0) files"

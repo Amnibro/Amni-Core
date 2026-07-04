@@ -745,6 +745,13 @@ static int amni_map_high(uint64_t va, uint64_t pages) { /* allocate fresh contig
    execve's; functional for wine+wineserver.) */
 int g_cow_mark_parent=0;
 static uint64_t amni_cow_clone_table(uint64_t tbl, int level, uint64_t base_va) {
+    extern uint64_t g_wine_img_base; /* round 166 (reapplying round 163's own reasoning, still correct): cutoff raised from a
+       hardcoded 2GB to g_wine_img_base (~1.5TB) so a real per-thread stack in the "gap" between 2GB and g_wine_img_base gets
+       its own independently-cloned PD/PDPT structure (not shared with the parent), which amni_uncow_range below now needs
+       in order to safely split a huge PDE within it without also mutating the parent's own page tables. Both the gap and
+       g_wine_img_base itself sit within the PML4 range amni_fork_cow_cr3 already recurses into (index<256), so this still
+       doesn't touch the load-bearing sharing behavior for g_wine_img_base and above. */
+    const uint64_t cow_cutoff = g_wine_img_base;
     efi_physical_address_t np = 0;
     if (amni_bs_ap(0, EfiLoaderData, 1, &np) != EFI_SUCCESS || !np) return 0;
     uint64_t* src = (uint64_t*)(uintptr_t)(tbl & 0x000FFFFFFFFFF000ull);
@@ -754,9 +761,14 @@ static uint64_t amni_cow_clone_table(uint64_t tbl, int level, uint64_t base_va) 
         uint64_t e = src[i];
         if (!(e & 1ull)) continue;
         uint64_t va = base_va + (uint64_t)i * stride;
-        if (level > 1 && !(e & 0x80ull) && va < 0x80000000ull) { uint64_t c = amni_cow_clone_table(e, level - 1, va); if (!c) return 0; dst[i] = (c & 0x000FFFFFFFFFF000ull) | (e & 0xFFFull); }
-        else { /* COW only wine's 4K user pages (<2GB, the capped range); the kernel/identity region (>=2GB, e.g. BOOTX64 at 0xB3.., page tables, IDT) is SHARED RW so the child runs kernel code with shared state */
-            int cow = (level == 1) && (e & 2ull) && va >= 0x10000ull && va < 0x80000000ull;
+        if (level > 1 && !(e & 0x80ull) && va < cow_cutoff) { uint64_t c = amni_cow_clone_table(e, level - 1, va); if (!c) return 0; dst[i] = (c & 0x000FFFFFFFFFF000ull) | (e & 0xFFFull); }
+        else { /* COW wine's 4K user pages below cow_cutoff; cow_cutoff and above (the actual high wine-reserve region, plus
+                  genuine kernel/identity addresses) stays SHARED RW so COW-forked children (wineserver etc.) automatically
+                  see each other's allocations there without extra propagation. A huge PDE that reaches here (level>1, PS set)
+                  is deliberately left shared, exactly as before -- amni_uncow_range below is where a specific stack window's
+                  own huge page gets split, narrowly, not here (splitting broadly here previously regressed the standard
+                  baseline by attempting to split the ENTIRE low-memory identity map, most of which is huge-mapped). */
+            int cow = (level == 1) && (e & 2ull) && va >= 0x10000ull && va < cow_cutoff;
             if (cow) { uint64_t cw = (e & ~2ull) | 0x200ull; dst[i] = cw; if (g_cow_mark_parent) src[i] = cw; } else dst[i] = e;
         }
     }
@@ -769,7 +781,34 @@ static void amni_uncow_range(uint64_t pml4_phys, uint64_t va_lo, uint64_t va_hi)
     for (uint64_t v = va_lo & ~0xFFFull; v < va_hi; v += 0x1000ull) {
         uint64_t* t = (uint64_t*)(uintptr_t)(pml4_phys & 0x000FFFFFFFFFF000ull);
         int idx[4] = { (int)((v>>39)&0x1ff), (int)((v>>30)&0x1ff), (int)((v>>21)&0x1ff), (int)((v>>12)&0x1ff) };
-        int bad = 0; for (int lv = 0; lv < 3; lv++) { uint64_t e = t[idx[lv]]; if (!(e & 1ull) || (e & 0x80ull)) { bad = 1; break; } t = (uint64_t*)(uintptr_t)(e & 0x000FFFFFFFFFF000ull); }
+        int bad = 0;
+        for (int lv = 0; lv < 3; lv++) {
+            uint64_t e = t[idx[lv]];
+            if (!(e & 1ull)) { bad = 1; break; }
+            if (e & 0x80ull) {
+                /* round 166: a 2MB huge PDE (round 164's own confirmed root cause -- e.g. backing a thread's own stack)
+                   at this intermediate level. Split it into a real PT covering the same 2MB range so the walk can reach
+                   individual 4K entries below it, reusing amni_cow_fault's own proven split pattern (same amni_cow_pool_page
+                   allocator -- NOT amni_bs_ap, which can return low memory overlapping the very huge page being split, per
+                   amni_cow_pool_page's own comment -- and the same RO+COW+US flag convention for the 511 non-target pages,
+                   so any of THEM that later gets written also correctly COW-splits on-demand via the existing #PF path).
+                   Only handles lv==2 (PD level) -- this CPU doesn't support 1GB pages (pdpe1gb, per an existing comment
+                   on amni_cow_clone_table), so lv==1 (PDPT) with PS set shouldn't occur; bail safely rather than mis-split
+                   with 2MB-specific math if it somehow ever does. Narrowly scoped to [va_lo,va_hi) (the caller's own stack
+                   window, not the whole address space) -- an earlier, broader attempt at this same fix (splitting inside
+                   amni_cow_clone_table's own general recursion) regressed the standard baseline by attempting to split the
+                   entire low-memory identity map, most of which is huge-mapped and touched by every single fork call. */
+                if (lv != 2) { bad = 1; break; }
+                uint64_t hbase = e & 0x000FFFFFFFE00000ull, hfl = e & 0xFFFull;
+                uint64_t ptfl = (hfl & ~0x80ull & ~0x2ull) | 0x200ull | 4ull;
+                efi_physical_address_t ptp = amni_cow_pool_page(); if (!ptp) { bad = 1; break; }
+                uint64_t* newpt = (uint64_t*)(uintptr_t)ptp;
+                for (int j = 0; j < 512; j++) newpt[j] = (hbase + (uint64_t)j * 0x1000ull) | ptfl;
+                t[idx[lv]] = (ptp & 0x000FFFFFFFFFF000ull) | ((hfl & ~0x80ull & ~0x200ull) | 2ull | 4ull);
+                e = t[idx[lv]];
+            }
+            t = (uint64_t*)(uintptr_t)(e & 0x000FFFFFFFFFF000ull);
+        }
         if (bad) continue;
         uint64_t* pte = &t[idx[3]]; uint64_t e = *pte; if (!(e & 1ull) || !(e & 0x200ull)) continue;
         efi_physical_address_t fp = 0; if (amni_bs_ap(0, EfiLoaderData, 1, &fp) != EFI_SUCCESS || !fp) continue;

@@ -2,7 +2,7 @@
 
 **For Grok Build.** This file is the authoritative, up-to-date status of the wine investigation. It was badly stale for a while (the previous version described round 126 / v3.592 — the repo has since moved to v3.632, over 40 commits further). **Read this file before editing `efi_syscalls.c`, `efi_main.c`, or `linuxabi.c` — a lot of what an older version of this doc (or `docs/guardian_councils/guardian_council_wine_vbox_native_gui.md` / `docs/checklists/checklist_wine_vbox_native_gui_v3.628.0.md`, both from the v3.628 milestone) proposed has already been tried, superseded, or disproven since.**
 
-Updated: 2026-07-03, after v3.636.
+Updated: 2026-07-03, after v3.636 + round 137's own full loop disassembly (no version bump — see below).
 
 ## Where things actually stand
 
@@ -102,13 +102,52 @@ RIP visits at least 3 distinct addresses spanning `0xde111a31` to `0xde111a50` (
 
 **This is a genuine livelock — a loop that legitimately runs, but never terminates or advances**, structurally DIFFERENT from every previous "wall" hit in this investigation (which were all resource-exhaustion — pool limits — or missing-mapping crashes, all fixed by giving the fault handler a way to back the touched memory). This one already has everything it needs (the memory reads all succeed, per the zero-page mapping); it just isn't making the decision to move on. Two plausible root causes, not yet distinguished: (a) a genuine bug in wine's own loop-advancement logic (its "current candidate address" tracking gets stuck or wraps), or (b) a subtle mismatch between what our zero-page mapping SIGNALS (a silently-readable, all-zero page) and what wine's own state machine actually expects to see when a candidate address turns out to be occupied (maybe it expects a specific exception/return code path, not a quiet zero read, to conclude "not free, try the next one").
 
+## Round 137 (no version bump — pure diagnostic round, zero code changes, huge understanding gained): the FULL loop disassembled
+
+Got the complete, exact disassembly of the livelock loop — no guesswork, no static-binary search, read directly from a live, running guest. Technique: `VBoxManage debugvm <vm> dumpvmcore --filename=...` (produces a standard ELF core with `PT_LOAD` segments mapping guest-physical addresses — parseable with plain Python, no special tooling needed), plus `getregisters` for `cr3`, then a hand-written Python page-table walker (PML4→PDPT→PD, this address turned out to resolve via a 2MB huge PDE) to translate the live `RIP` (0xde111a31) to its physical address, then `capstone` (`pip`-installable, x86-64 disassembly) on the extracted bytes. **Deleted the 6.58GB core dump immediately after extracting the ~128 relevant bytes — don't leave these lying around, they're huge and single-use.**
+
+**The full loop, exactly as executed:**
+```
+0xde111a31: cmp    word ptr [rbx], dx        ; [rbx] == 'MZ' (0x5A4D)?
+0xde111a34: jne    0xde111a4c                ; no -> try the COFF-only check instead
+0xde111a36: movzx  eax, word ptr [rbx+0x3c]  ; eax = e_lfanew (PE header offset)
+0xde111a3a: add    rax, rbx                  ; rax = candidate PE header address
+0xde111a3d: cmp    rax, rbx
+0xde111a40: jbe    0xde111a92                ; rax <= rbx (overflow/bogus) -> keep scanning
+0xde111a42: cmp    rax, r8
+0xde111a45: jae    0xde111a92                ; rax >= r8 (out of bounds) -> keep scanning
+0xde111a47: cmp    dword ptr [rax], r9d      ; *(u32*)rax == 'PE\0\0' (r9d)?
+0xde111a4a: jmp    0xde111a90                ; (jumps INTO the cx-chain below, reusing these flags)
+0xde111a4c: cmp    word ptr [rbx], r10w      ; -- fallback: bare COFF machine-type check --
+0xde111a50: jne    0xde111a92                ; no match -> keep scanning
+0xde111a52: movzx  eax, word ptr [rbx+2]     ; eax = machine-type field
+0xde111a56..0xde111a90: compares ax against 0x14c/0x200/0xebc/0x8664/0xaa64/0x1c2
+                                             ; (I386 / IA64 / EBC / AMD64 / ARM64 / ARMNT)
+                                             ; any match -> je 0xde111aaf (FOUND)
+0xde111a92: sub    rbx, 4                    ; <-- the whole loop's own stride: FOUR BYTES
+0xde111a96: jne    0xde111a31                ; loop while rbx != 0
+0xde111a98: lea    rcx, [rip+0x9289]         ; (falls through only once rbx reaches EXACTLY 0)
+0xde111a9f: call   0xde11195c
+0xde111aa4: mov    rbx, qword ptr [rsp+0x30]
+0xde111aa9: add    rsp, 0x20
+0xde111aad: pop    rdi
+0xde111aae: ret
+```
+
+**This reframes everything again — and this time it's the real mechanism, not another layer of the same mystery.** The loop is a completely ordinary, CORRECT backward PE/COFF-header scan (the classic "find what module owns this address" fallback technique real Windows/wine code uses when a proper module list isn't available — checking for a full `MZ`+`PE\0\0` header OR, failing that, a bare COFF machine-type signature, at every 4-byte-aligned candidate, walking backward). **Its only two exit conditions are finding a valid header, or `rbx` decrementing all the way to exactly zero.** Given `rbx` starts somewhere in the ~1.6×10¹² range (this investigation's own `g_wine_img_base`-adjacent territory) and decrements by 4, reaching exactly zero would take on the order of 4×10¹¹ iterations — completely impractical, but NOT infinite in the strict sense.
+
+**Why this was invisible to every previous `#PF`-based measurement:** the loop's own stride (4 bytes) is 1024× finer than a 4KB page and ~500,000× finer than the 2MB batch regions v3.633/v3.634 optimized. Once a region is backed (by ANY of the zero-page mechanisms), the loop can execute all ~1024 four-byte checks within a page purely in registers/cache with ZERO further faults — meaning this loop has likely already been quietly grinding through the ENTIRE ~500GB+ that v3.632-635's own batching work established, at a per-page cost invisible to page-fault-based instrumentation entirely. **All of this investigation's throughput work (v3.632-635) was real, necessary, and not wasted** — without it, the loop would have crashed on `PFfail` almost immediately; it's just that "fast enough to not crash" and "fast enough to finish in a reasonable human timeframe" turned out to be two very different bars, because the SAME instruction stream, at 4-byte granularity, is executing many orders of magnitude more times than any `#PF`-based counter could see.
+
+**This also isn't really "our bug" in the traditional sense** — the loop is a totally standard piece of code doing exactly what it's supposed to do; it simply never finds what it's looking for because our zero-page memory legitimately contains no valid PE/COFF header anywhere (by construction — it's supposed to represent "nothing is here"). The real open question is WHY wine/ntdll needed to fall back to this brute-force scan in the first place — normally this path is only reached when a proper, indexed module-lookup fails. Understanding the CALLER (the `call 0xde11195c` at the loop's own exit, and whatever set up `rbx`/`r8`/`r9`/`r10`/`dx` before entering at `0xde111a31`) would clarify what triggered the fallback and whether it's fixable on our side (e.g., a gap in how our kernel represents wine's own module list) or is simply an inherent, if slow, part of wine's own exception/unwind machinery that will eventually (just very slowly) resolve on its own.
+
 ## What to work on next
 
-1. **Get a full disassembly of the live loop body** — read bytes directly from the RUNNING guest at `0xde111a31` through at least `0xde111a50` (32+ bytes; the on-disk binaries don't contain this exact byte sequence per earlier searches in this investigation, so it must come from the live VM, not a static file). `VBoxManage debugvm` doesn't appear to expose a direct "read guest memory to stdout" subcommand from the help text checked so far (only `getregisters`/`stack`/`dumpvmcore`/`guestsample`) — check `dumpvmcore` (produces a full core dump analyzable with rd/`crashdump`-style tools) or an in-guest `amni_safe_dump`-style diagnostic gated to fire once at this specific RIP range, whichever is cheaper to get working. The goal: find the actual branch/comparison that's supposed to conclude "try the next candidate" or "done, stop" and see why it isn't taking that path.
-2. Once the loop's actual logic is understood, decide whether the fix belongs in wine/ntdll's own expectations (unlikely to be patchable — it's not our code) or in how our kernel represents "this address is occupied" to the guest (more likely fixable) — for instance, whether the zero-page mapping should behave differently for a SPECIFIC probe pattern, or whether some other syscall-level signal wine expects is missing.
-3. `VBoxManage debugvm <vm> getregisters` (and likely `stack`, not yet tried) is now a validated, safe, valuable technique for this investigation's toolkit — prefer it over any IDT/PIT-touching diagnostic when the question is "is the guest genuinely stuck or just quiet." Consider trying `VBoxManage debugvm <vm> stack --cpu=0` next round for a fuller picture (call stack, not just the flat PC).
-4. Whatever comes after this loop resolves is genuinely unknown territory — approach it the same way v3.629–636 all did: decode the actual failure before attempting a fix, verify any fix against the FULL baseline checklist below before trusting it.
-5. Please keep updating this file (or clearly note in your own commit/summary) what you tried and found, so this session's own next round doesn't duplicate your work either. Coordination goes both ways.
+1. **Get the disassembly of the CALLER** — the code immediately before `0xde111a31` that sets up `rbx` (starting scan address), `r8`/`r9`/`r10`/`dx` (bounds and signature constants), and whatever calls into this scan function in the first place. Same technique as this round (a fresh `dumpvmcore` + the same Python page-walker + `capstone` — delete the core dump immediately after extracting bytes). This should reveal WHY the fallback scan was triggered and how large a range it's bounded to search (the `r8` upper-bound register would directly answer "how much further does this have to go").
+2. Consider whether `rbx`'s STARTING value is discoverable/predictable enough to estimate a realistic ETA now that the true 4-byte stride is known (the earlier "~500GB in throughput-measured GB/s" numbers dramatically UNDERSTATE how much address space this loop must still cross at native CPU speed, not #PF-bound speed — a fresh estimate accounting for the real stride would be far more informative than continuing to extrapolate from page-fault counts).
+3. Investigate whether this is a well-known wine/ntdll code path (a public wine source search for this exact machine-type constant sequence — 0x14c/0x200/0xebc/0x8664/0xaa64/0x1c2 checked in that specific order — would very likely identify the exact function by name, e.g. something in wine's module/PE-header lookup or exception-dispatch code) — knowing the function's name and normal calling context could directly explain what's missing on our side without needing the caller disassembly at all.
+4. `VBoxManage debugvm <vm> getregisters`/`dumpvmcore` + a Python ELF/page-table walker + `capstone` is now a FULLY VALIDATED, powerful, zero-guest-risk technique for this investigation — prefer it over in-guest diagnostics whenever the question is "what code is actually running / what does memory actually contain," not just "did a fault happen." Always delete the (multi-GB) core dump immediately after extracting what's needed.
+5. Whatever the caller reveals, approach any resulting fix the same way v3.629–636 all did: decode the actual mechanism before attempting a fix, verify any fix against the FULL baseline checklist below before trusting it.
+6. Please keep updating this file (or clearly note in your own commit/summary) what you tried and found, so this session's own next round doesn't duplicate your work either. Coordination goes both ways.
 
 ## Operational discipline (unchanged, still applies — please follow these)
 

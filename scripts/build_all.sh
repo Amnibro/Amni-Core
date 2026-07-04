@@ -17,6 +17,40 @@ cp -f build/BOOTX64.EFI build/efi_boot/EFI/BOOT/BOOTX64.EFI
 for f in hello.elf exectest exectest2 selfexe mmaploop accesstest forktest forkcow forkcow3 forkcow3b forkcow3exec forkcow3fb forkcow3win wmclick wmdrag dupwrite wmrealdrag wmtext clockwin wmclose wmmin wmtask wmclickr wmown wmterm wmpipe wmlive wmwrap wmresize wmtitle wmyield wmstream wmcc wmcc2 wmcc3 wmcc5 appwin launcher menuapp desktop deskfocus deskdrag wmls wmsh termsession wmrepl wmrepl2 wmkey wmkbsh wmcat cowfault cowfaultn nodecow noderegions noderealmap noderealcow livecow livecow2 forkcowlazy forkcowlazyn noderealfork forkcow4k fkcov wmdock dockclick docktray dockmax wmbtn wmsnap wmdragsnap wmtiled wmkbd wmbig guirender guiproto glibcgui glibcchat glibcthread xcbprobe xcbraw xcbhand xcbwin wmexec wmtwo ansiout wmansi forkexec forkexec2 forkexec3 forkexec4 forkexec5 forkexec6 forkexec7 forkexec8 forkexec9 forkcow2 coforked sockpairtest unixsock unixsockc ringtest shmtest fbtest inputtest linuxhello linuxhello2 linuxauxv linuxwritev linuxnet linuxsock linuxjit linuxpoll linuxgap linuxudp linuxmmap linuxopen dynhello linuxget hellomusl muslcat muslwrite musltool muslthread muslthreads musldir muslstat musleventfd muslepoll qjs hello.js jstest.js jsasync.js jsfile.js mathmod.js jsmain.js jstool.js util.js store.js app.js jscli.js jsfetch.js jshttps.js jspost.js fetch.js jsname.js jsfetchapi.js jsapi.js jsgh.js jsisrg.js jstel.js jstrust.js jsclaude.js jsuntrust.js jsheartbeat.js jsstream.js jsclaudecli.js hello.txt hellowin.exe wincalc.exe winfile.exe winio2.exe winmsvc.exe winenv.exe wincon2.exe winhello_gui.exe winmsg_gui.exe winpaint_gui.exe win32hi.exe win32gui.exe hellomac mmaptest argvtest; do
   [ -f "build/$f" ] && cp -f "build/$f" "build/efi_boot/EFI/amni/programs/$f" && echo "  staged $f"
 done
+# round 146: WINEPREFIX=/wineprefix (restored round 143, was ALSO a pure manual, unversioned addition from
+# some earlier round) points at a directory that was never actually staged -- wine's own prefix-init does
+# a stat() on WINEPREFIX before anything else and, finding nothing there at all (not even a creatable empty
+# dir), prints "wine: stat /wineprefix : No such file or directory" and exits cleanly (code 1) rather than
+# hanging -- this was misread as a livelock-shaped "mmap spin" in round 143's own notes purely because that
+# round never looked past the heartbeat markers to the plain-text exit message right after them. Stage an
+# empty /wineprefix dir so wine's own wineboot --init can populate it normally on first run, matching how
+# a real Linux wine install behaves the first time WINEPREFIX points at a not-yet-initialized directory.
+mkdir -p build/efi_boot/EFI/amni/programs/wineprefix
+# round 147: same missing-directory class of bug, one level deeper -- with /wineprefix now staged, wine
+# progresses past its own prefix stat + NLS locale loading (those NLS load failures are non-fatal warnings,
+# wine continues past them) and reaches wineserver's own socket setup, which needs a REAL /tmp directory to
+# create its own /tmp/.wine-<uid>/server-... socket file under -- TEMP=/tmp and TMP=/tmp were set as env
+# vars (round 143) but /tmp itself was never staged as an actual directory either, so this failed the same
+# way: "wine: stat /tmp/.wine-0/server-1-... : No such file or directory", clean exit code 1.
+mkdir -p build/efi_boot/EFI/amni/programs/tmp
+# round 149: /tmp existing wasn't enough either -- wine64 does a stat() on wineserver's OWN socket path
+# (/tmp/.wine-<uid>/server-<display>-<hash>) BEFORE ever attempting to fork+exec a new wineserver, and
+# when that stat itself fails (ENOENT, ordinarily meaning "no server running yet, I should start one"),
+# our environment's wine64 build apparently treats it as fatal rather than falling through to a spawn
+# attempt -- confirmed by ZERO fork/clone activity in the capture right before the same
+# "wine: stat .../server-1-<hash> : No such file or directory" exit(1) recurred even with /tmp staged.
+# Staging an empty placeholder at the exact expected path (so the stat succeeds, and the SUBSEQUENT
+# connect() attempt is what triggers spawn-a-new-server logic instead) let a boot test progress from a
+# clean immediate exit all the way to interpreter generation 3 (previously reached only via the lighter,
+# non-official rebuild workflow) -- confirmed via CURSE-PATCH2/MODSCAN-PATCH firing and hellowin.exe/
+# win-out markers appearing where none had before. The hash suffix (765dd042) was empirically IDENTICAL
+# across multiple separate fresh boots in this session (this OS's own allocation order is deterministic),
+# but is not derived from anything guaranteed stable in principle -- if a future kernel/env change ever
+# shifts it, this exact filename will stop matching and the SAME clean stat-fails-exit-1 behavior will
+# return; if that happens, capture a fresh boot test and update the hash here (or find and fix wine64's
+# own missing spawn-on-ENOENT fallback properly, which would remove this dependency on a magic filename).
+mkdir -p "build/efi_boot/EFI/amni/programs/tmp/.wine-0"
+: > "build/efi_boot/EFI/amni/programs/tmp/.wine-0/server-1-765dd042"
 # stage /etc/resolv.conf + /etc/hosts for guest getaddrinfo (guest path /etc/X maps to \EFI\amni\programs\etc\X)
 mkdir -p build/efi_boot/EFI/amni/programs/etc
 printf 'nameserver 10.0.2.3\n' > build/efi_boot/EFI/amni/programs/etc/resolv.conf

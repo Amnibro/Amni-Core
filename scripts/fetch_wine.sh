@@ -60,6 +60,16 @@ for b in wine wine64 wineserver wineboot winecfg wine-preloader wine64-preloader
 done
 # wine's own lib tree (builtin Windows DLLs as .so + .dll) -- copy whole dir
 if [ -d root/usr/lib/wine ]; then mkdir -p "$P/usr/lib/wine"; cp -rf root/usr/lib/wine/* "$P/usr/lib/wine/" 2>/dev/null || true; fi
+# round 153: wine's own NLS data (usr/share/wine/nls/*.nls -- codepage/locale tables) was NEVER staged at
+# all -- this script only ever created the empty $P/usr/share dir (line above, mkdir -p) and had no
+# corresponding cp step, even though the wine apk's own extraction (root/usr/share/wine/...) HAS the real
+# files all along. wine64 (the client) treats a missing NLS file as a non-fatal warning and continues, but
+# wineserver treats it as FATAL: "wineserver: failed to load l_intl.nls" then EXITS IMMEDIATELY -- which
+# was the true root cause of round 149's own "CU-FAIL-C pumptimeout / recvmsg EAGAIN" finding (misdiagnosed
+# then as a cooperative-scheduler race): the client was trying to connect to a server that had already
+# died before ever reaching its own accept() loop, confirmed via the [PEND cow2live=1] dump being EMPTY
+# (no pending/parked threads at all) immediately preceded by a wait4-reap of wineserver's own pid.
+if [ -d root/usr/share/wine ]; then mkdir -p "$P/usr/share/wine"; cp -rf root/usr/share/wine/* "$P/usr/share/wine/" 2>/dev/null || true; fi
 # round 143: ntdll.so's own loader needs libgcc_s.so.1 CO-LOCATED in its own x86_64-unix dir specifically
 # (confirmed via a live boot test: "wine: could not load ntdll.so: Error loading shared library
 # libgcc_s.so.1: No such file or directory (needed by /usr/bin/../lib/wine/x86_64-unix/ntdll.so)" --

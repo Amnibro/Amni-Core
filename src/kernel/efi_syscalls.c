@@ -1404,6 +1404,7 @@ void amni_df_install(void) {
     { extern int g_wine_test; if (g_wine_test) { raw_ser_puts("[DF-INSTALLED my="); raw_ser_hex64(my); raw_ser_puts(" orig="); raw_ser_hex64(g_ovmf_df_handler); raw_ser_puts("]"); } }
 }
 static uint8_t g_ovmf_pf_gate[16]; static int g_lazy_installed = 0;
+static int g_ud_installed=0; /* round 202: moved up from its own original spot right before amni_ud_install (much later in this file) so amni_lazy_pf_install, defined here, can see it -- amni_ud_install itself still sets it, unchanged. */
 void amni_lazy_pf_install(void) {
     if (g_lazy_installed) return;
     struct __attribute__((packed)) { uint16_t limit; uint64_t base; } idtr;
@@ -1421,6 +1422,17 @@ void amni_lazy_pf_install(void) {
             amni_bs_ap(0, EfiLoaderData, 1, &gdtp)==EFI_SUCCESS && gdtp) {
             uint8_t* tss=(uint8_t*)(uintptr_t)tssp; for(int i=0;i<104;i++)tss[i]=0;
             *(uint64_t*)(tss+36)=istp+8*4096ull; *(uint16_t*)(tss+102)=104; /* IST1 = top of an 8-page stack; iomap=limit */
+            { /* round 202: also give #UD (gate 6) its own dedicated IST2 stack, same reasoning as #PF's own IST1 above -- a genuine crash (process jumped to garbage) could have a bad/unmapped RSP, and #UD never had ANY IST protection before this (confirmed via round 201's own direct testing: #PF genuinely has fresh IST=1 for wine64's entire execution, re-established here on EVERY "linux <command>" invocation since this whole function reruns fresh each time; #UD, installed once permanently by amni_ud_install, never touched its own gate's IST field at all). Placed HERE (inside amni_lazy_pf_install, which reruns fresh right before every single Linux-binary execution) rather than inside amni_ud_install itself (which only runs once, early, BEFORE any Linux binary has executed yet this boot -- confirmed via round 201's own live testing that the task register isn't even valid yet at that point, the precise reason that round's own first attempt silently failed). Only touches the #UD gate's own IST field if amni_ud_install has ALREADY run (g_ud_installed) -- on the first ever call (before amni_ud_install runs) this just pre-populates the stack for later use once #UD gets installed. */
+                efi_physical_address_t istp2=0;
+                if(amni_bs_ap(0,EfiLoaderData,8,&istp2)==EFI_SUCCESS && istp2){
+                    *(uint64_t*)(tss+44)=istp2+8*4096ull; /* IST2 = top of a second, separate 8-page stack */
+                    if(g_ud_installed){
+                        uint8_t* udgate=(uint8_t*)(uintptr_t)idtr.base+6*16;
+                        udgate[4]=(uint8_t)((udgate[4]&~0x07)|0x02); /* #UD uses IST2 (separate from #PF's own IST1) */
+                        if(g_syscall_ctx->ser_putc){ const char* m="[UD-IST2 istp2=0x"; for(int z=0;m[z];z++)g_syscall_ctx->ser_putc(m[z]); for(int z=44;z>=0;z-=4){int x=(int)(((uint64_t)istp2>>z)&0xf);g_syscall_ctx->ser_putc((char)(x<10?'0'+x:'a'+x-10));} g_syscall_ctx->ser_putc(']'); }
+                    }
+                }
+            }
             struct __attribute__((packed)) { uint16_t limit; uint64_t base; } gr; __asm__ volatile("sgdt %0":"=m"(gr));
             uint8_t* ng=(uint8_t*)(uintptr_t)gdtp; int olen=(int)gr.limit+1; for(int i=0;i<olen;i++)ng[i]=((uint8_t*)(uintptr_t)gr.base)[i];
             int sel=(olen+7)&~7; uint8_t* d=ng+sel; uint64_t b=(uint64_t)tssp;
@@ -1471,7 +1483,6 @@ uint64_t amni_ud_dump(void){
 }
 extern void amni_ud_isr(void);
 __asm__(".globl amni_ud_isr\namni_ud_isr:\n  push %rbp\n  push %rax\n  push %rcx\n  push %rdx\n  push %rsi\n  push %rdi\n  push %r8\n  push %r9\n  push %r10\n  push %r11\n  mov 80(%rsp),%rax\n  mov %rax,g_ud_v+0(%rip)\n  mov 88(%rsp),%rax\n  mov %rax,g_ud_v+8(%rip)\n  mov 96(%rsp),%rax\n  mov %rax,g_ud_v+16(%rip)\n  mov 104(%rsp),%rax\n  mov %rax,g_ud_v+24(%rip)\n  mov 112(%rsp),%rax\n  mov %rax,g_ud_v+32(%rip)\n  mov 56(%rsp),%rax\n  mov %rax,g_ud_v+40(%rip)\n  mov %rsp,%rbp\n  and $-16,%rsp\n  sub $32,%rsp\n  call amni_ud_dump\n  mov %rbp,%rsp\n  test %rax,%rax\n  jz 2f\n  mov %rax,80(%rsp)\n  pop %r11\n  pop %r10\n  pop %r9\n  pop %r8\n  pop %rdi\n  pop %rsi\n  pop %rdx\n  pop %rcx\n  pop %rax\n  pop %rbp\n  iretq\n2: cli\n3: hlt\n  jmp 3b\n");
-static int g_ud_installed=0;
 void amni_ud_install(void){
   if(g_ud_installed)return;g_ud_installed=1;
   struct __attribute__((packed)){uint16_t limit;uint64_t base;} idtr;__asm__ volatile("sidt %0":"=m"(idtr));

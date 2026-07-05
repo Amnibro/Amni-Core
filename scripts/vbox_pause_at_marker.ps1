@@ -12,11 +12,11 @@ $root=(Resolve-Path "$PSScriptRoot\..").Path
 $vbm="C:\Program Files\Oracle\VirtualBox\VBoxManage.exe"
 if(-not (Test-Path $vbm)){ Write-Host "no VBoxManage"; exit 1 }
 & $vbm controlvm $VM poweroff 2>$null | Out-Null; Start-Sleep -Seconds 2
-& $vbm modifyvm $VM --uart1 0x3F8 4 --uartmode1 tcpserver 55600 2>$null | Out-Null
+& $vbm modifyvm $VM --uart1 0x3F8 4 --uartmode1 tcpserver 55650 2>$null | Out-Null
 & $vbm modifyvm $VM --memory $Mem 2>$null | Out-Null
 Write-Host "Booting headless, watching for marker: '$Marker' (max ${MaxSecs}s)..."
 & $vbm startvm $VM --type headless 2>$null | Out-Null
-$sc=$null; foreach($t in 1..40){ try{ $sc=New-Object System.Net.Sockets.TcpClient('127.0.0.1',55600); break }catch{ Start-Sleep -Milliseconds 500 } }
+$sc=$null; foreach($t in 1..40){ try{ $sc=New-Object System.Net.Sockets.TcpClient('127.0.0.1',55650); break }catch{ Start-Sleep -Milliseconds 500 } }
 $buf=New-Object System.Text.StringBuilder
 $found=$false
 if($sc){

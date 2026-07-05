@@ -23,13 +23,13 @@ if(Test-Path $vdi){ Remove-Item $vdi -Force -ErrorAction SilentlyContinue }
 Write-Host "[3/6] convertfromraw -> VDI + attach..."
 & $vbm convertfromraw "$img" "$vdi" --format VDI | Out-Null
 & $vbm storageattach $VM --storagectl "SATA" --port 0 --device 0 --type hdd --medium "$vdi" 2>$null | Out-Null
-Write-Host "[4/6] routing COM1 -> tcpserver 55600 ..."
+Write-Host "[4/6] routing COM1 -> tcpserver 55650 ..."
 if(Test-Path $SerialOut){ Remove-Item $SerialOut -Force }
-& $vbm modifyvm $VM --uart1 0x3F8 4 --uartmode1 tcpserver 55600 2>$null | Out-Null
+& $vbm modifyvm $VM --uart1 0x3F8 4 --uartmode1 tcpserver 55650 2>$null | Out-Null
 & $vbm modifyvm $VM --memory $Mem 2>$null | Out-Null
 Write-Host "[5/6] booting headless, watching for marker: '$Marker' (max ${MaxSecs}s)..."
 & $vbm startvm $VM --type headless 2>$null | Out-Null
-$sc=$null; foreach($t in 1..40){ try{ $sc=New-Object System.Net.Sockets.TcpClient('127.0.0.1',55600); break }catch{ Start-Sleep -Milliseconds 500 } }
+$sc=$null; foreach($t in 1..40){ try{ $sc=New-Object System.Net.Sockets.TcpClient('127.0.0.1',55650); break }catch{ Start-Sleep -Milliseconds 500 } }
 $buf=New-Object System.Text.StringBuilder
 $found=$false
 if($sc){

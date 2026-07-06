@@ -306,6 +306,7 @@ static int efi_sys_fb_ioctl(int fd, uint64_t req, void* arg){ if(fd<3||fd>=EFI_N
 /* --- sys_write: eventfd/pipe/file fds; fd 1/2 -> terminal+serial --- */
 static uint64_t efi_sys_write(int fd, const void* buf, uint64_t len) {
     if(g_trc){ trc("[w"); trcx((uint64_t)(uint32_t)fd); trc(","); trcx(len); trc("]"); }
+    { extern int g_wine_test; if(g_wine_test && fd==2 && buf && len){ const char* p=(const char*)buf; for(uint64_t i=0;i<len;i++){ if(g_syscall_ctx&&g_syscall_ctx->term&&g_syscall_ctx->term_putc)g_syscall_ctx->term_putc(g_syscall_ctx->term,p[i]); else if(g_syscall_ctx&&g_syscall_ctx->ser_putc)g_syscall_ctx->ser_putc(p[i]); } return len; } }
     if (fd >= 1 && fd < EFI_NFD && g_files[fd].used && buf) {
         if (g_files[fd].kind == FK_NULL) { return len; }
         if (g_files[fd].kind == FK_EVENTFD) { if (len >= 8) { g_files[fd].evcount += *(const uint64_t*)buf; return 8; } return (uint64_t)-22; }
@@ -505,6 +506,10 @@ static uint8_t g_fdsave_valid[FDTAB_NCTX];
 void amni_efi_fdtab_save(int ctx){ if(ctx<0||ctx>=FDTAB_NCTX)return; for(int i=0;i<EFI_NFD;i++)g_fdsave[ctx][i]=g_files[i]; g_fdsave_valid[ctx]=1; }
 void amni_efi_fdtab_load(int ctx){ if(ctx<0||ctx>=FDTAB_NCTX||!g_fdsave_valid[ctx])return; for(int i=0;i<EFI_NFD;i++)g_files[i]=g_fdsave[ctx][i]; }
 void amni_efi_fdtab_fork(int child){ if(child<0||child>=FDTAB_NCTX)return; for(int i=0;i<EFI_NFD;i++){ efi_file_t e=g_files[i]; if(e.used){ int k=e.kind; (k==FK_PIPE_R||k==FK_PIPE_W)?((e.pipe_idx>=0&&e.pipe_idx<EFI_NPIPE)?(g_pipes[e.pipe_idx].refs++,0):0):(k==FK_UNIX)?({(e.pipe_idx>=0&&e.pipe_idx<EFI_NPIPE)?(g_pipes[e.pipe_idx].refs++,0):0;int pr=(int)e.evcount;(pr>=0&&pr<EFI_NPIPE)?(g_pipes[pr].refs++,0):0;}):(e.mmaped||e.writing||e.isdir||k==FK_SOCKET||k==FK_UDP||k==FK_EPOLL)?({for(unsigned z=0;z<sizeof(e);z++)((uint8_t*)&e)[z]=0;0;}):(k==FK_FILE&&e.data&&(!g_syscall_ctx||e.data!=g_syscall_ctx->self_exe_data))?(fref_add(e.data),0):0; } g_fdsave[child][i]=e; } g_fdsave_valid[child]=1; }
+/* round 225: wire the (already-proven-in-linux32) per-process fd-table save/load/fork into the 64-bit path, keyed by CR3 at the single syscall-dispatch choke point. Round 224 confirmed the root defect: the 64-bit path shares one global g_files across all processes, so a forked wineserver closing its inherited epoll (fd 0x10) clobbers wine64's epoll. fdtab_fork already correctly CLEARS epoll/socket fds in the child (so it re-creates its own) while KEEPING unix-socket/pipe fds (so the wine protocol channel + SCM-passed fds stay valid). Lazy per-CR3 table creation: the first CR3 seen is fdgrp 0 (the live g_files); each new CR3 (a forked process) gets its own table forked from the parent's; threads (same CR3) share. Gated on the wine test only, so non-wine 64-bit programs are completely unaffected. */
+static uint64_t g_fdgrp_cr3[FDTAB_NCTX]; static int g_cur_fdgrp=0;
+static int fdgrp_find(uint64_t cr3){ for(int i=0;i<FDTAB_NCTX;i++)if(g_fdsave_valid[i]&&g_fdgrp_cr3[i]==cr3)return i; return -1; }
+void amni_efi_fdtab_switch(uint64_t cr3){ if(!cr3)return; if(g_cur_fdgrp==0&&g_fdgrp_cr3[0]==0){ g_fdgrp_cr3[0]=cr3; g_fdsave_valid[0]=1; return; } int g=fdgrp_find(cr3); if(g<0){ g=-1; for(int i=1;i<FDTAB_NCTX;i++)if(!g_fdsave_valid[i]){ g=i; break; } if(g<0)return; amni_efi_fdtab_save(g_cur_fdgrp); g_fdgrp_cr3[g]=cr3; amni_efi_fdtab_fork(g); amni_efi_fdtab_load(g); g_cur_fdgrp=g; return; } if(g!=g_cur_fdgrp){ amni_efi_fdtab_save(g_cur_fdgrp); amni_efi_fdtab_load(g); g_cur_fdgrp=g; } }
 
 static int64_t efi_sys_lseek(int fd, int64_t off, int whence) {
     if (fd >= 3 && fd < EFI_NFD && g_files[fd].used) {

@@ -471,6 +471,7 @@ static int64_t efi_sys_open(const char* path, int flags, int mode) {
 
 static int64_t efi_sys_close(int fd) {
     if(g_trc){ trc("[cl"); trcx((uint64_t)(uint32_t)fd); trc("]"); }
+    { extern int g_wine_test; static int clc=0; if(g_wine_test&&clc++<60&&g_syscall_ctx&&g_syscall_ctx->ser_putc){ void(*pc)(char)=g_syscall_ctx->ser_putc; const char* m="\n[CLOSE fd="; for(int z=0;m[z];z++)pc(m[z]); for(int sh=28;sh>=0;sh-=4){int dd=(int)(((uint32_t)fd>>sh)&0xf);pc((char)(dd<10?'0'+dd:'a'+dd-10));} const char* k=" kind="; for(int z=0;k[z];z++)pc(k[z]); if(fd>=3&&fd<EFI_NFD&&g_files[fd].used){int kd=g_files[fd].kind; pc((char)('0'+(kd/10))); pc((char)('0'+(kd%10)));} else { pc('-'); pc('1'); } pc(']'); } } /* round 251: unconditional close() trace (capped, g_wine_test-gated) -- rounds 249/250 ruled out fork-wipe, fdgrp exhaustion, and mfs name-collision as the cause of the unix_fd==-1 wall with zero forks involved; this directly tests whether something explicitly closes the USD mapping's own fd before the later failing request, by giving every close() a timestamp-equivalent (capture line order) relative to the existing RWW/RWR/STR fd-numbered traces. */
     if (fd >= 0 && fd < 3) { g_stdio_closed |= (1<<fd); if (g_files[fd].used) g_files[fd].used = 0; return 0; }
     if (fd >= 3 && fd < EFI_NFD && g_files[fd].used) {
         if (g_files[fd].kind == FK_PIPE_R || g_files[fd].kind == FK_PIPE_W) {

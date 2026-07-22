@@ -1,0 +1,12 @@
+#!/usr/bin/env python3
+from pathlib import Path
+p=Path("src/kernel/efi_syscalls.c")
+s=p.read_text(encoding="utf-8",errors="replace")
+old="int nf=efi_fd_alloc(); if(nf<0)return nf; g_files[nf].kind=FK_UNIX; g_files[nf].pipe_idx=s2c; g_files[nf].evcount=(uint64_t)c2s; return nf; }"
+if old not in s:
+ raise SystemExit("accept pattern missing")
+new=r'''int nf=efi_fd_alloc(); if(nf<0)return nf; g_files[nf].kind=FK_UNIX; g_files[nf].pipe_idx=s2c; g_files[nf].evcount=(uint64_t)c2s; /* round 260: drop forked CLIENT-end aliases in THIS table (pipe_idx=c2s,evcount=s2c). Shared/forked fd tables leave both ends visible; wineserver may then use the client end as process->msg_fd so send_client_fd (4B) loopbacks into receive_fd (wants 8) -> partial recvmsg 4. Only drop when pipe refs>1 so the real client table keeps the pipes alive. */ for(int i=3;i<EFI_NFD;i++){ if(i==nf||!g_files[i].used||g_files[i].kind!=FK_UNIX)continue; if(g_files[i].pipe_idx==c2s&&(int)g_files[i].evcount==s2c){ int pw=c2s,pr=s2c; if(pw>=0&&pw<EFI_NPIPE&&g_pipes[pw].used&&g_pipes[pw].refs>1)g_pipes[pw].refs--; if(pr>=0&&pr<EFI_NPIPE&&g_pipes[pr].used&&g_pipes[pr].refs>1)g_pipes[pr].refs--; g_files[i].used=0; g_files[i].kind=FK_FILE; g_files[i].pipe_idx=-1; g_files[i].evcount=(uint64_t)-1; { extern int g_wine_test; static int ad=0; if(g_wine_test&&ad++<20&&g_syscall_ctx&&g_syscall_ctx->ser_putc){ void(*pc)(char)=g_syscall_ctx->ser_putc; const char* m="[ACCEPT-DROP-CLIENT fd="; for(int z=0;m[z];z++)pc(m[z]); for(int z=12;z>=0;z-=4){int d=(int)(((uint32_t)i>>z)&0xf);pc((char)(d<10?'0'+d:'a'+d-10));} const char* m2=" keep="; for(int z=0;m2[z];z++)pc(m2[z]); for(int z=12;z>=0;z-=4){int d=(int)(((uint32_t)nf>>z)&0xf);pc((char)(d<10?'0'+d:'a'+d-10));} pc(']'); } } } } { extern int g_wine_test; static int ae=0; if(g_wine_test&&ae++<20&&g_syscall_ctx&&g_syscall_ctx->ser_putc){ void(*pc)(char)=g_syscall_ctx->ser_putc; const char* m="[ACCEPT-END fd="; for(int z=0;m[z];z++)pc(m[z]); for(int z=12;z>=0;z-=4){int d=(int)(((uint32_t)nf>>z)&0xf);pc((char)(d<10?'0'+d:'a'+d-10));} const char* m2=" w="; for(int z=0;m2[z];z++)pc(m2[z]); for(int z=12;z>=0;z-=4){int d=(int)(((uint32_t)s2c>>z)&0xf);pc((char)(d<10?'0'+d:'a'+d-10));} const char* m3=" r="; for(int z=0;m3[z];z++)pc(m3[z]); for(int z=12;z>=0;z-=4){int d=(int)(((uint32_t)c2s>>z)&0xf);pc((char)(d<10?'0'+d:'a'+d-10));} pc(']'); } } return nf; }'''
+s=s.replace(old,new,1)
+p.write_text(s,encoding="utf-8",newline="\n")
+print("r260 accept-drop-client installed")
+assert "ACCEPT-DROP-CLIENT" in s

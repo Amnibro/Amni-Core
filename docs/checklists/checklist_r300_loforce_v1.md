@@ -1,0 +1,13 @@
+# checklist r300 LOFORCE (map_free_area)
+- [x] Diagnose r299c: 86k FIXED_NOREPLACE EEXIST; 0 R299-LOFREE (map_phys fails on identity huge PDEs)
+- [x] Add amni_map_phys_force (split 1GB/2MB huge identity into 4K PTEs + pool phys)
+- [x] Scope LOFORCE to FIXED/FIXED_NOREPLACE only (not free mmaps)
+- [x] Safe band 0x1000000-0x20000000 + guest RSP stack guard
+- [x] NOREPLACE outside band returns EEXIST (-17) so wine keeps searching
+- [x] KUSD 0x7ffe0000 exempt (fall through to reuse path)
+- [x] Backup efi_syscalls.c.v300e.bak; rebuild EFI+amni_efi.img
+- [x] QEMU r300e: LOFORCE=5, map_free=0, open_mapping=1, init_first=0, KUSD ok, err=0
+- [ ] Past get_handle_fd INVALID_HANDLE after new_process (child SCM)
+- [ ] R295-MAP / USTAMP / set_event
+- [ ] VBox COM recover + proof
+- [ ] User confirms working

@@ -26,6 +26,7 @@ done
 # empty /wineprefix dir so wine's own wineboot --init can populate it normally on first run, matching how
 # a real Linux wine install behaves the first time WINEPREFIX points at a not-yet-initialized directory.
 mkdir -p build/efi_boot/EFI/amni/programs/wineprefix
+mkdir -p build/efi_boot/EFI/amni/programs/wineprefix/drive_c/windows/system32
 # round 147: same missing-directory class of bug, one level deeper -- with /wineprefix now staged, wine
 # progresses past its own prefix stat + NLS locale loading (those NLS load failures are non-fatal warnings,
 # wine continues past them) and reaches wineserver's own socket setup, which needs a REAL /tmp directory to
@@ -144,6 +145,12 @@ fi
 # default first-boot demo: run one program of each family (edit/delete on the USB to taste)
 printf '# Amni-Core startup script: run/wine/mac <file> from \\EFI\\amni\\programs\\\nrun hello.elf\nwine hellowin.exe\nmac hellomac\n' > build/efi_boot/EFI/amni/autorun.txt
 echo "  staged autorun.txt (first-boot demo)"
+# r284: stage wineboot into prefix C: when wine tree already present (fetch_wine after build_all; re-run safe)
+if [ -f build/efi_boot/EFI/amni/programs/usr/lib/wine/x86_64-windows/wineboot.exe ]; then
+  mkdir -p build/efi_boot/EFI/amni/programs/wineprefix/drive_c/windows/system32
+  cp -f build/efi_boot/EFI/amni/programs/usr/lib/wine/x86_64-windows/wineboot.exe build/efi_boot/EFI/amni/programs/wineprefix/drive_c/windows/system32/wineboot.exe
+  echo "  staged wineboot.exe into wineprefix/drive_c/windows/system32"
+fi
 echo "OK: build/efi_boot/ ready"
 echo "  \\EFI\\BOOT\\BOOTX64.EFI  $(stat -c%s build/efi_boot/EFI/BOOT/BOOTX64.EFI) bytes"
 ls -1 build/efi_boot/EFI/amni/programs/ | sed 's/^/  program: /'

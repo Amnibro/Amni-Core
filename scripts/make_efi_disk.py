@@ -45,7 +45,9 @@ def mk(src,out,mb=32):
     approx_tc=ts//SPC
     FATSEC=max(128,((approx_tc+64)*2+BPS-1)//BPS)
     dss=RESERVED+NFATS*FATSEC+rds;tc=(ts-dss)//SPC
-    img=bytearray(ts*BPS);fat=[0]*(tc+2);fat[0]=0xFFF8;fat[1]=0xFFFF;nf=[2]
+    with open(out,'wb') as _zf: _zf.truncate(ts*BPS)
+    import mmap
+    _mf=open(out,'r+b'); img=mmap.mmap(_mf.fileno(),ts*BPS); fat=[0]*(tc+2);fat[0]=0xFFF8;fat[1]=0xFFFF;nf=[2]
     def alloc():
         c=nf[0];nf[0]+=1
         if c>=tc+2:raise RuntimeError('image full')
@@ -95,7 +97,7 @@ def mk(src,out,mb=32):
     f1=RESERVED*BPS;f2=(RESERVED+FATSEC)*BPS
     for i,v in enumerate(fat):
         struct.pack_into('<H',img,f1+i*2,v);struct.pack_into('<H',img,f2+i*2,v)
-    with open(out,'wb') as f:f.write(img)
+    img.flush(); img.close(); _mf.close()
     print(f"Created {out}: {mb}MB FAT16, {nf[0]-2} clusters used, mirrored {src}")
 if __name__=='__main__':
     root=os.path.dirname(os.path.dirname(os.path.abspath(__file__)))

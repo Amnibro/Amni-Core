@@ -1,0 +1,11 @@
+# checklist r301 child spawn / get_handle_fd
+- [x] Diagnose: get_handle_fd(handle=0) INVALID is **benign** (same on VBox); real gap was no VFORK after new_thread
+- [x] Root: stall before wineboot fork — init_cpu_info c0000002 + weak epoll pump
+- [x] Stub /sys/devices/system/cpu/{online,possible,present} + /proc/cpuinfo
+- [x] PE SYSINFO logical-processor classes 73/107 + nr aliases
+- [x] Epoll pump boost (LX_NTH*4 + lx_run_one)
+- [x] Backup *.v301.bak; rebuild EFI+img
+- [x] QEMU r301b: R301-CPU=2, init_cpu_info fail=0, new_process/new_thread OK, **VFORK-EXEC wineboot --init**, PRELOADER, FORK-KEEP-PAIR
+- [ ] Child init_first (unix_pid=5) — currently stuck high free-space scan ISR-HB/NEST-PF
+- [ ] R295-MAP / USTAMP / set_event
+- [ ] User confirms working

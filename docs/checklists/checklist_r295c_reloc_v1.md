@@ -1,0 +1,11 @@
+﻿# checklist r295c-r297
+- [x] Fix reloc compile (g_lx_ser/lxhex forward decl)
+- [x] Build EFI + vbox r295c — RELOC proven
+- [x] Preferred ImageBase map r=178000000
+- [x] PE TestAlert/SetInfo/Unmap stubs
+- [x] make_efi_disk mmap packaging
+- [x] Identify AMFS 0xd spin (File1=0/0x1000)
+- [ ] Break AMFS loop without unmapping fresh kernel32
+- [ ] Second MAP (ntdll/kernelbase)
+- [ ] set_event
+- [x] Update architecture-map + changelog

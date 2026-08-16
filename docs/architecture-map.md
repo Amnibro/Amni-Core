@@ -1,3 +1,457 @@
+## r333 PE70 0x70 (2026-08-16)
+- Stub 0x40f000: `0xbd` … `0x6f` `0x70` then jmp 0x401000. Frozen pe70 193251: **SEVENT nr=…6e,6f,70 PE70=1 PE6F=1 PE6E=1 HEXE=1 HRUN 401000 CARE=45 wine-done=1 FRAME=20 HUD=0** SK=0.
+- EFI 1853440 NOSK@1699809 PE70@1825261. No convertfromraw. Stub 0x71 planted. g_wine_test=0. VBox off. Next: PE 0x71. No 0x33.
+## r333 PE6F 0x6f (2026-08-16)
+- Stub 0x40f000: `0xbd` … `0x6e` `0x6f` then jmp 0x401000. Frozen pe6f 188227: **SEVENT nr=…6d,6e,6f PE6F=1 PE6E=1 PE6D=1 PE6B=1 HEXE=1 HRUN 401000 CARE=44 wine-done=1 FRAME=21 HUD=0** SK=0.
+- EFI 1852928 NOSK@1699297 PE6F@1824735. No convertfromraw. Stub 0x70 planted. g_wine_test=0. VBox off. Next: PE 0x70. No 0x33.
+## r333 PE6E 0x6e (2026-08-16)
+- Stub 0x40f000: `0xbd` … `0x6d` `0x6e` then jmp 0x401000. Frozen pe6e 193990: **SEVENT nr=…6b,6d,6e PE6E=1 HEXE=1 HRUN 401000 CARE=46 wine-done=1 FRAME=28 HUD=0** SK=0. PE6D tag UART-clipped.
+- EFI 1852928 NOSK@1699297 PE6E@1824721. No convertfromraw. Stub 0x6f in source. g_wine_test=0. VBox off. Next: PE 0x6f. No 0x33.
+## r333 PE6D 0x6d (2026-08-16)
+- Stub 0x40f000: `0xbd` … `0x6b` `0x6d` skip 0x6c then jmp 0x401000. Frozen pe6d 197680: **SEVENT nr=…6a,6b,6d PE6D=1 PE6B=1 PE6A=1 PE69=1 HEXE=1 HRUN 401000 CARE=49 wine-done=1 FRAME=36 HUD=0** SK=0.
+- EFI 1852928 NOSK@1699297 PE6D@1824707. No convertfromraw. Stub 0x6e in source. g_wine_test=0. VBox off. Next: PE 0x6e. No 0x33.
+## r333 PE6A 0x6a + PE6B 0x6b (2026-08-16)
+- Stub 0x40f000: `0xbd` … `0x6a` `0x6b` then jmp 0x401000. Frozen pe6a 193800: **SEVENT nr=…68,69,6a,6b PE6A=1 PE6B=1 PE68=1 HEXE=1 HRUN 401000 CARE=48 wine-done=1 FRAME=30 HUD=0** SK=0. PE69 tag UART-clipped.
+- EFI 1852928 NOSK@1699297 PE6A@1824679 PE6B@1824693. No convertfromraw. Stub 0x6d planted skip 0x6c. g_wine_test=0. VBox off. Next: PE 0x6d. No 0x33.
+## r333 PE69 0x69 (2026-08-16)
+- Stub 0x40f000: `0xbd` … `0x68` `0x69` then jmp 0x401000. Frozen pe69 189891: **SEVENT nr=…66,67,68,69 PE69=1 PE67=1 HEXE=1 HRUN 401000 CARE=37 wine-done=1 FRAME=22 HUD=0** SK=0. PE68 tag UART-clipped.
+- EFI 1852928 NOSK@1699297 PE69@1824665. No convertfromraw. Stub 0x6a in source. g_wine_test=0. VBox off. Next: PE 0x6a. No 0x33.
+## r333 PE68 0x68 (2026-08-16)
+- Stub 0x40f000: `0xbd` … `0x67` `0x68` then jmp 0x401000. Frozen pe68 189652: **SEVENT nr=…66,67,68 PE68=1 HEXE=1 HRUN 401000 CARE=41 wine-done=1 FRAME=17 HUD=0** SK=0. nls locale=758686 arena 256MB.
+- EFI 1852928 NOSK@1699297 PE68@1824651. No convertfromraw. Stub 0x69 planted. g_wine_test=0. VBox off. Next: PE 0x69. No 0x33.
+## r333 PE68 0x68 (2026-08-16)
+- Stub 0x40f000: `0xbd` … `0x67` `0x68` then jmp. Frozen pe68 189652: **SEVENT nr=…65,66,67,68 PE68=1 HEXE=1 HRUN 401000 CARE=41 wine-done=1 FRAME cyc=17 HUD=0** SK=0. PE67 tag UART-clipped.
+- EFI 1852928 NOSK@1699297 PE68@1824651. Stub 0x69 planted. g_wine_test=0. VBox off. Next: PE 0x69. No 0x33.
+## r333 PE67 0x67 (2026-08-15)
+- Stub 0x40f000: `0xbd` … `0x66` `0x67` then jmp 0x401000. Frozen pe67 200232: **SEVENT nr=…65,66,67 PE67=1 PE66=1 PE65=1 HEXE=1 HRUN 401000 CARE=52 wine-done=1 FRAME cyc=47 HUD=0** SK=0. UART 55661 zcap. nls locale=758686 arena 256MB.
+- EFI 1852928 NOSK@1699297 PE67@1824637. No convertfromraw. 96ef4=0. Stub 0x68 planted. g_wine_test=0. VBox off. Next: PE 0x68. No 0x33.
+## r333 PE66 0x66 (2026-08-15)
+- Stub 0x40f000: `0xbd` … `0x65` `0x66` then jmp 0x401000. Frozen pe66 200674: **SEVENT nr=…64,65,66 PE66=1 PE64=1 HEXE=1 HRUN 401000 CARE=52 wine-done=1 FRAME cyc=56 HUD=0** SK=0. PE65 tag UART-clipped. nls locale=758686 arena 256MB.
+- EFI 1852416 NOSK@1698785 PE66@1824111. No convertfromraw. 96ef4=0. Stub 0x67 planted. g_wine_test=0. VBox off. Next: PE 0x67. No 0x33.
+## r333 PE65 0x65 (2026-08-15)
+- Stub 0x40f000: `0xbd` … `0x64` `0x65` then jmp 0x401000. Frozen pe65 192198: **SEVENT nr=…63,64,65 PE65=1 PE64=1 HEXE=1 HRUN 401000 CARE=54 wine-done=1 FRAME cyc=1 HUD=0** SK=0. nls locale=758686 arena 256MB.
+- EFI 1852416 NOSK@1698785 PE65@1824097 PE64@1824083. No convertfromraw. 96ef4=0. Stub 0x66 planted. g_wine_test=0. VBox off. Next: PE 0x66. No 0x33.
+## r333 PE64 0x64 (2026-08-15)
+- Stub 0x40f000: `0xbd` … `0x63` `0x64` then jmp 0x401000. Frozen pe64 197604: **SEVENT nr=…61,62,63,64 PE64=1 PE63=1 HEXE=1 HRUN 401000 CARE=54 wine-done=1 FRAME cyc=36 HUD=0** SK=0. nls locale=758686 arena 256MB.
+- EFI 1852416 NOSK@1698785 PE64@1824083 PE63@1824069. No convertfromraw. 96ef4=0. Stub 0x65 planted. g_wine_test=0. VBox off. Next: PE 0x65. No 0x33.
+## r333 PE63 0x63 + PE62 0x62 (2026-08-15)
+- Stub 0x40f000: `0xbd` … `0x61` `0x62` `0x63` then jmp 0x401000. Frozen pe63 193233: **SEVENT nr=…60,61,62,63 PE63=1 PE62=1 PE61=1 PE60=1 HEXE=1 HRUN 401000 CARE=53 wine-done=1 FRAME cyc=11 HUD=0** SK=0. nls locale=758686 arena 256MB.
+- EFI 1852416 NOSK@1698785 PE63@1824069 PE62@1824055. No convertfromraw. 96ef4=0. Stub 0x64 planted. g_wine_test=0. VBox off. Next: PE 0x64. No 0x33.
+## r333 PE62 0x62 + PE63 0x63 + PE64 0x64 (2026-08-15)
+- Stub 0x40f000: `0xbd` … `0x61` `0x62` `0x63` `0x64` then jmp 0x401000. Frozen pe62 197604: **SEVENT nr=…60,61,62,63,64 PE62=1 PE63=1 PE64=1 HEXE=1 HRUN 401000 CARE=54 wine-done=1 FRAME cyc=36 HUD=0** SK=0. nls locale=758686 arena 256MB.
+- EFI 1852416 NOSK@1698785 PE62@1824055 PE63@1824069 PE64@1824083. No convertfromraw. 96ef4=0. Stub 0x65 planted. g_wine_test=0. VBox off. Next: PE 0x65. No 0x33.
+## r333 PE60 0x60 + PE61 0x61 (2026-08-15)
+- Stub 0x40f000: `0xbd` … `0x5f` `0x60` `0x61` then jmp 0x401000. Frozen pe60 193074: **SEVENT nr=…5e,5f,60,61 PE60=1 PE61=1 PE5F=1 HEXE=1 HRUN 401000 CARE=54 wine-done=1 FRAME cyc=5 HUD=0** SK=0. nls locale=758686 arena 256MB.
+- EFI 1852416 NOSK@1698785 PE60@1824027 PE61@1824041. No convertfromraw. 96ef4=0. Stub 0x62 planted. g_wine_test=0. VBox off. Next: PE 0x62. No 0x33.
+## r333 PE5E 0x5e + PE5F 0x5f (2026-08-15)
+- Stub 0x40f000: `0xbd` … `0x5d` `0x5e` `0x5f` then jmp 0x401000. Frozen pe5e 200431: **SEVENT nr=…5c,5d,5e,5f PE5E=1 PE5F=1 PE5D=1 HEXE=1 HRUN 401000 CARE=49 wine-done=1 FRAME cyc=55 HUD=0** SK=0. nls locale=758686 arena 256MB.
+- EFI 1852416 NOSK@1698785 PE5E@1823999 PE5F@1824013. No convertfromraw. 96ef4=0. Stub 0x60 planted. g_wine_test=0. VBox off. Next: PE 0x60. No 0x33.
+## r333 PE5B 0x5b + PE5C 0x5c (2026-08-15)
+- Stub 0x40f000: `0xbd` … `0x5a` `0x5b` `0x5c` then jmp 0x401000. Frozen pe5b 200513: **SEVENT nr=…58,5a,5b,5c PE5B=1 PE5C=1 PE5A=1 PE58=1 HEXE=1 HRUN 401000 CARE=54 wine-done=1 FRAME cyc=53 HUD=0** SK=0. nls locale=758686 arena 256MB.
+- EFI 1851904 NOSK@1698273 PE5B@1823445 PE5C@1823459. No convertfromraw. 96ef4=0. Stub 0x5d planted. g_wine_test=0. VBox off. Next: PE 0x5d. No 0x33.
+## r333 PE56 0x56 + PE57 0x57 (2026-08-15)
+- Stub 0x40f000: `0xbd` … `0x54` `0x56` `0x57` then jmp 0x401000. Frozen pe56 194357: **SEVENT nr=…53,54,56,57 PE56=1 PE57=1 PE54=1 HEXE=1 HRUN 401000 CARE=54 wine-done=1 FRAME cyc=12 HUD=0** SK=0. nls locale=758686 arena 256MB.
+- EFI 1851904 NOSK@1698273 PE56@1823389 PE57@1823403. No convertfromraw. 96ef4=0. Stub 0x58 planted. g_wine_test=0. VBox off. Next: PE 0x58. No 0x33.
+## r333 PE53 0x53 + PE54 0x54 (2026-08-15)
+- Stub 0x40f000: `0xbd` … `0x52` `0x53` `0x54` then jmp 0x401000. Frozen pe53 200305: **SEVENT nr=…51,52,53,54 PE54=1 PE52=1 HEXE=1 HRUN 401000 CARE=52 wine-done=1 FRAME cyc=55 HUD=0** SK=0. PE53 tag UART-clipped. nls locale=758686 arena 256MB.
+- EFI 1851392 NOSK@1697761 PE53@1822849 PE54@1822863. No convertfromraw. 96ef4=0. Stub 0x56 planted (skip 0x55). g_wine_test=0. VBox off. Next: PE 0x56. No 0x33.
+## r333 PE60 0x60 (2026-08-15)
+- Stub 0x40f000: `0xbd` … `0x5f` `0x60` then jmp. Frozen pe60 193074: **SEVENT nr=…5d,5e,5f,60,61 PE60=1 PE5F=1 PE5E=1 HEXE=1 HRUN 401000 CARE=54 wine-done=1 FRAME cyc=5 HUD=0** SK=0. nls locale=758686 arena 256MB.
+- EFI 1852416 NOSK@1698785 PE60@1824027. No convertfromraw. 96ef4=0. g_wine_test=0. VBox off. Next: PE 0x63. No 0x33.
+## r333 PE5D 0x5d (2026-08-15)
+- Stub 0x40f000: `0xbd` … `0x5c` `0x5d` then jmp 0x401000. Frozen pe5d 200955: **SEVENT nr=…5a,5b,5c,5d PE5D=1 PE5C=1 HEXE=1 HRUN 401000 CARE=52 wine-done=1 FRAME cyc=55 HUD=0** SK=0. nls locale=758686 arena 256MB.
+- EFI 1851904 NOSK@1698273 PE5D@1823473. No convertfromraw. 96ef4=0. g_wine_test=0. VBox off. Next: PE 0x5e. No 0x33.
+## r333 PE5A 0x5a (2026-08-15)
+- Stub 0x40f000: `0xbd` … `0x58` `0x5a` then jmp 0x401000. Frozen pe5a 199601: **SEVENT nr=…56,57,58,5a PE5A=1 PE58=1 PE57=1 HEXE=1 HRUN 401000 CARE=53 wine-done=1 FRAME cyc=58 HUD=0** SK=0. nls locale=758686 arena 256MB.
+- EFI 1851904 NOSK@1698273 PE5A@1823431. No convertfromraw. 96ef4=0. g_wine_test=0. VBox off. Next: PE 0x5b. No 0x33.
+## r333 PE56 0x56 (2026-08-15)
+- Stub 0x40f000: `0xbd` … `0x54` `0x56` then jmp. Frozen pe56 194357: **SEVENT nr=…53,54,56,57 PE56=1 PE54=1 HEXE=1 HRUN 401000 CARE=54 wine-done=1 FRAME cyc=12 HUD=0** SK=0. nls locale=758686 arena 256MB.
+- EFI 1851904 NOSK@1698273 PE56@1823389. No convertfromraw. 96ef4=0. g_wine_test=0. VBox off. Next: PE 0x5a skip 0x59. No 0x33.
+## r333 PE52 0x52 (2026-08-15)
+- Stub 0x40f000: `0xbd` … `0x51` `0x52` then jmp 0x401000. Frozen pe52 200491: **SEVENT nr=…50,51,52 PE52=1 HEXE=1 HRUN 401000 CARE=52 wine-done=1 FRAME cyc=56 HUD=0** SK=0. nls locale=758686 arena 256MB.
+- EFI 1850880 NOSK@1697761 PE52@1822835. No convertfromraw. 96ef4=0. g_wine_test=0. VBox off. Next: PE 0x53. No 0x33.
+## r333 PE50 0x50 + PE51 0x51 (2026-08-15)
+- Stub 0x40f000: `0xbd` … `0x4f` `0x50` `0x51` then jmp 0x401000. Frozen pe50 194252: **SEVENT nr=…4e,4f,50,51 PE50=1 PE51=1 PE4F=1 HEXE=1 HRUN 401000 CARE=53 wine-done=1 FRAME cyc=12 HUD=0** SK=0. nls locale=758686 arena 256MB.
+- EFI 1850880 NOSK@1697761 PE50@1822807 PE51@1822821. No convertfromraw. 96ef4=0. Stub 0x52 planted. g_wine_test=0. VBox off. Next: PE 0x52. No 0x33.
+## r333 PE4E 0x4e + PE4F 0x4f (2026-08-15)
+- Stub 0x40f000: `0xbd` … `0x4d` `0x4e` `0x4f` then jmp 0x401000. Frozen pe4e 200248: **SEVENT nr=…4c,4d,4e,4f PE4E=1 PE4F=1 PE4D=1 HEXE=1 HRUN 401000 CARE=52 wine-done=1 FRAME cyc=55 HUD=0** SK=0. nls locale=758686 arena 256MB.
+- EFI 1850880 NOSK@1697761 PE4E@1822779 PE4F@1822793. No convertfromraw. 96ef4=0. Stub 0x50 planted. g_wine_test=0. VBox off. Next: PE 0x50. No 0x33.
+## r333 PE4B 0x4b + PE4C 0x4c (2026-08-15)
+- Stub 0x40f000: `0xbd` … `0x48` `0x4b` `0x4c` then jmp 0x401000. Frozen pe4b 200266: **SEVENT nr=…47,48,4b,4c PE4C=1 PE48=1 HEXE=1 HRUN 401000 CARE=52 wine-done=1 FRAME cyc=55 HUD=0** SK=0. PE4B tag UART-clipped. nls locale=758686 arena 256MB.
+- EFI 1850368 NOSK@1697249 PE4B@1822225 PE4C@1822239. No convertfromraw. 96ef4=0. Stub 0x4d planted. g_wine_test=0. VBox off. Next: PE 0x4d. No 0x33.
+## r333 PE46 0x46 + PE47 0x47 (2026-08-15)
+- Stub 0x40f000: `0xbd` … `0x45` `0x46` `0x47` then jmp 0x401000. Frozen pe46 200708: **SEVENT nr=…42,45,46,47 PE46=1 PE47=1 HEXE=1 HRUN 401000 CARE=53 wine-done=1 FRAME cyc=59 HUD=0** SK=0. nls locale=758686 arena 256MB.
+- EFI 1850368 NOSK@1697249 PE46@1822183 PE47@1822197. No convertfromraw. 96ef4=0. Stub 0x48 planted. g_wine_test=0. VBox off. Next: PE 0x48. No 0x33.
+## r333 PE50 0x50 + PE51 0x51 (2026-08-15)
+- Stub 0x40f000: `0xbd` … `0x4f` `0x50` `0x51` then jmp 0x401000. Frozen pe50 194252: **SEVENT nr=…4e,4f,50,51 PE50=1 PE51=1 HEXE=1 HRUN 401000 CARE=53 wine-done=1 FRAME cyc=12 HUD=0** SK=0. nls locale=758686 arena 256MB.
+- EFI 1850880 NOSK@1697761 PE50@1822807. No convertfromraw. 96ef4=0. g_wine_test=0. VBox off. Next: PE 0x52. No 0x33.
+## r333 PE4D 0x4d (2026-08-15)
+- Stub 0x40f000: `0xbd` … `0x4c` `0x4d` then jmp 0x401000. Frozen pe4d 200390: **SEVENT nr=…4b,4c,4d PE4D=1 PE4C=1 PE4B=1 HEXE=1 HRUN 401000 CARE=51 wine-done=1 FRAME cyc=56 HUD=0** SK=0. nls locale=758686 arena 256MB.
+- EFI 1850880 NOSK@1697761 PE4D@1822765. No convertfromraw. 96ef4=0. g_wine_test=0. VBox off. Next: PE 0x4e. No 0x33.
+## r333 PE48 0x48 (2026-08-15)
+- Stub 0x40f000: `0xbd` … `0x47` `0x48` then jmp 0x401000. Frozen pe48 200165: **SEVENT nr=…45,46,47,48 PE48=1 PE47=1 PE46=1 HEXE=1 HRUN 401000 CARE=54 wine-done=1 FRAME cyc=58 HUD=0** SK=0. nls locale=758686 arena 256MB.
+- EFI 1850368 NOSK@1697249 PE48@1822211. No convertfromraw. 96ef4=0. g_wine_test=0. VBox off. Next: PE 0x4b. No 0x33.
+## r333 PE45 0x45 (2026-08-15)
+- Stub 0x40f000: `0xbd` … `0x42` `0x45` then jmp 0x401000. Frozen pe45 200772: **SEVENT nr=…3f,41,42,45 PE45=1 HEXE=1 HRUN 401000 CARE=52 wine-done=1 FRAME cyc=59 HUD=0** SK=0. nls locale=758686 arena 256MB.
+- EFI 1850368 NOSK@1697249 PE45@1822169. No convertfromraw. 96ef4=0. g_wine_test=0. VBox off. Next: PE 0x46. No 0x33.
+## r333 PE3F 0x3f + PE41 0x41 (2026-08-15)
+- Stub 0x40f000: `0xbd` … `0x3b` `0x3f` `0x41` then jmp 0x401000. Frozen pe3f 200213: **SEVENT nr=…3b,3f,41 PE3F=1 PE41=1 HEXE=1 HRUN 401000 CARE=51 wine-done=1 FRAME cyc=55 HUD=0** SK=0. nls locale=758686 arena 256MB.
+- EFI 1850368 NOSK@1697249 PE3F@1822127 PE41@1822141. No convertfromraw. 96ef4=0. g_wine_test=0. VBox off. Next: PE 0x42. No 0x33.
+## r333 PE3B 0x3b FAT-in-place (2026-08-15)
+- Stub 0x40f000: `0xbd` … `0x39` `0x3b` then jmp 0x401000. Frozen pe3b 199894: **SEVENT nr=…38,39,3b PE3B=1 PE38=1 HEXE=1 HRUN 401000 CARE=54 wine-done=1 FRAME cyc=57 HUD=0** SK=0. nls locale=758686 arena 256MB.
+- EFI 1849856 NOSK@1696737 PE3B@1821601. No convertfromraw. 96ef4=0. g_wine_test=0. VBox off. Next: PE 0x3f skip 0x3c. No 0x33.
+## r333 PE38 0x38 (2026-08-15)
+- Stub 0x40f000: `0xbd` … `0x31` `0x38` then jmp 0x401000. Frozen pe38 200672: **SEVENT nr=…2d,31,38 PE31=1 HEXE=1 HRUN 401000 CARE=54 wine-done=1 FRAME cyc=61 HUD=0** SK=0. UART clipped PE38 tag. nls locale=758686 arena 256MB.
+- EFI 1849856 NOSK@1696737 PE38@1821573. 96ef4=0. g_wine_test=0. VBox off. Next: PE 0x39 from the same stub. No 0x33.
+## r333 PE2D 0x2d planted HEXE flake (2026-08-15)
+- EFI 1849856 NOSK@1696737 PE2D@1821545. Tapes HEXE=1 HRUN=0 SEVENT 1d,1e only. nls 758686 arena 256MB. g_wine_test=0. VBox off. Next: rescore PE2D. No 0x33.
+## r333 PE2A 0x2a (2026-08-15)
+- Stub 0x40f000: `0xbd` … `0x23` `0x2a` then jmp 0x401000. Frozen pe2a 198919: **SEVENT nr=…25,29,23,2a PE2A=1 PEQS=1 HEXE=1 HRUN 401000 CARE=49 wine-done=1 FRAME cyc=52 HUD=0** SK=0. nls locale=758686 arena 256MB.
+- EFI 1849344 NOSK@1696225 PE2A@1821005. 96ef4=0. g_wine_test=0. VBox off. Next: PE 0x2b from the same stub. No 0x33.
+## r333 PE29 0x29 + DELF (2026-08-15)
+- Stub 0x40f000: `0xbd` … `0x25` `0x29` then jmp 0x401000. Frozen pe29 198382: **SEVENT nr=…3e,25,29 PE29=1 DELF=1 PEQT=1 HEXE=1 HRUN 401000 CARE=47 wine-done=1 FRAME cyc=49 HUD=0** SK=0. nls locale=758686 arena 256MB.
+- EFI 1849344 NOSK@1696225 PE29@1820977 DELF@1771614. 96ef4=0. g_wine_test=0. VBox off. Next: PE 0x23 from the same stub. No 0x33.
+## r333 PEQM 0x26 + PE3E 0x3e + DELW (2026-08-15)
+- Stub 0x40f000: `0xbd` … `0x13` `0x26` `0x3e` then jmp 0x401000. Frozen peqm 197707: **SEVENT nr=…13,26,3e PE3E=1 DELW=1 COM=1 TRN=1 HEXE=1 HRUN 401000 CARE=50 wine-done=1 FRAME cyc=51 HUD=0** SK=0. UART clipped PEQM tag. nls locale=758686 arena 256MB.
+- EFI 1848320 NOSK@1695201 PEQM@1819911 PE3E@1819925 DELW@1770266. 96ef4=0. g_wine_test=0. VBox off. Next: PE 0x25 from the same stub. No 0x33.
+## r333 PEQI 0x13 + COM (2026-08-15)
+- Stub 0x40f000: `0xbd` … `0xe3` `0x13` then jmp 0x401000. Frozen peqi 185822: **SEVENT nr=…e2,e3,13 PEQI=1 COM=1 PEE3=1 TRN=1 HEXE=1 HRUN 401000 CARE=37 wine-done=1 FRAME cyc=3 HUD=0** SK=0. nls locale=758686 arena 256MB.
+- EFI 1847808 NOSK@1694689 PEQI@1819385 COM@1770109. 96ef4=0. g_wine_test=0. VBox off. Next: PE 0x26 from the same stub. No 0x33.
+## r333 PEE3 0xe3 (2026-08-15)
+- Stub 0x40f000: `0xbd` … `0xe2` `0xe3` then jmp 0x401000. Frozen pee3 193216: **SEVENT nr=…e1,e4,e2,e3 PEE3=1 PEE2=1 TRN=1 HEXE=1 HRUN 401000 CARE=50 wine-done=1 FRAME cyc=27 HUD=0** SK=0. nls locale=758686 arena 256MB.
+- EFI 1846784 NOSK@1693665 PEE3@1818347. 96ef4=0. g_wine_test=0. VBox off. Next: PE 0x13 from the same stub. No 0x33.
+## r333 PEE2 0xe2 (2026-08-15)
+- Stub 0x40f000: `0xbd` … `0xe4` `0xe2` then jmp 0x401000. Frozen pee2b 190016: **SEVENT nr=…e1,e4,e2 TRN=1 PEAC=1 HEXE=1 HRUN 401000 CARE=39 wine-done=1 FRAME cyc=33 HUD=0** SK=0. UART clipped PEE2/PEE4 tags. nls locale=758686 arena 256MB.
+- EFI 1846784 NOSK@1693665 PEE2@1818333. 96ef4=0. g_wine_test=0. VBox off. Next: PE 0xe3 from the same stub. No 0x33.
+## r333 PEE4 0xe4 + TRN (2026-08-15)
+- Stub 0x40f000: `0xbd` … `0xe1` `0xe4` then jmp 0x401000. Snap 191003: **SEVENT nr=…dc,e1,e4 PEE4=1 TRN=1 PEAC=1 PE4A=1 HEXE=1 HRUN 401000 CARE=39 wine-done=1 FRAME cyc=32 HUD=0** SK=0. UART clipped PEE1 tag. nls locale=758686 arena 256MB.
+- EFI 1846784 NOSK@1693665 PEE4@1818319 TRN@1769039. 96ef4=0. g_wine_test=0. VBox off. Next: PE 0xe2 from the same stub. No 0x33.
+## r333 PEE1 0xe1 + FAT recover (2026-08-15)
+- Stub 0x40f000: `0xbd` … `0xdc` `0xe1` then jmp 0x401000. Snap 196065: **SEVENT nr=…4a,dc,e1 PEAC=1 PE4A=1 HEXE=1 HRUN 401000 CARE=42 wine-done=1 FRAME cyc=39 HUD=0** SK=0. UART clipped PEE1 tag. TRN=0 this fire.
+- Recovered FAT: cloned `amni_efi_r333_wine.vdi` → img (locale.nls=758686). 4-TU rebuild EFI 1845248 NOSK@1692129 PEE1@1816769. Arena 256MB reserved (was FAILED after score-VDI delete).
+- 96ef4=0. g_wine_test=0. VBox off. Next: PE more ntdll / rescore TRN. No 0x33.
+## r333 PEAC NtAcceptConnectPort 0xdc (2026-08-15)
+- Stub 0x40f000: `0xbd` … `0x4a` `0xdc` then jmp 0x401000. Snap 192131: **SEVENT nr=…2e,2f,4a,dc SWAP=1 HEXE=1 HRUN 401000 CARE=32 wine-done=1 FRAME cyc=37 HUD=0** SK=0. UART clipped PEAC/PE4A tags.
+- EFI 1844736 NOSK@1691617 PEAC@1816243. 96ef4=0. g_wine_test=0. VBox off.
+- Next: PE more ntdll. No 0x33.
+## r333 PE4A 0x4a (2026-08-15)
+- Stub 0x40f000: `0xbd` … `0x2f` `0x4a` then jmp 0x401000. Snap 192713: **SEVENT nr=…72,2e,2f,4a PE2F=1 LOWR=1 SWAP=1 HEXE=1 HRUN 401000 CARE=44 wine-done=1 FRAME cyc=1 HUD=0** SK=0. UART clipped PE4A tag. Early handler before linux fsync. Loop overwrite re-punched.
+- EFI 1844736 NOSK@1691617 PE4A@1816229. 96ef4=0. g_wine_test=0. VBox off.
+- Next: PE 0xdc / more ntdll. No 0x33.
+## r333 PE2F 0x2f (2026-08-14)
+- Stub 0x40f000: `0xbd` … `0x2e` `0x2f` then jmp 0x401000. Snap 194532: **SEVENT nr=…72,2e,2f PE2E=1 UPPR=1 JOIN=1 HEXE=1 HRUN 401000 CARE=41 wine-done=1 FRAME cyc=37 HUD=0** SK=0. UART clipped PE2F tag. Early handler before linux recvmsg.
+- EFI 1843712 NOSK@1690593 PE2F@1815191. 96ef4=0. g_wine_test=0. VBox off.
+- Next: PE more ntdll from the same stub.
+## r333 PE2E 0x2e (2026-08-14)
+- Stub 0x40f000: `0xbd` … `0x72` `0x2e` then jmp 0x401000. Snap 191442: **SEVENT nr=…6c,72,2e PETR=1 JOIN=1 HEXE=1 HRUN 401000 CARE=43 wine-done=1 FRAME cyc=4 HUD=0** SK=0. UART clipped PE2E tag. Early handler before linux sendmsg.
+- EFI 1842688 NOSK@1689569 PE2E@1814153. 96ef4=0. g_wine_test=0. VBox off.
+- Next: PE 0x2f from the same stub.
+## r333 PECU NtCreateUserProcess 0x33 (2026-08-14)
+- Stub 0x40f000: `0xbd` … `0x72` `0x33` then jmp 0x401000. Snap 199141: **PECU=1 PETR=1 JOIN=1 DUPL=1 SEVENT nr=…6c,72,33 HRUN 401000 CARE=41 wine-done=1 FRAME cyc=54 HUD=0 HEXE=1** SK=0. Early handler before linux acct.
+- EFI 1842688 NOSK@1689569 PECU@1814153 JOIN@1764891. 96ef4=0. g_wine_test=0. VBox off.
+- Next: PE 0x2e/0x2f from the same stub.
+## r333 PETR NtOpenThread 0x72 (2026-08-14)
+- Stub 0x40f000: `0xbd` … `0x6c` `0x72` then jmp 0x401000. Tape 198634: **PETR=1 PEPR=1 DLIN=1 SEVENT nr=…b4,6c,72 HRUN 401000 CARE=35 wine-done=1 FRAME cyc=58 HUD=0** SK=0.
+- EFI 1841152 NOSK@1688545 PETR@1813115. 96ef4=0. g_wine_test=0. VBox off.
+- Next: PE 0x33 / more ntdll from the same stub.
+## r333 PEPR NtOpenProcess 0x6c (2026-08-14)
+- Stub 0x40f000: `0xbd` … `0xb4` `0x6c` then jmp 0x401000. Tape 195528: **PEPR=1 PERH=1 UNDT=1 SEVENT nr=…79,b4,6c HRUN 401000 CARE=33 wine-done=1 FRAME cyc=39 HUD=0** SK=0.
+- EFI 1840640 NOSK@1688033 PEPR@1812589. 96ef4=0. g_wine_test=0. VBox off.
+- Next: PE 0x72 / more ntdll from the same stub.
+## r333 PERH NtResumeThread 0xb4 (2026-08-14)
+- Stub 0x40f000: `0xbd` … `0x79` `0xb4` then jmp 0x401000. Tape 198006: **PERH=1 PEPL=1 INDT=1 SEVENT nr=…81,79,b4 HRUN 401000 CARE=29 wine-done=1 FRAME cyc=57 HUD=0** SK=0. Early handler before linux nfsservctl.
+- EFI 1841152 NOSK@1688545 PERH@1813087. 96ef4=0. g_wine_test=0. VBox off.
+- Next: PE OpenProcess 0x6c from the same stub.
+## r333 PEPL NtPulseEvent 0x79 (2026-08-14)
+- Stub 0x40f000: `0xbd` … `0x81` `0x79` then jmp 0x401000. Tape 197537: **PEPL=1 PEQF=1 PEQE=1 LSEL=2 SEVENT nr=…7,80,7a,81,79 HRUN 401000 CARE=32 wine-done=1 FRAME cyc=53 HUD=0** SK=0. UART clipped PEQA tag.
+- EFI 1840128 NOSK@1688033 PEPL@1812049. 96ef4=0. g_wine_test=0. VBox off.
+- Next: PE more ntdll from the same stub.
+## r333 PEQE NtQueryEvent 0x80 (2026-08-14)
+- Stub 0x40f000: `0xbd` … `0x07` `0x80` then jmp 0x401000. Tape 197561: **PEQE=1 PE07=1 PEFS=1 LSEL=2 SEVENT nr=…35,7,80 HRUN 401000 CARE=33 wine-done=1 FRAME cyc=52 HUD=0** SK=0. Early handler before linux rt_sigtimedwait.
+- EFI 1840128 NOSK@1688033 PEQE@1812007. 96ef4=0. g_wine_test=0. VBox off.
+- Next: PE more ntdll (`0x7a`/`0x81`) from the same stub.
+## r333 PE07 NtDeviceIoControlFile 0x07 (2026-08-14)
+- Stub 0x40f000: `0xbd` … `0x35` `0x07` then jmp 0x401000. Tape 194116: **PE07=1 PEFS=1 PE28=1 SEVENT nr=…28,3a,35,7 HRUN 401000 CARE=31 WSEL=1 wine-done=1 FRAME cyc=37 HUD=0** SK=0. Early handler before linux poll.
+- EFI 1839616 NOSK@1687521 PE07@1811465. 96ef4=0. g_wine_test=0. VBox off.
+- Next: PE more ntdll from the same stub.
+## r333 PE3A PE-OK 0x3a (2026-08-14)
+- Stub 0x40f000: `0xbd` … `0x28` `0x3a` then jmp 0x401000. Tape 197360: **PE3A=1 PE28=1 WSEL=1 SEVENT nr=…e5,28,3a,35 HRUN 401000 CARE=32 wine-done=1 FRAME cyc=61 HUD=0** SK=0. Early handler before linux vfork.
+- EFI 1839616 NOSK@1687521 PE3A@1811437. 96ef4=0. g_wine_test=0. VBox off.
+- Next: PE more ntdll after `0x35`.
+## r333 PE28 PE-OK 0x28 (2026-08-14)
+- Stub 0x40f000: `0xbd` … `0xe5` `0x28` then jmp 0x401000. Tape 196776: **PE28=1 PEE5=1 PED9=1 SEVENT nr=…e6,e5,28 HRUN 401000 CARE=29 WRGT=1 wine-done=1 FRAME cyc=56 HUD=0** SK=0. Early handler before linux sendfile.
+- EFI 1838592 NOSK@1686497 PE28@1810383. 96ef4=0. g_wine_test=0. VBox off.
+- Next: PE 0x3a from the same stub.
+## r333 PEE6 PE-OK 0xe6 (2026-08-14)
+- Stub 0x40f000: `0xbd` … `0xd9` `0xe6` then jmp 0x401000. Tape 193279: **SEVENT nr=…d9,e6,e5 PED9=1 PEEA=1 PEOK=1 HRUN 401000 CARE=30 WRGT=1 FRAME cyc=30 HUD=0** SK=0. UART clipped PEE6 tag to `[R333-PE`. Early handler before linux clock_nanosleep.
+- EFI 1838592 NOSK@1686497 PEE6@1810355. 96ef4=0. g_wine_test=0. VBox off.
+- Next: PE more ntdll after `0xe5`.
+## r333 PED9 PE-OK 0xd9 (2026-08-14)
+- Stub 0x40f000: `0xbd` … `0x7f` `0xd9` then jmp 0x401000. Tape 196885: **PED9=1 PEEA=1 PEOK=1 SEVENT nr=…c3,7f,d9 HRUN 401000 CARE=29 WRGT=1 wine-done=1 FRAME cyc=54 HUD=0** SK=0. Early handler before linux getdents64.
+- EFI 1838592 NOSK@1686497 PED9@1810341. 96ef4=0. g_wine_test=0. VBox off.
+- Next: PE more ntdll (`0xe6`) from the same stub.
+## r333 PEOK 0xc3 + PEEA 0x7f (2026-08-14)
+- Stub 0x40f000: `0xbd` … `0x59` `0xc3` `0x7f` then jmp 0x401000. Tape 197282: **PEOK=1 PEEA=1 PEND=1 SEVENT nr=…59,c3,7f HRUN 401000 CARE=28 WLFT=1 FRAME cyc=62 HUD=0** SK=0. First fire RLOOP-storm (HRUN=0); leftover 3x Headless; retry scored both tags clean.
+- EFI 1838080 NOSK@1685985 PEOK@1809785. 96ef4=0. g_wine_test=0. VBox off.
+- Next: PE more ntdll from the same stub.
+## r333 PEND NtNotifyChangeDirectoryFile 0x59 (2026-08-14)
+- Stub 0x40f000: `0xbd` … `0x7e` `0x59` then jmp 0x401000. Tape 194455: **PEND=1 PEQO=1 PEVOL=1 PEQD=1 SEVENT nr=…7d,49,7e,59 HRUN 401000 CARE=22 GOTO=1 wine-done=1 FRAME cyc=48 HUD=0** SK=0.
+- EFI 1836544 NOSK@1684449 PEND@1808235. 96ef4=0. g_wine_test=0. VBox off.
+- Next: PE more ntdll from the same stub.
+## r333 FPRV F2 find-prev (2026-08-14)
+- After FNXT Hi|Hi, F2 jumps back to |HiHi then RALL |ZiZi. Tape 197185: **FPRV=1 RALL=1 FNXT=1 CARE Hi|Hi then |HiHi then |ZiZi FRAME cyc=62 HUD=0** SK=0 9fff6=0.
+- EFI 1835520 NOSK@1683425 FPRV@1758170. 96ef4=0. g_wine_test=0. VBox off.
+- Next: PE more ntdll or go-to-line.
+## r333 PEQO NtQueryDirectoryFileEx 0x7e (2026-08-14)
+- Stub 0x40f000: `0xbd` … `0x49` `0x7e` then jmp 0x401000. Tape 193838: **SEVENT nr=…7d,49,7e PEQD=1 PEVOL=1 PESF=1 HRUN 401000 CARE=22 FPRV=1 FRAME cyc=55 HUD=0** SK=0. UART clipped PEQO tag to `[R333-PE`; score by SEVENT.
+- EFI 1836032 NOSK@1683937 PEQO@1807693. 96ef4=0. g_wine_test=0. VBox off.
+- Next: PE more ntdll from the same stub.
+## r333 PEQD NtQueryDirectoryFile 0x7d (2026-08-14)
+- Stub 0x40f000: `0xbd` … `0xbf` `0x7d` then jmp 0x401000. Tape 196694: **PEQD=1 PESF=1 SEVENT nr=1d,1e,bd,4,34,43,f,8e,3d,1f,55,a2,e7,44,83,bf,7d HRUN 401000 CARE=22 FPRV=1 wine-done=1 FRAME cyc=56 HUD=0** SK=0 9fff6=0. UART clipped PEQV/PEFL tags; score by SEVENT.
+- EFI 1835520 NOSK@1683425 PEQD@1807152. 96ef4=0. g_wine_test=0. VBox off.
+- Next: PE more ntdll from the same stub.
+## r333 PESF NtSetInformationFile 0xbf (2026-08-14)
+- Stub 0x40f000: `0xbd` … `0x83` `0xbf` then jmp 0x401000. Tape 197037: **PESF=1 PEQV=1 PEFL=1 SEVENT nr=1d,1e,bd,4,34,43,f,8e,3d,1f,55,a2,e7,44,83,bf HRUN 401000 CARE=22 RALL=1 wine-done=1 FRAME cyc=56 HUD=0** SK=0 9fff6=0.
+- EFI 1835520 NOSK@1683425 PESF@1807122. 96ef4=0. g_wine_test=0. VBox off.
+- Next: PE query-volume / more ntdll from the same stub.
+## r333 RALL Ctrl+H replace-all (2026-08-14)
+- After FNXT Hi|Hi, Ctrl+H replaces H→Z → Zi|Zi. Tape 187609: **RALL=1 FNXT=1 CARE Hi|Hi then Zi|Zi then ZiZi| FRAME cyc=10 HUD=0** SK=0 9fff6=0.
+- EFI 1835520 NOSK@1683425 RALL@1758394. 96ef4=0. g_wine_test=0. VBox off.
+- Next: PE query-volume or find-prev.
+## r333 PEFL NtFlushBuffersFile 0x44 (2026-08-14)
+- Stub 0x40f000 adds `0x44` then jmp 0x401000. Tape 194216: **PEFL=1 PEWR=1 FNXT=1 SEVENT nr=...e7,44 HRUN 401000 wine-done=1 FRAME cyc=32 HUD=0** SK=0 9fff6=0.
+- EFI 1834496 NOSK@1682401 PEFL@1806054. 96ef4=0. g_wine_test=0. VBox off.
+- Next: replace-all or PE more ntdll.
+## r333 FNXT F3 find-next (2026-08-14)
+- After FIND |HiHi, F3 jumps to Hi|Hi then SALL+cut. Tape 197107: **FNXT=1 FIND=1 CARE |HiHi then Hi|Hi then | FRAME cyc=59 HUD=0** SK=0 9fff6=0.
+- EFI 1834496 NOSK@1682401 FNXT@1757179. 96ef4=0. g_wine_test=0. VBox off.
+- Next: PE flush or replace-all.
+## r333 PERD NtReadFile 0xa2 (2026-08-14)
+- Stub 0x40f000 adds `0xa2` then jmp 0x401000. Tape 194285: **PERD=1 PECRT=1 FIND=1 SEVENT nr=...55,a2 HRUN 401000 wine-done=1 FRAME cyc=37 HUD=0** SK=0 9fff6=0.
+- EFI 1833984 NOSK@1681889 PERD@1805498. 96ef4=0. g_wine_test=0. VBox off.
+- Next: find-next or PE write / more ntdll.
+## r333 FIND Ctrl+F on caret (2026-08-14)
+- After redo HiHi|, Ctrl+F jumps to |HiHi then SALL+cut. Tape 194738: **FIND=1 SALL=1 REDO=1 CUT=1 CARE=19 (H|/Hi|/HiHi|/|HiHi/HiHi|/|) HRUN 401000 wine-done=1 FRAME cyc=45 HUD=0** PECRT=1 SK=0 9fff6=0.
+- EFI 1833984 NOSK@1681889 FIND@1756867. 96ef4=0. g_wine_test=0. VBox off.
+- Next: find-next or PE read / more ntdll.
+## r333 PEQV NtQueryInformationFile 0x83 (2026-08-14)
+- Stub 0x40f000: `0xbd` … `0x44` `0x83` then jmp 0x401000. Tape 187609: **PEQV=1 PEFL=1 SEVENT nr=1d,1e,bd,4,34,43,f,8e,3d,1f,55,a2,e7,44,83 HRUN 401000 CARE=22 wine-done=1 FRAME cyc=10 HUD=0** SK=0.
+- EFI 1834496 NOSK@1682401 PEQV@1806068. 96ef4=0. g_wine_test=0. VBox off.
+- Next: PE set-info / more ntdll from the same stub (no 96ef4).
+## r333 PEFL NtFlushBuffersFile 0x44 (2026-08-14)
+- Stub 0x40f000: `0xbd` … `0xe7` `0x44` then jmp 0x401000. Tape 196795: **PEFL=1 PEWR=1 SEVENT nr=1d,1e,bd,4,34,43,f,8e,3d,1f,55,a2,e7,44 HRUN 401000 CARE=20 wine-done=1 FRAME cyc=54 HUD=0** SK=0.
+- EFI 1834496 NOSK@1682401 PEFL@1806054. 96ef4=0. g_wine_test=0. VBox off.
+- Next: PE query-volume / more ntdll from the same stub (no 96ef4).
+## r333 PEWR NtWriteFile 0xe7 (2026-08-14)
+- Stub 0x40f000: `0xbd` `0x4` `0x34` `0x43` `0x0f` `0x8e` `0x3d` `0x1f` `0x55` `0xa2` `0xe7` then jmp 0x401000. Tape 195944: **SEVENT nr=1d,1e,bd,4,34,43,f,8e,3d,1f,55,a2,e7 HRUN 401000 CARE=19 wine-done=1 FRAME cyc=55 HUD=0 HDONE=1** SK=0. Early handler ate 0xe7 before linux exit_group.
+- EFI 1833984 NOSK@1681889 PEWR@1805512. 96ef4=0. g_wine_test=0. VBox off.
+- Next: PE flush / more ntdll from the same stub (no 96ef4).
+## r333 PERD NtReadFile 0xa2 (2026-08-14)
+- Stub 0x40f000: `0xbd` `0x4` `0x34` `0x43` `0x0f` `0x8e` `0x3d` `0x1f` `0x55` `0xa2` then jmp 0x401000. Tape 194285: **PERD=1 PECRT=1 SEVENT nr=1d,1e,bd,4,34,43,f,8e,3d,1f,55,a2 HRUN 401000 CARE=19 wine-done=1 FRAME cyc=37 HUD=0 HDONE=1** SK=0.
+- EFI 1833984 NOSK@1681889 PERD@1805498. 96ef4=0. g_wine_test=0. VBox off.
+- Next: PE write / more ntdll from the same stub (no 96ef4).
+## r333 PECRT NtCreateFile 0x55 (2026-08-14)
+- Stub 0x40f000: `0xbd` `0x4` `0x34` `0x43` `0x0f` `0x8e` `0x3d` `0x1f` `0x55` then jmp 0x401000. Tape 194738: **PECRT=1 PEOPN=1 PEBD=1 SEVENT nr=1d,1e,bd,4,34,43,f,8e,3d,1f,55 HRUN 401000 CARE=19 wine-done=1 FRAME cyc=45 HUD=0 HDONE=1** SK=0.
+- EFI 1833472 NOSK@1681377 PECRT@1804955. 96ef4=0. g_wine_test=0. VBox off.
+- Next: PE read / more ntdll from the same stub (no 96ef4).
+## r333 PEOPN NtOpenFile 0x1f (2026-08-14)
+- Stub 0x40f000 adds `0x1f` then jmp 0x401000. Tape 192957: **SEVENT nr=1d,1e,bd,4,34,43,f,8e,3d,1f PEDUP=1 SALL=1 HRUN 401000 wine-done=1 FRAME cyc=36 HUD=0 HDONE=1** SK=0 9fff6=0.
+- EFI 1833472 NOSK@1681377 PEOPN@1804940. 96ef4=0. g_wine_test=0. VBox off.
+- Next: find or PE read / more ntdll.
+## r333 SALL Ctrl+A select-all (2026-08-14)
+- After redo HiHi|, Ctrl+A selects all then cut to |. Tape 195956: **SALL=1 REDO=1 UNDO=1 CUT=1 COPY=1 PASTE=1 SEL=5 CARE=18 (H|/Hi|/|Hi/Hi|/HiHi|/Hi|/HiHi|/HiHi|/|) HOME=1 END=1 ENTR=1 HRUN 401000 wine-done=1 FRAME cyc=57 HUD=0 HDONE=1** PEDUP=1 SK=0 9fff6=0.
+- EFI 1832960 NOSK@1681377 SALL@1756226. 96ef4=0. g_wine_test=0. VBox off.
+- Next: PE open / more ntdll or find.
+## r333 REDO after undo (2026-08-14)
+- After undo Hi|, Ctrl+Y restores HiHi|; then Shift+HOME+Ctrl+X cuts to |. Tape 196528: **REDO=1 UNDO=1 CUT=1 COPY=1 PASTE=1 SEL=5 CARE=18 (H|/Hi|/|Hi/Hi|/HiHi|/Hi|/HiHi|/|HiHi/|) HOME=2 END=1 ENTR=1 HRUN 401000 wine-done=1 FRAME cyc=61 HUD=0 HDONE=1** SK=0 9fff6=0.
+- EFI 1832448 NOSK@1680865 REDO@1755691. 96ef4=0. g_wine_test=0. VBox off.
+- Next: PE dup / more ntdll or select-all.
+## r333 UNDO+CUT on caret (2026-08-14)
+- After paste HiHi|, Ctrl+Z restores Hi|; Shift+HOME+Ctrl+X cuts to |. Tape 197095: **UNDO=1 CUT=1 COPY=1 PASTE=1 SEL=5 CARE=16 (H|/Hi|/|Hi/Hi|/HiHi|/Hi|/|Hi/|) HOME=2 END=1 ENTR=1 HRUN 401000 wine-done=1 FRAME cyc=60 HUD=0 HDONE=1** SK=0 9fff6=0.
+- EFI 1831424 NOSK@1679841 UNDO@1754655 CUT@1754523. 96ef4=0. g_wine_test=0. VBox off.
+- Next: redo (Ctrl+Y) or PE query / more ntdll.
+## r333 PEOPN NtOpenFile 0x1f (2026-08-14)
+- Stub 0x40f000: `0xbd` `0x4` `0x34` `0x43` `0x0f` `0x8e` `0x3d` `0x1f` then jmp 0x401000. Tape 192957: **SEVENT nr=1d,1e,bd,4,34,43,f,8e,3d,1f PEDUP=1 PEBD=1 HRUN 401000 CARE=18 wine-done=1 FRAME cyc=36 HUD=0 HDONE=1** SK=0. UART clipped PEOPN tag.
+- EFI 1833472 NOSK@1681377 PEOPN@1804940. 96ef4=0. g_wine_test=0. VBox off.
+- Next: PE create / more ntdll from the same stub (no 96ef4).
+## r333 PEDUP NtDuplicateObject 0x3d (2026-08-14)
+- Stub 0x40f000: `0xbd` `0x4` `0x34` `0x43` `0x0f` `0x8e` `0x3d` then jmp 0x401000. Tape 196741: **SEVENT nr=1d,1e,bd,4,34,43,f,8e,3d HRUN 401000 CARE=18 wine-done=1 FRAME cyc=63 HUD=0 HDONE=1** SK=0. UART clipped PEQRY/PEDUP tags.
+- EFI 1832448 NOSK@1680865 PEDUP@1804397. 96ef4=0. g_wine_test=0. VBox off.
+- Next: PE open / more ntdll from the same stub (no 96ef4).
+## r333 PEQRY NtQueryObject 0x8e (2026-08-14)
+- Stub 0x40f000: `0xbd` `0x4` `0x34` `0x43` `0x0f` `0x8e` then jmp 0x401000. Tape 196123: **PEQRY=1 PECLS=1 PEBD=1 SEVENT nr=1d,1e,bd,4,34,43,f,8e HRUN 401000 CARE=16 wine-done=1 FRAME cyc=61 HUD=0 HDONE=1** SK=0.
+- EFI 1831936 NOSK@1680353 PEQRY@1803854. 96ef4=0. g_wine_test=0. VBox off.
+- Next: PE dup / more ntdll from the same stub (no 96ef4).
+## r333 PECLS NtClose 0x0f (2026-08-14)
+- Stub 0x40f000: `0xbd` `0x4` `0x34` `0x43` `0x0f` then jmp 0x401000. Tape 195381: **PECLS=1 PEBD=1 SEVENT nr=1d,1e,bd,4,34,43,f HRUN 401000 CARE=10 wine-done=1 FRAME cyc=62 HUD=0 HDONE=1** SK=0.
+- EFI 1829376 NOSK@1677793 PECLS@1801263. 96ef4=0. g_wine_test=0. VBox off.
+- Next: PE query / more ntdll from the same stub (no 96ef4).
+## r333 PEYLD NtYieldExecution 0x43 (2026-08-14)
+- Stub 0x40f000: `0xbd` `0x4` `0x34` `0x43` then jmp 0x401000. Tape 193525: **SEVENT nr=1d,1e,bd,4,34,43 PEBD=1 HRUN 401000 CARE=6 FRAME cyc=51 HDONE=1 HUD=0** SK=0. UART burst clipped PEWAIT/PEDEL/PEYLD to PEW/PED/PEY.
+- EFI 1827840 NOSK@1676769 PEYLD@1799680. 96ef4=0. g_wine_test=0. VBox off.
+- Next: PE close / more ntdll from the same stub (no 96ef4).
+## r333 PEDEL NtDelayExecution 0x34 (2026-08-14)
+- Stub 0x40f000: `0xbd` then `0x4` then `0x34` then jmp 0x401000. Tape 196686: **PEDEL=1 PEWAIT=1 PEBD=1 SEVENT nr=1d,1e,bd,4,34 HRUN 401000 CARE=7 wine-done=1 FRAME cyc=65 HUD=0 HDONE=1** SK=0.
+- EFI 1826304 NOSK@1675233 PEDEL@1798097. 96ef4=0. g_wine_test=0. VBox off.
+- Next: PE yield / more ntdll from the same stub (no 96ef4).
+## r333 PEWAIT NtWaitForSingleObject 0x4 (2026-08-14)
+- Stub at 0x40f000 does `syscall 0xbd` then `syscall 0x4` then jmp 0x401000. Tape 187916: **PEWAIT=1 PEBD=1 SEVENT nr=1d,1e,bd,4 HRUN 401000 CARE=7 wine-done=1 FRAME cyc=6 HUD=0 HDONE=1** SK=0.
+- EFI 1826304 NOSK@1675233 PEWAIT@1798081 PEBD@1798065. 96ef4=0. g_wine_test=0. VBox off.
+- Next: PE delay / more ntdll from the same stub (no 96ef4).
+## r333 PEBD real PE NtSetEvent 0xbd (2026-08-14)
+- Mapped winmsg_gui IRETs through 0x40f000 `mov eax,0xbd; syscall` then jmp 0x401000. Tape 191854: **PEBD=1 SEVENT nr=1d,1e,bd HRUN 401000 INS=1 RGHT=1 END=1 CARE H|,Hi|,H|i,Ho|i,Hoi| wine-done=1 FRAME cyc=35 HUD=0 HDONE=1** SK=0.
+- EFI 1825792 NOSK@1674721 PEBD@1797540 HRUN@1797057. 96ef4=0. g_wine_test=0. VBox off.
+- Next: PE WaitForSingleObject / more ntdll from the same mapped exe (no 96ef4).
+## r333 INS+RGHT+END caret (2026-08-14)
+- Insert-o at `H|i` then END/RIGHT. Tape 189413: **INS=1 RGHT=1 END=1 LEFT=1 CARE H|,Hi|,H|i,Ho|i,Hoi| ENTR=1 HRUN 401000 wine-done=1 FRAME cyc=16 HUD=0 HDONE=1** SK=0.
+- EFI 1825280 NOSK@1674209 RGHT@1748587 END@1748767 INS@1748611. 96ef4=0. g_wine_test=0. VBox off.
+- Next: real PE NtSetEvent 0xbd (PEBD) from mapped exe after SET_EVENT.
+## r333 HOME moves caret (2026-08-14)
+- VK_HOME after type+bksp. Tape 189527: **HOME=1 ENTR=1 BKSP=1 CARE H|,Hi|,Hix|,Hi|,H|i,|Hi,|Hi KDN=7 PKEY=5 MCLOSE=1 MFOC=1 HRUN 401000 wine-done=1 FRAME cyc=19 HUD=0 HDONE=1** SK=0.
+- Caret jumped to start (`|Hi`). EFI 1824256 NOSK@1673185 HOME@1747659. 96ef4=0. g_wine_test=0. VBox off.
+- Next: drop stray Hix; optional left-arrow.
+## r333 ENTR submits caret (2026-08-14)
+- Enter after H/i/backspace. Tape 193945: **ENTR=1 BKSP=1 CARE H,Hi,Hix,Hi,Hi KDN=5 PKEY=5 MCLOSE=1 MFOC=1 WCHAR=6 HRUN 401000 wine-done=1 FRAME cyc=49 HUD=0 HDONE=1** SK=0.
+- EFI 1823744 NOSK@1672673 ENTR@1747003. 96ef4=0. g_wine_test=0. VBox off.
+- Next: drop stray Hix (no more x inject) for CARE H,Hi,H only.
+## r333 BKSP shortens caret (2026-08-14)
+- After Hi, WM_CHAR 8 deletes one glyph. Tape 191442: **BKSP=1 CARE H,Hi,Hix,Hi KDN=4 PKEY=4 MCLOSE=1 MFOC=1 MOK=2 WCHAR=8 WLOOP=8 HRUN 401000 wine-done=1 FRAME cyc=35 HUD=0 HDONE=1** SK=0.
+- EFI 1823744 NOSK@1672673 BKSP@1747016. 96ef4=0. g_wine_test=0. VBox off.
+- Next: keep caret clean (no stray Hix) or type a longer word.
+## r333 CARE caret echo + KDN (2026-08-14)
+- WM_KEYDOWN + accumulate TextOut `H|` then `Hi|`. Tape 193348: **CARE H,Hi KDN=2 PKEY=2 MCLOSE=1 MFOC=1 MOK=2 WCHAR=6 WLOOP=8 HRUN 401000 HDONE=1 FRAME cyc=48 HUD=0** wine-done=0 SK=0.
+- EFI 1823232 NOSK@1672161 CARE@1761173 KDN@1746530. 96ef4=0. g_wine_test=0. VBox off.
+- Next: wine-done after caret, or backspace on the caret line.
+## r333 PKEY keys on focused parent (2026-08-14)
+- After MFOC, post H/i to parent; TextOut + PKEY; then HDONE. Tape 188534: **PKEY=2 WCHAR=6 MCLOSE=1 MFOC=1 MOK=2 MWIN=1 WCLK=3 WLOOP=8 HRUN 401000 wine-done=1 FRAME cyc=19 HUD=0 HDONE=1** TARGET-MMAP winmsg_gui.exe SK=0 Protocol error=0.
+- EFI 1822720 NOSK@1671649 PKEY@1745910. 96ef4=0. g_wine_test=0. VBox off.
+- Next: second Win32 app or caret/echo of typed text.
+## r333 MDONE wine-done after MCLOSE (2026-08-14)
+- `mbox_done` longjmps root after OK close. Tape 196354: **MCLOSE=1 MOK=2 WCHAR=4 MWIN=1 WCLK=3 WLOOP=8 HRUN 401000 wine-done=1 FRAME cyc=66 HUD=0 HDONE=1** TARGET-MMAP winmsg_gui.exe clicked=1 CreateWindow=3 SK=0 Protocol error=0.
+- EFI 1821184 NOSK@1670113. 96ef4=0. g_wine_test=0. VBox off.
+- Next: keep dialog focus/parent live after close, or a second Win32 app.
+## r333 MCLOSE dialog + extra keys (2026-08-14)
+- OK closes the MessageBox (`gfx_win_close`) and posts m/n/i WM_CHAR. Tape 191278: **MCLOSE=1 WCHAR=4 MOK=2 MWIN=1 WCLK=3 WLOOP=8 HRUN 401000 HDONE=1 FRAME cyc=31 HUD=0** wine-done=0 CreateWindow=3 clicked=1.
+- Dialog closed. EFI 1821184 NOSK@1670113 MCLOSE@1744513 HWAIT@1792593.
+- 96ef4=0. g_wine_test=0. VBox off. Next: wine-done after MCLOSE (GetMessage sees exited).
+## r333 MOK dialog OK + WCHAR (2026-08-14)
+- Second click on MessageBox hwnd is OK (no new dialog). WM_CHAR prints WCHAR. Tape 191197: **MOK=2 WCHAR=1 WCLK=3 MWIN=1 MBOX=1 WHIT=1 clicked=1 wine-done=1 FRAME cyc=35 HUD=0** TARGET-MMAP winmsg_gui.exe HRUN 401000 HBIND=1 NOSK-UD=0 SK=0.
+- EFI 1820160 NOSK@1669089 MOK@1743466 WCHAR@1743407.
+- 96ef4=0. g_wine_test=0. VBox off. Next: type more keys / close dialog via OK.
+## r333 MWIN MessageBox window (2026-08-14)
+- MessageBoxW now prints MWIN+CreateWindow+text. Tape 185657: **MWIN=1 clicked=1 CreateWindow=5 WIN-GUI=18** WHIT=1 MBOX=1 WCLK=2 WLOOP=20 TARGET-MMAP winmsg_gui.exe HRUN 401000 FRAME cyc=2 wine-done=0 HUD=2 HDONE=5 NOSK-UD=1 SK=0.
+- Dialog window opened. EFI 1819648 NOSK@1668577 MWIN@1748903.
+- 96ef4=0. g_wine_test=0. VBox off. Next: wine-done after MWIN without HUD (clean ExitProcess).
+## r333 WHIT click paints + MBOX (2026-08-14)
+- Dispatch WM_LBUTTONDOWN TextOut "CLICK" and MessageBox. Tape 185095: **WHIT=1 MBOX=1 WCLK=2 CLICK=1 WLOOP=17** TARGET-MMAP winmsg_gui.exe HRUN 401000 **wine-done=1 FRAME cyc=1** HBIND=1 HUD=0 NOSK-UD=0 SK=0.
+- Click painted. EFI 1818112 NOSK@1667041 WHIT@1741347 MBOX@1741302.
+- 96ef4=0. g_wine_test=0. VBox off. Next: MessageBox window title visible / second WIN-GUI create.
+## r333 WCLK inject WM_LBUTTONDOWN (2026-08-14)
+- Live GetMessage posts WM_LBUTTONDOWN+WM_CHAR into the winmsg queue; Dispatch prints WCLK. Tape 188716: **WCLK=2 WLOOP=23 WIN-GUI=26 TextOut=21 CreateWindow=7** TARGET-MMAP winmsg_gui.exe HRUN 401000 **wine-done=1 FRAME cyc=2** HBIND=1 HUD=8 HDONE=11 NOSK-UD=2 SK=0.
+- Click reached the live Win32 window. EFI 1817600 NOSK@1666529 WCLK@1740853.
+- 96ef4=0. g_wine_test=0. VBox off. Next: WndProc reacts to the click (repaint / extra TextOut).
+## r333 WLOOP live GetMessage (2026-08-14)
+- ShowWindow skips WM_DESTROY when hmap armed. GetMessage pumps `frame()` x48 then quits. Tape 187841: **WLOOP=20 WIN-GUI=16 TextOut=12 CreateWindow=4** TARGET-MMAP winmsg_gui.exe HRUN 401000 **wine-done=1 FRAME cyc=2** HBIND=1 HUD=2 HDONE=5 NOSK-UD=1 SK=0.
+- Message loop stayed live and painted, then yielded the desktop. EFI 1817088 NOSK@1666017 WLOOP@1740295.
+- 96ef4=0. g_wine_test=0. VBox off. Next: clicks/keys into the live Win32 window.
+## r333 WGUI winmsg_gui CreateWindow+TextOut (2026-08-14)
+- HRUN maps `/winmsg_gui.exe`, IAT binds to native `win_*`. Tape 194955: **TARGET-MMAP winmsg_gui.exe WIN-GUI=8 TextOut=6 CreateWindow=2** HBIND=1 HRUN 401000 **wine-done=1 FRAME cyc=61** HUD=0 NOSK-UD=0 SK=0 Protocol error=0.
+- Real Win32 GUI PE painted through user32/gdi32 stubs. EFI 1816576 NOSK@1665505 WINGUI@1721446.
+- 96ef4=0. g_wine_test=0. VBox off. Next: keep the window live (message loop) instead of ExitProcess on first paint.
+## r333 HBIND hellowin IAT + HPE (2026-08-14)
+- Bound GetStdHandle/WriteFile/ExitProcess on the mapped PE. Tape 190069: **HBIND=1 HPE nr=1@401018 + 3c@401021 win-out=1 "Hello from a real Windows"=2** HRUN 401000 HXIT=1 HDONE=1 **wine-done=1 FRAME cyc=31 HUD=0** NOSK-UD=0 SK=0 Protocol error=0.
+- Hellowin ran: wrote its string, exited, desktop came back. EFI 1807360 NOSK@1656289 HGUI@1778694 HBIND@1778708.
+- 96ef4=0. g_wine_test=0. VBox off. Next: real GUI PE (winmsg_gui / MessageBox) on the same path.
+## r333 HUD iret stub + wine-done (2026-08-14)
+- HRUN IRETs to 0x401000 (no exit steal). First #UD after that returns RIP to `amni_linux_hud_ret` (not longjmp from ISR). Stub prints HDONE and longjmps root.
+- Tape 194790: **HRUN 401000 HUD=2 HDONE=1 WINE-TEST: done=1 FRAME cyc=61** HHOLD=2 TARGET-MMAP hellowin.exe HEXE=1 HMAP=1 EOPWR=1 HPE=0 SK=0 Protocol error=0 REEXEC=0 NOSK-UD=1.
+- PE entry jumped; #UD proved it ran; term_exec returned. No hellowin syscall yet (HPE=0). EFI 1804288 NOSK@1654241 HRUN@1776065 HUD@1776121.
+- 96ef4=0. g_wine_test=0. VBox off. Next: bind hellowin imports / HPE so the GUI paints, not just entry+#UD.
+## r333 HDONE root longjmp (2026-08-14)
+- After HRUN, set g_lx_exited and longjmp g_lx_jmp when hmap_live so term_exec can return.
+- Armed tape 184151 cut early: HMAP+HHOLD=1 **HRUN=0 HDONE=0 FRAME=0 wine-done=0**. Prior 377022 tape (HDONE stub, exited not set): same as HONC (HRUN+FRAME, no HDONE).
+- EFI 1804288 NOSK@1654241 HDONE@1776106. 96ef4=0. g_wine_test=0. VBox off.
+- Next: full 120s tape with exited=1 on first HRUN so HDONE+wine-done land.
+## r333 HONC one-shot HRUN + FRAME (2026-08-14)
+- First HHOLD IRETs to PE entry once; later exits fall through (HXIT). score_frames on first HRUN.
+- Tape 426522: **HRUN 401000 FRAME cyc=1 HHOLD=2 TARGET-MMAP hellowin.exe** HEXE=1 HMAP=1 EOPWR=1 **HXIT=0 HPE=0 wine-done=0** NOSK-UD=1 SK=0 Protocol error=0 REEXEC=0.
+- Entry jumped; FRAME painted inside HRUN. No PE syscall from 0x401000. Second exit never came (stuck after IRET / ntdll #UD). EFI 1803264 NOSK@1653217 HRUN@1775041 HXIT@1775055 HPE@1775069.
+- 96ef4=0. g_wine_test=0. VBox off. Next: HUD on #UD in 0x400000-0x410000 (prove PE ran) and let term_exec return (wine-done).
+## r333 HRUN IRET hellowin 0x401000 (2026-08-14)
+- HHOLD sets RIP to PE entry and prints [R333-HRUN]. Wine-test installs render pump. Tape 481021: **HRUN 401000 HHOLD=2 TARGET-MMAP hellowin.exe REEXEC=0** EOPWR=1 NOSK-UD=1 Protocol error=0 FRAME cyc=0 wine-done=0.
+- Entry jumped; term_exec did not return so no FRAME. EFI 1798144 NOSK@1648097 HRUN@1769921.
+- 96ef4=0. g_wine_test=0. VBox off. Next: prove hellowin ran or return to FRAME after HRUN.
+## r333 HHOLD no REEXEC after TARGET-MMAP (2026-08-14)
+- After hellowin mapped, skip HEXE execve and XIT reexec. Tape 197573: **HHOLD=1 REEXEC=0 WINE64-TARGET-MMAP hellowin.exe** HEXE=1 EOPWR=1 KUSD=3 Protocol error=0 FRAME cyc=82 wine done.
+- EFI 1797632 NOSK@1647585 HHOLD@1769409. 96ef4=0. g_wine_test=0. VBox off.
+- Next: run mapped hellowin entry while held (no stomp).
+## r333 HMAP hellowin TARGET-MMAP live (2026-08-14)
+- Force-map /hellowin.exe at 0x400000 after SET_EVENT/HEXE. Tape 228571: **WINE64-TARGET-MMAP hellowin.exe** HEXE=3 REEXEC C:\hellowin.exe EOPWR=1 KUSD=6 HOPEN=0 Protocol error=0 FRAME cyc=6 wine done.
+- EFI 1796096 NOSK@1646049 HMAP@1767873. 96ef4=0. g_wine_test=0. VBox off.
+- Next: wine execute the mapped hellowin (entry), not just the image in memory.
+## r333 HEXGO HEXE on SET_EVENT not XIT (2026-08-14)
+- After EOPWR/SEVWK, execve wine64 $user_exe immediately. Tape 239351: **HEXE=3 REEXEC /hellowin.exe** EOPWR=1 KUSD=6 HMMAP=0 TARGET-MMAP=0 Protocol error=0 FRAME cyc=78 wine done.
+- HEXE no longer waits for unix exit. Still no hellowin mmap. EFI 1793024 NOSK@1642977.
+- 96ef4=0. g_wine_test=0. VBox off. Next: wine64 actually map/open hellowin PE.
+## r333 HMMAP basename match; still no TARGET-MMAP (2026-08-14)
+- TARGET-MMAP now compares mfs basename to user exe basename (was full path vs basename).
+- Tape 186781: HEXE=1 REEXEC /hellowin.exe x2 EOPWR=1 **HMMAP=0 TARGET-MMAP=0** Protocol error=0 FRAME cyc=32 wine done. NOSK-UD=0.
+- Wine64 still never mmaps hellowin through linux mmap. EFI 1792512 NOSK@1642465 HMMAP@1764273.
+- 96ef4=0. g_wine_test=0. VBox off. Next: PE NtMapView / open path for hellowin, not just mmap basename.
+## r333 SEVWK unpark after SET_EVENT (2026-08-14)
+- After 64B EOPWR: wake_all + poke fuaddr + unpark all. Dropped PEBD print from EOPWR (only real PE 0xbd).
+- Tape 192716: **SEVWK n=1 EOPWR fd=7 h=4 w=40 PEBD=0** Protocol error=0 FRAME cyc=52 wine done winmsg_gui. NOSK-UD=0 FUTEX=0.
+- EFI 1792000 NOSK@1641953 SEVWK@1763761. 96ef4=0. g_wine_test=0. VBox off.
+- Next: more waiters / PE 0xbd / wine GUI past wineboot on a NOSK tape.
+## r333 PEBD: synth 0xbd gone; no real PE NtSetEvent (2026-08-14)
+- Dropped FRAMEGO SEVENT nr=bd and first-PE synth after eop_wr. Tag [R333-PEBD] only on real PE 0xbd after SET_EVENT.
+- Tape 575778: PEBD=0 SEVENT nrs=1d,1e (no bd) EOPWR=1 event_op=2 Protocol error=0 NOSK-UD=1 FRAME cyc=9 wine done.
+- EFI 1792000 NOSK@1641953 PEBD@1763761. 96ef4=0. g_wine_test=0. VBox off.
+- Next: get wine to issue PE NtSetEvent 0xbd after server SET_EVENT, or wake waiters from the unix path.
+## r333 EOPD7 deferred drain; SET_EVENT live (2026-08-14)
+- Drain moved to next dispatch, 64B read on ce_fd. Splash 779 then tape 587937: **event_op(handle=0004, op=1)** Protocol error=0 EOPRD n=0 EOPWR=1 NOSK-UD=1 FRAME cyc=62 wine done.
+- Client never showed EOPRD-OK — reply likely already consumed on fd 7. 96ef4=0. g_wine_test=0. VBox off.
+- Next: prove client took the SET_EVENT reply (or PE 0xbd real), keep NOSK on the same tape.
+## r333 EOP64 64-byte SET_EVENT; Protocol error dead (2026-08-14)
+- Pad event_op to 64 bytes (WS read 0x40). Tape 266374: **EOPWR fd=7 h=4 w=40** (64B) EOPB=1 EOPRD n=0 **Protocol error=0 partial read=0**.
+- WSREQ 1d,1e SEVENT 1d,1e FRAME cyc=78 wine done. NOSK-UD=0. event_op log=0.
+- EFI 1792000 NOSK@1641953 EOP64@1763761. 96ef4=0. g_wine_test=0. VBox off.
+- Next: drain 64-byte reply on fd 7; land event_op log + NOSK on same tape.
+## r333 EOP1 single event_op write (2026-08-14)
+- `eop_busy` claimed before pumps. Tape 271427: **EOP1=2 EOPWR fd=7 h=4 w=14 x1** EOP12=1 EOPRD n=0 Protocol error=1 partial read=1.
+- Double-write dead. Drain still 0. FRAME cyc=65 wine done. NOSK-UD=0.
+- EFI 1792512 NOSK@1642465 EOP1@1764273. 96ef4=0. g_wine_test=0. VBox off.
+- Next: consume the one reply on fd 7 after create_event()=0.
+## r333 EOP7 CEVENT-arm write on fd 7 (2026-08-14)
+- Pend on CEVENT write h=4. Drain on ce_fd not 12. Tape 274617: **EOPDF h=4 EOPWR fd=7 h=4 w=14 x2** EOP12=2 EOPRD n=0 Protocol error=1 event_op log=0.
+- 12+8 completed (w=20). Double fire (no lock before write). FRAME cyc=87 wine done. NOSK-UD=0.
+- EFI 1792512 NOSK@1642465. 96ef4=0. g_wine_test=0. VBox off.
+- Next: claim eop_wr before the write so event_op is once; then drain fd 7 after create_event()=0.
+## r333 EOPH4 valid-handle gate; fd 12 is server read (2026-08-14)
+- Pend only last_ws_req=0x1d err=0 handle in (0,0x10000). Tape 696542: **EOPSK e=1d/0 h=0** (skipped), EOPDF=0 EOPWR=0 Protocol error=0.
+- Those reads are wineserver eating the request on **fd 12**. Client socket is **WSFD=7**. create_event()=0 handle=0004. Reply lives on fd 7.
+- **NOSK-UD=3** SK=0 FRAME cyc=73 wine done. EFI 1790464 NOSK@1640417.
+- 96ef4=0. g_wine_test=0. VBox off. Next: EOPWR+drain on ce_fd=7 (client), not fd 12.
+## r333 EOPDF deferred write; handle 0x400 miss (2026-08-14)
+- Defer EOPWR to next dispatch; drain fd 12 only. Tape 194441: **EOPDF h=400 e=1d** fired before create_event reply RWR; handle fallback 0x400 not 0004. EOPWR fd=7 then EOPRD n=0 Protocol error. WSRPL=0 (no 2d poison).
+- FRAME cyc=45 wine done. NOSK-UD=0. EFI 1790464 NOSK@1640417 EOPDF@1762225.
+- 96ef4=0. g_wine_test=0. VBox off. Next: pend only on create_event reply err=0 handle<0x10000.
+## r333 EOPRD drain miss; WSRPL poisoned 0x2d (2026-08-14)
+- After EOPWR, pump×8 and read fd a0/12/8 for event_op reply. Live tape 262078: EOPWR fd=7 h=4 w=14, **EOPRD-OK=0 EOPRD n=0**, leftover need_rpl fired **WSRPL req=2d**, Protocol error=1, event_op log=0.
+- FRAME cyc=32 wine done. NOSK-UD=0. Source now clears need_rpl on drain fail (not on this tape).
+- EFI 1790464 NOSK@1640417 EOPRD-OK@1762225. 96ef4=0. g_wine_test=0. VBox off.
+- Next: drain 0x1e reply off the real read end without arming WSRPL for later reqs.
+## r333 WSFD event_op hits wineserver (2026-08-14)
+- Pin `g_lx_ce_fd` only on create_event 0x1d with fd>2. EOPWR writes to that fd (fallback 8), never fd 2.
+- Live tape 193484: **WSFD=7 EOPWR fd=7 h=4 w=14**. wineserver **`event_op(handle=0004, op=1) = 0`**. Then Protocol error (EOPRD n=0, reply not drained).
+- WSREQ=1d,1e SEVENT 1d,1e FRAME cyc=15 wine done. NOSK-UD=0 this lap. EFI 1789952 NOSK@1639905 WSFD@1761713.
+- 96ef4=0. g_wine_test=0. VBox off. Next: drain event_op reply so no Protocol error; KEEP+NOSK on same tape.
+## r333 EOPWR event_op 0x1e after create_event (2026-08-14)
+- create_event 0x1d live: wineserver `__wineboot_event` handle=0004 (CEVENT=1/2).
+- EOPWR: after CEVENT arm, write 20-byte event_op SET_EVENT (req=0x1e, handle, op=1). Live tape: **WSREQ=1d,1e SEVENT nrs=1d,1e EOPWR fd=2 h=4 w=14**.
+- fd=2 is not the server socket (last_ws_fd stomped by stderr/SCM). wineserver `event_op` log=0. EOPRD n=0. EOPWR-FAIL w=-9 x3 first.
+- EFI 1788928 NOSK@1638881 EOPWR@1760689. 96ef4=0. g_wine_test=0. VBox off.
+- Next: pin last_ws_fd to the create_event unix socket (not fd 2) so event_op hits wineserver.
 ## r324 wineboot PE fill LIVE; LDR link regressed (2026-07-21)
 - R324-WBOOT img=7b000: force-fill wineboot.exe PE at 0x140000000 via lx_pe_map_image when VA empty (mmap FIXED first, no early PF).
 - PEB ImageBaseAddress=0x140000000; QIP ProcessBasic uses live TEB PEB.

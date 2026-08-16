@@ -592,6 +592,7 @@ efi: prep $(KERNEL_DIR)/efi_main.c $(KERNEL_DIR)/gfx.c
 	$(EFI_CC) $(EFI_CFLAGS) -c $(KERNEL_DIR)/win32_thunks.c -o $(BUILD_DIR)/win32_thunks.o
 	$(EFI_CC) $(EFI_CFLAGS) -c $(KERNEL_DIR)/exec.c -o $(BUILD_DIR)/exec.o
 	$(EFI_CC) $(EFI_CFLAGS) -c $(KERNEL_DIR)/efi_syscalls.c -o $(BUILD_DIR)/efi_syscalls.o
+	$(EFI_CC) $(EFI_CFLAGS) -c $(KERNEL_DIR)/amni_ud_near.c -o $(BUILD_DIR)/amni_ud_near.o
 	$(EFI_CC) $(EFI_CFLAGS) -c $(NET_DIR)/tcp.c -o $(BUILD_DIR)/tcp.o
 	$(EFI_CC) $(EFI_CFLAGS) -c $(NET_DIR)/ip.c -o $(BUILD_DIR)/ip.o
 	$(EFI_CC) $(EFI_CFLAGS) -c $(NET_DIR)/arp.c -o $(BUILD_DIR)/arp.o
@@ -599,7 +600,7 @@ efi: prep $(KERNEL_DIR)/efi_main.c $(KERNEL_DIR)/gfx.c
 	$(EFI_CC) $(EFI_CFLAGS) -c $(NET_DIR)/dns.c -o $(BUILD_DIR)/dns.o
 	$(EFI_CC) $(EFI_CFLAGS) -c $(NET_DIR)/netstack.c -o $(BUILD_DIR)/netstack.o
 	$(EFI_CC) $(EFI_CFLAGS) -c $(KERNEL_DIR)/efi_main.c -o $(BUILD_DIR)/efi_main.o
-	$(EFI_LD) $(EFI_LDFLAGS) $(BUILD_DIR)/efi_main.o $(BUILD_DIR)/string_efi.o $(BUILD_DIR)/gfx.o $(BUILD_DIR)/anim.o $(BUILD_DIR)/effects.o $(BUILD_DIR)/particles.o $(BUILD_DIR)/wallpaper.o $(BUILD_DIR)/compositor.o $(BUILD_DIR)/keccak.o $(BUILD_DIR)/reffelt.o $(BUILD_DIR)/qcrypto.o $(BUILD_DIR)/crypto.o $(BUILD_DIR)/efi_file.o $(BUILD_DIR)/loader.o $(BUILD_DIR)/loader_elf.o $(BUILD_DIR)/loader_pe.o $(BUILD_DIR)/loader_macho.o $(BUILD_DIR)/compat_win32.o $(BUILD_DIR)/win32_thunks.o $(BUILD_DIR)/exec.o $(BUILD_DIR)/efi_syscalls.o $(BUILD_DIR)/tcp.o $(BUILD_DIR)/ip.o $(BUILD_DIR)/arp.o $(BUILD_DIR)/http.o $(BUILD_DIR)/dns.o $(BUILD_DIR)/netstack.o -out:$(BUILD_DIR)/BOOTX64.EFI
+	$(EFI_LD) $(EFI_LDFLAGS) $(BUILD_DIR)/efi_main.o $(BUILD_DIR)/string_efi.o $(BUILD_DIR)/gfx.o $(BUILD_DIR)/anim.o $(BUILD_DIR)/effects.o $(BUILD_DIR)/particles.o $(BUILD_DIR)/wallpaper.o $(BUILD_DIR)/compositor.o $(BUILD_DIR)/keccak.o $(BUILD_DIR)/reffelt.o $(BUILD_DIR)/qcrypto.o $(BUILD_DIR)/crypto.o $(BUILD_DIR)/efi_file.o $(BUILD_DIR)/loader.o $(BUILD_DIR)/loader_elf.o $(BUILD_DIR)/loader_pe.o $(BUILD_DIR)/loader_macho.o $(BUILD_DIR)/compat_win32.o $(BUILD_DIR)/win32_thunks.o $(BUILD_DIR)/exec.o $(BUILD_DIR)/efi_syscalls.o $(BUILD_DIR)/amni_ud_near.o $(BUILD_DIR)/tcp.o $(BUILD_DIR)/ip.o $(BUILD_DIR)/arp.o $(BUILD_DIR)/http.o $(BUILD_DIR)/dns.o $(BUILD_DIR)/netstack.o -out:$(BUILD_DIR)/BOOTX64.EFI
 phase1_host: $(PHASE1_SRCS)
 	$(CC) $(CFLAGS) -o $(BUILD_DIR)/phase1_amd_bootstrap $(PHASE1_SRCS)
 phase1_display: phase1_host

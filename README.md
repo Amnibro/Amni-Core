@@ -41,4 +41,4 @@ Active development. The desktop and native binary execution work today; the API 
 
 ---
 
-*Screenshots are preliminary, captured from real QEMU/OVMF boots. Part of the [Amni-Scient](https://example.com/amni-core) project family.*
+*Screenshots are preliminary, captured from real QEMU/OVMF boots. Part of the [Amni-Scient](https://amni-scient.com/amni-core) project family.*

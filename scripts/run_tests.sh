@@ -59,6 +59,7 @@ run build/test_pe_run.exe    build/winpaint_gui.exe
 run build/test_pe_run.exe    build/winclick_gui.exe
 run build/test_pe_run.exe    build/winkey_gui.exe
 run build/test_pe_run.exe    build/wintext_gui.exe
+run build/test_pe_run.exe    build/winreg.exe
 run build/test_pe_run.exe    build/win32hi.exe
 run build/test_pe_run.exe    build/win32gui.exe
 run build/test_cc20.exe

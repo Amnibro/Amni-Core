@@ -1,5 +1,6 @@
 #include <string.h>
 #include "amni_core/exec.h"
+__attribute__((weak)) uint16_t* amni_win32_cmdlineW(void) { return 0; }
 
 /*
  * Freestanding setjmp: save callee-saved registers + rsp + return address.
@@ -231,8 +232,15 @@ int amni_exec_pe(amni_loaded_image_t* image, amni_nt_ctx_t* ctx) {
           if (idxva) *(uint32_t*)(uintptr_t)idxva=0;
           *(uint64_t*)(s_teb+0x58)=(uint64_t)(uintptr_t)s_tls_array;
         } } }
-    { uint64_t tebA=(uint64_t)(uintptr_t)s_teb; uint32_t lo=(uint32_t)tebA, hi=(uint32_t)(tebA>>32);
-      __asm__ volatile("wrmsr"::"c"(0xC0000101u),"a"(lo),"d"(hi)); }
+    { uint64_t tebA=(uint64_t)(uintptr_t)s_teb;
+#if defined(__linux__) && defined(__x86_64__)
+      long syscall(long number, ...);
+      syscall(158 /* SYS_arch_prctl */, 0x1001 /* ARCH_SET_GS */, tebA);
+#elif defined(WASM_KERNEL)
+      uint32_t lo=(uint32_t)tebA, hi=(uint32_t)(tebA>>32);
+      __asm__ volatile("wrmsr"::"c"(0xC0000101u),"a"(lo),"d"(hi));
+#endif
+    }
     if (tls_cbva) { uint64_t* cbs=(uint64_t*)(uintptr_t)tls_cbva;
       for (int i=0;i<64&&cbs[i];i++){ void(*cb)(void*,uint32_t,void*)=(void(*)(void*,uint32_t,void*))(uintptr_t)cbs[i]; cb((void*)(uintptr_t)image->load_base,1,0); } }
     __asm__ volatile(
@@ -249,7 +257,7 @@ int amni_exec_pe(amni_loaded_image_t* image, amni_nt_ctx_t* ctx) {
     __builtin_unreachable();
 }
 
-void amni_exec_exit(int code) {
+void AMNI_MS_ABI amni_exec_exit(int code) {
     g_exec_exit_code = code;
     amni_longjmp(&g_exec_jmpbuf, code + 1);
 }

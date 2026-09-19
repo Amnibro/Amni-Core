@@ -435,7 +435,9 @@ int amni_sub_forkcowlazy_probe(uint32_t* trap_vec, int* nhandled){
     int ok=(g_sub_trap_count==1u&&g_sub_trap_vec==14u&&g_pf_handled==1&&cread==Vc&&pread==V0&&*(volatile uint64_t*)(uintptr_t)cpk==Vc&&*(volatile uint64_t*)(uintptr_t)(cpk+8)==pat&&*(volatile uint64_t*)(uintptr_t)orig==V0);
     return ok?1:0;
 }
-void amni_efi_get_sourced(uint64_t* ib, uint64_t* isz, uint64_t* stk, uint64_t* mlo, uint64_t* mhi);
+__attribute__((weak)) void amni_efi_get_sourced(uint64_t* ib, uint64_t* isz, uint64_t* stk, uint64_t* mlo, uint64_t* mhi){
+    if(ib)*ib=0; if(isz)*isz=0; if(stk)*stk=0; if(mlo)*mlo=0; if(mhi)*mhi=0;
+}
 int amni_sub_noderealfork_probe(uint32_t* trap_vec, int* nhandled){
     const uint64_t P=1ull,RW=2ull,PS=0x80ull;
     uint64_t ib=0,isz=0,stk=0,mlo=0,mhi=0; amni_efi_get_sourced(&ib,&isz,&stk,&mlo,&mhi);

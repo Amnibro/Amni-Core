@@ -4,8 +4,10 @@
 #include "amni_core/loader.h"
 #if defined(__x86_64__) || defined(_M_X64)
 #define AMNI_SYSV __attribute__((sysv_abi))
+#define AMNI_MS_ABI __attribute__((ms_abi))
 #else
 #define AMNI_SYSV
+#define AMNI_MS_ABI
 #endif
 
 /* Freestanding setjmp/longjmp for x86_64 */
@@ -80,6 +82,6 @@ int amni_exec_pe(amni_loaded_image_t* image, amni_nt_ctx_t* ctx);
 
 /* Terminate a running PE: longjmp back to amni_exec_pe with the given exit code.
    Used by the kernel32 ExitProcess thunk. */
-void amni_exec_exit(int code);
+void AMNI_MS_ABI amni_exec_exit(int code);
 
 #endif

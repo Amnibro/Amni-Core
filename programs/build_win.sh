@@ -4,17 +4,38 @@
 # 8.3-clean output names so the no-LFN VBox FAT image resolves them.
 set -e
 OUTDIR="${OUTDIR:-../build}"
+gen_lib() {
+    local def="$1"
+    local lib="$2"
+    local dll="$3"
+    local mach="$4"
+    if command -v llvm-dlltool >/dev/null 2>&1; then
+        if [ "$mach" = "x86" ]; then
+            llvm-dlltool -m i386 -k -d "$def" -D "$dll" -l "$lib"
+        else
+            llvm-dlltool -m i386:x86-64 -d "$def" -D "$dll" -l "$lib"
+        fi
+    else
+        local actual_def="$def"
+        if [ "$mach" = "x86" ]; then
+            actual_def="${def}.x86"
+            sed 's/^\([A-Za-z0-9_]*@[0-9]\+\)/_\1/' "$def" > "$actual_def"
+        fi
+        lld-link /def:"$actual_def" /out:"$lib" /machine:"$mach"
+    fi
+}
+
 echo "Synthesizing kernel32 import library..."
 printf 'LIBRARY kernel32.dll\nEXPORTS\nGetStdHandle\nWriteFile\nWriteConsoleA\nWriteConsoleW\nExitProcess\nGetLastError\nSetLastError\nGetProcessHeap\nHeapAlloc\nHeapFree\nlstrlenA\nlstrcpyA\nlstrcatA\nGetCommandLineA\nGetCommandLineW\nGetEnvironmentVariableA\nGetEnvironmentVariableW\nMultiByteToWideChar\nWideCharToMultiByte\nGetModuleHandleA\nSleep\nGetTickCount\nCreateFileA\nCreateFileW\nCloseHandle\nReadFile\nGetFileSize\nVirtualAlloc\nVirtualFree\nGetCurrentProcess\nGetCurrentThread\nGetCurrentProcessId\nGetCurrentThreadId\nGetTickCount64\nQueryPerformanceCounter\nQueryPerformanceFrequency\nGetSystemTimeAsFileTime\nGetModuleFileNameA\n' > "$OUTDIR/kernel32.def"
-llvm-dlltool -m i386:x86-64 -d "$OUTDIR/kernel32.def" -D kernel32.dll -l "$OUTDIR/kernel32.lib"
+gen_lib "$OUTDIR/kernel32.def" "$OUTDIR/kernel32.lib" kernel32.dll x64
 echo "Synthesizing msvcrt (C runtime) import library..."
 printf 'LIBRARY msvcrt.dll\nEXPORTS\nprintf\nsprintf\nsnprintf\n_snprintf\nputs\nputchar\nmalloc\ncalloc\nrealloc\nfree\nmemcpy\nmemmove\nmemset\nstrlen\nstrcmp\nstrncmp\nstrcpy\nstrncpy\nstrcat\nstrchr\natoi\natol\nstrstr\nstrrchr\nmemchr\nmemcmp\nstrncat\ntolower\ntoupper\nvsnprintf\n_vsnprintf\n__acrt_iob_func\nfwrite\nfputs\nfputc\nfprintf\nfopen\nfclose\nfread\n' > "$OUTDIR/msvcrt.def"
-llvm-dlltool -m i386:x86-64 -d "$OUTDIR/msvcrt.def" -D msvcrt.dll -l "$OUTDIR/msvcrt.lib"
+gen_lib "$OUTDIR/msvcrt.def" "$OUTDIR/msvcrt.lib" msvcrt.dll x64
 echo "Synthesizing user32 + gdi32 import libraries..."
 printf 'LIBRARY user32.dll\nEXPORTS\nRegisterClassA\nRegisterClassExA\nCreateWindowExA\nCreateWindowA\nShowWindow\nUpdateWindow\nDefWindowProcA\nGetClientRect\nDestroyWindow\nPostQuitMessage\nLoadCursorA\nLoadIconA\nGetSystemMetrics\nGetMessageA\nPeekMessageA\nTranslateMessage\nDispatchMessageA\nBeginPaint\nEndPaint\nGetDC\nReleaseDC\nInvalidateRect\n' > "$OUTDIR/user32.def"
-llvm-dlltool -m i386:x86-64 -d "$OUTDIR/user32.def" -D user32.dll -l "$OUTDIR/user32.lib"
+gen_lib "$OUTDIR/user32.def" "$OUTDIR/user32.lib" user32.dll x64
 printf 'LIBRARY gdi32.dll\nEXPORTS\nGetStockObject\nTextOutA\nRectangle\nFillRect\nSetTextColor\nSetBkMode\nCreateSolidBrush\nDeleteObject\nMoveToEx\nLineTo\nEllipse\nSetPixel\nRoundRect\nCreatePen\nSelectObject\nSetDIBitsToDevice\nStretchDIBits\n' > "$OUTDIR/gdi32.def"
-llvm-dlltool -m i386:x86-64 -d "$OUTDIR/gdi32.def" -D gdi32.dll -l "$OUTDIR/gdi32.lib"
+gen_lib "$OUTDIR/gdi32.def" "$OUTDIR/gdi32.lib" gdi32.dll x64
 build_one(){
     echo "Building $2.exe from $1..."
     clang -target x86_64-unknown-windows -ffreestanding -fno-stack-protector -fno-vectorize -fno-slp-vectorize -O2 -c "$1" -o "$OUTDIR/$2.o"
@@ -23,11 +44,11 @@ build_one(){
 }
 echo "Synthesizing 32-bit (i386) import libraries..."
 printf 'LIBRARY kernel32.dll\nEXPORTS\nGetStdHandle@4\nWriteFile@20\nExitProcess@4\n' > "$OUTDIR/kernel32_32.def"
-llvm-dlltool -m i386 -k -d "$OUTDIR/kernel32_32.def" -D kernel32.dll -l "$OUTDIR/kernel32_32.lib"
+gen_lib "$OUTDIR/kernel32_32.def" "$OUTDIR/kernel32_32.lib" kernel32.dll x86
 printf 'LIBRARY user32.dll\nEXPORTS\nRegisterClassA@4\nCreateWindowExA@48\nShowWindow@8\nDefWindowProcA@16\n' > "$OUTDIR/user32_32.def"
-llvm-dlltool -m i386 -k -d "$OUTDIR/user32_32.def" -D user32.dll -l "$OUTDIR/user32_32.lib"
+gen_lib "$OUTDIR/user32_32.def" "$OUTDIR/user32_32.lib" user32.dll x86
 printf 'LIBRARY gdi32.dll\nEXPORTS\nBeginPaint@8\nEndPaint@8\nCreateSolidBrush@4\nFillRect@12\nSetTextColor@8\nTextOutA@20\nRectangle@20\n' > "$OUTDIR/gdi32_32.def"
-llvm-dlltool -m i386 -k -d "$OUTDIR/gdi32_32.def" -D gdi32.dll -l "$OUTDIR/gdi32_32.lib"
+gen_lib "$OUTDIR/gdi32_32.def" "$OUTDIR/gdi32_32.lib" gdi32.dll x86
 build_one32(){
     echo "Building $2.exe (32-bit i386) from $1..."
     clang -target i386-unknown-windows -ffreestanding -fno-stack-protector -fno-vectorize -fno-slp-vectorize -O2 -c "$1" -o "$OUTDIR/$2.o"

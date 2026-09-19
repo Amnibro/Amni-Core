@@ -4,8 +4,16 @@
 #include <stdint.h>
 #include "amni_core/loader.h"
 #include "amni_core/exec.h"
+#ifdef _WIN32
 extern void* VirtualAlloc(void* addr, unsigned long long size, unsigned long type, unsigned long protect);
 static void* hostalloc(uint64_t n){return VirtualAlloc(0,(unsigned long long)n,0x1000|0x2000,0x40);}
+#else
+#include <sys/mman.h>
+static void* hostalloc(uint64_t n){
+    void* p = mmap(0, (size_t)n, PROT_READ|PROT_WRITE|PROT_EXEC, MAP_PRIVATE|MAP_ANONYMOUS, -1, 0);
+    return (p == MAP_FAILED) ? NULL : p;
+}
+#endif
 static char g_out[4096];static volatile uint64_t g_outlen=0;
 static uint64_t host_write(int fd,const void*buf,uint64_t len){(void)fd;const char*p=(const char*)buf;for(uint64_t i=0;i<len&&g_outlen<sizeof(g_out)-1;i++)g_out[g_outlen++]=p[i];return len;}
 static void host_exit(int code){(void)code;}

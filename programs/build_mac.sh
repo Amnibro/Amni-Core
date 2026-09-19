@@ -8,7 +8,7 @@ OUTDIR="${OUTDIR:-../build}"
 CLANG="${CLANG:-clang}"
 echo "Building hellomac (Mach-O, freestanding static-PIE)..."
 $CLANG -target x86_64-apple-macos11 \
-    -nostdlib -ffreestanding -fPIC \
+    -nostdlib -ffreestanding -fPIC -fuse-ld=lld \
     -fno-stack-protector -fno-unwind-tables -fno-asynchronous-unwind-tables \
     -Wl,-e,_start -Wl,-no_fixup_chains \
     -O2 -I. -o "$OUTDIR/hellomac" \

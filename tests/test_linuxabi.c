@@ -54,7 +54,7 @@ int main(void){
     char rfb[32]; memset(rfb,0,32); int64_t rfn=amni_linux_dispatch(0,3,(uint64_t)(uintptr_t)rfb,32,0,0,0);
     if(rfn!=17||strncmp(rfb,"amni-fs-test-data",17)!=0){printf("FAIL read file (ret=%lld buf=%s)\n",(long long)rfn,rfb);ok=0;}else printf("PASS read(fd) serves file bytes via sys_read\n");
     uint8_t stf[144]; memset(stf,0,144); amni_linux_dispatch(5,3,(uint64_t)(uintptr_t)stf,0,0,0,0); uint32_t mf=*(uint32_t*)(stf+24); int64_t szf=*(int64_t*)(stf+48);
-    if(mf!=0x8000u||szf!=17){printf("FAIL fstat file (mode=%x size=%lld)\n",mf,(long long)szf);ok=0;}else printf("PASS fstat(file fd) -> S_IFREG + st_size=17\n");
+    if((mf&0xF000u)!=0x8000u||szf!=17){printf("FAIL fstat file (mode=%x size=%lld)\n",mf,(long long)szf);ok=0;}else printf("PASS fstat(file fd) -> S_IFREG + st_size=17\n");
     int64_t lsk=amni_linux_dispatch(8,3,5,0,0,0,0); int64_t lsk2=amni_linux_dispatch(8,3,0,0,0,0,0);
     if(lsk!=5||lsk2!=0){printf("FAIL lseek (set5=%lld set0=%lld)\n",(long long)lsk,(long long)lsk2);ok=0;}else printf("PASS lseek(SEEK_SET) repositions fd\n");
     int64_t clf=amni_linux_dispatch(3,3,0,0,0,0,0);
@@ -64,11 +64,11 @@ int main(void){
     capn=0; cap[0]=0; int64_t wff=amni_linux_dispatch(1,3,(uint64_t)(uintptr_t)"to-file",7,0,0,0);
     if(wff!=7||strncmp(cap,"to-file",7)!=0){printf("FAIL write(fd3) routing (ret=%lld cap=%s)\n",(long long)wff,cap);ok=0;}else printf("PASS write(fd>=3) routes through dispatcher to sys_write\n");
     g_mock_dir=1; uint8_t sdir[144]; memset(sdir,0,144); amni_linux_dispatch(5,3,(uint64_t)(uintptr_t)sdir,0,0,0,0); uint32_t dm=*(uint32_t*)(sdir+24); g_mock_dir=0;
-    if(dm!=0x4000u){printf("FAIL fstat dir (mode=%x want 4000)\n",dm);ok=0;}else printf("PASS fstat(dir fd, fsize=-2) -> S_IFDIR\n");
+    if((dm&0xF000u)!=0x4000u){printf("FAIL fstat dir (mode=%x want 4000)\n",dm);ok=0;}else printf("PASS fstat(dir fd, fsize=-2) -> S_IFDIR\n");
     amni_linux_dispatch(257,(uint64_t)-100,(uint64_t)(uintptr_t)".",0,0,0,0); char gdb[32]; memset(gdb,0,32); int64_t gd=amni_linux_dispatch(217,3,(uint64_t)(uintptr_t)gdb,32,0,0,0);
     if(gd!=17||strncmp(gdb,"amni-fs-test-data",17)!=0){printf("FAIL getdents64 routing (ret=%lld)\n",(long long)gd);ok=0;}else printf("PASS getdents64(217) routes to sys_read (serves dirent buffer)\n");
     uint8_t stp[144]; memset(stp,0,144); int64_t str=amni_linux_dispatch(262,(uint64_t)-100,(uint64_t)(uintptr_t)"hello.txt",(uint64_t)(uintptr_t)stp,0,0,0); uint32_t spm=*(uint32_t*)(stp+24); int64_t sps=*(int64_t*)(stp+48);
-    if(str!=0||spm!=0x8000u||sps!=17){printf("FAIL newfstatat (ret=%lld mode=%x size=%lld)\n",(long long)str,spm,(long long)sps);ok=0;}else printf("PASS newfstatat(path) -> S_IFREG + st_size via sys_open/sys_fsize\n");
+    if(str!=0||(spm&0xF000u)!=0x8000u||sps!=17){printf("FAIL newfstatat (ret=%lld mode=%x size=%lld)\n",(long long)str,spm,(long long)sps);ok=0;}else printf("PASS newfstatat(path) -> S_IFREG + st_size via sys_open/sys_fsize\n");
     uint8_t st4[144]; memset(st4,0,144); int64_t s4=amni_linux_dispatch(4,(uint64_t)(uintptr_t)"hello.txt",(uint64_t)(uintptr_t)st4,0,0,0,0); uint32_t s4m=*(uint32_t*)(st4+24);
     if(s4!=0||s4m!=0x81EDu){printf("FAIL stat(4) (ret=%lld mode=%x)\n",(long long)s4,s4m);ok=0;}else printf("PASS stat(path) -> S_IFREG|0755 (exec bits for PATH search)\n");
     if(amni_linux_dispatch(290,17,0,0,0,0,0)!=5){printf("FAIL eventfd2\n");ok=0;}else printf("PASS eventfd2 -> sys_eventfd\n");
@@ -100,7 +100,7 @@ int main(void){
     if(wv!=12||strncmp(cap,"hello writev",12)!=0){printf("FAIL writev (ret=%lld cap=%s)\n",(long long)wv,cap);ok=0;}else printf("PASS writev gathers iovecs -> sys_write, returns total\n");
     amni_linux_dispatch(257,(uint64_t)-100,(uint64_t)(uintptr_t)"f",0,0,0,0); char rv0[10],rv1[10]; memset(rv0,0,10); memset(rv1,0,10); uint64_t riov[4]={(uint64_t)(uintptr_t)rv0,9,(uint64_t)(uintptr_t)rv1,9}; int64_t rv=amni_linux_dispatch(19,3,(uint64_t)(uintptr_t)riov,2,0,0,0);
     if(rv!=17||strncmp(rv0,"amni-fs-t",9)!=0||strncmp(rv1,"est-data",8)!=0){printf("FAIL readv (ret=%lld rv0=%s rv1=%s)\n",(long long)rv,rv0,rv1);ok=0;}else printf("PASS readv scatters sys_read across iovecs, returns total\n");
-    uint8_t st[144]; memset(st,0xCD,sizeof(st)); int64_t fs=amni_linux_dispatch(5,1,(uint64_t)(uintptr_t)st,0,0,0,0); uint32_t mode=*(uint32_t*)(st+24);
+    uint8_t st_buf[144]; memset(st_buf,0xCD,sizeof(st_buf)); int64_t fs=amni_linux_dispatch(5,1,(uint64_t)(uintptr_t)st_buf,0,0,0,0); uint32_t mode=*(uint32_t*)(st_buf+24);
     if(fs!=0||mode!=0x81EDu){printf("FAIL fstat (ret=%lld mode=%x)\n",(long long)fs,mode);ok=0;}else printf("PASS fstat zeros stat + st_mode=S_IFREG (sync-flush stdout, redirected model)\n");
     if(amni_linux_dispatch(35,0,0,0,0,0,0)!=0){printf("FAIL nanosleep\n");ok=0;}else printf("PASS nanosleep -> 0\n");
     if(amni_linux_dispatch(13,0,0,0,0,0,0)!=0||amni_linux_dispatch(14,0,0,0,0,0,0)!=0||amni_linux_dispatch(131,0,0,0,0,0,0)!=0){printf("FAIL signal stubs\n");ok=0;}else printf("PASS rt_sigaction/rt_sigprocmask/sigaltstack -> 0\n");

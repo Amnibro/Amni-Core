@@ -4,7 +4,22 @@
 #ifndef NULL
 #define NULL ((void*)0)
 #endif
+#ifndef _SIZE_T_DEFINED
+#define _SIZE_T_DEFINED
+#ifndef __size_t
+#define __size_t 1
+#endif
+#ifndef _SIZE_T
+#define _SIZE_T 1
+#endif
+#if defined(__SIZE_TYPE__)
+typedef __SIZE_TYPE__ size_t;
+#elif defined(_WIN64) || defined(__x86_64__)
 typedef unsigned long long size_t;
+#else
+typedef unsigned long size_t;
+#endif
+#endif
 void* memset(void* s, int c, size_t n);
 void* memcpy(void* dest, const void* src, size_t n);
 void* memmove(void* dest, const void* src, size_t n);

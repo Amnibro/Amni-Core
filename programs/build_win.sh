@@ -26,14 +26,26 @@ gen_lib() {
 }
 
 echo "Synthesizing kernel32 import library..."
-printf 'LIBRARY kernel32.dll\nEXPORTS\nGetStdHandle\nWriteFile\nWriteConsoleA\nWriteConsoleW\nExitProcess\nGetLastError\nSetLastError\nGetProcessHeap\nHeapAlloc\nHeapFree\nlstrlenA\nlstrcpyA\nlstrcatA\nGetCommandLineA\nGetCommandLineW\nGetEnvironmentVariableA\nGetEnvironmentVariableW\nMultiByteToWideChar\nWideCharToMultiByte\nGetModuleHandleA\nSleep\nGetTickCount\nCreateFileA\nCreateFileW\nCloseHandle\nReadFile\nGetFileSize\nVirtualAlloc\nVirtualFree\nGetCurrentProcess\nGetCurrentThread\nGetCurrentProcessId\nGetCurrentThreadId\nGetTickCount64\nQueryPerformanceCounter\nQueryPerformanceFrequency\nGetSystemTimeAsFileTime\nGetModuleFileNameA\nGetSystemInfo\nGetNativeSystemInfo\nGlobalMemoryStatusEx\nGetVersionExA\nGetVersionExW\nGetSystemTime\nGetLocalTime\nCreateEventA\nCreateEventW\nSetEvent\nResetEvent\nPulseEvent\nCreateMutexA\nCreateMutexW\nReleaseMutex\nCreateSemaphoreA\nCreateSemaphoreW\nReleaseSemaphore\nWaitForSingleObject\nWaitForSingleObjectEx\nWaitForMultipleObjects\nWaitForMultipleObjectsEx\nDuplicateHandle\nGetFileType\nGetFileSizeEx\nGetExitCodeProcess\nGetExitCodeThread\nGetConsoleMode\nGetCPInfo\nFileTimeToSystemTime\nSystemTimeToFileTime\n' > "$OUTDIR/kernel32.def"
+printf 'LIBRARY kernel32.dll\nEXPORTS\nGetStdHandle\nWriteFile\nWriteConsoleA\nWriteConsoleW\nExitProcess\nGetLastError\nSetLastError\nGetProcessHeap\nHeapAlloc\nHeapFree\nlstrlenA\nlstrcpyA\nlstrcatA\nGetCommandLineA\nGetCommandLineW\nGetEnvironmentVariableA\nGetEnvironmentVariableW\nMultiByteToWideChar\nWideCharToMultiByte\nGetModuleHandleA\nSleep\nGetTickCount\nCreateFileA\nCreateFileW\nCloseHandle\nReadFile\nGetFileSize\nVirtualAlloc\nVirtualFree\nGetCurrentProcess\nGetCurrentThread\nGetCurrentProcessId\nGetCurrentThreadId\nGetTickCount64\nQueryPerformanceCounter\nQueryPerformanceFrequency\nGetSystemTimeAsFileTime\nGetModuleFileNameA\nGetSystemInfo\nGetNativeSystemInfo\nGlobalMemoryStatusEx\nGetVersionExA\nGetVersionExW\nGetSystemTime\nGetLocalTime\nCreateEventA\nCreateEventW\nSetEvent\nResetEvent\nPulseEvent\nCreateMutexA\nCreateMutexW\nReleaseMutex\nCreateSemaphoreA\nCreateSemaphoreW\nReleaseSemaphore\nWaitForSingleObject\nWaitForSingleObjectEx\nWaitForMultipleObjects\nWaitForMultipleObjectsEx\nDuplicateHandle\nGetFileType\nGetFileSizeEx\nGetExitCodeProcess\nGetExitCodeThread\nGetConsoleMode\nGetCPInfo\nFileTimeToSystemTime\nSystemTimeToFileTime\nInitializeSRWLock\nAcquireSRWLockExclusive\nReleaseSRWLockExclusive\nAcquireSRWLockShared\nReleaseSRWLockShared\nTryAcquireSRWLockExclusive\nTryAcquireSRWLockShared\nInitializeConditionVariable\nWakeConditionVariable\nWakeAllConditionVariable\nSleepConditionVariableCS\nSleepConditionVariableSRW\nlstrcmpiW\nlstrcmpW\nlstrlenW\nlstrcpyW\nlstrcatW\nCompareStringOrdinal\nCharUpperW\nCharLowerW\nCharNextW\nCharPrevW\nIsProcessorFeaturePresent\nEventRegister\nEventUnregister\nEventWrite\nEventWriteTransfer\nEventSetInformation\nEventEnabled\n' > "$OUTDIR/kernel32.def"
 gen_lib "$OUTDIR/kernel32.def" "$OUTDIR/kernel32.lib" kernel32.dll x64
 echo "Synthesizing msvcrt (C runtime) import library..."
 printf 'LIBRARY msvcrt.dll\nEXPORTS\nprintf\nsprintf\nsnprintf\n_snprintf\nputs\nputchar\nmalloc\ncalloc\nrealloc\nfree\nmemcpy\nmemmove\nmemset\nstrlen\nstrcmp\nstrncmp\nstrcpy\nstrncpy\nstrcat\nstrchr\natoi\natol\nstrstr\nstrrchr\nmemchr\nmemcmp\nstrncat\ntolower\ntoupper\nvsnprintf\n_vsnprintf\n__acrt_iob_func\nfwrite\nfputs\nfputc\nfprintf\nfopen\nfclose\nfread\n' > "$OUTDIR/msvcrt.def"
 gen_lib "$OUTDIR/msvcrt.def" "$OUTDIR/msvcrt.lib" msvcrt.dll x64
 echo "Synthesizing advapi32 import library..."
-printf 'LIBRARY advapi32.dll\nEXPORTS\nRegOpenKeyExA\nRegOpenKeyExW\nRegOpenKeyA\nRegOpenKeyW\nRegCreateKeyExA\nRegCreateKeyExW\nRegCreateKeyA\nRegCreateKeyW\nRegQueryValueExA\nRegQueryValueExW\nRegSetValueExA\nRegSetValueExW\nRegCloseKey\nRegEnumKeyExA\nRegEnumKeyExW\nRegEnumValueA\nRegEnumValueW\nRegQueryInfoKeyA\nRegQueryInfoKeyW\nRegDeleteKeyA\nRegDeleteKeyW\nRegDeleteValueA\nRegDeleteValueW\nRegFlushKey\n' > "$OUTDIR/advapi32.def"
+printf 'LIBRARY advapi32.dll\nEXPORTS\nRegOpenKeyExA\nRegOpenKeyExW\nRegOpenKeyA\nRegOpenKeyW\nRegCreateKeyExA\nRegCreateKeyExW\nRegCreateKeyA\nRegCreateKeyW\nRegQueryValueExA\nRegQueryValueExW\nRegSetValueExA\nRegSetValueExW\nRegCloseKey\nRegEnumKeyExA\nRegEnumKeyExW\nRegEnumValueA\nRegEnumValueW\nRegQueryInfoKeyA\nRegQueryInfoKeyW\nRegDeleteKeyA\nRegDeleteKeyW\nRegDeleteValueA\nRegDeleteValueW\nRegFlushKey\nEventRegister\nEventUnregister\nEventWrite\nEventWriteTransfer\nEventSetInformation\nEventEnabled\n' > "$OUTDIR/advapi32.def"
 gen_lib "$OUTDIR/advapi32.def" "$OUTDIR/advapi32.lib" advapi32.dll x64
+echo "Synthesizing ole32 import library..."
+printf 'LIBRARY ole32.dll\nEXPORTS\nCoCreateGuid\nCoInitialize\nCoInitializeEx\nCoUninitialize\nCoTaskMemAlloc\nCoTaskMemFree\nPropVariantClear\n' > "$OUTDIR/ole32.def"
+gen_lib "$OUTDIR/ole32.def" "$OUTDIR/ole32.lib" ole32.dll x64
+echo "Synthesizing shlwapi import library..."
+printf 'LIBRARY shlwapi.dll\nEXPORTS\nPathFileExistsA\nPathFileExistsW\nPathFindExtensionA\nPathFindExtensionW\nPathFindFileNameA\nPathFindFileNameW\nPathIsRelativeA\nPathIsRelativeW\nPathIsFileSpecA\nPathIsFileSpecW\nPathCombineA\nPathCombineW\nPathStripPathA\nPathStripPathW\n' > "$OUTDIR/shlwapi.def"
+gen_lib "$OUTDIR/shlwapi.def" "$OUTDIR/shlwapi.lib" shlwapi.dll x64
+echo "Synthesizing shcore import library..."
+printf 'LIBRARY shcore.dll\nEXPORTS\nSHStrDupA\nSHStrDupW\n' > "$OUTDIR/shcore.def"
+gen_lib "$OUTDIR/shcore.def" "$OUTDIR/shcore.lib" shcore.dll x64
+echo "Synthesizing winrt (combase) import library..."
+printf 'LIBRARY combase.dll\nEXPORTS\nWindowsCreateString\nWindowsCreateStringReference\nWindowsDeleteString\nWindowsGetStringRawBuffer\nWindowsDuplicateString\nWindowsGetStringLen\nWindowsIsStringEmpty\n' > "$OUTDIR/winrt.def"
+gen_lib "$OUTDIR/winrt.def" "$OUTDIR/winrt.lib" combase.dll x64
 echo "Synthesizing user32 + gdi32 import libraries..."
 printf 'LIBRARY user32.dll\nEXPORTS\nRegisterClassA\nRegisterClassExA\nCreateWindowExA\nCreateWindowA\nShowWindow\nUpdateWindow\nDefWindowProcA\nGetClientRect\nDestroyWindow\nPostQuitMessage\nLoadCursorA\nLoadIconA\nGetSystemMetrics\nGetMessageA\nPeekMessageA\nTranslateMessage\nDispatchMessageA\nBeginPaint\nEndPaint\nGetDC\nReleaseDC\nInvalidateRect\n' > "$OUTDIR/user32.def"
 gen_lib "$OUTDIR/user32.def" "$OUTDIR/user32.lib" user32.dll x64
@@ -42,7 +54,7 @@ gen_lib "$OUTDIR/gdi32.def" "$OUTDIR/gdi32.lib" gdi32.dll x64
 build_one(){
     echo "Building $2.exe from $1..."
     clang -target x86_64-unknown-windows -ffreestanding -fno-stack-protector -fno-vectorize -fno-slp-vectorize -O2 -c "$1" -o "$OUTDIR/$2.o"
-    lld-link -subsystem:console -entry:mainCRTStartup "$OUTDIR/$2.o" "$OUTDIR/kernel32.lib" "$OUTDIR/msvcrt.lib" "$OUTDIR/advapi32.lib" "$OUTDIR/user32.lib" "$OUTDIR/gdi32.lib" -out:"$OUTDIR/$2.exe"
+    lld-link -subsystem:console -entry:mainCRTStartup "$OUTDIR/$2.o" "$OUTDIR/kernel32.lib" "$OUTDIR/msvcrt.lib" "$OUTDIR/advapi32.lib" "$OUTDIR/ole32.lib" "$OUTDIR/shlwapi.lib" "$OUTDIR/shcore.lib" "$OUTDIR/winrt.lib" "$OUTDIR/user32.lib" "$OUTDIR/gdi32.lib" -out:"$OUTDIR/$2.exe"
     echo "Built: $OUTDIR/$2.exe"
 }
 echo "Synthesizing 32-bit (i386) import libraries..."
@@ -72,5 +84,6 @@ build_one winclick_gui.c winclick_gui
 build_one winkey_gui.c winkey_gui
 build_one wintext_gui.c wintext_gui
 build_one winreg.c winreg
+build_one winmore.c winmore
 build_one32 win32hi.c win32hi
 build_one32 win32gui.c win32gui

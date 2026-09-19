@@ -2169,6 +2169,502 @@ static uint32_t win_WaitForMultipleObjectsEx(uint32_t nCount, const void** lpHan
     return win_WaitForMultipleObjects(nCount, lpHandles, bWaitAll, dwMilliseconds);
 }
 
+/* =========================================================================
+ * Phase 5: WinRT Strings, ETW, COM/UUID, SRW Locks & Path/String Subsystems
+ * ========================================================================= */
+
+#define HSTRING_POOL_MAX 64
+#define HSTRING_LEN_MAX 256
+
+typedef struct {
+    int in_use;
+    uint32_t len;
+    uint16_t data[HSTRING_LEN_MAX];
+} amni_hstring_t;
+
+static amni_hstring_t g_hstrings[HSTRING_POOL_MAX];
+static int g_hstrings_inited = 0;
+
+static void hstring_init_if_needed(void) {
+    if (g_hstrings_inited) return;
+    g_hstrings_inited = 1;
+    win_memset(g_hstrings, 0, sizeof(g_hstrings));
+}
+
+static long win_WindowsCreateString(const uint16_t* sourceString, uint32_t length, void** string) {
+    hstring_init_if_needed();
+    if (!string) return 0x80070057L; // E_INVALIDARG
+    *string = 0;
+    if (!sourceString && length > 0) return 0x80070057L;
+    if (length >= HSTRING_LEN_MAX) length = HSTRING_LEN_MAX - 1;
+
+    for (int i = 0; i < HSTRING_POOL_MAX; i++) {
+        if (!g_hstrings[i].in_use) {
+            g_hstrings[i].in_use = 1;
+            g_hstrings[i].len = length;
+            for (uint32_t j = 0; j < length; j++) {
+                g_hstrings[i].data[j] = sourceString ? sourceString[j] : 0;
+            }
+            g_hstrings[i].data[length] = 0;
+            *string = (void*)(uintptr_t)(0x77000000u + (uint32_t)i);
+            return 0; // S_OK
+        }
+    }
+    return 0x8007000EL; // E_OUTOFMEMORY
+}
+
+static long win_WindowsCreateStringReference(const uint16_t* sourceString, uint32_t length, void* hstringHeader, void** string) {
+    (void)hstringHeader;
+    return win_WindowsCreateString(sourceString, length, string);
+}
+
+static long win_WindowsDeleteString(void* string) {
+    uint32_t u = (uint32_t)(uintptr_t)string;
+    if ((u & 0xFFFF0000u) == 0x77000000u) {
+        uint32_t idx = u & 0xFFFFu;
+        if (idx < HSTRING_POOL_MAX) {
+            g_hstrings[idx].in_use = 0;
+            return 0;
+        }
+    }
+    return 0;
+}
+
+static const uint16_t* win_WindowsGetStringRawBuffer(void* string, uint32_t* length) {
+    static const uint16_t empty[1] = { 0 };
+    if (!string) {
+        if (length) *length = 0;
+        return empty;
+    }
+    uint32_t u = (uint32_t)(uintptr_t)string;
+    if ((u & 0xFFFF0000u) == 0x77000000u) {
+        uint32_t idx = u & 0xFFFFu;
+        if (idx < HSTRING_POOL_MAX && g_hstrings[idx].in_use) {
+            if (length) *length = g_hstrings[idx].len;
+            return g_hstrings[idx].data;
+        }
+    }
+    if (length) *length = 0;
+    return empty;
+}
+
+static long win_WindowsDuplicateString(void* string, void** newString) {
+    if (!newString) return 0x80070057L;
+    uint32_t len = 0;
+    const uint16_t* raw = win_WindowsGetStringRawBuffer(string, &len);
+    return win_WindowsCreateString(raw, len, newString);
+}
+
+static uint32_t win_WindowsGetStringLen(void* string) {
+    uint32_t len = 0;
+    win_WindowsGetStringRawBuffer(string, &len);
+    return len;
+}
+
+static int win_WindowsIsStringEmpty(void* string) {
+    return (win_WindowsGetStringLen(string) == 0) ? 1 : 0;
+}
+
+static long win_EventRegister(const void* ProviderId, void* EnableCallback, void* CallbackContext, unsigned long long* RegHandle) {
+    (void)ProviderId; (void)EnableCallback; (void)CallbackContext;
+    if (RegHandle) *RegHandle = 0x17000001ull;
+    return 0; // ERROR_SUCCESS
+}
+static long win_EventUnregister(unsigned long long RegHandle) {
+    (void)RegHandle;
+    return 0;
+}
+static long win_EventWrite(unsigned long long RegHandle, const void* EventDescriptor, uint32_t UserDataCount, void* UserData) {
+    (void)RegHandle; (void)EventDescriptor; (void)UserDataCount; (void)UserData;
+    return 0;
+}
+static long win_EventWriteTransfer(unsigned long long RegHandle, const void* EventDescriptor, const void* ActivityId, const void* RelatedActivityId, uint32_t UserDataCount, void* UserData) {
+    (void)RegHandle; (void)EventDescriptor; (void)ActivityId; (void)RelatedActivityId; (void)UserDataCount; (void)UserData;
+    return 0;
+}
+static long win_EventSetInformation(unsigned long long RegHandle, int InformationClass, void* EventInformation, uint32_t InformationLength) {
+    (void)RegHandle; (void)InformationClass; (void)EventInformation; (void)InformationLength;
+    return 0;
+}
+static int win_EventEnabled(unsigned long long RegHandle, const void* EventDescriptor) {
+    (void)RegHandle; (void)EventDescriptor;
+    return 0;
+}
+
+typedef struct {
+    uint32_t Data1;
+    uint16_t Data2;
+    uint16_t Data3;
+    uint8_t  Data4[8];
+} amni_guid_t;
+
+static uint32_t g_guid_seq = 0;
+static long win_CoCreateGuid(void* pguid) {
+    if (!pguid) return 0x80070057L; // E_INVALIDARG
+    amni_guid_t* g = (amni_guid_t*)pguid;
+    g_guid_seq++;
+    g->Data1 = 0x00000017u;                // Amni Base 17 signature
+    g->Data2 = 0x0151u;                    // Prime 337
+    g->Data3 = (uint16_t)(0x4000u | (g_guid_seq & 0x0FFFu)); // RFC 4122 v4
+    g->Data4[0] = 0x80;                    // RFC 4122 variant
+    g->Data4[1] = 0x11;                    // 17 in hex
+    g->Data4[2] = 0x00;
+    g->Data4[3] = 0x00;
+    g->Data4[4] = 0x00;
+    g->Data4[5] = 0x00;
+    g->Data4[6] = 0x01;
+    g->Data4[7] = 0x51;                    // 337
+    return 0; // S_OK
+}
+static long win_CoInitializeEx(void* pvReserved, uint32_t dwCoInit) {
+    (void)pvReserved; (void)dwCoInit;
+    return 0; // S_OK
+}
+static long win_CoInitialize(void* pvReserved) {
+    (void)pvReserved;
+    return 0; // S_OK
+}
+static void win_CoUninitialize(void) {}
+static long win_PropVariantClear(void* pvar) {
+    if (pvar) win_memset(pvar, 0, 24);
+    return 0;
+}
+
+static void win_InitializeSRWLock(void* SRWLock) {
+    if (SRWLock) *(uint64_t*)SRWLock = 0;
+}
+static void win_AcquireSRWLockExclusive(void* SRWLock) {
+    if (SRWLock) *(uint64_t*)SRWLock = 1;
+}
+static void win_ReleaseSRWLockExclusive(void* SRWLock) {
+    if (SRWLock) *(uint64_t*)SRWLock = 0;
+}
+static void win_AcquireSRWLockShared(void* SRWLock) {
+    if (SRWLock) (*(uint64_t*)SRWLock)++;
+}
+static void win_ReleaseSRWLockShared(void* SRWLock) {
+    if (SRWLock && *(uint64_t*)SRWLock) (*(uint64_t*)SRWLock)--;
+}
+static unsigned char win_TryAcquireSRWLockExclusive(void* SRWLock) {
+    if (SRWLock && !*(uint64_t*)SRWLock) {
+        *(uint64_t*)SRWLock = 1;
+        return 1;
+    }
+    return 0;
+}
+static unsigned char win_TryAcquireSRWLockShared(void* SRWLock) {
+    if (SRWLock) {
+        (*(uint64_t*)SRWLock)++;
+        return 1;
+    }
+    return 0;
+}
+static void win_InitializeConditionVariable(void* cv) {
+    if (cv) *(uint64_t*)cv = 0;
+}
+static void win_WakeConditionVariable(void* cv) { (void)cv; }
+static void win_WakeAllConditionVariable(void* cv) { (void)cv; }
+static int win_SleepConditionVariableCS(void* cv, void* cs, uint32_t ms) {
+    (void)cv; (void)cs; (void)ms;
+    return 1;
+}
+static int win_SleepConditionVariableSRW(void* cv, void* srw, uint32_t ms, uint32_t flags) {
+    (void)cv; (void)srw; (void)ms; (void)flags;
+    return 1;
+}
+
+static int win_lstrcmpiW(const uint16_t* s1, const uint16_t* s2) {
+    if (!s1 && !s2) return 0;
+    if (!s1) return -1;
+    if (!s2) return 1;
+    while (*s1 && *s2) {
+        uint16_t c1 = *s1;
+        uint16_t c2 = *s2;
+        if (c1 >= 'a' && c1 <= 'z') c1 -= 32;
+        if (c2 >= 'a' && c2 <= 'z') c2 -= 32;
+        if (c1 != c2) return (int)c1 - (int)c2;
+        s1++; s2++;
+    }
+    uint16_t c1 = *s1;
+    uint16_t c2 = *s2;
+    if (c1 >= 'a' && c1 <= 'z') c1 -= 32;
+    if (c2 >= 'a' && c2 <= 'z') c2 -= 32;
+    return (int)c1 - (int)c2;
+}
+
+static int win_lstrcmpW(const uint16_t* s1, const uint16_t* s2) {
+    if (!s1 && !s2) return 0;
+    if (!s1) return -1;
+    if (!s2) return 1;
+    while (*s1 && (*s1 == *s2)) { s1++; s2++; }
+    return (int)*s1 - (int)*s2;
+}
+
+static int win_lstrlenW(const uint16_t* s) {
+    if (!s) return 0;
+    int n = 0;
+    while (s[n]) n++;
+    return n;
+}
+
+static uint16_t* win_lstrcpyW(uint16_t* dst, const uint16_t* src) {
+    if (!dst || !src) return dst;
+    uint16_t* p = dst;
+    while (*src) { *p++ = *src++; }
+    *p = 0;
+    return dst;
+}
+
+static uint16_t* win_lstrcatW(uint16_t* dst, const uint16_t* src) {
+    if (!dst || !src) return dst;
+    uint16_t* p = dst;
+    while (*p) p++;
+    while (*src) { *p++ = *src++; }
+    *p = 0;
+    return dst;
+}
+
+static int win_CompareStringOrdinal(const uint16_t* s1, int c1, const uint16_t* s2, int c2, int bIgnoreCase) {
+    if (c1 < 0) c1 = win_lstrlenW(s1);
+    if (c2 < 0) c2 = win_lstrlenW(s2);
+    int len = (c1 < c2) ? c1 : c2;
+    for (int i = 0; i < len; i++) {
+        uint16_t ch1 = s1[i];
+        uint16_t ch2 = s2[i];
+        if (bIgnoreCase) {
+            if (ch1 >= 'a' && ch1 <= 'z') ch1 -= 32;
+            if (ch2 >= 'a' && ch2 <= 'z') ch2 -= 32;
+        }
+        if (ch1 < ch2) return 1; // CSTR_LESS_THAN
+        if (ch1 > ch2) return 3; // CSTR_GREATER_THAN
+    }
+    if (c1 < c2) return 1; // CSTR_LESS_THAN
+    if (c1 > c2) return 3; // CSTR_GREATER_THAN
+    return 2; // CSTR_EQUAL
+}
+
+static uint16_t* win_CharUpperW(uint16_t* s) {
+    if (!s) return 0;
+    if ((uintptr_t)s < 0x10000) {
+        uint16_t c = (uint16_t)(uintptr_t)s;
+        if (c >= 'a' && c <= 'z') c -= 32;
+        return (uint16_t*)(uintptr_t)c;
+    }
+    uint16_t* p = s;
+    while (*p) {
+        if (*p >= 'a' && *p <= 'z') *p -= 32;
+        p++;
+    }
+    return s;
+}
+
+static uint16_t* win_CharLowerW(uint16_t* s) {
+    if (!s) return 0;
+    if ((uintptr_t)s < 0x10000) {
+        uint16_t c = (uint16_t)(uintptr_t)s;
+        if (c >= 'A' && c <= 'Z') c += 32;
+        return (uint16_t*)(uintptr_t)c;
+    }
+    uint16_t* p = s;
+    while (*p) {
+        if (*p >= 'A' && *p <= 'Z') *p += 32;
+        p++;
+    }
+    return s;
+}
+
+static uint16_t* win_CharNextW(const uint16_t* s) {
+    if (!s || !*s) return (uint16_t*)s;
+    return (uint16_t*)(s + 1);
+}
+
+static uint16_t* win_CharPrevW(const uint16_t* start, const uint16_t* current) {
+    if (!current || current <= start) return (uint16_t*)start;
+    return (uint16_t*)(current - 1);
+}
+
+static int win_PathFileExistsA(const char* p) {
+    if (!p || !*p) return 0;
+    return 1;
+}
+static int win_PathFileExistsW(const uint16_t* p) {
+    if (!p || !*p) return 0;
+    return 1;
+}
+
+static const char* win_PathFindExtensionA(const char* p) {
+    if (!p) return "";
+    const char* dot = 0;
+    while (*p) {
+        if (*p == '.') dot = p;
+        else if (*p == '\\' || *p == '/') dot = 0;
+        p++;
+    }
+    return dot ? dot : p;
+}
+
+static const uint16_t* win_PathFindExtensionW(const uint16_t* p) {
+    static const uint16_t empty[1] = { 0 };
+    if (!p) return empty;
+    const uint16_t* dot = 0;
+    while (*p) {
+        if (*p == '.') dot = p;
+        else if (*p == '\\' || *p == '/') dot = 0;
+        p++;
+    }
+    return dot ? dot : p;
+}
+
+static const char* win_PathFindFileNameA(const char* p) {
+    if (!p) return "";
+    const char* last = p;
+    while (*p) {
+        if (*p == '\\' || *p == '/') last = p + 1;
+        p++;
+    }
+    return last;
+}
+
+static const uint16_t* win_PathFindFileNameW(const uint16_t* p) {
+    static const uint16_t empty[1] = { 0 };
+    if (!p) return empty;
+    const uint16_t* last = p;
+    while (*p) {
+        if (*p == '\\' || *p == '/') last = p + 1;
+        p++;
+    }
+    return last;
+}
+
+static int win_PathIsRelativeA(const char* p) {
+    if (!p || !*p) return 1;
+    if (p[0] == '\\' || p[0] == '/') return 0;
+    if (p[0] && p[1] == ':') return 0;
+    return 1;
+}
+
+static int win_PathIsRelativeW(const uint16_t* p) {
+    if (!p || !*p) return 1;
+    if (p[0] == '\\' || p[0] == '/') return 0;
+    if (p[0] && p[1] == ':') return 0;
+    return 1;
+}
+
+static int win_PathIsFileSpecA(const char* p) {
+    if (!p || !*p) return 0;
+    while (*p) {
+        if (*p == '\\' || *p == '/' || *p == ':') return 0;
+        p++;
+    }
+    return 1;
+}
+
+static int win_PathIsFileSpecW(const uint16_t* p) {
+    if (!p || !*p) return 0;
+    while (*p) {
+        if (*p == '\\' || *p == '/' || *p == ':') return 0;
+        p++;
+    }
+    return 1;
+}
+
+static char* win_PathCombineA(char* dest, const char* dir, const char* file) {
+    if (!dest) return 0;
+    dest[0] = 0;
+    if (!dir && !file) return 0;
+    if (!dir || !*dir) {
+        if (file) win_strncpy(dest, file, 260);
+        return dest;
+    }
+    if (!file || !*file) {
+        win_strncpy(dest, dir, 260);
+        return dest;
+    }
+    win_strncpy(dest, dir, 260);
+    uint32_t len = (uint32_t)win_strlen(dest);
+    if (len && dest[len - 1] != '\\' && dest[len - 1] != '/' && len + 1 < 260) {
+        dest[len++] = '\\';
+        dest[len] = 0;
+    }
+    while (*file == '\\' || *file == '/') file++;
+    win_strncat(dest, file, 260 - len - 1);
+    return dest;
+}
+
+static uint16_t* win_PathCombineW(uint16_t* dest, const uint16_t* dir, const uint16_t* file) {
+    if (!dest) return 0;
+    dest[0] = 0;
+    if (!dir && !file) return 0;
+    if (!dir || !*dir) {
+        if (file) win_lstrcpyW(dest, file);
+        return dest;
+    }
+    if (!file || !*file) {
+        win_lstrcpyW(dest, dir);
+        return dest;
+    }
+    win_lstrcpyW(dest, dir);
+    int len = win_lstrlenW(dest);
+    if (len && dest[len - 1] != '\\' && dest[len - 1] != '/') {
+        dest[len++] = '\\';
+        dest[len] = 0;
+    }
+    while (*file == '\\' || *file == '/') file++;
+    win_lstrcatW(dest, file);
+    return dest;
+}
+
+static void win_PathStripPathA(char* p) {
+    if (!p) return;
+    const char* fn = win_PathFindFileNameA(p);
+    if (fn != p) {
+        win_strncpy(p, fn, 260);
+    }
+}
+
+static void win_PathStripPathW(uint16_t* p) {
+    if (!p) return;
+    const uint16_t* fn = win_PathFindFileNameW(p);
+    if (fn != p) {
+        win_lstrcpyW(p, fn);
+    }
+}
+
+static long win_SHStrDupW(const uint16_t* psz, void** ppwsz) {
+    if (!ppwsz) return 0x80070057L; // E_INVALIDARG
+    *ppwsz = 0;
+    if (!psz) return 0;
+    int len = win_lstrlenW(psz);
+    uint16_t* copy = (uint16_t*)k_comalloc((uint64_t)(len + 1) * 2);
+    if (!copy) return 0x8007000EL; // E_OUTOFMEMORY
+    win_lstrcpyW(copy, psz);
+    *ppwsz = copy;
+    return 0; // S_OK
+}
+
+static long win_SHStrDupA(const char* psz, void** ppwsz) {
+    if (!ppwsz) return 0x80070057L;
+    *ppwsz = 0;
+    if (!psz) return 0;
+    uint32_t len = (uint32_t)win_strlen(psz);
+    uint16_t* copy = (uint16_t*)k_comalloc((uint64_t)(len + 1) * 2);
+    if (!copy) return 0x8007000EL;
+    for (uint32_t i = 0; i < len; i++) copy[i] = (uint16_t)(unsigned char)psz[i];
+    copy[len] = 0;
+    *ppwsz = copy;
+    return 0;
+}
+
+static int win_IsProcessorFeaturePresent(uint32_t feature) {
+    if (feature == 2 || feature == 3 || feature == 6 || feature == 7 ||
+        feature == 10 || feature == 12 || feature == 13 || feature == 14 ||
+        feature == 15 || feature == 16 || feature == 20 || feature == 23 ||
+        feature == 24 || feature == 25 || feature == 26 || feature == 27) {
+        return 1;
+    }
+    return 0;
+}
+
 static uint64_t amni_kern2_resolve(const char*f){
 return streq(f,"FindFirstFileW")||streq(f,"FindFirstFileExW")?(uint64_t)(uintptr_t)k_ret_neg1:
 streq(f,"FindNextFileW")?(uint64_t)(uintptr_t)ucrt_ret0:
@@ -2206,7 +2702,18 @@ streq(f,"GetProcAddress")?(uint64_t)(uintptr_t)win_GetProcAddress:
 streq(f,"FindResourceW")||streq(f,"FindResourceExW")||streq(f,"LoadResource")||streq(f,"LockResource")?(uint64_t)(uintptr_t)ucrt_ret0:
 streq(f,"DelayLoadFailureHook")||streq(f,"ResolveDelayLoadedAPI")?(uint64_t)(uintptr_t)ucrt_ret0:
 streq(f,"InitializeSListHead")?(uint64_t)(uintptr_t)ucrt_void:
-streq(f,"AcquireSRWLockExclusive")||streq(f,"AcquireSRWLockShared")||streq(f,"ReleaseSRWLockExclusive")||streq(f,"ReleaseSRWLockShared")?(uint64_t)(uintptr_t)ucrt_void:
+streq(f,"InitializeSRWLock")?(uint64_t)(uintptr_t)win_InitializeSRWLock:
+streq(f,"AcquireSRWLockExclusive")?(uint64_t)(uintptr_t)win_AcquireSRWLockExclusive:
+streq(f,"ReleaseSRWLockExclusive")?(uint64_t)(uintptr_t)win_ReleaseSRWLockExclusive:
+streq(f,"AcquireSRWLockShared")?(uint64_t)(uintptr_t)win_AcquireSRWLockShared:
+streq(f,"ReleaseSRWLockShared")?(uint64_t)(uintptr_t)win_ReleaseSRWLockShared:
+streq(f,"TryAcquireSRWLockExclusive")?(uint64_t)(uintptr_t)win_TryAcquireSRWLockExclusive:
+streq(f,"TryAcquireSRWLockShared")?(uint64_t)(uintptr_t)win_TryAcquireSRWLockShared:
+streq(f,"InitializeConditionVariable")?(uint64_t)(uintptr_t)win_InitializeConditionVariable:
+streq(f,"WakeConditionVariable")?(uint64_t)(uintptr_t)win_WakeConditionVariable:
+streq(f,"WakeAllConditionVariable")?(uint64_t)(uintptr_t)win_WakeAllConditionVariable:
+streq(f,"SleepConditionVariableCS")?(uint64_t)(uintptr_t)win_SleepConditionVariableCS:
+streq(f,"SleepConditionVariableSRW")?(uint64_t)(uintptr_t)win_SleepConditionVariableSRW:
 streq(f,"CreateEventW")?(uint64_t)(uintptr_t)win_CreateEventW:
 streq(f,"CreateEventA")?(uint64_t)(uintptr_t)win_CreateEventA:
 streq(f,"CreateEventExW")?(uint64_t)(uintptr_t)win_CreateEventExW:
@@ -2244,8 +2751,17 @@ streq(f,"___lc_codepage_func")?(uint64_t)(uintptr_t)k_GetACP:
 streq(f,"___lc_locale_name_func")||streq(f,"__pctype_func")?(uint64_t)(uintptr_t)ucrt_ret0:
 streq(f,"___mb_cur_max_func")?(uint64_t)(uintptr_t)k_ret1:
 streq(f,"__setusermatherr")||streq(f,"_lock_locales")||streq(f,"_unlock_locales")?(uint64_t)(uintptr_t)ucrt_void:
-streq(f,"GetUserDefaultUILanguage")||streq(f,"GetUserDefaultLangID")?(uint64_t)(uintptr_t)k_lang:
-streq(f,"IsTextUnicode")||streq(f,"FoldStringW")||streq(f,"CompareStringOrdinal")||streq(f,"lstrcmpiW")?(uint64_t)(uintptr_t)ucrt_ret0:
+streq(f,"IsTextUnicode")||streq(f,"FoldStringW")?(uint64_t)(uintptr_t)ucrt_ret0:
+streq(f,"lstrcmpiW")?(uint64_t)(uintptr_t)win_lstrcmpiW:
+streq(f,"lstrcmpW")?(uint64_t)(uintptr_t)win_lstrcmpW:
+streq(f,"lstrlenW")?(uint64_t)(uintptr_t)win_lstrlenW:
+streq(f,"lstrcpyW")?(uint64_t)(uintptr_t)win_lstrcpyW:
+streq(f,"lstrcatW")?(uint64_t)(uintptr_t)win_lstrcatW:
+streq(f,"CompareStringOrdinal")?(uint64_t)(uintptr_t)win_CompareStringOrdinal:
+streq(f,"CharUpperW")?(uint64_t)(uintptr_t)win_CharUpperW:
+streq(f,"CharLowerW")?(uint64_t)(uintptr_t)win_CharLowerW:
+streq(f,"CharNextW")?(uint64_t)(uintptr_t)win_CharNextW:
+streq(f,"CharPrevW")?(uint64_t)(uintptr_t)win_CharPrevW:
 streq(f,"FindNLSString")?(uint64_t)(uintptr_t)k_ret_neg1:
 streq(f,"GetDateFormatW")||streq(f,"GetTimeFormatW")||streq(f,"wcsftime")?(uint64_t)(uintptr_t)ucrt_ret0:
 streq(f,"_time64")||streq(f,"_gmtime64_s")?(uint64_t)(uintptr_t)ucrt_ret0:
@@ -2285,18 +2801,48 @@ streq(f,"RegFlushKey")?(uint64_t)(uintptr_t)win_RegFlushKey:
 streq(f,"CreateActCtxW")?(uint64_t)(uintptr_t)k_ret_neg1:
 streq(f,"ActivateActCtx")||streq(f,"DeactivateActCtx")?(uint64_t)(uintptr_t)k_ret1:
 streq(f,"RegisterEventSourceW")?(uint64_t)(uintptr_t)ucrt_ret0:
-streq(f,"DeregisterEventSource")||streq(f,"ReportEventW")?(uint64_t)(uintptr_t)k_ret1:
-streq(f,"EventRegister")||streq(f,"EventUnregister")||streq(f,"EventSetInformation")||streq(f,"EventWriteTransfer")?(uint64_t)(uintptr_t)ucrt_ret0:
+streq(f,"EventRegister")?(uint64_t)(uintptr_t)win_EventRegister:
+streq(f,"EventUnregister")?(uint64_t)(uintptr_t)win_EventUnregister:
+streq(f,"EventWrite")?(uint64_t)(uintptr_t)win_EventWrite:
+streq(f,"EventWriteTransfer")?(uint64_t)(uintptr_t)win_EventWriteTransfer:
+streq(f,"EventSetInformation")?(uint64_t)(uintptr_t)win_EventSetInformation:
+streq(f,"EventEnabled")?(uint64_t)(uintptr_t)win_EventEnabled:
 streq(f,"ShellExecuteW")?(uint64_t)(uintptr_t)k_handle3:
-streq(f,"SHStrDupW")||streq(f,"PathFileExistsW")||streq(f,"PathIsFileSpecW")||streq(f,"PathFindExtensionW")?(uint64_t)(uintptr_t)ucrt_ret0:
+streq(f,"SHStrDupA")?(uint64_t)(uintptr_t)win_SHStrDupA:
+streq(f,"SHStrDupW")?(uint64_t)(uintptr_t)win_SHStrDupW:
+streq(f,"PathFileExistsA")?(uint64_t)(uintptr_t)win_PathFileExistsA:
+streq(f,"PathFileExistsW")?(uint64_t)(uintptr_t)win_PathFileExistsW:
+streq(f,"PathFindExtensionA")?(uint64_t)(uintptr_t)win_PathFindExtensionA:
+streq(f,"PathFindExtensionW")?(uint64_t)(uintptr_t)win_PathFindExtensionW:
+streq(f,"PathFindFileNameA")?(uint64_t)(uintptr_t)win_PathFindFileNameA:
+streq(f,"PathFindFileNameW")?(uint64_t)(uintptr_t)win_PathFindFileNameW:
+streq(f,"PathIsRelativeA")?(uint64_t)(uintptr_t)win_PathIsRelativeA:
+streq(f,"PathIsRelativeW")?(uint64_t)(uintptr_t)win_PathIsRelativeW:
+streq(f,"PathIsFileSpecA")?(uint64_t)(uintptr_t)win_PathIsFileSpecA:
+streq(f,"PathIsFileSpecW")?(uint64_t)(uintptr_t)win_PathIsFileSpecW:
+streq(f,"PathCombineA")?(uint64_t)(uintptr_t)win_PathCombineA:
+streq(f,"PathCombineW")?(uint64_t)(uintptr_t)win_PathCombineW:
+streq(f,"PathStripPathA")?(uint64_t)(uintptr_t)win_PathStripPathA:
+streq(f,"PathStripPathW")?(uint64_t)(uintptr_t)win_PathStripPathW:
 streq(f,"GetDpiForWindow")?(uint64_t)(uintptr_t)k_dpi96:
 streq(f,"GetDpiForMonitor")||streq(f,"SetThreadDpiAwarenessContext")||streq(f,"SystemParametersInfoForDpi")?(uint64_t)(uintptr_t)ucrt_ret0:
 streq(f,"MulDiv")?(uint64_t)(uintptr_t)k_muldiv:
-streq(f,"CoInitializeEx")||streq(f,"CoCreateInstance")||streq(f,"CoCreateFreeThreadedMarshaler")||streq(f,"CoWaitForMultipleHandles")||streq(f,"CoCreateGuid")||streq(f,"PropVariantClear")?(uint64_t)(uintptr_t)ucrt_ret0:
-streq(f,"CoUninitialize")?(uint64_t)(uintptr_t)ucrt_void:
+streq(f,"CoCreateGuid")?(uint64_t)(uintptr_t)win_CoCreateGuid:
+streq(f,"CoInitialize")?(uint64_t)(uintptr_t)win_CoInitialize:
+streq(f,"CoInitializeEx")?(uint64_t)(uintptr_t)win_CoInitializeEx:
+streq(f,"CoUninitialize")?(uint64_t)(uintptr_t)win_CoUninitialize:
+streq(f,"PropVariantClear")?(uint64_t)(uintptr_t)win_PropVariantClear:
+streq(f,"CoCreateInstance")||streq(f,"CoCreateFreeThreadedMarshaler")||streq(f,"CoWaitForMultipleHandles")?(uint64_t)(uintptr_t)ucrt_ret0:
 streq(f,"CoTaskMemAlloc")?(uint64_t)(uintptr_t)k_comalloc:
 streq(f,"CoTaskMemFree")?(uint64_t)(uintptr_t)ucrt_void:
-streq(f,"WindowsCreateString")||streq(f,"WindowsCreateStringReference")||streq(f,"WindowsDeleteString")||streq(f,"WindowsGetStringRawBuffer")||streq(f,"RoGetActivationFactory")||streq(f,"RoGetMatchingRestrictedErrorInfo")||streq(f,"SetRestrictedErrorInfo")?(uint64_t)(uintptr_t)ucrt_ret0:
+streq(f,"WindowsCreateString")?(uint64_t)(uintptr_t)win_WindowsCreateString:
+streq(f,"WindowsCreateStringReference")?(uint64_t)(uintptr_t)win_WindowsCreateStringReference:
+streq(f,"WindowsDeleteString")?(uint64_t)(uintptr_t)win_WindowsDeleteString:
+streq(f,"WindowsGetStringRawBuffer")?(uint64_t)(uintptr_t)win_WindowsGetStringRawBuffer:
+streq(f,"WindowsDuplicateString")?(uint64_t)(uintptr_t)win_WindowsDuplicateString:
+streq(f,"WindowsGetStringLen")?(uint64_t)(uintptr_t)win_WindowsGetStringLen:
+streq(f,"WindowsIsStringEmpty")?(uint64_t)(uintptr_t)win_WindowsIsStringEmpty:
+streq(f,"RoGetActivationFactory")||streq(f,"RoGetMatchingRestrictedErrorInfo")||streq(f,"SetRestrictedErrorInfo")?(uint64_t)(uintptr_t)ucrt_ret0:
 streq(f,"CreateDCW")||streq(f,"CreateCompatibleDC")||streq(f,"CreateFontIndirectW")||streq(f,"ImageList_Create")||streq(f,"CreateStatusWindowW")||streq(f,"SetWinEventHook")?(uint64_t)(uintptr_t)k_handle3:
 streq(f,"IsWindow")||streq(f,"MoveWindow")||streq(f,"SetWindowPos")||streq(f,"RedrawWindow")||streq(f,"MessageBeep")||streq(f,"CloseClipboard")||streq(f,"SetWindowTextW")||streq(f,"SetDlgItemTextW")||streq(f,"GetWindowPlacement")||streq(f,"SetWindowPlacement")||streq(f,"GetTextMetricsW")||streq(f,"DeleteDC")||streq(f,"EnumFontsW")||streq(f,"TrackMouseEvent")||streq(f,"DestroyIcon")||streq(f,"UnhookWinEvent")||streq(f,"EnableWindow")||streq(f,"CheckRadioButton")||streq(f,"GetTextExtentPoint32W")||streq(f,"SetMapMode")||streq(f,"SetViewportExtExt")||streq(f,"SetWindowExtEx")||streq(f,"LPtoDP")||streq(f,"SetAbortProc")||streq(f,"StartPage")||streq(f,"EndPage")||streq(f,"EndDoc")||streq(f,"AbortDoc")||streq(f,"StartDocW")||streq(f,"ImageList_Destroy")||streq(f,"ImageList_Draw")||streq(f,"ImageList_GetIconSize")||streq(f,"ImageList_SetBkColor")||streq(f,"GetDeviceCaps")||streq(f,"DrawTextW")||streq(f,"DrawTextExW")||streq(f,"DrawFocusRect")||streq(f,"EndDialog")||streq(f,"SetPropW")?(uint64_t)(uintptr_t)k_ret1:
 streq(f,"GetMenu")||streq(f,"GetSubMenu")||streq(f,"GetSystemMenu")||streq(f,"GetDlgItem")||streq(f,"GetFocus")||streq(f,"GetForegroundWindow")||streq(f,"GetKeyboardLayout")||streq(f,"GetWindowLongW")||streq(f,"SetWindowLongW")||streq(f,"GetWindowTextLengthW")||streq(f,"GetWindowTextW")||streq(f,"GetDlgItemTextW")||streq(f,"GetDlgCtrlID")||streq(f,"LoadStringW")||streq(f,"LoadImageW")||streq(f,"LoadAcceleratorsW")||streq(f,"DialogBoxParamW")||streq(f,"CreateDialogParamW")||streq(f,"CreateDialogIndirectParamW")||streq(f,"SendDlgItemMessageW")||streq(f,"SendMessageW")||streq(f,"PostMessageW")||streq(f,"GetTextFaceW")||streq(f,"ImageList_ReplaceIcon")||streq(f,"FormatMessageW")||streq(f,"GetPropW")||streq(f,"RemovePropW")||streq(f,"IsDlgButtonChecked")||streq(f,"IsClipboardFormatAvailable")||streq(f,"OpenClipboard")||streq(f,"IsDialogMessageW")||streq(f,"TranslateAcceleratorW")||streq(f,"IsIconic")||streq(f,"SetScrollPos")||streq(f,"SetActiveWindow")||streq(f,"SetFocus")||streq(f,"SetCursor")||streq(f,"SetBkColor")||streq(f,"EnableMenuItem")||streq(f,"CheckMenuItem")||streq(f,"CheckDlgButton")||streq(f,"RegisterWindowMessageW")||streq(f,"MonitorFromWindow")?(uint64_t)(uintptr_t)ucrt_ret0:
@@ -2316,14 +2862,15 @@ streq(f,"GetConsoleMode")?(uint64_t)(uintptr_t)win_GetConsoleMode:
 streq(f,"GetCPInfo")?(uint64_t)(uintptr_t)win_GetCPInfo:
 streq(f,"GetProcessTimes")||streq(f,"GetProcessId")||streq(f,"GetProcessHandleCount")||streq(f,"GetProductInfo")||streq(f,"ConnectNamedPipe")||streq(f,"DisconnectNamedPipe")||streq(f,"K32GetModuleInformation")||streq(f,"K32GetProcessMemoryInfo")||streq(f,"K32QueryWorkingSetEx")||streq(f,"K32GetPerformanceInfo")||streq(f,"InitOnceExecuteOnce")||streq(f,"GetThreadPriorityBoost")||streq(f,"IsValidLocale")||streq(f,"IsValidCodePage")||streq(f,"GetQueuedCompletionStatus")||streq(f,"InitializeProcThreadAttributeList")||streq(f,"GetThreadContext")||streq(f,"SetThreadPriority")||streq(f,"GetThreadId")||streq(f,"GetCurrentProcessorNumber")||streq(f,"GetUserDefaultLCID")||streq(f,"GetSystemDefaultLCID")||streq(f,"GetThreadLocale")||streq(f,"GetUserDefaultLocaleName")||streq(f,"CompareStringW")||streq(f,"GetNumaHighestNodeNumber")?(uint64_t)(uintptr_t)k_ret1:
 streq(f,"GetFileVersionInfoSizeW")||streq(f,"GetFileVersionInfoW")||streq(f,"FormatMessageA")||streq(f,"ExpandEnvironmentStringsW")||streq(f,"GetEnvironmentStringsW")||streq(f,"FreeEnvironmentStringsW")||streq(f,"GetSystemDirectoryW")||streq(f,"GetTempPathW")||streq(f,"GetComputerNameExW")||streq(f,"GetLongPathNameW")||streq(f,"GetDriveTypeW")||streq(f,"EnumSystemLocalesW")||streq(f,"EnumSystemLocalesEx")||streq(f,"GetLogicalProcessorInformation")||streq(f,"GetProcessHeaps")||streq(f,"LCMapStringW")||streq(f,"GetTimeZoneInformation")||streq(f,"GetThreadPriority")||streq(f,"HeapWalk")||streq(f,"HeapDestroy")||streq(f,"HeapLock")||streq(f,"HeapUnlock")||streq(f,"GetConsoleOutputCP")||streq(f,"GetOEMCP")||streq(f,"IsBrowserProcess")||streq(f,"IsExtensionPointDisableSet")||streq(f,"GetInstallDetailsPayload")?(uint64_t)(uintptr_t)ucrt_ret0:
-streq(f,"InitializeSRWLock")||streq(f,"InitializeConditionVariable")||streq(f,"DeleteProcThreadAttributeList")?(uint64_t)(uintptr_t)ucrt_void:
+streq(f,"DeleteProcThreadAttributeList")?(uint64_t)(uintptr_t)ucrt_void:
 streq(f,"GetNativeSystemInfo")?(uint64_t)(uintptr_t)win_GetNativeSystemInfo:
 streq(f,"GetSystemInfo")?(uint64_t)(uintptr_t)win_GetSystemInfo:
+streq(f,"IsProcessorFeaturePresent")?(uint64_t)(uintptr_t)win_IsProcessorFeaturePresent:
 streq(f,"OpenProcess")||streq(f,"RegisterWaitForSingleObject")||streq(f,"VirtualAllocEx")||streq(f,"LoadLibraryExA")?(uint64_t)(uintptr_t)k_handle3:
-streq(f,"MoveFileW")||streq(f,"PeekNamedPipe")||streq(f,"PostQueuedCompletionStatus")||streq(f,"QueryInformationJobObject")||streq(f,"QueryThreadCycleTime")||streq(f,"ReadConsoleW")||streq(f,"ReadDirectoryChangesW")||streq(f,"ReadProcessMemory")||streq(f,"RemoveDirectoryW")||streq(f,"RemoveVectoredExceptionHandler")||streq(f,"ReplaceFileW")||streq(f,"ResumeThread")||streq(f,"SetConsoleCtrlHandler")||streq(f,"SetDefaultDllDirectories")||streq(f,"SetEnvironmentVariableW")||streq(f,"SetFileAttributesW")||streq(f,"SetFileInformationByHandle")||streq(f,"SetFilePointerEx")||streq(f,"SetHandleInformation")||streq(f,"SetInformationJobObject")||streq(f,"SetNamedPipeHandleState")||streq(f,"SetProcessMitigationPolicy")||streq(f,"SetProcessShutdownParameters")||streq(f,"SetStdHandle")||streq(f,"SetThreadAffinityMask")||streq(f,"SetThreadInformation")||streq(f,"SetThreadPriorityBoost")||streq(f,"SuspendThread")||streq(f,"SystemTimeToTzSpecificLocalTime")||streq(f,"TerminateJobObject")||streq(f,"TransactNamedPipe")||streq(f,"TryAcquireSRWLockExclusive")||streq(f,"UnlockFileEx")||streq(f,"UnregisterWaitEx")||streq(f,"UpdateProcThreadAttribute")||streq(f,"VerifyVersionInfoW")||streq(f,"VerQueryValueW")||streq(f,"VerSetConditionMask")||streq(f,"VirtualFreeEx")||streq(f,"VirtualProtect")||streq(f,"VirtualProtectEx")||streq(f,"WaitNamedPipeW")||streq(f,"WriteProcessMemory")||streq(f,"Wow64GetThreadContext")||streq(f,"SleepConditionVariableSRW")||streq(f,"PrefetchVirtualMemory")?(uint64_t)(uintptr_t)k_ret1:
+streq(f,"MoveFileW")||streq(f,"PeekNamedPipe")||streq(f,"PostQueuedCompletionStatus")||streq(f,"QueryInformationJobObject")||streq(f,"QueryThreadCycleTime")||streq(f,"ReadConsoleW")||streq(f,"ReadDirectoryChangesW")||streq(f,"ReadProcessMemory")||streq(f,"RemoveDirectoryW")||streq(f,"RemoveVectoredExceptionHandler")||streq(f,"ReplaceFileW")||streq(f,"ResumeThread")||streq(f,"SetConsoleCtrlHandler")||streq(f,"SetDefaultDllDirectories")||streq(f,"SetEnvironmentVariableW")||streq(f,"SetFileAttributesW")||streq(f,"SetFileInformationByHandle")||streq(f,"SetFilePointerEx")||streq(f,"SetHandleInformation")||streq(f,"SetInformationJobObject")||streq(f,"SetNamedPipeHandleState")||streq(f,"SetProcessMitigationPolicy")||streq(f,"SetProcessShutdownParameters")||streq(f,"SetStdHandle")||streq(f,"SetThreadAffinityMask")||streq(f,"SetThreadInformation")||streq(f,"SetThreadPriorityBoost")||streq(f,"SuspendThread")||streq(f,"SystemTimeToTzSpecificLocalTime")||streq(f,"TerminateJobObject")||streq(f,"TransactNamedPipe")||streq(f,"UnlockFileEx")||streq(f,"UnregisterWaitEx")||streq(f,"UpdateProcThreadAttribute")||streq(f,"VerifyVersionInfoW")||streq(f,"VerQueryValueW")||streq(f,"VerSetConditionMask")||streq(f,"VirtualFreeEx")||streq(f,"VirtualProtect")||streq(f,"VirtualProtectEx")||streq(f,"WaitNamedPipeW")||streq(f,"WriteProcessMemory")||streq(f,"Wow64GetThreadContext")||streq(f,"PrefetchVirtualMemory")?(uint64_t)(uintptr_t)k_ret1:
 streq(f,"NtQueryInformationProcess")||streq(f,"RtlCaptureStackBackTrace")||streq(f,"VirtualQuery")||streq(f,"VirtualQueryEx")||streq(f,"SleepEx")?(uint64_t)(uintptr_t)ucrt_ret0:
-streq(f,"RtlInitUnicodeString")||streq(f,"WakeAllConditionVariable")||streq(f,"WakeConditionVariable")||streq(f,"RtlUnwind")||streq(f,"SignalChromeElf")||streq(f,"SignalInitializeCrashReporting")?(uint64_t)(uintptr_t)ucrt_void:
-streq(f,"CharNextW")?(uint64_t)(uintptr_t)k_CharNextW:streq(f,"CharUpperW")?(uint64_t)(uintptr_t)k_ident:0;
+streq(f,"RtlInitUnicodeString")||streq(f,"RtlUnwind")||streq(f,"SignalChromeElf")||streq(f,"SignalInitializeCrashReporting")?(uint64_t)(uintptr_t)ucrt_void:
+0;
 }
 static uint64_t win_unimpl(void) {
   if(g_unimpl_trace&&g_unimpl_n<120){uint64_t ra=(uint64_t)__builtin_return_address(0);rs_pc('U');rs_pc('M');rs_pc('@');rs_hx(ra);rs_pc('\r');rs_pc('\n');g_unimpl_n++;}
@@ -2359,7 +2906,6 @@ static int win_SetSecurityDescriptorDacl(void*sd,int present,void*dacl,int def){
 static uint32_t g_rng=0x9E3779B9u;
 static long win_BCryptGenRandom(void*algo,uint8_t*buf,uint32_t len,uint32_t flags){(void)algo;(void)flags;if(buf)for(uint32_t i=0;i<len;i++){g_rng^=g_rng<<13;g_rng^=g_rng>>17;g_rng^=g_rng<<5;buf[i]=(uint8_t)g_rng;}return 0;}
 static int win_ProcessPrng(uint8_t*buf,uint64_t len){if(buf)for(uint64_t i=0;i<len;i++){g_rng^=g_rng<<13;g_rng^=g_rng>>17;g_rng^=g_rng<<5;buf[i]=(uint8_t)g_rng;}return 1;}
-static uint32_t win_lstrlenW(const uint16_t*s){uint32_t n=0;if(s)while(s[n])n++;return n;}
 static void* win_HeapReAlloc(void*heap,uint32_t flags,void*p,uint64_t size){(void)heap;(void)flags;return win_realloc(p,size);}
 static int win_InitOnceBeginInitialize(void**once,uint32_t flags,int*pending,void**ctx){(void)flags;if(ctx)*ctx=0;if(once&&*once==(void*)2){if(pending)*pending=0;}else{if(once)*once=(void*)1;if(pending)*pending=1;}return 1;}
 static int win_InitOnceComplete(void**once,uint32_t flags,void*ctx){(void)flags;(void)ctx;if(once)*once=(void*)2;return 1;}

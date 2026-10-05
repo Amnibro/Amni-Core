@@ -626,6 +626,131 @@ static int win_QueryPerformanceCounter(uint64_t* p) { uint32_t lo,hi; __asm__ vo
 static int win_QueryPerformanceFrequency(uint64_t* p) { if (p) *p = 1000000000ull; return 1; }
 static void win_GetSystemTimeAsFileTime(uint64_t* ft) { static uint64_t t = 0x01D0000000000000ull; t += 10000; if (ft) *ft = t; }
 static uint32_t win_GetModuleFileNameA(void* h, char* buf, uint32_t sz) { (void)h; const char* p = g_cmdline; uint32_t i = 0; if (buf) for (; p[i] && i + 1 < sz; i++) buf[i] = p[i]; if (buf && sz) buf[i] = 0; return i; }
+
+/* =========================================================================
+ * Phase 13: Win32 Synchronization Primitives & Hardware Atomics
+ * ========================================================================= */
+
+typedef struct _RTL_CRITICAL_SECTION {
+    void* DebugInfo;
+    int32_t LockCount;
+    int32_t RecursionCount;
+    void* OwningThread;
+    void* LockSemaphore;
+    uint64_t SpinCount;
+} win_critical_section_t;
+
+static void win_InitializeCriticalSection(win_critical_section_t* cs) {
+    if (!cs) return;
+    cs->DebugInfo = 0;
+    cs->LockCount = -1;
+    cs->RecursionCount = 0;
+    cs->OwningThread = 0;
+    cs->LockSemaphore = 0;
+    cs->SpinCount = 0;
+}
+
+static int win_InitializeCriticalSectionAndSpinCount(win_critical_section_t* cs, uint32_t spin) {
+    if (!cs) return 0;
+    win_InitializeCriticalSection(cs);
+    cs->SpinCount = spin;
+    return 1;
+}
+
+static void win_DeleteCriticalSection(win_critical_section_t* cs) {
+    if (!cs) return;
+    cs->LockCount = -1;
+    cs->RecursionCount = 0;
+    cs->OwningThread = 0;
+    cs->SpinCount = 0;
+}
+
+static void win_EnterCriticalSection(win_critical_section_t* cs) {
+    if (!cs) return;
+    void* tid = (void*)(uintptr_t)win_GetCurrentThreadId();
+    if (cs->OwningThread == tid) {
+        cs->RecursionCount++;
+        cs->LockCount++;
+        return;
+    }
+    while (__atomic_exchange_n(&cs->OwningThread, tid, __ATOMIC_SEQ_CST) != 0) {
+        __asm__ volatile("pause");
+    }
+    cs->LockCount = 0;
+    cs->RecursionCount = 1;
+}
+
+static void win_LeaveCriticalSection(win_critical_section_t* cs) {
+    if (!cs) return;
+    void* tid = (void*)(uintptr_t)win_GetCurrentThreadId();
+    if (cs->OwningThread == tid) {
+        cs->RecursionCount--;
+        cs->LockCount--;
+        if (cs->RecursionCount <= 0) {
+            cs->RecursionCount = 0;
+            cs->LockCount = -1;
+            __atomic_store_n(&cs->OwningThread, (void*)0, __ATOMIC_SEQ_CST);
+        }
+    }
+}
+
+static int win_TryEnterCriticalSection(win_critical_section_t* cs) {
+    if (!cs) return 0;
+    void* tid = (void*)(uintptr_t)win_GetCurrentThreadId();
+    if (cs->OwningThread == tid) {
+        cs->RecursionCount++;
+        cs->LockCount++;
+        return 1;
+    }
+    void* expected = 0;
+    if (__atomic_compare_exchange_n(&cs->OwningThread, &expected, tid, 0, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST)) {
+        cs->LockCount = 0;
+        cs->RecursionCount = 1;
+        return 1;
+    }
+    return 0;
+}
+
+static int32_t win_InterlockedIncrement(int32_t volatile* addend) {
+    return __atomic_add_fetch(addend, 1, __ATOMIC_SEQ_CST);
+}
+
+static int32_t win_InterlockedDecrement(int32_t volatile* addend) {
+    return __atomic_sub_fetch(addend, 1, __ATOMIC_SEQ_CST);
+}
+
+static int32_t win_InterlockedExchange(int32_t volatile* target, int32_t val) {
+    return __atomic_exchange_n(target, val, __ATOMIC_SEQ_CST);
+}
+
+static int32_t win_InterlockedCompareExchange(int32_t volatile* dest, int32_t exch, int32_t comp) {
+    int32_t expected = comp;
+    __atomic_compare_exchange_n(dest, &expected, exch, 0, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST);
+    return expected;
+}
+
+static int32_t win_InterlockedExchangeAdd(int32_t volatile* addend, int32_t val) {
+    return __atomic_fetch_add(addend, val, __ATOMIC_SEQ_CST);
+}
+
+static int64_t win_InterlockedIncrement64(int64_t volatile* addend) {
+    return __atomic_add_fetch(addend, 1, __ATOMIC_SEQ_CST);
+}
+
+static int64_t win_InterlockedDecrement64(int64_t volatile* addend) {
+    return __atomic_sub_fetch(addend, 1, __ATOMIC_SEQ_CST);
+}
+
+static int64_t win_InterlockedExchange64(int64_t volatile* target, int64_t val) {
+    return __atomic_exchange_n(target, val, __ATOMIC_SEQ_CST);
+}
+
+static int64_t win_InterlockedCompareExchange64(int64_t volatile* dest, int64_t exch, int64_t comp) {
+    int64_t expected = comp;
+    __atomic_compare_exchange_n(dest, &expected, exch, 0, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST);
+    return expected;
+}
+
 typedef void(*pvfv_t)(void);
 typedef int(*pifv_t)(void);
 static void ucrt_initterm(pvfv_t*a,pvfv_t*b){for(pvfv_t*p=a;p<b;p++)if(*p)(*p)();}
@@ -775,13 +900,22 @@ streq(f,"FlsAlloc")?(uint64_t)(uintptr_t)k_TlsAlloc:
 streq(f,"FlsGetValue")?(uint64_t)(uintptr_t)k_TlsGetValue:
 streq(f,"FlsSetValue")?(uint64_t)(uintptr_t)k_TlsSetValue:
 streq(f,"FlsFree")?(uint64_t)(uintptr_t)k_TlsFree:
-streq(f,"InitializeCriticalSection")?(uint64_t)(uintptr_t)ucrt_void:
-streq(f,"InitializeCriticalSectionAndSpinCount")?(uint64_t)(uintptr_t)k_csec_ex:
-streq(f,"InitializeCriticalSectionEx")?(uint64_t)(uintptr_t)k_csec_ex:
-streq(f,"EnterCriticalSection")?(uint64_t)(uintptr_t)ucrt_void:
-streq(f,"LeaveCriticalSection")?(uint64_t)(uintptr_t)ucrt_void:
-streq(f,"DeleteCriticalSection")?(uint64_t)(uintptr_t)ucrt_void:
-streq(f,"TryEnterCriticalSection")?(uint64_t)(uintptr_t)k_ret1:
+streq(f,"InitializeCriticalSection")?(uint64_t)(uintptr_t)win_InitializeCriticalSection:
+streq(f,"InitializeCriticalSectionAndSpinCount")?(uint64_t)(uintptr_t)win_InitializeCriticalSectionAndSpinCount:
+streq(f,"InitializeCriticalSectionEx")?(uint64_t)(uintptr_t)win_InitializeCriticalSectionAndSpinCount:
+streq(f,"EnterCriticalSection")?(uint64_t)(uintptr_t)win_EnterCriticalSection:
+streq(f,"LeaveCriticalSection")?(uint64_t)(uintptr_t)win_LeaveCriticalSection:
+streq(f,"DeleteCriticalSection")?(uint64_t)(uintptr_t)win_DeleteCriticalSection:
+streq(f,"TryEnterCriticalSection")?(uint64_t)(uintptr_t)win_TryEnterCriticalSection:
+streq(f,"InterlockedIncrement")?(uint64_t)(uintptr_t)win_InterlockedIncrement:
+streq(f,"InterlockedDecrement")?(uint64_t)(uintptr_t)win_InterlockedDecrement:
+streq(f,"InterlockedExchange")?(uint64_t)(uintptr_t)win_InterlockedExchange:
+streq(f,"InterlockedCompareExchange")?(uint64_t)(uintptr_t)win_InterlockedCompareExchange:
+streq(f,"InterlockedExchangeAdd")?(uint64_t)(uintptr_t)win_InterlockedExchangeAdd:
+streq(f,"InterlockedIncrement64")?(uint64_t)(uintptr_t)win_InterlockedIncrement64:
+streq(f,"InterlockedDecrement64")?(uint64_t)(uintptr_t)win_InterlockedDecrement64:
+streq(f,"InterlockedExchange64")?(uint64_t)(uintptr_t)win_InterlockedExchange64:
+streq(f,"InterlockedCompareExchange64")?(uint64_t)(uintptr_t)win_InterlockedCompareExchange64:
 streq(f,"EncodePointer")?(uint64_t)(uintptr_t)k_EncodePointer:
 streq(f,"DecodePointer")?(uint64_t)(uintptr_t)k_EncodePointer:
 streq(f,"GetModuleHandleW")?(uint64_t)(uintptr_t)k_ModuleHandle:
@@ -824,9 +958,20 @@ void amni_win32_set_dll_loader(void*(*ld)(const char*), uint64_t(*sym)(void*,con
 static uint64_t (*g_full_resolve)(const char*,const char*)=0;
 void amni_win32_set_resolver(uint64_t(*r)(const char*,const char*)){g_full_resolve=r;}
 uint64_t amni_win32_unimpl_addr(void);
-static void* win_LoadLibraryA(const char* name){ if(name&&g_dll_load){void* h=g_dll_load(name); if(h) return h;} return (void*)0x20000ull; }
+static void* win_LoadLibraryA(const char* name){
+    if (name) {
+        if (streqi(name, "kernel32") || streqi(name, "kernel32.dll")) return (void*)0x10000000ull;
+        if (streqi(name, "user32") || streqi(name, "user32.dll")) return (void*)0x20000000ull;
+        if (streqi(name, "gdi32") || streqi(name, "gdi32.dll")) return (void*)0x30000000ull;
+        if (streqi(name, "advapi32") || streqi(name, "advapi32.dll")) return (void*)0x40000000ull;
+        if (streqi(name, "msvcrt") || streqi(name, "msvcrt.dll")) return (void*)0x50000000ull;
+    }
+    if (name && g_dll_load) { void* h = g_dll_load(name); if (h) return h; }
+    return (void*)0x20000ull;
+}
 static void* win_LoadLibraryW(const uint16_t* wname){ char b[160]; int i=0; if(wname){for(;wname[i]&&i<159;i++)b[i]=(char)(wname[i]&0xFF);} b[i]=0; return win_LoadLibraryA(b); }
 static void* win_LoadLibraryExA(const char* name, void* h, uint32_t f){ (void)h;(void)f; return win_LoadLibraryA(name); }
+static int win_FreeLibrary(void* h) { (void)h; return 1; }
 static void* win_GetProcAddress(void* h, const char* name){ if((uintptr_t)name<0x10000) return 0; if(g_unimpl_trace){rs_pc('G');rs_pc('P');rs_pc(':');rs_str(name);rs_pc('\r');rs_pc('\n');} if(g_dll_sym){uint64_t a=g_dll_sym(h,name); if(a) return (void*)(uintptr_t)a;} uint64_t r=g_full_resolve?g_full_resolve(0,name):amni_win32_resolve(0,name); if(r&&r!=amni_win32_unimpl_addr())return (void*)(uintptr_t)r; return gp_is_instrument(name)?0:(void*)(uintptr_t)amni_win32_unimpl_addr(); }
 static void*k_GetProcAddress(void*h,const char*name){(void)h;uint64_t r=g_full_resolve?g_full_resolve(0,name):amni_win32_resolve(0,name);return (r&&r!=amni_win32_unimpl_addr())?(void*)(uintptr_t)r:0;}
 static const uint16_t* k_CharNextW(const uint16_t* s){return (s&&*s)?(s+1):s;}
@@ -2130,6 +2275,61 @@ static int win_SetWindowPlacement(void* hwnd, const win_windowplacement_t* wp) {
     w->h = wp->rcNormalPosition.bottom - wp->rcNormalPosition.top;
     w->visible = (wp->showCmd == 0) ? 0 : 1;
     return 1;
+}
+
+/* Win32 Timer Subsystem */
+#define WIN_MAX_TIMERS 16
+
+typedef struct {
+    int active;
+    void* hwnd;
+    uint64_t id;
+    uint32_t elapse;
+    void* proc;
+    uint64_t last_tick;
+} win_timer_t;
+
+static win_timer_t g_timers[WIN_MAX_TIMERS];
+static uint64_t g_timer_seq = 0x1000;
+
+static uint64_t win_SetTimer(void* hwnd, uint64_t id, uint32_t elapse, void* proc) {
+    int slot = -1;
+    if (id != 0) {
+        for (int i = 0; i < WIN_MAX_TIMERS; i++) {
+            if (g_timers[i].active && g_timers[i].hwnd == hwnd && g_timers[i].id == id) {
+                slot = i;
+                break;
+            }
+        }
+    }
+    if (slot < 0) {
+        for (int i = 0; i < WIN_MAX_TIMERS; i++) {
+            if (!g_timers[i].active) {
+                slot = i;
+                break;
+            }
+        }
+    }
+    if (slot < 0) return 0;
+
+    uint64_t timer_id = id ? id : (++g_timer_seq);
+    g_timers[slot].active = 1;
+    g_timers[slot].hwnd = hwnd;
+    g_timers[slot].id = timer_id;
+    g_timers[slot].elapse = elapse;
+    g_timers[slot].proc = proc;
+    g_timers[slot].last_tick = (uint64_t)win_GetTickCount();
+    return timer_id;
+}
+
+static int win_KillTimer(void* hwnd, uint64_t id) {
+    for (int i = 0; i < WIN_MAX_TIMERS; i++) {
+        if (g_timers[i].active && g_timers[i].hwnd == hwnd && g_timers[i].id == id) {
+            g_timers[i].active = 0;
+            return 1;
+        }
+    }
+    return 0;
 }
 
 /* =========================================================================
@@ -6665,7 +6865,26 @@ static int win_VerQueryValueW(const void* block, const uint16_t* subblock, void*
 }
 
 static uint64_t amni_kern2_resolve(const char*f){
-return streq(f,"FindFirstFileW")?(uint64_t)(uintptr_t)win_FindFirstFileW:
+return streq(f,"InitializeCriticalSection")?(uint64_t)(uintptr_t)win_InitializeCriticalSection:
+streq(f,"InitializeCriticalSectionAndSpinCount")?(uint64_t)(uintptr_t)win_InitializeCriticalSectionAndSpinCount:
+streq(f,"InitializeCriticalSectionEx")?(uint64_t)(uintptr_t)win_InitializeCriticalSectionAndSpinCount:
+streq(f,"DeleteCriticalSection")?(uint64_t)(uintptr_t)win_DeleteCriticalSection:
+streq(f,"EnterCriticalSection")?(uint64_t)(uintptr_t)win_EnterCriticalSection:
+streq(f,"LeaveCriticalSection")?(uint64_t)(uintptr_t)win_LeaveCriticalSection:
+streq(f,"TryEnterCriticalSection")?(uint64_t)(uintptr_t)win_TryEnterCriticalSection:
+streq(f,"InterlockedIncrement")?(uint64_t)(uintptr_t)win_InterlockedIncrement:
+streq(f,"InterlockedDecrement")?(uint64_t)(uintptr_t)win_InterlockedDecrement:
+streq(f,"InterlockedExchange")?(uint64_t)(uintptr_t)win_InterlockedExchange:
+streq(f,"InterlockedCompareExchange")?(uint64_t)(uintptr_t)win_InterlockedCompareExchange:
+streq(f,"InterlockedExchangeAdd")?(uint64_t)(uintptr_t)win_InterlockedExchangeAdd:
+streq(f,"InterlockedIncrement64")?(uint64_t)(uintptr_t)win_InterlockedIncrement64:
+streq(f,"InterlockedDecrement64")?(uint64_t)(uintptr_t)win_InterlockedDecrement64:
+streq(f,"InterlockedExchange64")?(uint64_t)(uintptr_t)win_InterlockedExchange64:
+streq(f,"InterlockedCompareExchange64")?(uint64_t)(uintptr_t)win_InterlockedCompareExchange64:
+streq(f,"FreeLibrary")?(uint64_t)(uintptr_t)win_FreeLibrary:
+streq(f,"SetTimer")?(uint64_t)(uintptr_t)win_SetTimer:
+streq(f,"KillTimer")?(uint64_t)(uintptr_t)win_KillTimer:
+streq(f,"FindFirstFileW")?(uint64_t)(uintptr_t)win_FindFirstFileW:
 streq(f,"FindFirstFileA")?(uint64_t)(uintptr_t)win_FindFirstFileA:
 streq(f,"FindFirstFileExW")?(uint64_t)(uintptr_t)win_FindFirstFileW:
 streq(f,"FindFirstFileExA")?(uint64_t)(uintptr_t)win_FindFirstFileA:
@@ -7129,6 +7348,28 @@ uint64_t amni_win32_resolve(const char* dll, const char* func) {
         case 0xC2988208u: if (streq(func, "MoveWindow")) return (uint64_t)(uintptr_t)win_MoveWindow; break;
         case 0x6E7A95D6u: if (streq(func, "GetWindowPlacement")) return (uint64_t)(uintptr_t)win_GetWindowPlacement; break;
         case 0x1BDDD9C2u: if (streq(func, "SetWindowPlacement")) return (uint64_t)(uintptr_t)win_SetWindowPlacement; break;
+        case 0xF98E3105u: if (streq(func, "InitializeCriticalSection")) return (uint64_t)(uintptr_t)win_InitializeCriticalSection; break;
+        case 0xC429E295u: if (streq(func, "InitializeCriticalSectionAndSpinCount")) return (uint64_t)(uintptr_t)win_InitializeCriticalSectionAndSpinCount; break;
+        case 0xE3735F52u: if (streq(func, "DeleteCriticalSection")) return (uint64_t)(uintptr_t)win_DeleteCriticalSection; break;
+        case 0xE91B4077u: if (streq(func, "EnterCriticalSection")) return (uint64_t)(uintptr_t)win_EnterCriticalSection; break;
+        case 0xC70DD340u: if (streq(func, "LeaveCriticalSection")) return (uint64_t)(uintptr_t)win_LeaveCriticalSection; break;
+        case 0x6BD683A8u: if (streq(func, "TryEnterCriticalSection")) return (uint64_t)(uintptr_t)win_TryEnterCriticalSection; break;
+        case 0xDC79087Cu: if (streq(func, "InterlockedIncrement")) return (uint64_t)(uintptr_t)win_InterlockedIncrement; break;
+        case 0x0918D514u: if (streq(func, "InterlockedDecrement")) return (uint64_t)(uintptr_t)win_InterlockedDecrement; break;
+        case 0xAF4C5EEEu: if (streq(func, "InterlockedExchange")) return (uint64_t)(uintptr_t)win_InterlockedExchange; break;
+        case 0x9948B187u: if (streq(func, "InterlockedCompareExchange")) return (uint64_t)(uintptr_t)win_InterlockedCompareExchange; break;
+        case 0x3FD61D2Du: if (streq(func, "InterlockedExchangeAdd")) return (uint64_t)(uintptr_t)win_InterlockedExchangeAdd; break;
+        case 0xF42B587Eu: if (streq(func, "InterlockedIncrement64")) return (uint64_t)(uintptr_t)win_InterlockedIncrement64; break;
+        case 0x7305E436u: if (streq(func, "InterlockedDecrement64")) return (uint64_t)(uintptr_t)win_InterlockedDecrement64; break;
+        case 0x4D362874u: if (streq(func, "InterlockedExchange64")) return (uint64_t)(uintptr_t)win_InterlockedExchange64; break;
+        case 0x20E128B5u: if (streq(func, "InterlockedCompareExchange64")) return (uint64_t)(uintptr_t)win_InterlockedCompareExchange64; break;
+        case 0x53B2070Fu: if (streq(func, "LoadLibraryA")) return (uint64_t)(uintptr_t)win_LoadLibraryA; break;
+        case 0x41B1EAB9u: if (streq(func, "LoadLibraryW")) return (uint64_t)(uintptr_t)win_LoadLibraryW; break;
+        case 0x06D10460u: if (streq(func, "LoadLibraryExA")) return (uint64_t)(uintptr_t)win_LoadLibraryExA; break;
+        case 0xAB45C5EEu: if (streq(func, "FreeLibrary")) return (uint64_t)(uintptr_t)win_FreeLibrary; break;
+        case 0xF8F45725u: if (streq(func, "GetProcAddress")) return (uint64_t)(uintptr_t)win_GetProcAddress; break;
+        case 0x4EE84FB8u: if (streq(func, "SetTimer")) return (uint64_t)(uintptr_t)win_SetTimer; break;
+        case 0x9FF71B06u: if (streq(func, "KillTimer")) return (uint64_t)(uintptr_t)win_KillTimer; break;
         default: break;
     }
 

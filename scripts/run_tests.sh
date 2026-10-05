@@ -15,10 +15,10 @@ echo "[focused] building guests + tests ..."
 $CLANG $CF tests/test_elf_run.c   src/kernel/loader_elf.c   src/kernel/exec.c -o build/test_elf_run.exe 2>/dev/null
 $CLANG $CF tests/test_macho_run.c src/kernel/loader_macho.c src/kernel/exec.c -o build/test_macho_run.exe 2>/dev/null
 if [[ "${OSTYPE:-}" == "msys"* || "${OSTYPE:-}" == "cygwin"* || "${OSTYPE:-}" == "win32"* ]]; then
-  $CLANG $CF tests/test_pe_run.c src/kernel/loader_pe.c src/kernel/loader.c src/kernel/loader_elf.c src/kernel/loader_macho.c src/kernel/exec.c src/kernel/win32_thunks.c src/kernel/compat_win32.c -o build/test_pe_run.exe 2>/dev/null
+  $CLANG $CF tests/test_pe_run.c src/kernel/loader_pe.c src/kernel/loader.c src/kernel/loader_elf.c src/kernel/loader_macho.c src/kernel/exec.c src/kernel/win32_thunks.c src/kernel/compat_win32.c src/kernel/crypto.c -o build/test_pe_run.exe 2>/dev/null
 else
   gcc -O1 -Iinclude -D_CRT_SECURE_NO_WARNINGS -mabi=ms -c src/kernel/win32_thunks.c -o build/win32_thunks.o 2>/dev/null
-  $CLANG $CF tests/test_pe_run.c src/kernel/loader_pe.c src/kernel/loader.c src/kernel/loader_elf.c src/kernel/loader_macho.c src/kernel/exec.c src/kernel/compat_win32.c build/win32_thunks.o -o build/test_pe_run.exe 2>/dev/null
+  $CLANG $CF tests/test_pe_run.c src/kernel/loader_pe.c src/kernel/loader.c src/kernel/loader_elf.c src/kernel/loader_macho.c src/kernel/exec.c src/kernel/compat_win32.c build/win32_thunks.o src/kernel/crypto.c -o build/test_pe_run.exe 2>/dev/null
 fi
 $CLANG $CF tests/test_chacha20poly1305.c src/kernel/chacha20poly1305.c -o build/test_cc20.exe 2>/dev/null
 $CLANG $CF tests/test_tls_aead.c src/networking/tls.c src/kernel/crypto.c src/kernel/x25519.c src/kernel/chacha20poly1305.c src/kernel/aesgcm.c -o build/test_tls_aead.exe 2>/dev/null
@@ -64,6 +64,7 @@ run build/test_pe_run.exe    build/winmore.exe
 run build/test_pe_run.exe    build/winmmap.exe
 run build/test_pe_run.exe    build/winsock.exe
 run build/test_pe_run.exe    build/winweb.exe
+run build/test_pe_run.exe    build/winadvance.exe
 run build/test_pe_run.exe    build/win32hi.exe
 run build/test_pe_run.exe    build/win32gui.exe
 run build/test_pe_run.exe    build/win32more.exe

@@ -32,11 +32,17 @@ echo "Synthesizing msvcrt (C runtime) import library..."
 printf 'LIBRARY msvcrt.dll\nEXPORTS\nprintf\nsprintf\nsnprintf\n_snprintf\nputs\nputchar\nmalloc\ncalloc\nrealloc\nfree\nmemcpy\nmemmove\nmemset\nstrlen\nstrcmp\nstrncmp\nstrcpy\nstrncpy\nstrcat\nstrchr\natoi\natol\nstrstr\nstrrchr\nmemchr\nmemcmp\nstrncat\ntolower\ntoupper\nvsnprintf\n_vsnprintf\n__acrt_iob_func\nfwrite\nfputs\nfputc\nfprintf\nfopen\nfclose\nfread\n' > "$OUTDIR/msvcrt.def"
 gen_lib "$OUTDIR/msvcrt.def" "$OUTDIR/msvcrt.lib" msvcrt.dll x64
 echo "Synthesizing advapi32 import library..."
-printf 'LIBRARY advapi32.dll\nEXPORTS\nRegOpenKeyExA\nRegOpenKeyExW\nRegOpenKeyA\nRegOpenKeyW\nRegCreateKeyExA\nRegCreateKeyExW\nRegCreateKeyA\nRegCreateKeyW\nRegQueryValueExA\nRegQueryValueExW\nRegSetValueExA\nRegSetValueExW\nRegCloseKey\nRegEnumKeyExA\nRegEnumKeyExW\nRegEnumValueA\nRegEnumValueW\nRegQueryInfoKeyA\nRegQueryInfoKeyW\nRegDeleteKeyA\nRegDeleteKeyW\nRegDeleteValueA\nRegDeleteValueW\nRegFlushKey\nEventRegister\nEventUnregister\nEventWrite\nEventWriteTransfer\nEventSetInformation\nEventEnabled\n' > "$OUTDIR/advapi32.def"
+printf 'LIBRARY advapi32.dll\nEXPORTS\nRegOpenKeyExA\nRegOpenKeyExW\nRegOpenKeyA\nRegOpenKeyW\nRegCreateKeyExA\nRegCreateKeyExW\nRegCreateKeyA\nRegCreateKeyW\nRegQueryValueExA\nRegQueryValueExW\nRegSetValueExA\nRegSetValueExW\nRegCloseKey\nRegEnumKeyExA\nRegEnumKeyExW\nRegEnumValueA\nRegEnumValueW\nRegQueryInfoKeyA\nRegQueryInfoKeyW\nRegDeleteKeyA\nRegDeleteKeyW\nRegDeleteValueA\nRegDeleteValueW\nRegFlushKey\nEventRegister\nEventUnregister\nEventWrite\nEventWriteTransfer\nEventSetInformation\nEventEnabled\nCryptAcquireContextA\nCryptAcquireContextW\nCryptReleaseContext\nCryptGenRandom\nCryptCreateHash\nCryptHashData\nCryptGetHashParam\nCryptDestroyHash\nCryptDeriveKey\nCryptDestroyKey\n' > "$OUTDIR/advapi32.def"
 gen_lib "$OUTDIR/advapi32.def" "$OUTDIR/advapi32.lib" advapi32.dll x64
 echo "Synthesizing ole32 import library..."
 printf 'LIBRARY ole32.dll\nEXPORTS\nCoCreateGuid\nCoInitialize\nCoInitializeEx\nCoUninitialize\nCoTaskMemAlloc\nCoTaskMemFree\nPropVariantClear\n' > "$OUTDIR/ole32.def"
 gen_lib "$OUTDIR/ole32.def" "$OUTDIR/ole32.lib" ole32.dll x64
+echo "Synthesizing oleaut32 import library..."
+printf 'LIBRARY oleaut32.dll\nEXPORTS\nSysAllocString\nSysAllocStringLen\nSysFreeString\nSysStringLen\nSysStringByteLen\nVariantInit\nVariantClear\nVariantCopy\n' > "$OUTDIR/oleaut32.def"
+gen_lib "$OUTDIR/oleaut32.def" "$OUTDIR/oleaut32.lib" oleaut32.dll x64
+echo "Synthesizing shell32 import library..."
+printf 'LIBRARY shell32.dll\nEXPORTS\nCommandLineToArgvW\nSHGetFolderPathA\nSHGetFolderPathW\nSHGetSpecialFolderPathA\nSHGetSpecialFolderPathW\nSHGetKnownFolderPath\nShellExecuteA\nShellExecuteW\nShellExecuteExA\nShellExecuteExW\n' > "$OUTDIR/shell32.def"
+gen_lib "$OUTDIR/shell32.def" "$OUTDIR/shell32.lib" shell32.dll x64
 echo "Synthesizing shlwapi import library..."
 printf 'LIBRARY shlwapi.dll\nEXPORTS\nPathFileExistsA\nPathFileExistsW\nPathFindExtensionA\nPathFindExtensionW\nPathFindFileNameA\nPathFindFileNameW\nPathIsRelativeA\nPathIsRelativeW\nPathIsFileSpecA\nPathIsFileSpecW\nPathCombineA\nPathCombineW\nPathStripPathA\nPathStripPathW\n' > "$OUTDIR/shlwapi.def"
 gen_lib "$OUTDIR/shlwapi.def" "$OUTDIR/shlwapi.lib" shlwapi.dll x64
@@ -66,7 +72,7 @@ gen_lib "$OUTDIR/winhttp.def" "$OUTDIR/winhttp.lib" winhttp.dll x64
 build_one(){
     echo "Building $2.exe from $1..."
     clang -target x86_64-unknown-windows -ffreestanding -fno-stack-protector -fno-vectorize -fno-slp-vectorize -O2 -c "$1" -o "$OUTDIR/$2.o"
-    lld-link -subsystem:console -entry:mainCRTStartup "$OUTDIR/$2.o" "$OUTDIR/kernel32.lib" "$OUTDIR/msvcrt.lib" "$OUTDIR/advapi32.lib" "$OUTDIR/ole32.lib" "$OUTDIR/shlwapi.lib" "$OUTDIR/shcore.lib" "$OUTDIR/winrt.lib" "$OUTDIR/user32.lib" "$OUTDIR/gdi32.lib" "$OUTDIR/ws2_32.lib" "$OUTDIR/ntdll.lib" "$OUTDIR/wininet.lib" "$OUTDIR/winhttp.lib" -out:"$OUTDIR/$2.exe"
+    lld-link -subsystem:console -entry:mainCRTStartup "$OUTDIR/$2.o" "$OUTDIR/kernel32.lib" "$OUTDIR/msvcrt.lib" "$OUTDIR/advapi32.lib" "$OUTDIR/ole32.lib" "$OUTDIR/oleaut32.lib" "$OUTDIR/shell32.lib" "$OUTDIR/shlwapi.lib" "$OUTDIR/shcore.lib" "$OUTDIR/winrt.lib" "$OUTDIR/user32.lib" "$OUTDIR/gdi32.lib" "$OUTDIR/ws2_32.lib" "$OUTDIR/ntdll.lib" "$OUTDIR/wininet.lib" "$OUTDIR/winhttp.lib" -out:"$OUTDIR/$2.exe"
     echo "Built: $OUTDIR/$2.exe"
 }
 echo "Synthesizing 32-bit (i386) import libraries..."
@@ -100,6 +106,7 @@ build_one winmore.c winmore
 build_one winmmap.c winmmap
 build_one winsock.c winsock
 build_one winweb.c winweb
+build_one winadvance.c winadvance
 build_one32 win32hi.c win32hi
 build_one32 win32gui.c win32gui
 build_one32 win32more.c win32more

@@ -12,7 +12,7 @@ $a=@('-drive',"if=pflash,format=raw,readonly=on,file=$root\build\efi_code.fd",
  '-drive',"file=fat:rw:$root\build\efi_boot,format=raw",
  '-m','1024','-vga','std','-display','none') + $ctrlArg + @(
  '-device',"usb-$Dev,bus=mc.0",'-device','usb-kbd,bus=mc.0',
- '-serial',"tcp:127.0.0.1:55595,server,nowait",'-qmp','tcp:127.0.0.1:55596,server,nowait','-no-reboot')
+ '-serial',"tcp:127.0.0.1:55595,server,nowait",'-qmp','tcp:127.0.0.1:15600,server,nowait','-no-reboot')
 Write-Host "Booting $Ctrl/$Dev headless..."
 $p=Start-Process $qemu -ArgumentList $a -PassThru -WindowStyle Hidden
 $sc=$null
@@ -27,7 +27,7 @@ foreach($ch in "mousedebug`r".ToCharArray()){ $b=[Text.Encoding]::ASCII.GetBytes
 Drain 400
 foreach($ch in "serialdebug`r".ToCharArray()){ $b=[Text.Encoding]::ASCII.GetBytes([string]$ch); $ss.Write($b,0,$b.Length); $ss.Flush(); Start-Sleep -Milliseconds 45 }
 Drain 800
-$qc=New-Object System.Net.Sockets.TcpClient('127.0.0.1',55596); $qs=$qc.GetStream(); $qw=New-Object IO.StreamWriter($qs); $qw.AutoFlush=$true; $qr=New-Object IO.StreamReader($qs)
+$qc=New-Object System.Net.Sockets.TcpClient('127.0.0.1',15600); $qs=$qc.GetStream(); $qw=New-Object IO.StreamWriter($qs); $qw.AutoFlush=$true; $qr=New-Object IO.StreamReader($qs)
 Start-Sleep -Milliseconds 300; $null=$qr.ReadLine(); $qw.WriteLine('{"execute":"qmp_capabilities"}'); Start-Sleep -Milliseconds 300; $null=$qr.ReadLine()
 function Ev($j){ $qw.WriteLine($j); Start-Sleep -Milliseconds 150 }
 foreach($i in 1..6){

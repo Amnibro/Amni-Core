@@ -10,11 +10,11 @@ $a=@('-drive',"if=pflash,format=raw,readonly=on,file=$root\build\efi_code.fd",
  '-drive',"file=fat:rw:$root\build\efi_boot,format=raw",
  '-m','4096','-vga','std','-display','none','-device','qemu-xhci,id=xhci','-device','usb-tablet,bus=xhci.0',
  '-netdev','user,id=n0','-device','e1000,netdev=n0',
- '-serial','tcp:127.0.0.1:55596,server,nowait','-no-reboot')
+ '-serial','tcp:127.0.0.1:15600,server,nowait','-no-reboot')
 $p=$null
 try {
   $p=Start-Process $qemu -ArgumentList $a -PassThru -WindowStyle Hidden
-  $sc=$null; foreach($t in 1..40){ try{ $sc=New-Object System.Net.Sockets.TcpClient('127.0.0.1',55596); break }catch{ Start-Sleep -Milliseconds 500 } }
+  $sc=$null; foreach($t in 1..40){ try{ $sc=New-Object System.Net.Sockets.TcpClient('127.0.0.1',15600); break }catch{ Start-Sleep -Milliseconds 500 } }
   if(-not $sc){ Write-Host 'no boot'; exit 1 }
   $ss=$sc.GetStream(); $ss.ReadTimeout=300; $sb=New-Object Text.StringBuilder; $tb=New-Object byte[] 8192
   $e=(Get-Date).AddSeconds(30); while((Get-Date) -lt $e){ try{ $n=$ss.Read($tb,0,$tb.Length); if($n -gt 0){[void]$sb.Append([Text.Encoding]::ASCII.GetString($tb,0,$n))} }catch{} }

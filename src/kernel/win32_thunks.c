@@ -47,7 +47,7 @@ static void* wf_open(const char* name, uint32_t access, uint32_t disp) {
     f->len = 0; f->pos = 0; f->used = 1;
     int wantwrite = (access & 0x40000000u) || disp == 1u || disp == 2u;
     f->wmode = wantwrite ? 1 : 0;
-    if (!wantwrite) {
+    if (disp != 1u && disp != 2u) {
         if (g_fileread) {
             int n = g_fileread(f->name, f->buf, (uint32_t)sizeof(f->buf));
             if (n > 0) f->len = (uint32_t)n;
@@ -77,7 +77,13 @@ static void* win_CreateFileW(const uint16_t* wname, uint32_t access, uint32_t sh
 static int win_WriteFile(void* h, const void* buf, uint32_t len, uint32_t* written, void* ovl) {
     (void)ovl;
     winfile_t* f = wf_get(h);
-    if (f && f->wmode) { const uint8_t* b = (const uint8_t*)buf; for (uint32_t i = 0; i < len && f->len < sizeof(f->buf); i++) f->buf[f->len++] = b[i]; }
+    if (f && f->wmode) {
+        const uint8_t* b = (const uint8_t*)buf;
+        for (uint32_t i = 0; i < len && f->pos < sizeof(f->buf); i++) {
+            f->buf[f->pos++] = b[i];
+            if (f->pos > f->len) f->len = f->pos;
+        }
+    }
     else if (g_write && buf) g_write(1, buf, len);
     if (written) *written = len;
     return 1;
@@ -85,12 +91,16 @@ static int win_WriteFile(void* h, const void* buf, uint32_t len, uint32_t* writt
 static int win_ReadFile(void* h, void* buf, uint32_t len, uint32_t* nread, void* ovl) {
     (void)ovl;
     winfile_t* f = wf_get(h);
-    if (f && !f->wmode) {
-        uint32_t avail = f->len - f->pos; uint32_t n = (len < avail) ? len : avail;
+    if (f) {
+        uint32_t avail = f->len > f->pos ? f->len - f->pos : 0;
+        uint32_t n = (len < avail) ? len : avail;
         for (uint32_t i = 0; i < n; i++) ((uint8_t*)buf)[i] = f->buf[f->pos + i];
-        f->pos += n; if (nread) *nread = n; return 1;
+        f->pos += n;
+        if (nread) *nread = n;
+        return 1;
     }
-    if (nread) *nread = 0; return 1;
+    if (nread) *nread = 0;
+    return 1;
 }
 static uint32_t win_GetFileSize(void* h, uint32_t* hi) { if (hi) *hi = 0; winfile_t* f = wf_get(h); return f ? f->len : 0xFFFFFFFFu; }
 static int sync_close(void* h);
@@ -101,6 +111,8 @@ static int winhttp_close(void* h);
 static int thread_close(void* h);
 static int crypto_close(void* h);
 static int hash_close(void* h);
+static int find_close(void* h);
+static int veh_close(void* h);
 static int win_CloseHandle(void* h) {
     if (sync_close(h)) return 1;
     if (map_close(h)) return 1;
@@ -110,6 +122,8 @@ static int win_CloseHandle(void* h) {
     if (thread_close(h)) return 1;
     if (crypto_close(h)) return 1;
     if (hash_close(h)) return 1;
+    if (find_close(h)) return 1;
+    if (veh_close(h)) return 1;
     winfile_t* f = wf_get(h);
     if (f) {
         if (f->wmode) {
@@ -5309,10 +5323,651 @@ static int win_ShellExecuteExW(void* pExecInfo) {
     return 1;
 }
 
+static uint32_t win_SetFilePointer(void* h, int32_t dist, int32_t* high, uint32_t method) {
+    winfile_t* f = wf_get(h);
+    if (!f) {
+        win_SetLastError(6);
+        return 0xFFFFFFFFu;
+    }
+    int64_t d = (int64_t)dist;
+    if (high) {
+        d |= ((int64_t)*high) << 32;
+    }
+    int64_t new_pos = 0;
+    if (method == 0) { // FILE_BEGIN
+        new_pos = d;
+    } else if (method == 1) { // FILE_CURRENT
+        new_pos = (int64_t)f->pos + d;
+    } else if (method == 2) { // FILE_END
+        new_pos = (int64_t)f->len + d;
+    } else {
+        win_SetLastError(87);
+        return 0xFFFFFFFFu;
+    }
+    if (new_pos < 0) new_pos = 0;
+    if (new_pos > (int64_t)sizeof(f->buf)) new_pos = (int64_t)sizeof(f->buf);
+    f->pos = (uint32_t)new_pos;
+    if (high) *high = (int32_t)(new_pos >> 32);
+    win_SetLastError(0);
+    return (uint32_t)new_pos;
+}
+
+static int win_SetFilePointerEx(void* h, int64_t dist, int64_t* new_pos, uint32_t method) {
+    winfile_t* f = wf_get(h);
+    if (!f) {
+        win_SetLastError(6);
+        return 0;
+    }
+    int64_t np = 0;
+    if (method == 0) np = dist;
+    else if (method == 1) np = (int64_t)f->pos + dist;
+    else if (method == 2) np = (int64_t)f->len + dist;
+    else {
+        win_SetLastError(87);
+        return 0;
+    }
+    if (np < 0) np = 0;
+    if (np > (int64_t)sizeof(f->buf)) np = (int64_t)sizeof(f->buf);
+    f->pos = (uint32_t)np;
+    if (new_pos) *new_pos = np;
+    win_SetLastError(0);
+    return 1;
+}
+
+static int win_DeleteFileA(const char* name) {
+    if (!name) { win_SetLastError(87); return 0; }
+    for (int i = 0; i < RAMFS_MAX; i++) {
+        if (g_ramfs[i].used && streq(g_ramfs[i].name, name)) {
+            g_ramfs[i].used = 0;
+            win_SetLastError(0);
+            return 1;
+        }
+    }
+    win_SetLastError(2);
+    return 0;
+}
+
+static int win_DeleteFileW(const uint16_t* wname) {
+    if (!wname) { win_SetLastError(87); return 0; }
+    char nb[96]; int i = 0;
+    while (wname[i] && i < 95) { nb[i] = (char)(wname[i] & 0xFFu); i++; }
+    nb[i] = 0;
+    return win_DeleteFileA(nb);
+}
+
+static int win_CopyFileA(const char* src, const char* dst, int fail_if_exists) {
+    if (!src || !dst) { win_SetLastError(87); return 0; }
+    int src_slot = -1;
+    for (int i = 0; i < RAMFS_MAX; i++) {
+        if (g_ramfs[i].used && streq(g_ramfs[i].name, src)) {
+            src_slot = i;
+            break;
+        }
+    }
+    if (src_slot < 0) {
+        win_SetLastError(2);
+        return 0;
+    }
+
+    int dst_slot = -1;
+    int empty_slot = -1;
+    for (int i = 0; i < RAMFS_MAX; i++) {
+        if (g_ramfs[i].used && streq(g_ramfs[i].name, dst)) {
+            dst_slot = i;
+            break;
+        }
+        if (!g_ramfs[i].used && empty_slot < 0) {
+            empty_slot = i;
+        }
+    }
+    if (dst_slot >= 0 && fail_if_exists) {
+        win_SetLastError(80);
+        return 0;
+    }
+    int target = dst_slot >= 0 ? dst_slot : empty_slot;
+    if (target < 0) {
+        win_SetLastError(112);
+        return 0;
+    }
+
+    ramfile_t* sf = &g_ramfs[src_slot];
+    ramfile_t* df = &g_ramfs[target];
+    df->used = 1;
+    int k = 0; while (dst[k] && k < 95) { df->name[k] = dst[k]; k++; } df->name[k] = 0;
+    df->len = sf->len;
+    for (uint32_t b = 0; b < sf->len && b < sizeof(df->data); b++) {
+        df->data[b] = sf->data[b];
+    }
+    win_SetLastError(0);
+    return 1;
+}
+
+static int win_CopyFileW(const uint16_t* src, const uint16_t* dst, int fail_if_exists) {
+    if (!src || !dst) { win_SetLastError(87); return 0; }
+    char s[96], d[96]; int i = 0;
+    while (src[i] && i < 95) { s[i] = (char)(src[i] & 0xFFu); i++; } s[i] = 0;
+    i = 0;
+    while (dst[i] && i < 95) { d[i] = (char)(dst[i] & 0xFFu); i++; } d[i] = 0;
+    return win_CopyFileA(s, d, fail_if_exists);
+}
+
+static int win_MoveFileA(const char* src, const char* dst) {
+    if (!src || !dst) { win_SetLastError(87); return 0; }
+    if (!win_CopyFileA(src, dst, 0)) return 0;
+    win_DeleteFileA(src);
+    win_SetLastError(0);
+    return 1;
+}
+
+static int win_MoveFileW(const uint16_t* src, const uint16_t* dst) {
+    if (!src || !dst) { win_SetLastError(87); return 0; }
+    char s[96], d[96]; int i = 0;
+    while (src[i] && i < 95) { s[i] = (char)(src[i] & 0xFFu); i++; } s[i] = 0;
+    i = 0;
+    while (dst[i] && i < 95) { d[i] = (char)(dst[i] & 0xFFu); i++; } d[i] = 0;
+    return win_MoveFileA(s, d);
+}
+
+#define WIN32_FIND_BASE 0x87000ull
+typedef struct {
+    int used;
+    char pattern[260];
+    int next_idx;
+} win_find_slot_t;
+static win_find_slot_t g_find[16];
+
+static int find_close(void* h) {
+    uint64_t v = (uint64_t)(uintptr_t)h;
+    if (v >= WIN32_FIND_BASE && v < WIN32_FIND_BASE + 16ull * 17ull + 1ull) {
+        uint64_t offset = v - WIN32_FIND_BASE;
+        if (offset > 0 && ((offset - 1) % 17) == 0) {
+            uint64_t slot = (offset - 1) / 17;
+            if (slot < 16 && g_find[slot].used) {
+                g_find[slot].used = 0;
+                return 1;
+            }
+        }
+    }
+    return 0;
+}
+
+static char win_char_lower(char c) {
+    if (c >= 'A' && c <= 'Z') return (char)(c + ('a' - 'A'));
+    return c;
+}
+
+static int win_wildcard_match(const char* pat, const char* str) {
+    if (!pat || !str) return 0;
+    const char* p = pat;
+    for (const char* s = pat; *s; s++) {
+        if (*s == '\\' || *s == '/') p = s + 1;
+    }
+    if (p[0] == '*' && p[1] == '.' && p[2] == '*' && p[3] == 0) return 1;
+    const char* s = str;
+    const char* star_p = 0;
+    const char* star_s = 0;
+    while (*s) {
+        char cp = win_char_lower(*p);
+        char cs = win_char_lower(*s);
+        if (cp == cs || cp == '?') {
+            p++; s++;
+        } else if (cp == '*') {
+            star_p = p++;
+            star_s = s;
+        } else if (star_p) {
+            p = star_p + 1;
+            s = ++star_s;
+        } else {
+            return 0;
+        }
+    }
+    while (*p == '*') p++;
+    return *p == 0;
+}
+
+static void win_fill_find_data_a(void* find_data, const ramfile_t* rf) {
+    uint8_t* p = (uint8_t*)find_data;
+    for (uint32_t i = 0; i < 320; i++) p[i] = 0;
+    *(uint32_t*)(p + 0) = 0x80; // FILE_ATTRIBUTE_NORMAL
+    *(uint32_t*)(p + 28) = 0;    // nFileSizeHigh
+    *(uint32_t*)(p + 32) = rf->len; // nFileSizeLow
+    char* cName = (char*)(p + 44);
+    int k = 0;
+    while (rf->name[k] && k < 259) {
+        cName[k] = rf->name[k];
+        k++;
+    }
+    cName[k] = 0;
+}
+
+static void win_fill_find_data_w(void* find_data, const ramfile_t* rf) {
+    uint8_t* p = (uint8_t*)find_data;
+    for (uint32_t i = 0; i < 592; i++) p[i] = 0;
+    *(uint32_t*)(p + 0) = 0x80; // FILE_ATTRIBUTE_NORMAL
+    *(uint32_t*)(p + 28) = 0;    // nFileSizeHigh
+    *(uint32_t*)(p + 32) = rf->len; // nFileSizeLow
+    uint16_t* wName = (uint16_t*)(p + 44);
+    int k = 0;
+    while (rf->name[k] && k < 259) {
+        wName[k] = (uint16_t)(uint8_t)rf->name[k];
+        k++;
+    }
+    wName[k] = 0;
+}
+
+static void* win_FindFirstFileA(const char* lpFileName, void* lpFindFileData) {
+    if (!lpFileName || !lpFindFileData) {
+        win_SetLastError(87);
+        return (void*)(intptr_t)-1;
+    }
+    int slot = -1;
+    for (int i = 0; i < 16; i++) {
+        if (!g_find[i].used) { slot = i; break; }
+    }
+    if (slot < 0) {
+        win_SetLastError(4);
+        return (void*)(intptr_t)-1;
+    }
+    g_find[slot].used = 1;
+    int k = 0;
+    while (lpFileName[k] && k < 259) { g_find[slot].pattern[k] = lpFileName[k]; k++; }
+    g_find[slot].pattern[k] = 0;
+    g_find[slot].next_idx = 0;
+
+    for (int i = 0; i < RAMFS_MAX; i++) {
+        if (g_ramfs[i].used && win_wildcard_match(g_find[slot].pattern, g_ramfs[i].name)) {
+            win_fill_find_data_a(lpFindFileData, &g_ramfs[i]);
+            g_find[slot].next_idx = i + 1;
+            return (void*)(uintptr_t)(WIN32_FIND_BASE + (uint64_t)slot * 17ull + 1ull);
+        }
+    }
+    g_find[slot].used = 0;
+    win_SetLastError(2);
+    return (void*)(intptr_t)-1;
+}
+
+static int win_FindNextFileA(void* hFindFile, void* lpFindFileData) {
+    if (!lpFindFileData) {
+        win_SetLastError(87);
+        return 0;
+    }
+    uint64_t v = (uint64_t)(uintptr_t)hFindFile;
+    if (v < WIN32_FIND_BASE || v >= WIN32_FIND_BASE + 16ull * 17ull + 1ull) {
+        win_SetLastError(6);
+        return 0;
+    }
+    uint64_t offset = v - WIN32_FIND_BASE;
+    if (offset == 0 || ((offset - 1) % 17) != 0) {
+        win_SetLastError(6);
+        return 0;
+    }
+    uint64_t slot = (offset - 1) / 17;
+    if (slot >= 16 || !g_find[slot].used) {
+        win_SetLastError(6);
+        return 0;
+    }
+    for (int i = g_find[slot].next_idx; i < RAMFS_MAX; i++) {
+        if (g_ramfs[i].used && win_wildcard_match(g_find[slot].pattern, g_ramfs[i].name)) {
+            win_fill_find_data_a(lpFindFileData, &g_ramfs[i]);
+            g_find[slot].next_idx = i + 1;
+            return 1;
+        }
+    }
+    win_SetLastError(18);
+    return 0;
+}
+
+static void* win_FindFirstFileW(const uint16_t* lpFileName, void* lpFindFileData) {
+    if (!lpFileName || !lpFindFileData) {
+        win_SetLastError(87);
+        return (void*)(intptr_t)-1;
+    }
+    char pat[260]; int i = 0;
+    while (lpFileName[i] && i < 259) { pat[i] = (char)(lpFileName[i] & 0xFFu); i++; }
+    pat[i] = 0;
+
+    int slot = -1;
+    for (int s = 0; s < 16; s++) {
+        if (!g_find[s].used) { slot = s; break; }
+    }
+    if (slot < 0) {
+        win_SetLastError(4);
+        return (void*)(intptr_t)-1;
+    }
+    g_find[slot].used = 1;
+    int k = 0;
+    while (pat[k] && k < 259) { g_find[slot].pattern[k] = pat[k]; k++; }
+    g_find[slot].pattern[k] = 0;
+    g_find[slot].next_idx = 0;
+
+    for (int idx = 0; idx < RAMFS_MAX; idx++) {
+        if (g_ramfs[idx].used && win_wildcard_match(g_find[slot].pattern, g_ramfs[idx].name)) {
+            win_fill_find_data_w(lpFindFileData, &g_ramfs[idx]);
+            g_find[slot].next_idx = idx + 1;
+            return (void*)(uintptr_t)(WIN32_FIND_BASE + (uint64_t)slot * 17ull + 1ull);
+        }
+    }
+    g_find[slot].used = 0;
+    win_SetLastError(2);
+    return (void*)(intptr_t)-1;
+}
+
+static int win_FindNextFileW(void* hFindFile, void* lpFindFileData) {
+    if (!lpFindFileData) {
+        win_SetLastError(87);
+        return 0;
+    }
+    uint64_t v = (uint64_t)(uintptr_t)hFindFile;
+    if (v < WIN32_FIND_BASE || v >= WIN32_FIND_BASE + 16ull * 17ull + 1ull) {
+        win_SetLastError(6);
+        return 0;
+    }
+    uint64_t offset = v - WIN32_FIND_BASE;
+    if (offset == 0 || ((offset - 1) % 17) != 0) {
+        win_SetLastError(6);
+        return 0;
+    }
+    uint64_t slot = (offset - 1) / 17;
+    if (slot >= 16 || !g_find[slot].used) {
+        win_SetLastError(6);
+        return 0;
+    }
+    for (int i = g_find[slot].next_idx; i < RAMFS_MAX; i++) {
+        if (g_ramfs[i].used && win_wildcard_match(g_find[slot].pattern, g_ramfs[i].name)) {
+            win_fill_find_data_w(lpFindFileData, &g_ramfs[i]);
+            g_find[slot].next_idx = i + 1;
+            return 1;
+        }
+    }
+    win_SetLastError(18);
+    return 0;
+}
+
+static int win_FindClose(void* hFindFile) {
+    if (find_close(hFindFile)) return 1;
+    win_SetLastError(6);
+    return 0;
+}
+
+#define WIN32_VEH_BASE 0x97000ull
+typedef struct {
+    int used;
+    void* handler;
+    uint32_t first;
+} win_veh_slot_t;
+static win_veh_slot_t g_veh[16];
+static void* g_unhandled_filter = 0;
+
+static int veh_close(void* h) {
+    uint64_t v = (uint64_t)(uintptr_t)h;
+    if (v >= WIN32_VEH_BASE && v < WIN32_VEH_BASE + 16ull * 17ull + 1ull) {
+        uint64_t offset = v - WIN32_VEH_BASE;
+        if (offset > 0 && ((offset - 1) % 17) == 0) {
+            uint64_t slot = (offset - 1) / 17;
+            if (slot < 16 && g_veh[slot].used) {
+                g_veh[slot].used = 0;
+                return 1;
+            }
+        }
+    }
+    return 0;
+}
+
+static void* win_AddVectoredExceptionHandler(uint32_t first, void* handler) {
+    if (!handler) return 0;
+    int slot = -1;
+    for (int i = 0; i < 16; i++) {
+        if (!g_veh[i].used) { slot = i; break; }
+    }
+    if (slot < 0) return 0;
+    g_veh[slot].used = 1;
+    g_veh[slot].handler = handler;
+    g_veh[slot].first = first;
+    return (void*)(uintptr_t)(WIN32_VEH_BASE + (uint64_t)slot * 17ull + 1ull);
+}
+
+static uint32_t win_RemoveVectoredExceptionHandler(void* handle) {
+    return veh_close(handle) ? 1 : 0;
+}
+
+static void* win_SetUnhandledExceptionFilter(void* filter) {
+    void* prev = g_unhandled_filter;
+    g_unhandled_filter = filter;
+    return prev;
+}
+
+typedef struct {
+    uint32_t ExceptionCode;
+    uint32_t ExceptionFlags;
+    void* ExceptionRecord;
+    void* ExceptionAddress;
+    uint32_t NumberParameters;
+    uint64_t ExceptionInformation[15];
+} win_exception_record_t;
+
+typedef struct {
+    win_exception_record_t* ExceptionRecord;
+    void* ContextRecord;
+} win_exception_pointers_t;
+
+static void win_RaiseException(uint32_t code, uint32_t flags, uint32_t nargs, const uint64_t* args) {
+    win_exception_record_t rec;
+    win_exception_pointers_t ep;
+    rec.ExceptionCode = code;
+    rec.ExceptionFlags = flags;
+    rec.ExceptionRecord = 0;
+    rec.ExceptionAddress = (void*)(uintptr_t)__builtin_return_address(0);
+    rec.NumberParameters = nargs > 15 ? 15 : nargs;
+    for (uint32_t i = 0; i < rec.NumberParameters; i++) {
+        rec.ExceptionInformation[i] = args ? args[i] : 0;
+    }
+    ep.ExceptionRecord = &rec;
+    ep.ContextRecord = 0;
+
+    for (int i = 0; i < 16; i++) {
+        if (g_veh[i].used && g_veh[i].first && g_veh[i].handler) {
+            int32_t (*fn)(win_exception_pointers_t*) = (int32_t (*)(win_exception_pointers_t*))g_veh[i].handler;
+            int32_t res = fn(&ep);
+            if (res == -1) return;
+        }
+    }
+    for (int i = 0; i < 16; i++) {
+        if (g_veh[i].used && !g_veh[i].first && g_veh[i].handler) {
+            int32_t (*fn)(win_exception_pointers_t*) = (int32_t (*)(win_exception_pointers_t*))g_veh[i].handler;
+            int32_t res = fn(&ep);
+            if (res == -1) return;
+        }
+    }
+    if (g_unhandled_filter) {
+        int32_t (*ufn)(win_exception_pointers_t*) = (int32_t (*)(win_exception_pointers_t*))g_unhandled_filter;
+        int32_t res = ufn(&ep);
+        if (res == -1) return;
+    }
+    win_ExitProcess(code);
+}
+
+static const char* win_error_to_string(uint32_t code) {
+    switch (code) {
+        case 0: return "The operation completed successfully.";
+        case 1: return "Incorrect function.";
+        case 2: return "The system cannot find the file specified.";
+        case 3: return "The system cannot find the path specified.";
+        case 5: return "Access is denied.";
+        case 6: return "The handle is invalid.";
+        case 8: return "Not enough storage is available to process this command.";
+        case 14: return "Not enough storage is available to complete this operation.";
+        case 18: return "There are no more files.";
+        case 87: return "The parameter is incorrect.";
+        case 120: return "This function is not supported on this system.";
+        case 127: return "The specified procedure could not be found.";
+        case 183: return "Cannot create a file when that file already exists.";
+        default: return "System error.";
+    }
+}
+
+static uint32_t win_FormatMessageA(uint32_t flags, const void* src, uint32_t msg_id, uint32_t lang_id, void* buf, uint32_t size, void* args) {
+    (void)src; (void)lang_id; (void)args;
+    const char* str = win_error_to_string(msg_id);
+    uint32_t len = 0;
+    while (str[len]) len++;
+    if (flags & 0x00000100u) { // FORMAT_MESSAGE_ALLOCATE_BUFFER
+        char* out = (char*)win_malloc(len + 1);
+        if (!out) return 0;
+        for (uint32_t i = 0; i <= len; i++) out[i] = str[i];
+        *(char**)buf = out;
+        return len;
+    } else {
+        if (!buf || size == 0) return 0;
+        uint32_t copy_len = len < (size - 1) ? len : (size - 1);
+        char* out = (char*)buf;
+        for (uint32_t i = 0; i < copy_len; i++) out[i] = str[i];
+        out[copy_len] = 0;
+        return copy_len;
+    }
+}
+
+static uint32_t win_FormatMessageW(uint32_t flags, const void* src, uint32_t msg_id, uint32_t lang_id, void* buf, uint32_t size, void* args) {
+    (void)src; (void)lang_id; (void)args;
+    const char* str = win_error_to_string(msg_id);
+    uint32_t len = 0;
+    while (str[len]) len++;
+    if (flags & 0x00000100u) { // FORMAT_MESSAGE_ALLOCATE_BUFFER
+        uint16_t* out = (uint16_t*)win_malloc((len + 1) * 2);
+        if (!out) return 0;
+        for (uint32_t i = 0; i < len; i++) out[i] = (uint16_t)(uint8_t)str[i];
+        out[len] = 0;
+        *(uint16_t**)buf = out;
+        return len;
+    } else {
+        if (!buf || size == 0) return 0;
+        uint32_t copy_len = len < (size - 1) ? len : (size - 1);
+        uint16_t* out = (uint16_t*)buf;
+        for (uint32_t i = 0; i < copy_len; i++) out[i] = (uint16_t)(uint8_t)str[i];
+        out[copy_len] = 0;
+        return copy_len;
+    }
+}
+
+typedef struct {
+    uint32_t dwSignature;
+    uint32_t dwStrucVersion;
+    uint32_t dwFileVersionMS;
+    uint32_t dwFileVersionLS;
+    uint32_t dwProductVersionMS;
+    uint32_t dwProductVersionLS;
+    uint32_t dwFileFlagsMask;
+    uint32_t dwFileFlags;
+    uint32_t dwFileOS;
+    uint32_t dwFileType;
+    uint32_t dwFileSubtype;
+    uint32_t dwFileDateMS;
+    uint32_t dwFileDateLS;
+} win_vs_fixedfileinfo_t;
+
+static const win_vs_fixedfileinfo_t g_default_fixedfileinfo = {
+    0xFEEF04BDu,
+    0x00010000u,
+    0x000A0000u,
+    0x07B00001u,
+    0x000A0000u,
+    0x07B00001u,
+    0x0000003Fu,
+    0,
+    0x00040004u,
+    0x00000001u,
+    0,
+    0, 0
+};
+
+static uint32_t win_GetFileVersionInfoSizeA(const char* fn, uint32_t* h) {
+    (void)fn; if (h) *h = 0;
+    return 512;
+}
+
+static uint32_t win_GetFileVersionInfoSizeW(const uint16_t* fn, uint32_t* h) {
+    (void)fn; if (h) *h = 0;
+    return 512;
+}
+
+static int win_GetFileVersionInfoA(const char* fn, uint32_t h, uint32_t len, void* data) {
+    (void)fn; (void)h;
+    if (!data || len < sizeof(win_vs_fixedfileinfo_t)) return 0;
+    uint8_t* p = (uint8_t*)data;
+    for (uint32_t i = 0; i < len; i++) p[i] = 0;
+    win_memcpy(p, &g_default_fixedfileinfo, sizeof(g_default_fixedfileinfo));
+    return 1;
+}
+
+static int win_GetFileVersionInfoW(const uint16_t* fn, uint32_t h, uint32_t len, void* data) {
+    (void)fn; (void)h;
+    if (!data || len < sizeof(win_vs_fixedfileinfo_t)) return 0;
+    uint8_t* p = (uint8_t*)data;
+    for (uint32_t i = 0; i < len; i++) p[i] = 0;
+    win_memcpy(p, &g_default_fixedfileinfo, sizeof(g_default_fixedfileinfo));
+    return 1;
+}
+
+static const char g_ver_version[] = "10.0.1968.1";
+static const uint16_t g_ver_version_w[] = {'1','0','.','0','.','1','9','6','8','.','1',0};
+static const uint32_t g_ver_translation = 0x04B00409u;
+
+static int win_VerQueryValueA(const void* block, const char* subblock, void** out_buf, uint32_t* out_len) {
+    if (!block || !subblock || !out_buf) return 0;
+    if (subblock[0] == '\\' && subblock[1] == 0) {
+        *out_buf = (void*)block;
+        if (out_len) *out_len = sizeof(win_vs_fixedfileinfo_t);
+        return 1;
+    }
+    if (streq(subblock, "\\VarFileInfo\\Translation")) {
+        *out_buf = (void*)&g_ver_translation;
+        if (out_len) *out_len = sizeof(uint32_t);
+        return 1;
+    }
+    *out_buf = (void*)g_ver_version;
+    if (out_len) *out_len = (uint32_t)win_strlen(g_ver_version);
+    return 1;
+}
+
+static int win_VerQueryValueW(const void* block, const uint16_t* subblock, void** out_buf, uint32_t* out_len) {
+    if (!block || !subblock || !out_buf) return 0;
+    if (subblock[0] == '\\' && subblock[1] == 0) {
+        *out_buf = (void*)block;
+        if (out_len) *out_len = sizeof(win_vs_fixedfileinfo_t);
+        return 1;
+    }
+    *out_buf = (void*)g_ver_version_w;
+    if (out_len) *out_len = 11;
+    return 1;
+}
+
 static uint64_t amni_kern2_resolve(const char*f){
-return streq(f,"FindFirstFileW")||streq(f,"FindFirstFileExW")?(uint64_t)(uintptr_t)k_ret_neg1:
-streq(f,"FindNextFileW")?(uint64_t)(uintptr_t)ucrt_ret0:
-streq(f,"FindClose")?(uint64_t)(uintptr_t)k_ret1:
+return streq(f,"FindFirstFileW")?(uint64_t)(uintptr_t)win_FindFirstFileW:
+streq(f,"FindFirstFileA")?(uint64_t)(uintptr_t)win_FindFirstFileA:
+streq(f,"FindFirstFileExW")?(uint64_t)(uintptr_t)win_FindFirstFileW:
+streq(f,"FindFirstFileExA")?(uint64_t)(uintptr_t)win_FindFirstFileA:
+streq(f,"FindNextFileW")?(uint64_t)(uintptr_t)win_FindNextFileW:
+streq(f,"FindNextFileA")?(uint64_t)(uintptr_t)win_FindNextFileA:
+streq(f,"FindClose")?(uint64_t)(uintptr_t)win_FindClose:
+streq(f,"SetFilePointer")?(uint64_t)(uintptr_t)win_SetFilePointer:
+streq(f,"SetFilePointerEx")?(uint64_t)(uintptr_t)win_SetFilePointerEx:
+streq(f,"DeleteFileA")?(uint64_t)(uintptr_t)win_DeleteFileA:
+streq(f,"DeleteFileW")?(uint64_t)(uintptr_t)win_DeleteFileW:
+streq(f,"CopyFileA")?(uint64_t)(uintptr_t)win_CopyFileA:
+streq(f,"CopyFileW")?(uint64_t)(uintptr_t)win_CopyFileW:
+streq(f,"MoveFileA")?(uint64_t)(uintptr_t)win_MoveFileA:
+streq(f,"MoveFileW")?(uint64_t)(uintptr_t)win_MoveFileW:
+streq(f,"AddVectoredExceptionHandler")?(uint64_t)(uintptr_t)win_AddVectoredExceptionHandler:
+streq(f,"RemoveVectoredExceptionHandler")?(uint64_t)(uintptr_t)win_RemoveVectoredExceptionHandler:
+streq(f,"SetUnhandledExceptionFilter")?(uint64_t)(uintptr_t)win_SetUnhandledExceptionFilter:
+streq(f,"RaiseException")?(uint64_t)(uintptr_t)win_RaiseException:
+streq(f,"FormatMessageA")?(uint64_t)(uintptr_t)win_FormatMessageA:
+streq(f,"FormatMessageW")?(uint64_t)(uintptr_t)win_FormatMessageW:
+streq(f,"GetFileVersionInfoSizeA")?(uint64_t)(uintptr_t)win_GetFileVersionInfoSizeA:
+streq(f,"GetFileVersionInfoSizeW")?(uint64_t)(uintptr_t)win_GetFileVersionInfoSizeW:
+streq(f,"GetFileVersionInfoA")?(uint64_t)(uintptr_t)win_GetFileVersionInfoA:
+streq(f,"GetFileVersionInfoW")?(uint64_t)(uintptr_t)win_GetFileVersionInfoW:
+streq(f,"VerQueryValueA")?(uint64_t)(uintptr_t)win_VerQueryValueA:
+streq(f,"VerQueryValueW")?(uint64_t)(uintptr_t)win_VerQueryValueW:
 streq(f,"GetFileAttributesW")?(uint64_t)(uintptr_t)k_GetFileAttributesW:
 streq(f,"GetFileAttributesA")?(uint64_t)(uintptr_t)k_GetFileAttributesA:
 streq(f,"GetFileAttributesExW")?(uint64_t)(uintptr_t)k_GetFileAttributesExW:
@@ -5547,14 +6202,14 @@ streq(f,"WindowsIsStringEmpty")?(uint64_t)(uintptr_t)win_WindowsIsStringEmpty:
 streq(f,"RoGetActivationFactory")||streq(f,"RoGetMatchingRestrictedErrorInfo")||streq(f,"SetRestrictedErrorInfo")?(uint64_t)(uintptr_t)ucrt_ret0:
 streq(f,"CreateDCW")||streq(f,"CreateCompatibleDC")||streq(f,"CreateFontIndirectW")||streq(f,"ImageList_Create")||streq(f,"CreateStatusWindowW")||streq(f,"SetWinEventHook")?(uint64_t)(uintptr_t)k_handle3:
 streq(f,"IsWindow")||streq(f,"MoveWindow")||streq(f,"SetWindowPos")||streq(f,"RedrawWindow")||streq(f,"MessageBeep")||streq(f,"CloseClipboard")||streq(f,"SetWindowTextW")||streq(f,"SetDlgItemTextW")||streq(f,"GetWindowPlacement")||streq(f,"SetWindowPlacement")||streq(f,"GetTextMetricsW")||streq(f,"DeleteDC")||streq(f,"EnumFontsW")||streq(f,"TrackMouseEvent")||streq(f,"DestroyIcon")||streq(f,"UnhookWinEvent")||streq(f,"EnableWindow")||streq(f,"CheckRadioButton")||streq(f,"GetTextExtentPoint32W")||streq(f,"SetMapMode")||streq(f,"SetViewportExtExt")||streq(f,"SetWindowExtEx")||streq(f,"LPtoDP")||streq(f,"SetAbortProc")||streq(f,"StartPage")||streq(f,"EndPage")||streq(f,"EndDoc")||streq(f,"AbortDoc")||streq(f,"StartDocW")||streq(f,"ImageList_Destroy")||streq(f,"ImageList_Draw")||streq(f,"ImageList_GetIconSize")||streq(f,"ImageList_SetBkColor")||streq(f,"GetDeviceCaps")||streq(f,"DrawTextW")||streq(f,"DrawTextExW")||streq(f,"DrawFocusRect")||streq(f,"EndDialog")||streq(f,"SetPropW")?(uint64_t)(uintptr_t)k_ret1:
-streq(f,"GetMenu")||streq(f,"GetSubMenu")||streq(f,"GetSystemMenu")||streq(f,"GetDlgItem")||streq(f,"GetFocus")||streq(f,"GetForegroundWindow")||streq(f,"GetKeyboardLayout")||streq(f,"GetWindowLongW")||streq(f,"SetWindowLongW")||streq(f,"GetWindowTextLengthW")||streq(f,"GetWindowTextW")||streq(f,"GetDlgItemTextW")||streq(f,"GetDlgCtrlID")||streq(f,"LoadStringW")||streq(f,"LoadImageW")||streq(f,"LoadAcceleratorsW")||streq(f,"DialogBoxParamW")||streq(f,"CreateDialogParamW")||streq(f,"CreateDialogIndirectParamW")||streq(f,"SendDlgItemMessageW")||streq(f,"SendMessageW")||streq(f,"PostMessageW")||streq(f,"GetTextFaceW")||streq(f,"ImageList_ReplaceIcon")||streq(f,"FormatMessageW")||streq(f,"GetPropW")||streq(f,"RemovePropW")||streq(f,"IsDlgButtonChecked")||streq(f,"IsClipboardFormatAvailable")||streq(f,"OpenClipboard")||streq(f,"IsDialogMessageW")||streq(f,"TranslateAcceleratorW")||streq(f,"IsIconic")||streq(f,"SetScrollPos")||streq(f,"SetActiveWindow")||streq(f,"SetFocus")||streq(f,"SetCursor")||streq(f,"SetBkColor")||streq(f,"EnableMenuItem")||streq(f,"CheckMenuItem")||streq(f,"CheckDlgButton")||streq(f,"RegisterWindowMessageW")||streq(f,"MonitorFromWindow")?(uint64_t)(uintptr_t)ucrt_ret0:
+streq(f,"GetMenu")||streq(f,"GetSubMenu")||streq(f,"GetSystemMenu")||streq(f,"GetDlgItem")||streq(f,"GetFocus")||streq(f,"GetForegroundWindow")||streq(f,"GetKeyboardLayout")||streq(f,"GetWindowLongW")||streq(f,"SetWindowLongW")||streq(f,"GetWindowTextLengthW")||streq(f,"GetWindowTextW")||streq(f,"GetDlgItemTextW")||streq(f,"GetDlgCtrlID")||streq(f,"LoadStringW")||streq(f,"LoadImageW")||streq(f,"LoadAcceleratorsW")||streq(f,"DialogBoxParamW")||streq(f,"CreateDialogParamW")||streq(f,"CreateDialogIndirectParamW")||streq(f,"SendDlgItemMessageW")||streq(f,"SendMessageW")||streq(f,"PostMessageW")||streq(f,"GetTextFaceW")||streq(f,"ImageList_ReplaceIcon")||streq(f,"GetPropW")||streq(f,"RemovePropW")||streq(f,"IsDlgButtonChecked")||streq(f,"IsClipboardFormatAvailable")||streq(f,"OpenClipboard")||streq(f,"IsDialogMessageW")||streq(f,"TranslateAcceleratorW")||streq(f,"IsIconic")||streq(f,"SetScrollPos")||streq(f,"SetActiveWindow")||streq(f,"SetFocus")||streq(f,"SetCursor")||streq(f,"SetBkColor")||streq(f,"EnableMenuItem")||streq(f,"CheckMenuItem")||streq(f,"CheckDlgButton")||streq(f,"RegisterWindowMessageW")||streq(f,"MonitorFromWindow")?(uint64_t)(uintptr_t)ucrt_ret0:
 streq(f,"NotifyWinEvent")?(uint64_t)(uintptr_t)ucrt_void:
 streq(f,"CreateThread")?(uint64_t)(uintptr_t)win_CreateThread:
 streq(f,"ExitThread")?(uint64_t)(uintptr_t)win_ExitThread:
 streq(f,"ResumeThread")?(uint64_t)(uintptr_t)win_ResumeThread:
 streq(f,"SuspendThread")?(uint64_t)(uintptr_t)win_SuspendThread:
 streq(f,"TerminateThread")?(uint64_t)(uintptr_t)win_TerminateThread:
-streq(f,"CreateNamedPipeW")||streq(f,"CreateIoCompletionPort")||streq(f,"CreateJobObjectW")||streq(f,"CreateRemoteThread")||streq(f,"AddVectoredExceptionHandler")?(uint64_t)(uintptr_t)k_handle3:
+streq(f,"CreateNamedPipeW")||streq(f,"CreateIoCompletionPort")||streq(f,"CreateJobObjectW")||streq(f,"CreateRemoteThread")?(uint64_t)(uintptr_t)k_handle3:
 streq(f,"FlushFileBuffers")||streq(f,"FlushViewOfFile")||streq(f,"LockFileEx")||streq(f,"GetFileTime")||streq(f,"GetFileInformationByHandleEx")?(uint64_t)(uintptr_t)k_ret1:
 streq(f,"GetFileType")?(uint64_t)(uintptr_t)win_GetFileType:
 streq(f,"GetFileSizeEx")?(uint64_t)(uintptr_t)win_GetFileSizeEx:
@@ -5567,13 +6222,13 @@ streq(f,"GetVersionExA")?(uint64_t)(uintptr_t)win_GetVersionExA:
 streq(f,"GetConsoleMode")?(uint64_t)(uintptr_t)win_GetConsoleMode:
 streq(f,"GetCPInfo")?(uint64_t)(uintptr_t)win_GetCPInfo:
 streq(f,"GetProcessTimes")||streq(f,"GetProcessId")||streq(f,"GetProcessHandleCount")||streq(f,"GetProductInfo")||streq(f,"ConnectNamedPipe")||streq(f,"DisconnectNamedPipe")||streq(f,"K32GetModuleInformation")||streq(f,"K32GetProcessMemoryInfo")||streq(f,"K32QueryWorkingSetEx")||streq(f,"K32GetPerformanceInfo")||streq(f,"InitOnceExecuteOnce")||streq(f,"GetThreadPriorityBoost")||streq(f,"IsValidLocale")||streq(f,"IsValidCodePage")||streq(f,"GetQueuedCompletionStatus")||streq(f,"InitializeProcThreadAttributeList")||streq(f,"GetThreadContext")||streq(f,"SetThreadPriority")||streq(f,"GetThreadId")||streq(f,"GetCurrentProcessorNumber")||streq(f,"GetUserDefaultLCID")||streq(f,"GetSystemDefaultLCID")||streq(f,"GetThreadLocale")||streq(f,"GetUserDefaultLocaleName")||streq(f,"CompareStringW")||streq(f,"GetNumaHighestNodeNumber")?(uint64_t)(uintptr_t)k_ret1:
-streq(f,"GetFileVersionInfoSizeW")||streq(f,"GetFileVersionInfoW")||streq(f,"FormatMessageA")||streq(f,"ExpandEnvironmentStringsW")||streq(f,"GetEnvironmentStringsW")||streq(f,"FreeEnvironmentStringsW")||streq(f,"GetSystemDirectoryW")||streq(f,"GetTempPathW")||streq(f,"GetComputerNameExW")||streq(f,"GetLongPathNameW")||streq(f,"GetDriveTypeW")||streq(f,"EnumSystemLocalesW")||streq(f,"EnumSystemLocalesEx")||streq(f,"GetLogicalProcessorInformation")||streq(f,"GetProcessHeaps")||streq(f,"LCMapStringW")||streq(f,"GetTimeZoneInformation")||streq(f,"GetThreadPriority")||streq(f,"HeapWalk")||streq(f,"HeapDestroy")||streq(f,"HeapLock")||streq(f,"HeapUnlock")||streq(f,"GetConsoleOutputCP")||streq(f,"GetOEMCP")||streq(f,"IsBrowserProcess")||streq(f,"IsExtensionPointDisableSet")||streq(f,"GetInstallDetailsPayload")?(uint64_t)(uintptr_t)ucrt_ret0:
+streq(f,"ExpandEnvironmentStringsW")||streq(f,"GetEnvironmentStringsW")||streq(f,"FreeEnvironmentStringsW")||streq(f,"GetSystemDirectoryW")||streq(f,"GetTempPathW")||streq(f,"GetComputerNameExW")||streq(f,"GetLongPathNameW")||streq(f,"GetDriveTypeW")||streq(f,"EnumSystemLocalesW")||streq(f,"EnumSystemLocalesEx")||streq(f,"GetLogicalProcessorInformation")||streq(f,"GetProcessHeaps")||streq(f,"LCMapStringW")||streq(f,"GetTimeZoneInformation")||streq(f,"GetThreadPriority")||streq(f,"HeapWalk")||streq(f,"HeapDestroy")||streq(f,"HeapLock")||streq(f,"HeapUnlock")||streq(f,"GetConsoleOutputCP")||streq(f,"GetOEMCP")||streq(f,"IsBrowserProcess")||streq(f,"IsExtensionPointDisableSet")||streq(f,"GetInstallDetailsPayload")?(uint64_t)(uintptr_t)ucrt_ret0:
 streq(f,"DeleteProcThreadAttributeList")?(uint64_t)(uintptr_t)ucrt_void:
 streq(f,"GetNativeSystemInfo")?(uint64_t)(uintptr_t)win_GetNativeSystemInfo:
 streq(f,"GetSystemInfo")?(uint64_t)(uintptr_t)win_GetSystemInfo:
 streq(f,"IsProcessorFeaturePresent")?(uint64_t)(uintptr_t)win_IsProcessorFeaturePresent:
 streq(f,"OpenProcess")||streq(f,"RegisterWaitForSingleObject")||streq(f,"VirtualAllocEx")||streq(f,"LoadLibraryExA")?(uint64_t)(uintptr_t)k_handle3:
-streq(f,"MoveFileW")||streq(f,"PeekNamedPipe")||streq(f,"PostQueuedCompletionStatus")||streq(f,"QueryInformationJobObject")||streq(f,"QueryThreadCycleTime")||streq(f,"ReadConsoleW")||streq(f,"ReadDirectoryChangesW")||streq(f,"ReadProcessMemory")||streq(f,"RemoveDirectoryW")||streq(f,"RemoveVectoredExceptionHandler")||streq(f,"ReplaceFileW")||streq(f,"SetConsoleCtrlHandler")||streq(f,"SetDefaultDllDirectories")||streq(f,"SetEnvironmentVariableW")||streq(f,"SetFileAttributesW")||streq(f,"SetFileInformationByHandle")||streq(f,"SetFilePointerEx")||streq(f,"SetHandleInformation")||streq(f,"SetInformationJobObject")||streq(f,"SetNamedPipeHandleState")||streq(f,"SetProcessMitigationPolicy")||streq(f,"SetProcessShutdownParameters")||streq(f,"SetStdHandle")||streq(f,"SetThreadAffinityMask")||streq(f,"SetThreadInformation")||streq(f,"SetThreadPriorityBoost")||streq(f,"SystemTimeToTzSpecificLocalTime")||streq(f,"TerminateJobObject")||streq(f,"TransactNamedPipe")||streq(f,"UnlockFileEx")||streq(f,"UnregisterWaitEx")||streq(f,"UpdateProcThreadAttribute")||streq(f,"VerifyVersionInfoW")||streq(f,"VerQueryValueW")||streq(f,"VerSetConditionMask")||streq(f,"VirtualFreeEx")||streq(f,"VirtualProtect")||streq(f,"VirtualProtectEx")||streq(f,"WaitNamedPipeW")||streq(f,"WriteProcessMemory")||streq(f,"Wow64GetThreadContext")||streq(f,"PrefetchVirtualMemory")?(uint64_t)(uintptr_t)k_ret1:
+streq(f,"PeekNamedPipe")||streq(f,"PostQueuedCompletionStatus")||streq(f,"QueryInformationJobObject")||streq(f,"QueryThreadCycleTime")||streq(f,"ReadConsoleW")||streq(f,"ReadDirectoryChangesW")||streq(f,"ReadProcessMemory")||streq(f,"RemoveDirectoryW")||streq(f,"ReplaceFileW")||streq(f,"SetConsoleCtrlHandler")||streq(f,"SetDefaultDllDirectories")||streq(f,"SetEnvironmentVariableW")||streq(f,"SetFileAttributesW")||streq(f,"SetFileInformationByHandle")||streq(f,"SetHandleInformation")||streq(f,"SetInformationJobObject")||streq(f,"SetNamedPipeHandleState")||streq(f,"SetProcessMitigationPolicy")||streq(f,"SetProcessShutdownParameters")||streq(f,"SetStdHandle")||streq(f,"SetThreadAffinityMask")||streq(f,"SetThreadInformation")||streq(f,"SetThreadPriorityBoost")||streq(f,"SystemTimeToTzSpecificLocalTime")||streq(f,"TerminateJobObject")||streq(f,"TransactNamedPipe")||streq(f,"UnlockFileEx")||streq(f,"UnregisterWaitEx")||streq(f,"UpdateProcThreadAttribute")||streq(f,"VerifyVersionInfoW")||streq(f,"VerSetConditionMask")||streq(f,"VirtualFreeEx")||streq(f,"VirtualProtect")||streq(f,"VirtualProtectEx")||streq(f,"WaitNamedPipeW")||streq(f,"WriteProcessMemory")||streq(f,"Wow64GetThreadContext")||streq(f,"PrefetchVirtualMemory")?(uint64_t)(uintptr_t)k_ret1:
 streq(f,"NtQueryInformationProcess")||streq(f,"RtlCaptureStackBackTrace")||streq(f,"VirtualQuery")||streq(f,"VirtualQueryEx")||streq(f,"SleepEx")?(uint64_t)(uintptr_t)ucrt_ret0:
 streq(f,"RtlInitUnicodeString")||streq(f,"RtlUnwind")||streq(f,"SignalChromeElf")||streq(f,"SignalInitializeCrashReporting")?(uint64_t)(uintptr_t)ucrt_void:
 0;

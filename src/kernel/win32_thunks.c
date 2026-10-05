@@ -38,6 +38,19 @@ static int streq(const char* a, const char* b) {
     for (; a[i] && b[i]; i++) if (a[i] != b[i]) return 0;
     return a[i] == b[i];
 }
+static int streqi(const char* a, const char* b) {
+    int i = 0;
+    for (; a[i] && b[i]; i++) {
+        char ca = a[i], cb = b[i];
+        if (ca >= 'A' && ca <= 'Z') ca += 32;
+        if (cb >= 'A' && cb <= 'Z') cb += 32;
+        if (ca != cb) return 0;
+    }
+    char ca = a[i], cb = b[i];
+    if (ca >= 'A' && ca <= 'Z') ca += 32;
+    if (cb >= 'A' && cb <= 'Z') cb += 32;
+    return ca == cb;
+}
 static void* win_GetStdHandle(uint32_t n) { return (void*)(uint64_t)(0x1000u | (n & 0xFFu)); }
 static void* wf_open(const char* name, uint32_t access, uint32_t disp) {
     int slot = -1; for (int i = 0; i < NWF; i++) if (!g_wf[i].used) { slot = i; break; }
@@ -193,10 +206,29 @@ uint16_t* amni_win32_cmdlineW(void) { return g_cmdlineW; }
 char* g_acmdln_var = g_cmdline;
 uint16_t* g_wcmdln_var = g_cmdlineW;
 typedef struct { const char* k; const char* v; } envpair_t;
-static const envpair_t g_env[] = { { "OS", "Amni-Core" }, { "COMPUTERNAME", "amni-core" }, { "PROCESSOR_ARCHITECTURE", "AMD64" }, { "PATH", "\\EFI\\amni\\programs" }, { "AMNI_BASE", "17" }, { "PROMPT", "root@amni-core" } };
+static const envpair_t g_env[] = {
+    { "OS", "Amni-Core" },
+    { "COMPUTERNAME", "amni-core" },
+    { "PROCESSOR_ARCHITECTURE", "AMD64" },
+    { "PATH", "\\EFI\\amni\\programs" },
+    { "AMNI_BASE", "17" },
+    { "PROMPT", "root@amni-core" },
+    { "SystemRoot", "C:\\Windows" },
+    { "SystemDrive", "C:" },
+    { "TEMP", "C:\\Windows\\Temp" },
+    { "TMP", "C:\\Windows\\Temp" },
+    { "USERPROFILE", "C:\\Users\\user" },
+    { "APPDATA", "C:\\Users\\user\\AppData\\Roaming" },
+    { "LOCALAPPDATA", "C:\\Users\\user\\AppData\\Local" },
+    { "ProgramFiles", "C:\\Program Files" },
+    { "HOMEDRIVE", "C:" },
+    { "HOMEPATH", "\\Users\\user" },
+    { "USERNAME", "user" },
+    { "WINDIR", "C:\\Windows" }
+};
 #define NENV (sizeof(g_env) / sizeof(g_env[0]))
 static uint32_t win_GetEnvironmentVariableA(const char* name, char* buf, uint32_t size) {
-    if (name) for (unsigned e = 0; e < NENV; e++) if (streq(name, g_env[e].k)) {
+    if (name) for (unsigned e = 0; e < NENV; e++) if (streqi(name, g_env[e].k)) {
         const char* v = g_env[e].v; uint32_t L = 0; while (v[L]) L++;
         if (buf && size > L) { for (uint32_t j = 0; j <= L; j++) buf[j] = v[j]; return L; }
         return L + 1;
@@ -205,12 +237,65 @@ static uint32_t win_GetEnvironmentVariableA(const char* name, char* buf, uint32_
 }
 static uint32_t win_GetEnvironmentVariableW(const uint16_t* wname, uint16_t* wbuf, uint32_t size) {
     char nb[64]; int i = 0; if (wname) while (wname[i] && i < 63) { nb[i] = (char)(wname[i] & 0xFFu); i++; } nb[i] = 0;
-    for (unsigned e = 0; e < NENV; e++) if (streq(nb, g_env[e].k)) {
+    for (unsigned e = 0; e < NENV; e++) if (streqi(nb, g_env[e].k)) {
         const char* v = g_env[e].v; uint32_t L = 0; while (v[L]) L++;
         if (wbuf && size > L) { for (uint32_t j = 0; j <= L; j++) wbuf[j] = (uint16_t)(unsigned char)v[j]; return L; }
         return L + 1;
     }
     g_last_error = 203; return 0;
+}
+static uint32_t win_ExpandEnvironmentStringsA(const char* src, char* dst, uint32_t size) {
+    if (!src) return 0;
+    char tmp[2048];
+    uint32_t to = 0;
+    for (uint32_t i = 0; src[i] && to + 1 < sizeof(tmp); ) {
+        if (src[i] == '%') {
+            uint32_t j = i + 1;
+            while (src[j] && src[j] != '%') j++;
+            if (src[j] == '%') {
+                char var[128];
+                uint32_t vlen = j - (i + 1);
+                if (vlen > 0 && vlen < sizeof(var)) {
+                    for (uint32_t k = 0; k < vlen; k++) var[k] = src[i + 1 + k];
+                    var[vlen] = 0;
+                    const char* val = 0;
+                    for (unsigned e = 0; e < NENV; e++) {
+                        if (streqi(var, g_env[e].k)) { val = g_env[e].v; break; }
+                    }
+                    if (val) {
+                        for (uint32_t k = 0; val[k] && to + 1 < sizeof(tmp); k++) tmp[to++] = val[k];
+                        i = j + 1;
+                        continue;
+                    }
+                }
+            }
+        }
+        tmp[to++] = src[i++];
+    }
+    tmp[to] = 0;
+    uint32_t need = to + 1;
+    if (dst && size >= need) {
+        for (uint32_t k = 0; k <= to; k++) dst[k] = tmp[k];
+        return need;
+    }
+    return need;
+}
+static uint32_t win_ExpandEnvironmentStringsW(const uint16_t* src, uint16_t* dst, uint32_t size) {
+    if (!src) return 0;
+    char srcA[1024];
+    uint32_t i = 0;
+    while (src[i] && i + 1 < sizeof(srcA)) {
+        srcA[i] = (char)(src[i] & 0xFFu);
+        i++;
+    }
+    srcA[i] = 0;
+    char dstA[2048];
+    uint32_t need = win_ExpandEnvironmentStringsA(srcA, dstA, sizeof(dstA));
+    if (dst && size >= need) {
+        for (uint32_t j = 0; j < need; j++) dst[j] = (uint16_t)(unsigned char)dstA[j];
+        return need;
+    }
+    return need;
 }
 static int win_WriteConsoleW(void* h, const uint16_t* wbuf, uint32_t len, uint32_t* written, void* rsv) {
     (void)h; (void)rsv;
@@ -348,8 +433,182 @@ static int win_fprintf(void* f, const char* fmt, ...) { char b[2048]; __builtin_
 static void* win_fopen(const char* name, const char* mode) { int wr = (mode && (mode[0] == 'w' || mode[0] == 'a')); return wf_open(name, wr ? 0x40000000u : 0x80000000u, wr ? 2u : 3u); }
 static int win_fclose(void* f) { winfile_t* wf = wf_get(f); if (wf) { if (wf->wmode && g_filewrite) g_filewrite(wf->name, wf->buf, wf->len); wf->used = 0; } return 0; }
 static uint64_t win_fread(void* p, uint64_t size, uint64_t nmemb, void* f) { winfile_t* wf = wf_get(f); if (wf && !wf->wmode) { uint64_t want = size * nmemb, avail = wf->len - wf->pos, n = want < avail ? want : avail; for (uint64_t i = 0; i < n; i++) ((uint8_t*)p)[i] = wf->buf[wf->pos + i]; wf->pos += (uint32_t)n; return size ? n / size : 0; } return 0; }
-static void* win_VirtualAlloc(void* addr, uint64_t size, uint32_t type, uint32_t protect) { (void)addr; (void)type; (void)protect; uint8_t* p = (uint8_t*)xmalloc(size); if (p) for (uint64_t i = 0; i < size; i++) p[i] = 0; return p; }
-static int win_VirtualFree(void* p, uint64_t size, uint32_t type) { (void)p; (void)size; (void)type; return 1; }
+#define WIN_VMEM_MAX 128
+typedef struct {
+    uint64_t base;
+    uint64_t size;
+    uint32_t state;
+    uint32_t protect;
+    uint32_t alloc_protect;
+    uint32_t type;
+    uint8_t  used;
+} win_vmem_entry_t;
+static win_vmem_entry_t g_vmem[WIN_VMEM_MAX];
+
+static void* win_VirtualAlloc(void* addr, uint64_t size, uint32_t type, uint32_t protect) {
+    (void)addr;
+    if (!size) return 0;
+    uint64_t aligned_size = (size + 4095u) & ~4095ull;
+    uint8_t* p = (uint8_t*)xmalloc(aligned_size);
+    if (!p) return 0;
+    for (uint64_t i = 0; i < aligned_size; i++) p[i] = 0;
+    int slot = -1;
+    for (int i = 0; i < WIN_VMEM_MAX; i++) {
+        if (!g_vmem[i].used) { slot = i; break; }
+    }
+    if (slot >= 0) {
+        g_vmem[slot].base = (uint64_t)(uintptr_t)p;
+        g_vmem[slot].size = aligned_size;
+        g_vmem[slot].state = (type & 0x1000u) ? 0x1000u /* MEM_COMMIT */ : 0x2000u /* MEM_RESERVE */;
+        g_vmem[slot].protect = protect ? protect : 0x04u /* PAGE_READWRITE */;
+        g_vmem[slot].alloc_protect = protect ? protect : 0x04u;
+        g_vmem[slot].type = 0x20000u; /* MEM_PRIVATE */
+        g_vmem[slot].used = 1;
+    }
+    return p;
+}
+
+static int win_VirtualFree(void* p, uint64_t size, uint32_t type) {
+    (void)size;
+    if (!p) return 0;
+    uint64_t target = (uint64_t)(uintptr_t)p;
+    for (int i = 0; i < WIN_VMEM_MAX; i++) {
+        if (g_vmem[i].used && g_vmem[i].base == target) {
+            if (type & 0x8000u /* MEM_RELEASE */) {
+                g_vmem[i].used = 0;
+                g_vmem[i].state = 0x10000u; /* MEM_FREE */
+                g_vmem[i].protect = 0x01u;  /* PAGE_NOACCESS */
+                xfree(p);
+                return 1;
+            } else if (type & 0x4000u /* MEM_DECOMMIT */) {
+                g_vmem[i].state = 0x2000u; /* MEM_RESERVE */
+                return 1;
+            }
+        }
+    }
+    xfree(p);
+    return 1;
+}
+
+typedef struct {
+    uint64_t BaseAddress;
+    uint64_t AllocationBase;
+    uint32_t AllocationProtect;
+    uint32_t __alignment1;
+    uint64_t RegionSize;
+    uint32_t State;
+    uint32_t Protect;
+    uint32_t Type;
+    uint32_t __alignment2;
+} win_mbi64_t;
+
+static uint64_t win_VirtualQuery(const void* addr, void* buf, uint64_t len) {
+    if (!buf || len < sizeof(win_mbi64_t)) return 0;
+    win_mbi64_t* mbi = (win_mbi64_t*)buf;
+    uint64_t target = (uint64_t)(uintptr_t)addr;
+    for (int i = 0; i < WIN_VMEM_MAX; i++) {
+        if (g_vmem[i].used && target >= g_vmem[i].base && target < g_vmem[i].base + g_vmem[i].size) {
+            mbi->BaseAddress = g_vmem[i].base;
+            mbi->AllocationBase = g_vmem[i].base;
+            mbi->AllocationProtect = g_vmem[i].alloc_protect;
+            mbi->__alignment1 = 0;
+            mbi->RegionSize = g_vmem[i].size;
+            mbi->State = g_vmem[i].state;
+            mbi->Protect = g_vmem[i].protect;
+            mbi->Type = g_vmem[i].type;
+            mbi->__alignment2 = 0;
+            return sizeof(win_mbi64_t);
+        }
+    }
+    for (int i = 0; i < WIN_VMEM_MAX; i++) {
+        if (!g_vmem[i].used && g_vmem[i].base && target >= g_vmem[i].base && target < g_vmem[i].base + g_vmem[i].size) {
+            mbi->BaseAddress = g_vmem[i].base;
+            mbi->AllocationBase = 0;
+            mbi->AllocationProtect = 0;
+            mbi->__alignment1 = 0;
+            mbi->RegionSize = g_vmem[i].size;
+            mbi->State = 0x10000u; /* MEM_FREE */
+            mbi->Protect = 0x01u;   /* PAGE_NOACCESS */
+            mbi->Type = 0;
+            mbi->__alignment2 = 0;
+            return sizeof(win_mbi64_t);
+        }
+    }
+    mbi->BaseAddress = target & ~4095ull;
+    mbi->AllocationBase = target & ~4095ull;
+    mbi->AllocationProtect = 0x04u; /* PAGE_READWRITE */
+    mbi->__alignment1 = 0;
+    mbi->RegionSize = 4096;
+    mbi->State = 0x1000u; /* MEM_COMMIT */
+    mbi->Protect = 0x04u; /* PAGE_READWRITE */
+    mbi->Type = 0x20000u; /* MEM_PRIVATE */
+    mbi->__alignment2 = 0;
+    return sizeof(win_mbi64_t);
+}
+
+static uint64_t win_VirtualQueryEx(void* proc, const void* addr, void* buf, uint64_t len) {
+    (void)proc;
+    return win_VirtualQuery(addr, buf, len);
+}
+
+static int win_VirtualProtect(void* addr, uint64_t size, uint32_t new_protect, uint32_t* old_protect) {
+    (void)size;
+    if (!addr) return 0;
+    uint64_t target = (uint64_t)(uintptr_t)addr;
+    for (int i = 0; i < WIN_VMEM_MAX; i++) {
+        if (g_vmem[i].used && target >= g_vmem[i].base && target < g_vmem[i].base + g_vmem[i].size) {
+            if (old_protect) *old_protect = g_vmem[i].protect;
+            g_vmem[i].protect = new_protect;
+            return 1;
+        }
+    }
+    if (old_protect) *old_protect = 0x04u; /* PAGE_READWRITE */
+    return 1;
+}
+
+static int win_VirtualProtectEx(void* proc, void* addr, uint64_t size, uint32_t new_protect, uint32_t* old_protect) {
+    (void)proc;
+    return win_VirtualProtect(addr, size, new_protect, old_protect);
+}
+
+typedef struct {
+    uint32_t cb;
+    uint32_t _pad1;
+    void* lpReserved;
+    void* lpDesktop;
+    void* lpTitle;
+    uint32_t dwX;
+    uint32_t dwY;
+    uint32_t dwXSize;
+    uint32_t dwYSize;
+    uint32_t dwXCountChars;
+    uint32_t dwYCountChars;
+    uint32_t dwFillAttribute;
+    uint32_t dwFlags;
+    uint16_t wShowWindow;
+    uint16_t cbReserved2;
+    uint32_t _pad2;
+    void* lpReserved2;
+    void* hStdInput;
+    void* hStdOutput;
+    void* hStdError;
+} win_startupinfo64_t;
+
+static void win_GetStartupInfoA(void* si_ptr) {
+    if (!si_ptr) return;
+    win_startupinfo64_t* si = (win_startupinfo64_t*)si_ptr;
+    for (uint64_t i = 0; i < sizeof(win_startupinfo64_t); i++) ((uint8_t*)si)[i] = 0;
+    si->cb = (uint32_t)sizeof(win_startupinfo64_t);
+    si->dwFlags = 0x100u; /* STARTF_USESTDHANDLES */
+    si->wShowWindow = 1u; /* SW_SHOWNORMAL */
+    si->hStdInput = win_GetStdHandle((uint32_t)-10);
+    si->hStdOutput = win_GetStdHandle((uint32_t)-11);
+    si->hStdError = win_GetStdHandle((uint32_t)-12);
+}
+
+static void win_GetStartupInfoW(void* si_ptr) {
+    win_GetStartupInfoA(si_ptr);
+}
 static void* win_GetCurrentProcess(void) { return (void*)~0ull; }
 static void* win_GetCurrentThread(void) { return (void*)(~0ull - 1); }
 static uint32_t win_GetCurrentProcessId(void) { return 0x1717u; }
@@ -441,7 +700,7 @@ static int k_csec_ex(void*p,uint32_t s,uint32_t f){(void)p;(void)s;(void)f;retur
 static void*k_EncodePointer(void*p){return p;}
 static void*k_ModuleHandle(void*n){return win_mod_absent(n)?(void*)0:(void*)0x10000ull;}
 static int k_ModuleHandleEx(uint32_t fl,void*n,void**out){(void)fl;if(win_mod_absent(n)){if(out)*out=0;return 0;}if(out)*out=(void*)0x10000ull;return 1;}
-static void k_StartupInfo(void*p){uint8_t*b=(uint8_t*)p;if(b){for(int i=0;i<104;i++)b[i]=0;*(uint32_t*)b=104;}}
+static void k_StartupInfo(void* p) { win_GetStartupInfoA(p); }
 static int k_ret1(void){return 1;}
 static uint32_t k_GetACP(void){return 65001u;}
 static uint64_t amni_ucrt_resolve(const char*f){
@@ -5968,6 +6227,14 @@ streq(f,"GetFileVersionInfoA")?(uint64_t)(uintptr_t)win_GetFileVersionInfoA:
 streq(f,"GetFileVersionInfoW")?(uint64_t)(uintptr_t)win_GetFileVersionInfoW:
 streq(f,"VerQueryValueA")?(uint64_t)(uintptr_t)win_VerQueryValueA:
 streq(f,"VerQueryValueW")?(uint64_t)(uintptr_t)win_VerQueryValueW:
+streq(f,"VirtualQuery")?(uint64_t)(uintptr_t)win_VirtualQuery:
+streq(f,"VirtualQueryEx")?(uint64_t)(uintptr_t)win_VirtualQueryEx:
+streq(f,"VirtualProtect")?(uint64_t)(uintptr_t)win_VirtualProtect:
+streq(f,"VirtualProtectEx")?(uint64_t)(uintptr_t)win_VirtualProtectEx:
+streq(f,"GetStartupInfoA")?(uint64_t)(uintptr_t)win_GetStartupInfoA:
+streq(f,"GetStartupInfoW")?(uint64_t)(uintptr_t)win_GetStartupInfoW:
+streq(f,"ExpandEnvironmentStringsA")?(uint64_t)(uintptr_t)win_ExpandEnvironmentStringsA:
+streq(f,"ExpandEnvironmentStringsW")?(uint64_t)(uintptr_t)win_ExpandEnvironmentStringsW:
 streq(f,"GetFileAttributesW")?(uint64_t)(uintptr_t)k_GetFileAttributesW:
 streq(f,"GetFileAttributesA")?(uint64_t)(uintptr_t)k_GetFileAttributesA:
 streq(f,"GetFileAttributesExW")?(uint64_t)(uintptr_t)k_GetFileAttributesExW:
@@ -6222,14 +6489,14 @@ streq(f,"GetVersionExA")?(uint64_t)(uintptr_t)win_GetVersionExA:
 streq(f,"GetConsoleMode")?(uint64_t)(uintptr_t)win_GetConsoleMode:
 streq(f,"GetCPInfo")?(uint64_t)(uintptr_t)win_GetCPInfo:
 streq(f,"GetProcessTimes")||streq(f,"GetProcessId")||streq(f,"GetProcessHandleCount")||streq(f,"GetProductInfo")||streq(f,"ConnectNamedPipe")||streq(f,"DisconnectNamedPipe")||streq(f,"K32GetModuleInformation")||streq(f,"K32GetProcessMemoryInfo")||streq(f,"K32QueryWorkingSetEx")||streq(f,"K32GetPerformanceInfo")||streq(f,"InitOnceExecuteOnce")||streq(f,"GetThreadPriorityBoost")||streq(f,"IsValidLocale")||streq(f,"IsValidCodePage")||streq(f,"GetQueuedCompletionStatus")||streq(f,"InitializeProcThreadAttributeList")||streq(f,"GetThreadContext")||streq(f,"SetThreadPriority")||streq(f,"GetThreadId")||streq(f,"GetCurrentProcessorNumber")||streq(f,"GetUserDefaultLCID")||streq(f,"GetSystemDefaultLCID")||streq(f,"GetThreadLocale")||streq(f,"GetUserDefaultLocaleName")||streq(f,"CompareStringW")||streq(f,"GetNumaHighestNodeNumber")?(uint64_t)(uintptr_t)k_ret1:
-streq(f,"ExpandEnvironmentStringsW")||streq(f,"GetEnvironmentStringsW")||streq(f,"FreeEnvironmentStringsW")||streq(f,"GetSystemDirectoryW")||streq(f,"GetTempPathW")||streq(f,"GetComputerNameExW")||streq(f,"GetLongPathNameW")||streq(f,"GetDriveTypeW")||streq(f,"EnumSystemLocalesW")||streq(f,"EnumSystemLocalesEx")||streq(f,"GetLogicalProcessorInformation")||streq(f,"GetProcessHeaps")||streq(f,"LCMapStringW")||streq(f,"GetTimeZoneInformation")||streq(f,"GetThreadPriority")||streq(f,"HeapWalk")||streq(f,"HeapDestroy")||streq(f,"HeapLock")||streq(f,"HeapUnlock")||streq(f,"GetConsoleOutputCP")||streq(f,"GetOEMCP")||streq(f,"IsBrowserProcess")||streq(f,"IsExtensionPointDisableSet")||streq(f,"GetInstallDetailsPayload")?(uint64_t)(uintptr_t)ucrt_ret0:
+streq(f,"GetEnvironmentStringsW")||streq(f,"FreeEnvironmentStringsW")||streq(f,"GetSystemDirectoryW")||streq(f,"GetTempPathW")||streq(f,"GetComputerNameExW")||streq(f,"GetLongPathNameW")||streq(f,"GetDriveTypeW")||streq(f,"EnumSystemLocalesW")||streq(f,"EnumSystemLocalesEx")||streq(f,"GetLogicalProcessorInformation")||streq(f,"GetProcessHeaps")||streq(f,"LCMapStringW")||streq(f,"GetTimeZoneInformation")||streq(f,"GetThreadPriority")||streq(f,"HeapWalk")||streq(f,"HeapDestroy")||streq(f,"HeapLock")||streq(f,"HeapUnlock")||streq(f,"GetConsoleOutputCP")||streq(f,"GetOEMCP")||streq(f,"IsBrowserProcess")||streq(f,"IsExtensionPointDisableSet")||streq(f,"GetInstallDetailsPayload")?(uint64_t)(uintptr_t)ucrt_ret0:
 streq(f,"DeleteProcThreadAttributeList")?(uint64_t)(uintptr_t)ucrt_void:
 streq(f,"GetNativeSystemInfo")?(uint64_t)(uintptr_t)win_GetNativeSystemInfo:
 streq(f,"GetSystemInfo")?(uint64_t)(uintptr_t)win_GetSystemInfo:
 streq(f,"IsProcessorFeaturePresent")?(uint64_t)(uintptr_t)win_IsProcessorFeaturePresent:
 streq(f,"OpenProcess")||streq(f,"RegisterWaitForSingleObject")||streq(f,"VirtualAllocEx")||streq(f,"LoadLibraryExA")?(uint64_t)(uintptr_t)k_handle3:
-streq(f,"PeekNamedPipe")||streq(f,"PostQueuedCompletionStatus")||streq(f,"QueryInformationJobObject")||streq(f,"QueryThreadCycleTime")||streq(f,"ReadConsoleW")||streq(f,"ReadDirectoryChangesW")||streq(f,"ReadProcessMemory")||streq(f,"RemoveDirectoryW")||streq(f,"ReplaceFileW")||streq(f,"SetConsoleCtrlHandler")||streq(f,"SetDefaultDllDirectories")||streq(f,"SetEnvironmentVariableW")||streq(f,"SetFileAttributesW")||streq(f,"SetFileInformationByHandle")||streq(f,"SetHandleInformation")||streq(f,"SetInformationJobObject")||streq(f,"SetNamedPipeHandleState")||streq(f,"SetProcessMitigationPolicy")||streq(f,"SetProcessShutdownParameters")||streq(f,"SetStdHandle")||streq(f,"SetThreadAffinityMask")||streq(f,"SetThreadInformation")||streq(f,"SetThreadPriorityBoost")||streq(f,"SystemTimeToTzSpecificLocalTime")||streq(f,"TerminateJobObject")||streq(f,"TransactNamedPipe")||streq(f,"UnlockFileEx")||streq(f,"UnregisterWaitEx")||streq(f,"UpdateProcThreadAttribute")||streq(f,"VerifyVersionInfoW")||streq(f,"VerSetConditionMask")||streq(f,"VirtualFreeEx")||streq(f,"VirtualProtect")||streq(f,"VirtualProtectEx")||streq(f,"WaitNamedPipeW")||streq(f,"WriteProcessMemory")||streq(f,"Wow64GetThreadContext")||streq(f,"PrefetchVirtualMemory")?(uint64_t)(uintptr_t)k_ret1:
-streq(f,"NtQueryInformationProcess")||streq(f,"RtlCaptureStackBackTrace")||streq(f,"VirtualQuery")||streq(f,"VirtualQueryEx")||streq(f,"SleepEx")?(uint64_t)(uintptr_t)ucrt_ret0:
+streq(f,"PeekNamedPipe")||streq(f,"PostQueuedCompletionStatus")||streq(f,"QueryInformationJobObject")||streq(f,"QueryThreadCycleTime")||streq(f,"ReadConsoleW")||streq(f,"ReadDirectoryChangesW")||streq(f,"ReadProcessMemory")||streq(f,"RemoveDirectoryW")||streq(f,"ReplaceFileW")||streq(f,"SetConsoleCtrlHandler")||streq(f,"SetDefaultDllDirectories")||streq(f,"SetEnvironmentVariableW")||streq(f,"SetFileAttributesW")||streq(f,"SetFileInformationByHandle")||streq(f,"SetHandleInformation")||streq(f,"SetInformationJobObject")||streq(f,"SetNamedPipeHandleState")||streq(f,"SetProcessMitigationPolicy")||streq(f,"SetProcessShutdownParameters")||streq(f,"SetStdHandle")||streq(f,"SetThreadAffinityMask")||streq(f,"SetThreadInformation")||streq(f,"SetThreadPriorityBoost")||streq(f,"SystemTimeToTzSpecificLocalTime")||streq(f,"TerminateJobObject")||streq(f,"TransactNamedPipe")||streq(f,"UnlockFileEx")||streq(f,"UnregisterWaitEx")||streq(f,"UpdateProcThreadAttribute")||streq(f,"VerifyVersionInfoW")||streq(f,"VerSetConditionMask")||streq(f,"VirtualFreeEx")||streq(f,"WaitNamedPipeW")||streq(f,"WriteProcessMemory")||streq(f,"Wow64GetThreadContext")||streq(f,"PrefetchVirtualMemory")?(uint64_t)(uintptr_t)k_ret1:
+streq(f,"NtQueryInformationProcess")||streq(f,"RtlCaptureStackBackTrace")||streq(f,"SleepEx")?(uint64_t)(uintptr_t)ucrt_ret0:
 streq(f,"RtlInitUnicodeString")||streq(f,"RtlUnwind")||streq(f,"SignalChromeElf")||streq(f,"SignalInitializeCrashReporting")?(uint64_t)(uintptr_t)ucrt_void:
 0;
 }
@@ -6288,9 +6555,86 @@ static uint32_t win_GetVersion(void){return 0x23F00206u;}
 static int win_CopyFileExW(const void*a,const void*b,void*c,void*d,void*e,uint32_t f){(void)a;(void)b;(void)c;(void)d;(void)e;(void)f;return 1;}
 static void win_OutputDebugStringA(const char*s){if(g_write&&s){uint64_t n=0;while(s[n])n++;if(n){g_write(2,"[dbg] ",6);g_write(2,s,n);if(s[n-1]!='\n')g_write(2,"\n",1);}}}
 static void win_OutputDebugStringW(const uint16_t*s){if(g_write&&s){char b[256];int o=0;while(s[o]&&o<255){b[o]=(char)(s[o]&0xFF);o++;}if(o){g_write(2,"[dbg] ",6);g_write(2,b,(uint64_t)o);g_write(2,"\n",1);}}}
+static inline uint32_t win_fnv1a(const char* s) {
+    uint32_t h = 0x811C9DC5u;
+    while (*s) {
+        h ^= (uint8_t)*s++;
+        h *= 0x01000193u;
+    }
+    return h;
+}
+
 uint64_t amni_win32_resolve(const char* dll, const char* func) {
     (void)dll;
     (func[0]=='_'&&func[1]=='o'&&func[2]=='_')?(void)(func+=3):(void)0;
+
+    /* Fast-path O(1) FNV-1a dispatch for high-frequency Win32 APIs */
+    switch (win_fnv1a(func)) {
+        case 0x7F07C44Au: if (streq(func, "WriteFile")) return (uint64_t)(uintptr_t)win_WriteFile; break;
+        case 0x54FCC943u: if (streq(func, "ReadFile")) return (uint64_t)(uintptr_t)win_ReadFile; break;
+        case 0xFABA0065u: if (streq(func, "CloseHandle")) return (uint64_t)(uintptr_t)win_CloseHandle; break;
+        case 0xBDCAC9CEu: if (streq(func, "CreateFileA")) return (uint64_t)(uintptr_t)win_CreateFileA; break;
+        case 0xAFCAB3C4u: if (streq(func, "CreateFileW")) return (uint64_t)(uintptr_t)win_CreateFileW; break;
+        case 0x44ED8118u: if (streq(func, "GetFileSize")) return (uint64_t)(uintptr_t)win_GetFileSize; break;
+        case 0xFDC9EFCDu: if (streq(func, "GetFileSizeEx")) return (uint64_t)(uintptr_t)win_GetFileSizeEx; break;
+        case 0xB7F5E1C2u: if (streq(func, "SetFilePointer")) return (uint64_t)(uintptr_t)win_SetFilePointer; break;
+        case 0xE6629347u: if (streq(func, "SetFilePointerEx")) return (uint64_t)(uintptr_t)win_SetFilePointerEx; break;
+        case 0x82417177u: if (streq(func, "DeleteFileA")) return (uint64_t)(uintptr_t)win_DeleteFileA; break;
+        case 0x90418781u: if (streq(func, "DeleteFileW")) return (uint64_t)(uintptr_t)win_DeleteFileW; break;
+        case 0x706946A9u: if (streq(func, "CopyFileA")) return (uint64_t)(uintptr_t)win_CopyFileA; break;
+        case 0x6269309Fu: if (streq(func, "CopyFileW")) return (uint64_t)(uintptr_t)win_CopyFileW; break;
+        case 0x5E31A159u: if (streq(func, "MoveFileA")) return (uint64_t)(uintptr_t)win_MoveFileA; break;
+        case 0x7031BDAFu: if (streq(func, "MoveFileW")) return (uint64_t)(uintptr_t)win_MoveFileW; break;
+        case 0xD7482F55u: if (streq(func, "FindFirstFileA")) return (uint64_t)(uintptr_t)win_FindFirstFileA; break;
+        case 0xC1480CB3u: if (streq(func, "FindFirstFileW")) return (uint64_t)(uintptr_t)win_FindFirstFileW; break;
+        case 0x6F4D1398u: if (streq(func, "FindNextFileA")) return (uint64_t)(uintptr_t)win_FindNextFileA; break;
+        case 0x854D363Au: if (streq(func, "FindNextFileW")) return (uint64_t)(uintptr_t)win_FindNextFileW; break;
+        case 0xDD35C6E6u: if (streq(func, "FindClose")) return (uint64_t)(uintptr_t)win_FindClose; break;
+        case 0xAFAC650Du: if (streq(func, "AddVectoredExceptionHandler")) return (uint64_t)(uintptr_t)win_AddVectoredExceptionHandler; break;
+        case 0x7F088548u: if (streq(func, "RemoveVectoredExceptionHandler")) return (uint64_t)(uintptr_t)win_RemoveVectoredExceptionHandler; break;
+        case 0x0ABF23CDu: if (streq(func, "SetUnhandledExceptionFilter")) return (uint64_t)(uintptr_t)win_SetUnhandledExceptionFilter; break;
+        case 0xC1D5565Cu: if (streq(func, "RaiseException")) return (uint64_t)(uintptr_t)win_RaiseException; break;
+        case 0x3F75A588u: if (streq(func, "FormatMessageA")) return (uint64_t)(uintptr_t)win_FormatMessageA; break;
+        case 0x357595CAu: if (streq(func, "FormatMessageW")) return (uint64_t)(uintptr_t)win_FormatMessageW; break;
+        case 0x5056DF37u: if (streq(func, "GetLastError")) return (uint64_t)(uintptr_t)win_GetLastError; break;
+        case 0x21DDCD8Bu: if (streq(func, "SetLastError")) return (uint64_t)(uintptr_t)win_SetLastError; break;
+        case 0xE3B9876Au: if (streq(func, "GetStdHandle")) return (uint64_t)(uintptr_t)win_GetStdHandle; break;
+        case 0x86FE8652u: if (streq(func, "GetProcessHeap")) return (uint64_t)(uintptr_t)win_GetProcessHeap; break;
+        case 0x0184ED74u: if (streq(func, "HeapAlloc")) return (uint64_t)(uintptr_t)win_HeapAlloc; break;
+        case 0x29630F3Du: if (streq(func, "HeapFree")) return (uint64_t)(uintptr_t)win_HeapFree; break;
+        case 0x53A65E77u: if (streq(func, "HeapReAlloc")) return (uint64_t)(uintptr_t)win_HeapReAlloc; break;
+        case 0x03285501u: if (streq(func, "VirtualAlloc")) return (uint64_t)(uintptr_t)win_VirtualAlloc; break;
+        case 0x3A9ACC72u: if (streq(func, "VirtualFree")) return (uint64_t)(uintptr_t)win_VirtualFree; break;
+        case 0xBE4D5EF8u: if (streq(func, "VirtualQuery")) return (uint64_t)(uintptr_t)win_VirtualQuery; break;
+        case 0x305CAA6Du: if (streq(func, "VirtualQueryEx")) return (uint64_t)(uintptr_t)win_VirtualQueryEx; break;
+        case 0x820621F3u: if (streq(func, "VirtualProtect")) return (uint64_t)(uintptr_t)win_VirtualProtect; break;
+        case 0x00014C8Eu: if (streq(func, "VirtualProtectEx")) return (uint64_t)(uintptr_t)win_VirtualProtectEx; break;
+        case 0x6DD8A845u: if (streq(func, "GetCurrentProcess")) return (uint64_t)(uintptr_t)win_GetCurrentProcess; break;
+        case 0x9BC5A608u: if (streq(func, "GetCurrentThread")) return (uint64_t)(uintptr_t)win_GetCurrentThread; break;
+        case 0x020A0780u: if (streq(func, "GetCurrentProcessId")) return (uint64_t)(uintptr_t)win_GetCurrentProcessId; break;
+        case 0xEBCDFE95u: if (streq(func, "GetCurrentThreadId")) return (uint64_t)(uintptr_t)win_GetCurrentThreadId; break;
+        case 0x0F4D8B55u: if (streq(func, "GetTickCount")) return (uint64_t)(uintptr_t)win_GetTickCount; break;
+        case 0x18017917u: if (streq(func, "GetTickCount64")) return (uint64_t)(uintptr_t)win_GetTickCount64; break;
+        case 0x27C5F681u: if (streq(func, "QueryPerformanceCounter")) return (uint64_t)(uintptr_t)win_QueryPerformanceCounter; break;
+        case 0xFDD349F7u: if (streq(func, "QueryPerformanceFrequency")) return (uint64_t)(uintptr_t)win_QueryPerformanceFrequency; break;
+        case 0x57ECBC3Fu: if (streq(func, "GetStartupInfoA")) return (uint64_t)(uintptr_t)win_GetStartupInfoA; break;
+        case 0x65ECD249u: if (streq(func, "GetStartupInfoW")) return (uint64_t)(uintptr_t)win_GetStartupInfoW; break;
+        case 0xF642E4F7u: if (streq(func, "ExpandEnvironmentStringsA")) return (uint64_t)(uintptr_t)win_ExpandEnvironmentStringsA; break;
+        case 0x0442FB01u: if (streq(func, "ExpandEnvironmentStringsW")) return (uint64_t)(uintptr_t)win_ExpandEnvironmentStringsW; break;
+        case 0x0E80FD3Au: if (streq(func, "ExitProcess")) return (uint64_t)(uintptr_t)win_ExitProcess; break;
+        case 0x2FA62CA8u: if (streq(func, "Sleep")) return (uint64_t)(uintptr_t)win_Sleep; break;
+        case 0x9053F9C2u: if (streq(func, "MultiByteToWideChar")) return (uint64_t)(uintptr_t)win_MultiByteToWideChar; break;
+        case 0xE682DD7Eu: if (streq(func, "WideCharToMultiByte")) return (uint64_t)(uintptr_t)win_WideCharToMultiByte; break;
+        case 0xE463DA3Cu: if (streq(func, "GetModuleHandleA")) return (uint64_t)(uintptr_t)win_GetModuleHandleA; break;
+        case 0x60007775u: if (streq(func, "GetCommandLineA")) return (uint64_t)(uintptr_t)win_GetCommandLineA; break;
+        case 0x4A0054D3u: if (streq(func, "GetCommandLineW")) return (uint64_t)(uintptr_t)win_GetCommandLineW; break;
+        case 0xC3D48B63u: if (streq(func, "GetEnvironmentVariableA")) return (uint64_t)(uintptr_t)win_GetEnvironmentVariableA; break;
+        case 0xB9D47BA5u: if (streq(func, "GetEnvironmentVariableW")) return (uint64_t)(uintptr_t)win_GetEnvironmentVariableW; break;
+        case 0x3226738Cu: if (streq(func, "WriteConsoleA")) return (uint64_t)(uintptr_t)win_WriteConsoleA; break;
+        case 0x40268996u: if (streq(func, "WriteConsoleW")) return (uint64_t)(uintptr_t)win_WriteConsoleW; break;
+        default: break;
+    }
+
     uint64_t uc=amni_ucrt_resolve(func); if(uc) return uc;
     uint64_t k2=amni_kern2_resolve(func); if(k2) return k2;
     return streq(func, "_acmdln")?(uint64_t)(uintptr_t)&g_acmdln_var:

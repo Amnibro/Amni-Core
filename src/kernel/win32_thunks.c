@@ -51,6 +51,14 @@ static int streqi(const char* a, const char* b) {
     if (cb >= 'A' && cb <= 'Z') cb += 32;
     return ca == cb;
 }
+static inline uint32_t win_fnv1a(const char* s) {
+    uint32_t h = 0x811C9DC5u;
+    while (*s) {
+        h ^= (uint8_t)*s++;
+        h *= 0x01000193u;
+    }
+    return h;
+}
 static void* win_GetStdHandle(uint32_t n) { return (void*)(uint64_t)(0x1000u | (n & 0xFFu)); }
 static void* wf_open(const char* name, uint32_t access, uint32_t disp) {
     int slot = -1; for (int i = 0; i < NWF; i++) if (!g_wf[i].used) { slot = i; break; }
@@ -1669,8 +1677,465 @@ static int win_MessageBoxW(void* hwnd, const uint16_t* text, const uint16_t* cap
 }
 
 /* =========================================================================
+ * Phase 12: Win32 Clipboard Subsystem, GDI Text Metrics & Window Placement
+ * ========================================================================= */
+
+#define WIN_CF_TEXT             1
+#define WIN_CF_BITMAP           2
+#define WIN_CF_UNICODETEXT      13
+#define WIN_CF_HDROP            15
+
+#define WIN_CLIPBOARD_BUF_SIZE  4096
+
+typedef struct {
+    int is_open;
+    void* h_owner;
+    int has_text;
+    int has_unitext;
+    char text[WIN_CLIPBOARD_BUF_SIZE];
+    uint16_t unitext[WIN_CLIPBOARD_BUF_SIZE];
+    uint32_t custom_format;
+    char custom_name[64];
+} win_clipboard_t;
+
+static win_clipboard_t g_clipboard;
+
+static int win_OpenClipboard(void* hwnd) {
+    g_clipboard.is_open = 1;
+    g_clipboard.h_owner = hwnd;
+    return 1;
+}
+
+static int win_CloseClipboard(void) {
+    g_clipboard.is_open = 0;
+    return 1;
+}
+
+static int win_EmptyClipboard(void) {
+    g_clipboard.has_text = 0;
+    g_clipboard.has_unitext = 0;
+    g_clipboard.text[0] = 0;
+    g_clipboard.unitext[0] = 0;
+    g_clipboard.custom_format = 0;
+    g_clipboard.custom_name[0] = 0;
+    return 1;
+}
+
+static void* win_SetClipboardData(uint32_t uFormat, void* hMem) {
+    if (!hMem) return 0;
+    if (uFormat == WIN_CF_TEXT) {
+        const char* src = (const char*)hMem;
+        int i = 0;
+        while (src[i] && i < WIN_CLIPBOARD_BUF_SIZE - 1) {
+            g_clipboard.text[i] = src[i];
+            i++;
+        }
+        g_clipboard.text[i] = 0;
+        g_clipboard.has_text = 1;
+
+        /* Cross-synthesize UTF-16 companion format */
+        int j = 0;
+        while (g_clipboard.text[j] && j < WIN_CLIPBOARD_BUF_SIZE - 1) {
+            g_clipboard.unitext[j] = (uint16_t)(uint8_t)g_clipboard.text[j];
+            j++;
+        }
+        g_clipboard.unitext[j] = 0;
+        g_clipboard.has_unitext = 1;
+        return hMem;
+    } else if (uFormat == WIN_CF_UNICODETEXT) {
+        const uint16_t* src = (const uint16_t*)hMem;
+        int i = 0;
+        while (src[i] && i < WIN_CLIPBOARD_BUF_SIZE - 1) {
+            g_clipboard.unitext[i] = src[i];
+            i++;
+        }
+        g_clipboard.unitext[i] = 0;
+        g_clipboard.has_unitext = 1;
+
+        /* Cross-synthesize ANSI companion format */
+        int j = 0;
+        while (g_clipboard.unitext[j] && j < WIN_CLIPBOARD_BUF_SIZE - 1) {
+            uint16_t w = g_clipboard.unitext[j];
+            g_clipboard.text[j] = (w < 128) ? (char)w : '?';
+            j++;
+        }
+        g_clipboard.text[j] = 0;
+        g_clipboard.has_text = 1;
+        return hMem;
+    } else {
+        /* Generic / custom format payload */
+        g_clipboard.custom_format = uFormat;
+        const char* src = (const char*)hMem;
+        int i = 0;
+        while (src[i] && i < WIN_CLIPBOARD_BUF_SIZE - 1) {
+            g_clipboard.text[i] = src[i];
+            i++;
+        }
+        g_clipboard.text[i] = 0;
+        g_clipboard.has_text = 1;
+        return hMem;
+    }
+}
+
+static void* win_GetClipboardData(uint32_t uFormat) {
+    if (uFormat == WIN_CF_TEXT) {
+        return g_clipboard.has_text ? (void*)g_clipboard.text : 0;
+    } else if (uFormat == WIN_CF_UNICODETEXT) {
+        return g_clipboard.has_unitext ? (void*)g_clipboard.unitext : 0;
+    } else if (uFormat != 0 && uFormat == g_clipboard.custom_format) {
+        return g_clipboard.has_text ? (void*)g_clipboard.text : 0;
+    }
+    return 0;
+}
+
+static int win_IsClipboardFormatAvailable(uint32_t uFormat) {
+    if (uFormat == WIN_CF_TEXT && g_clipboard.has_text) return 1;
+    if (uFormat == WIN_CF_UNICODETEXT && g_clipboard.has_unitext) return 1;
+    if (uFormat != 0 && uFormat == g_clipboard.custom_format) return 1;
+    return 0;
+}
+
+static uint32_t win_EnumClipboardFormats(uint32_t uFormat) {
+    if (uFormat == 0) {
+        if (g_clipboard.has_text) return WIN_CF_TEXT;
+        if (g_clipboard.has_unitext) return WIN_CF_UNICODETEXT;
+        if (g_clipboard.custom_format) return g_clipboard.custom_format;
+        return 0;
+    }
+    if (uFormat == WIN_CF_TEXT) {
+        if (g_clipboard.has_unitext) return WIN_CF_UNICODETEXT;
+        if (g_clipboard.custom_format) return g_clipboard.custom_format;
+        return 0;
+    }
+    if (uFormat == WIN_CF_UNICODETEXT) {
+        if (g_clipboard.custom_format) return g_clipboard.custom_format;
+        return 0;
+    }
+    return 0;
+}
+
+static uint32_t win_RegisterClipboardFormatA(const char* lpszFormat) {
+    if (!lpszFormat) return 0;
+    uint32_t h = win_fnv1a(lpszFormat);
+    uint32_t fmt = 0xC000u | (h & 0x3FFFu);
+    int i = 0;
+    while (lpszFormat[i] && i < 63) {
+        g_clipboard.custom_name[i] = lpszFormat[i];
+        i++;
+    }
+    g_clipboard.custom_name[i] = 0;
+    g_clipboard.custom_format = fmt;
+    return fmt;
+}
+
+static uint32_t win_RegisterClipboardFormatW(const uint16_t* lpszFormat) {
+    if (!lpszFormat) return 0;
+    char buf[64]; int i = 0;
+    while (lpszFormat[i] && i < 63) {
+        buf[i] = (char)(lpszFormat[i] & 0xFF);
+        i++;
+    }
+    buf[i] = 0;
+    return win_RegisterClipboardFormatA(buf);
+}
+
+/* GDI Text Measurement */
+typedef struct {
+    int32_t tmHeight;
+    int32_t tmAscent;
+    int32_t tmDescent;
+    int32_t tmInternalLeading;
+    int32_t tmExternalLeading;
+    int32_t tmAveCharWidth;
+    int32_t tmMaxCharWidth;
+    int32_t tmWeight;
+    int32_t tmOverhang;
+    int32_t tmDigitizedAspectX;
+    int32_t tmDigitizedAspectY;
+    uint8_t tmFirstChar;
+    uint8_t tmLastChar;
+    uint8_t tmDefaultChar;
+    uint8_t tmBreakChar;
+    uint8_t tmItalic;
+    uint8_t tmUnderlined;
+    uint8_t tmStruckOut;
+    uint8_t tmPitchAndFamily;
+    uint8_t tmCharSet;
+} win_textmetric_a_t;
+
+typedef struct {
+    int32_t tmHeight;
+    int32_t tmAscent;
+    int32_t tmDescent;
+    int32_t tmInternalLeading;
+    int32_t tmExternalLeading;
+    int32_t tmAveCharWidth;
+    int32_t tmMaxCharWidth;
+    int32_t tmWeight;
+    int32_t tmOverhang;
+    int32_t tmDigitizedAspectX;
+    int32_t tmDigitizedAspectY;
+    uint16_t tmFirstChar;
+    uint16_t tmLastChar;
+    uint16_t tmDefaultChar;
+    uint16_t tmBreakChar;
+    uint8_t tmItalic;
+    uint8_t tmUnderlined;
+    uint8_t tmStruckOut;
+    uint8_t tmPitchAndFamily;
+    uint8_t tmCharSet;
+} win_textmetric_w_t;
+
+static int win_GetTextMetricsA(void* hdc, win_textmetric_a_t* tm) {
+    (void)hdc;
+    if (!tm) return 0;
+    tm->tmHeight = 16;
+    tm->tmAscent = 13;
+    tm->tmDescent = 3;
+    tm->tmInternalLeading = 0;
+    tm->tmExternalLeading = 0;
+    tm->tmAveCharWidth = 8;
+    tm->tmMaxCharWidth = 16;
+    tm->tmWeight = 400;
+    tm->tmOverhang = 0;
+    tm->tmDigitizedAspectX = 96;
+    tm->tmDigitizedAspectY = 96;
+    tm->tmFirstChar = 32;
+    tm->tmLastChar = 126;
+    tm->tmDefaultChar = '?';
+    tm->tmBreakChar = ' ';
+    tm->tmItalic = 0;
+    tm->tmUnderlined = 0;
+    tm->tmStruckOut = 0;
+    tm->tmPitchAndFamily = 2; /* TMPF_VARIABLE */
+    tm->tmCharSet = 0;        /* ANSI_CHARSET */
+    return 1;
+}
+
+static int win_GetTextMetricsW(void* hdc, win_textmetric_w_t* tm) {
+    (void)hdc;
+    if (!tm) return 0;
+    tm->tmHeight = 16;
+    tm->tmAscent = 13;
+    tm->tmDescent = 3;
+    tm->tmInternalLeading = 0;
+    tm->tmExternalLeading = 0;
+    tm->tmAveCharWidth = 8;
+    tm->tmMaxCharWidth = 16;
+    tm->tmWeight = 400;
+    tm->tmOverhang = 0;
+    tm->tmDigitizedAspectX = 96;
+    tm->tmDigitizedAspectY = 96;
+    tm->tmFirstChar = 32;
+    tm->tmLastChar = 0xFFFF;
+    tm->tmDefaultChar = '?';
+    tm->tmBreakChar = ' ';
+    tm->tmItalic = 0;
+    tm->tmUnderlined = 0;
+    tm->tmStruckOut = 0;
+    tm->tmPitchAndFamily = 2;
+    tm->tmCharSet = 1;        /* DEFAULT_CHARSET */
+    return 1;
+}
+
+typedef struct {
+    int32_t cx;
+    int32_t cy;
+} win_size_t;
+
+static int win_GetTextExtentPoint32A(void* hdc, const char* str, int c, win_size_t* sz) {
+    (void)hdc;
+    if (!sz) return 0;
+    if (c < 0 && str) c = (int)win_strlen(str);
+    sz->cx = (c > 0) ? (c * 8) : 0;
+    sz->cy = 16;
+    return 1;
+}
+
+static int win_GetTextExtentPoint32W(void* hdc, const uint16_t* str, int c, win_size_t* sz) {
+    (void)hdc;
+    if (!sz) return 0;
+    if (c < 0 && str) {
+        int len = 0;
+        while (str[len]) len++;
+        c = len;
+    }
+    sz->cx = (c > 0) ? (c * 8) : 0;
+    sz->cy = 16;
+    return 1;
+}
+
+#define WIN_DT_CENTER       0x00000001
+#define WIN_DT_RIGHT        0x00000002
+#define WIN_DT_VCENTER      0x00000004
+#define WIN_DT_BOTTOM       0x00000008
+#define WIN_DT_WORDBREAK    0x00000010
+#define WIN_DT_SINGLELINE   0x00000020
+#define WIN_DT_CALCRECT     0x00000400
+
+typedef struct {
+    int32_t left;
+    int32_t top;
+    int32_t right;
+    int32_t bottom;
+} win_rect_t;
+
+static int win_DrawTextA(void* hdc, const char* str, int cchText, win_rect_t* lprc, uint32_t format) {
+    if (!str) return 0;
+    int len = cchText;
+    if (len < 0) len = (int)win_strlen(str);
+
+    int line_count = 1;
+    int max_line_len = 0;
+    int cur_line_len = 0;
+    for (int i = 0; i < len; i++) {
+        if (str[i] == '\n') {
+            line_count++;
+            if (cur_line_len > max_line_len) max_line_len = cur_line_len;
+            cur_line_len = 0;
+        } else {
+            cur_line_len++;
+        }
+    }
+    if (cur_line_len > max_line_len) max_line_len = cur_line_len;
+
+    int text_w = max_line_len * 8;
+    int text_h = line_count * 16;
+
+    if (format & WIN_DT_CALCRECT) {
+        if (lprc) {
+            lprc->right = lprc->left + text_w;
+            lprc->bottom = lprc->top + text_h;
+        }
+        return text_h;
+    }
+
+    /* Renders text */
+    if (g_write && len > 0) {
+        g_write(1, str, (uint64_t)len);
+        g_write(1, "\n", 1);
+    }
+    (void)hdc;
+    return text_h;
+}
+
+static int win_DrawTextW(void* hdc, const uint16_t* str, int cchText, win_rect_t* lprc, uint32_t format) {
+    if (!str) return 0;
+    char buf[512];
+    int len = cchText;
+    if (len < 0) {
+        int cnt = 0;
+        while (str[cnt] && cnt < 511) { buf[cnt] = (char)(str[cnt] & 0xFF); cnt++; }
+        buf[cnt] = 0;
+        len = cnt;
+    } else {
+        int cnt = (len < 511) ? len : 511;
+        for (int i = 0; i < cnt; i++) buf[i] = (char)(str[i] & 0xFF);
+        buf[cnt] = 0;
+        len = cnt;
+    }
+    return win_DrawTextA(hdc, buf, len, lprc, format);
+}
+
+/* Window Placement Subsystem */
+static thunk_win_t* thunk_win_get(void* hwnd) {
+    uint64_t val = (uint64_t)(uintptr_t)hwnd;
+    if (val >= 0x4000ull && val < 0x4000ull + WIN32_THUNK_MAX_WINS) {
+        int s = (int)(val - 0x4000ull);
+        if (g_thunk_wins[s].used) return &g_thunk_wins[s];
+    }
+    return 0;
+}
+
+#define WIN_SWP_NOSIZE          0x0001
+#define WIN_SWP_NOMOVE          0x0002
+#define WIN_SWP_NOZORDER        0x0004
+#define WIN_SWP_NOREDRAW        0x0008
+#define WIN_SWP_NOACTIVATE      0x0010
+#define WIN_SWP_FRAMECHANGED    0x0020
+#define WIN_SWP_SHOWWINDOW      0x0040
+#define WIN_SWP_HIDEWINDOW      0x0080
+
+static int win_SetWindowPos(void* hwnd, void* insert_after, int x, int y, int cx, int cy, uint32_t flags) {
+    (void)insert_after;
+    thunk_win_t* w = thunk_win_get(hwnd);
+    if (!w) return 0;
+
+    if (!(flags & WIN_SWP_NOMOVE)) {
+        w->x = x;
+        w->y = y;
+    }
+    if (!(flags & WIN_SWP_NOSIZE)) {
+        w->w = cx;
+        w->h = cy;
+    }
+    if (flags & WIN_SWP_SHOWWINDOW) {
+        w->visible = 1;
+    }
+    if (flags & WIN_SWP_HIDEWINDOW) {
+        w->visible = 0;
+    }
+    return 1;
+}
+
+static int win_MoveWindow(void* hwnd, int x, int y, int w, int h, int repaint) {
+    thunk_win_t* win = thunk_win_get(hwnd);
+    if (!win) return 0;
+    win->x = x;
+    win->y = y;
+    win->w = w;
+    win->h = h;
+    if (repaint) win->painted = 0;
+    return 1;
+}
+
+typedef struct {
+    int32_t x;
+    int32_t y;
+} win_point_t;
+
+typedef struct {
+    uint32_t length;
+    uint32_t flags;
+    uint32_t showCmd;
+    win_point_t ptMinPosition;
+    win_point_t ptMaxPosition;
+    win_rect_t rcNormalPosition;
+} win_windowplacement_t;
+
+static int win_GetWindowPlacement(void* hwnd, win_windowplacement_t* wp) {
+    if (!wp) return 0;
+    thunk_win_t* w = thunk_win_get(hwnd);
+    if (!w) return 0;
+    wp->flags = 0;
+    wp->showCmd = w->visible ? 1 : 0; /* SW_SHOWNORMAL = 1, SW_HIDE = 0 */
+    wp->ptMinPosition.x = -1;
+    wp->ptMinPosition.y = -1;
+    wp->ptMaxPosition.x = -1;
+    wp->ptMaxPosition.y = -1;
+    wp->rcNormalPosition.left = w->x;
+    wp->rcNormalPosition.top = w->y;
+    wp->rcNormalPosition.right = w->x + w->w;
+    wp->rcNormalPosition.bottom = w->y + w->h;
+    return 1;
+}
+
+static int win_SetWindowPlacement(void* hwnd, const win_windowplacement_t* wp) {
+    if (!wp) return 0;
+    thunk_win_t* w = thunk_win_get(hwnd);
+    if (!w) return 0;
+    w->x = wp->rcNormalPosition.left;
+    w->y = wp->rcNormalPosition.top;
+    w->w = wp->rcNormalPosition.right - wp->rcNormalPosition.left;
+    w->h = wp->rcNormalPosition.bottom - wp->rcNormalPosition.top;
+    w->visible = (wp->showCmd == 0) ? 0 : 1;
+    return 1;
+}
+
+/* =========================================================================
  * Phase 4: In-RAM Registry Hive & System Telemetry Subsystem
  * ========================================================================= */
+
 
 #define REG_MAX_KEYS 64
 #define REG_MAX_VALS 128
@@ -6468,8 +6933,28 @@ streq(f,"WindowsGetStringLen")?(uint64_t)(uintptr_t)win_WindowsGetStringLen:
 streq(f,"WindowsIsStringEmpty")?(uint64_t)(uintptr_t)win_WindowsIsStringEmpty:
 streq(f,"RoGetActivationFactory")||streq(f,"RoGetMatchingRestrictedErrorInfo")||streq(f,"SetRestrictedErrorInfo")?(uint64_t)(uintptr_t)ucrt_ret0:
 streq(f,"CreateDCW")||streq(f,"CreateCompatibleDC")||streq(f,"CreateFontIndirectW")||streq(f,"ImageList_Create")||streq(f,"CreateStatusWindowW")||streq(f,"SetWinEventHook")?(uint64_t)(uintptr_t)k_handle3:
-streq(f,"IsWindow")||streq(f,"MoveWindow")||streq(f,"SetWindowPos")||streq(f,"RedrawWindow")||streq(f,"MessageBeep")||streq(f,"CloseClipboard")||streq(f,"SetWindowTextW")||streq(f,"SetDlgItemTextW")||streq(f,"GetWindowPlacement")||streq(f,"SetWindowPlacement")||streq(f,"GetTextMetricsW")||streq(f,"DeleteDC")||streq(f,"EnumFontsW")||streq(f,"TrackMouseEvent")||streq(f,"DestroyIcon")||streq(f,"UnhookWinEvent")||streq(f,"EnableWindow")||streq(f,"CheckRadioButton")||streq(f,"GetTextExtentPoint32W")||streq(f,"SetMapMode")||streq(f,"SetViewportExtExt")||streq(f,"SetWindowExtEx")||streq(f,"LPtoDP")||streq(f,"SetAbortProc")||streq(f,"StartPage")||streq(f,"EndPage")||streq(f,"EndDoc")||streq(f,"AbortDoc")||streq(f,"StartDocW")||streq(f,"ImageList_Destroy")||streq(f,"ImageList_Draw")||streq(f,"ImageList_GetIconSize")||streq(f,"ImageList_SetBkColor")||streq(f,"GetDeviceCaps")||streq(f,"DrawTextW")||streq(f,"DrawTextExW")||streq(f,"DrawFocusRect")||streq(f,"EndDialog")||streq(f,"SetPropW")?(uint64_t)(uintptr_t)k_ret1:
-streq(f,"GetMenu")||streq(f,"GetSubMenu")||streq(f,"GetSystemMenu")||streq(f,"GetDlgItem")||streq(f,"GetFocus")||streq(f,"GetForegroundWindow")||streq(f,"GetKeyboardLayout")||streq(f,"GetWindowLongW")||streq(f,"SetWindowLongW")||streq(f,"GetWindowTextLengthW")||streq(f,"GetWindowTextW")||streq(f,"GetDlgItemTextW")||streq(f,"GetDlgCtrlID")||streq(f,"LoadStringW")||streq(f,"LoadImageW")||streq(f,"LoadAcceleratorsW")||streq(f,"DialogBoxParamW")||streq(f,"CreateDialogParamW")||streq(f,"CreateDialogIndirectParamW")||streq(f,"SendDlgItemMessageW")||streq(f,"SendMessageW")||streq(f,"PostMessageW")||streq(f,"GetTextFaceW")||streq(f,"ImageList_ReplaceIcon")||streq(f,"GetPropW")||streq(f,"RemovePropW")||streq(f,"IsDlgButtonChecked")||streq(f,"IsClipboardFormatAvailable")||streq(f,"OpenClipboard")||streq(f,"IsDialogMessageW")||streq(f,"TranslateAcceleratorW")||streq(f,"IsIconic")||streq(f,"SetScrollPos")||streq(f,"SetActiveWindow")||streq(f,"SetFocus")||streq(f,"SetCursor")||streq(f,"SetBkColor")||streq(f,"EnableMenuItem")||streq(f,"CheckMenuItem")||streq(f,"CheckDlgButton")||streq(f,"RegisterWindowMessageW")||streq(f,"MonitorFromWindow")?(uint64_t)(uintptr_t)ucrt_ret0:
+streq(f,"OpenClipboard")?(uint64_t)(uintptr_t)win_OpenClipboard:
+streq(f,"CloseClipboard")?(uint64_t)(uintptr_t)win_CloseClipboard:
+streq(f,"EmptyClipboard")?(uint64_t)(uintptr_t)win_EmptyClipboard:
+streq(f,"SetClipboardData")?(uint64_t)(uintptr_t)win_SetClipboardData:
+streq(f,"GetClipboardData")?(uint64_t)(uintptr_t)win_GetClipboardData:
+streq(f,"IsClipboardFormatAvailable")?(uint64_t)(uintptr_t)win_IsClipboardFormatAvailable:
+streq(f,"EnumClipboardFormats")?(uint64_t)(uintptr_t)win_EnumClipboardFormats:
+streq(f,"RegisterClipboardFormatA")?(uint64_t)(uintptr_t)win_RegisterClipboardFormatA:
+streq(f,"RegisterClipboardFormatW")?(uint64_t)(uintptr_t)win_RegisterClipboardFormatW:
+streq(f,"TextOutW")?(uint64_t)(uintptr_t)win_TextOutW:
+streq(f,"DrawTextA")?(uint64_t)(uintptr_t)win_DrawTextA:
+streq(f,"DrawTextW")?(uint64_t)(uintptr_t)win_DrawTextW:
+streq(f,"GetTextExtentPoint32A")?(uint64_t)(uintptr_t)win_GetTextExtentPoint32A:
+streq(f,"GetTextExtentPoint32W")?(uint64_t)(uintptr_t)win_GetTextExtentPoint32W:
+streq(f,"GetTextMetricsA")?(uint64_t)(uintptr_t)win_GetTextMetricsA:
+streq(f,"GetTextMetricsW")?(uint64_t)(uintptr_t)win_GetTextMetricsW:
+streq(f,"SetWindowPos")?(uint64_t)(uintptr_t)win_SetWindowPos:
+streq(f,"MoveWindow")?(uint64_t)(uintptr_t)win_MoveWindow:
+streq(f,"GetWindowPlacement")?(uint64_t)(uintptr_t)win_GetWindowPlacement:
+streq(f,"SetWindowPlacement")?(uint64_t)(uintptr_t)win_SetWindowPlacement:
+streq(f,"IsWindow")||streq(f,"RedrawWindow")||streq(f,"MessageBeep")||streq(f,"SetWindowTextW")||streq(f,"SetDlgItemTextW")||streq(f,"DeleteDC")||streq(f,"EnumFontsW")||streq(f,"TrackMouseEvent")||streq(f,"DestroyIcon")||streq(f,"UnhookWinEvent")||streq(f,"EnableWindow")||streq(f,"CheckRadioButton")||streq(f,"SetMapMode")||streq(f,"SetViewportExtExt")||streq(f,"SetWindowExtEx")||streq(f,"LPtoDP")||streq(f,"SetAbortProc")||streq(f,"StartPage")||streq(f,"EndPage")||streq(f,"EndDoc")||streq(f,"AbortDoc")||streq(f,"StartDocW")||streq(f,"ImageList_Destroy")||streq(f,"ImageList_Draw")||streq(f,"ImageList_GetIconSize")||streq(f,"ImageList_SetBkColor")||streq(f,"GetDeviceCaps")||streq(f,"DrawTextExW")||streq(f,"DrawFocusRect")||streq(f,"EndDialog")||streq(f,"SetPropW")?(uint64_t)(uintptr_t)k_ret1:
+streq(f,"GetMenu")||streq(f,"GetSubMenu")||streq(f,"GetSystemMenu")||streq(f,"GetDlgItem")||streq(f,"GetFocus")||streq(f,"GetForegroundWindow")||streq(f,"GetKeyboardLayout")||streq(f,"GetWindowLongW")||streq(f,"SetWindowLongW")||streq(f,"GetWindowTextLengthW")||streq(f,"GetWindowTextW")||streq(f,"GetDlgItemTextW")||streq(f,"GetDlgCtrlID")||streq(f,"LoadStringW")||streq(f,"LoadImageW")||streq(f,"LoadAcceleratorsW")||streq(f,"DialogBoxParamW")||streq(f,"CreateDialogParamW")||streq(f,"CreateDialogIndirectParamW")||streq(f,"SendDlgItemMessageW")||streq(f,"SendMessageW")||streq(f,"PostMessageW")||streq(f,"GetTextFaceW")||streq(f,"ImageList_ReplaceIcon")||streq(f,"GetPropW")||streq(f,"RemovePropW")||streq(f,"IsDlgButtonChecked")||streq(f,"IsDialogMessageW")||streq(f,"TranslateAcceleratorW")||streq(f,"IsIconic")||streq(f,"SetScrollPos")||streq(f,"SetActiveWindow")||streq(f,"SetFocus")||streq(f,"SetCursor")||streq(f,"SetBkColor")||streq(f,"EnableMenuItem")||streq(f,"CheckMenuItem")||streq(f,"CheckDlgButton")||streq(f,"RegisterWindowMessageW")||streq(f,"MonitorFromWindow")?(uint64_t)(uintptr_t)ucrt_ret0:
 streq(f,"NotifyWinEvent")?(uint64_t)(uintptr_t)ucrt_void:
 streq(f,"CreateThread")?(uint64_t)(uintptr_t)win_CreateThread:
 streq(f,"ExitThread")?(uint64_t)(uintptr_t)win_ExitThread:
@@ -6555,14 +7040,6 @@ static uint32_t win_GetVersion(void){return 0x23F00206u;}
 static int win_CopyFileExW(const void*a,const void*b,void*c,void*d,void*e,uint32_t f){(void)a;(void)b;(void)c;(void)d;(void)e;(void)f;return 1;}
 static void win_OutputDebugStringA(const char*s){if(g_write&&s){uint64_t n=0;while(s[n])n++;if(n){g_write(2,"[dbg] ",6);g_write(2,s,n);if(s[n-1]!='\n')g_write(2,"\n",1);}}}
 static void win_OutputDebugStringW(const uint16_t*s){if(g_write&&s){char b[256];int o=0;while(s[o]&&o<255){b[o]=(char)(s[o]&0xFF);o++;}if(o){g_write(2,"[dbg] ",6);g_write(2,b,(uint64_t)o);g_write(2,"\n",1);}}}
-static inline uint32_t win_fnv1a(const char* s) {
-    uint32_t h = 0x811C9DC5u;
-    while (*s) {
-        h ^= (uint8_t)*s++;
-        h *= 0x01000193u;
-    }
-    return h;
-}
 
 uint64_t amni_win32_resolve(const char* dll, const char* func) {
     (void)dll;
@@ -6632,6 +7109,26 @@ uint64_t amni_win32_resolve(const char* dll, const char* func) {
         case 0xB9D47BA5u: if (streq(func, "GetEnvironmentVariableW")) return (uint64_t)(uintptr_t)win_GetEnvironmentVariableW; break;
         case 0x3226738Cu: if (streq(func, "WriteConsoleA")) return (uint64_t)(uintptr_t)win_WriteConsoleA; break;
         case 0x40268996u: if (streq(func, "WriteConsoleW")) return (uint64_t)(uintptr_t)win_WriteConsoleW; break;
+        case 0x8BEB9585u: if (streq(func, "OpenClipboard")) return (uint64_t)(uintptr_t)win_OpenClipboard; break;
+        case 0xDD5FCC0Bu: if (streq(func, "CloseClipboard")) return (uint64_t)(uintptr_t)win_CloseClipboard; break;
+        case 0xE5060E98u: if (streq(func, "EmptyClipboard")) return (uint64_t)(uintptr_t)win_EmptyClipboard; break;
+        case 0x1D2AF593u: if (streq(func, "SetClipboardData")) return (uint64_t)(uintptr_t)win_SetClipboardData; break;
+        case 0x849D10E7u: if (streq(func, "GetClipboardData")) return (uint64_t)(uintptr_t)win_GetClipboardData; break;
+        case 0x946B4E35u: if (streq(func, "IsClipboardFormatAvailable")) return (uint64_t)(uintptr_t)win_IsClipboardFormatAvailable; break;
+        case 0xE64D96DAu: if (streq(func, "EnumClipboardFormats")) return (uint64_t)(uintptr_t)win_EnumClipboardFormats; break;
+        case 0x9B72A0E4u: if (streq(func, "RegisterClipboardFormatA")) return (uint64_t)(uintptr_t)win_RegisterClipboardFormatA; break;
+        case 0xA972B6EEu: if (streq(func, "RegisterClipboardFormatW")) return (uint64_t)(uintptr_t)win_RegisterClipboardFormatW; break;
+        case 0xFFC2430Fu: if (streq(func, "TextOutW")) return (uint64_t)(uintptr_t)win_TextOutW; break;
+        case 0xF9B3400Fu: if (streq(func, "DrawTextA")) return (uint64_t)(uintptr_t)win_DrawTextA; break;
+        case 0xE7B323B9u: if (streq(func, "DrawTextW")) return (uint64_t)(uintptr_t)win_DrawTextW; break;
+        case 0xB40CEF12u: if (streq(func, "GetTextExtentPoint32A")) return (uint64_t)(uintptr_t)win_GetTextExtentPoint32A; break;
+        case 0xBE0CFED0u: if (streq(func, "GetTextExtentPoint32W")) return (uint64_t)(uintptr_t)win_GetTextExtentPoint32W; break;
+        case 0x388019ECu: if (streq(func, "GetTextMetricsA")) return (uint64_t)(uintptr_t)win_GetTextMetricsA; break;
+        case 0x46802FF6u: if (streq(func, "GetTextMetricsW")) return (uint64_t)(uintptr_t)win_GetTextMetricsW; break;
+        case 0x83B8D5ABu: if (streq(func, "SetWindowPos")) return (uint64_t)(uintptr_t)win_SetWindowPos; break;
+        case 0xC2988208u: if (streq(func, "MoveWindow")) return (uint64_t)(uintptr_t)win_MoveWindow; break;
+        case 0x6E7A95D6u: if (streq(func, "GetWindowPlacement")) return (uint64_t)(uintptr_t)win_GetWindowPlacement; break;
+        case 0x1BDDD9C2u: if (streq(func, "SetWindowPlacement")) return (uint64_t)(uintptr_t)win_SetWindowPlacement; break;
         default: break;
     }
 

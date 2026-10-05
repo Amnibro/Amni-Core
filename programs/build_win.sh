@@ -53,9 +53,9 @@ echo "Synthesizing winrt (combase) import library..."
 printf 'LIBRARY combase.dll\nEXPORTS\nWindowsCreateString\nWindowsCreateStringReference\nWindowsDeleteString\nWindowsGetStringRawBuffer\nWindowsDuplicateString\nWindowsGetStringLen\nWindowsIsStringEmpty\n' > "$OUTDIR/winrt.def"
 gen_lib "$OUTDIR/winrt.def" "$OUTDIR/winrt.lib" combase.dll x64
 echo "Synthesizing user32 + gdi32 import libraries..."
-printf 'LIBRARY user32.dll\nEXPORTS\nRegisterClassA\nRegisterClassExA\nCreateWindowExA\nCreateWindowA\nShowWindow\nUpdateWindow\nDefWindowProcA\nGetClientRect\nDestroyWindow\nPostQuitMessage\nLoadCursorA\nLoadIconA\nGetSystemMetrics\nGetMessageA\nPeekMessageA\nTranslateMessage\nDispatchMessageA\nBeginPaint\nEndPaint\nGetDC\nReleaseDC\nInvalidateRect\nPostMessageA\nPostMessageW\nSendMessageA\nSendMessageW\nGetWindowLongA\nGetWindowLongW\nSetWindowLongA\nSetWindowLongW\nGetWindowLongPtrA\nGetWindowLongPtrW\nSetWindowLongPtrA\nSetWindowLongPtrW\nGetWindowRect\nSetWindowTextA\nSetWindowTextW\nGetWindowTextA\nGetWindowTextW\nGetWindowTextLengthA\nGetWindowTextLengthW\nIsWindow\nIsWindowVisible\nEnableWindow\nSetFocus\nGetFocus\nGetForegroundWindow\nSetForegroundWindow\nScreenToClient\nClientToScreen\n' > "$OUTDIR/user32.def"
+printf 'LIBRARY user32.dll\nEXPORTS\nRegisterClassA\nRegisterClassExA\nCreateWindowExA\nCreateWindowA\nShowWindow\nUpdateWindow\nDefWindowProcA\nGetClientRect\nDestroyWindow\nPostQuitMessage\nLoadCursorA\nLoadIconA\nGetSystemMetrics\nGetMessageA\nPeekMessageA\nTranslateMessage\nDispatchMessageA\nBeginPaint\nEndPaint\nGetDC\nReleaseDC\nInvalidateRect\nPostMessageA\nPostMessageW\nSendMessageA\nSendMessageW\nGetWindowLongA\nGetWindowLongW\nSetWindowLongA\nSetWindowLongW\nGetWindowLongPtrA\nGetWindowLongPtrW\nSetWindowLongPtrA\nSetWindowLongPtrW\nGetWindowRect\nSetWindowTextA\nSetWindowTextW\nGetWindowTextA\nGetWindowTextW\nGetWindowTextLengthA\nGetWindowTextLengthW\nIsWindow\nIsWindowVisible\nEnableWindow\nSetFocus\nGetFocus\nGetForegroundWindow\nSetForegroundWindow\nScreenToClient\nClientToScreen\nOpenClipboard\nCloseClipboard\nEmptyClipboard\nSetClipboardData\nGetClipboardData\nIsClipboardFormatAvailable\nEnumClipboardFormats\nRegisterClipboardFormatA\nRegisterClipboardFormatW\nDrawTextA\nDrawTextW\nSetWindowPos\nMoveWindow\nGetWindowPlacement\nSetWindowPlacement\n' > "$OUTDIR/user32.def"
 gen_lib "$OUTDIR/user32.def" "$OUTDIR/user32.lib" user32.dll x64
-printf 'LIBRARY gdi32.dll\nEXPORTS\nGetStockObject\nTextOutA\nRectangle\nFillRect\nSetTextColor\nSetBkMode\nCreateSolidBrush\nDeleteObject\nMoveToEx\nLineTo\nEllipse\nSetPixel\nRoundRect\nCreatePen\nSelectObject\nSetDIBitsToDevice\nStretchDIBits\n' > "$OUTDIR/gdi32.def"
+printf 'LIBRARY gdi32.dll\nEXPORTS\nGetStockObject\nTextOutA\nTextOutW\nRectangle\nFillRect\nSetTextColor\nSetBkMode\nCreateSolidBrush\nDeleteObject\nMoveToEx\nLineTo\nEllipse\nSetPixel\nRoundRect\nCreatePen\nSelectObject\nSetDIBitsToDevice\nStretchDIBits\nGetTextExtentPoint32A\nGetTextExtentPoint32W\nGetTextMetricsA\nGetTextMetricsW\n' > "$OUTDIR/gdi32.def"
 gen_lib "$OUTDIR/gdi32.def" "$OUTDIR/gdi32.lib" gdi32.dll x64
 echo "Synthesizing ws2_32 import library..."
 printf 'LIBRARY ws2_32.dll\nEXPORTS\nWSAStartup\nWSACleanup\nWSAGetLastError\nWSASetLastError\nsocket\nclosesocket\nbind\nlisten\nconnect\naccept\nsend\nrecv\nsendto\nrecvfrom\nselect\nioctlsocket\nsetsockopt\ngetsockopt\ngetsockname\ngetpeername\nhtons\nntohs\nhonl\nntohl\ninet_addr\ninet_ntoa\ngethostbyname\ngetaddrinfo\nfreeaddrinfo\nshutdown\nWSACreateEvent\nWSACloseEvent\nWSASetEvent\nWSAResetEvent\nWSAWaitForMultipleEvents\nWSAEventSelect\n' | sed 's/honl/htonl/' > "$OUTDIR/ws2_32.def"
@@ -112,6 +112,7 @@ build_one winweb.c winweb
 build_one winadvance.c winadvance
 build_one winstorage.c winstorage
 build_one winmem.c winmem
+build_one winclip.c winclip
 build_one32 win32hi.c win32hi
 build_one32 win32gui.c win32gui
 build_one32 win32more.c win32more

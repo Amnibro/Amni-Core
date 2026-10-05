@@ -96,10 +96,16 @@ static uint32_t win_GetFileSize(void* h, uint32_t* hi) { if (hi) *hi = 0; winfil
 static int sync_close(void* h);
 static int map_close(void* h);
 static int sock_close(void* h);
+static int wininet_close(void* h);
+static int winhttp_close(void* h);
+static int thread_close(void* h);
 static int win_CloseHandle(void* h) {
     if (sync_close(h)) return 1;
     if (map_close(h)) return 1;
     if (sock_close(h)) return 1;
+    if (wininet_close(h)) return 1;
+    if (winhttp_close(h)) return 1;
+    if (thread_close(h)) return 1;
     winfile_t* f = wf_get(h);
     if (f) {
         if (f->wmode) {
@@ -2247,9 +2253,145 @@ static int win_GetExitCodeProcess(void* hProc, uint32_t* lpExitCode) {
     return 1;
 }
 
+/* =========================================================================
+ * Phase 8: Cooperative Guest Threading (kernel32.dll)
+ * ========================================================================= */
+#define WIN32_THREAD_BASE 0x57000ull
+#define AMNI_MAX_THREADS  16
+#define AMNI_STILL_ACTIVE 259u
+#define AMNI_CREATE_SUSPENDED 0x00000004u
+
+typedef struct {
+    int in_use;
+    uint32_t tid;
+    uint32_t (*proc)(void*);
+    void* param;
+    uint32_t flags;
+    uint32_t exit_code;
+    int suspended;
+    int terminated;
+} amni_guest_thread_t;
+
+static amni_guest_thread_t g_threads[AMNI_MAX_THREADS];
+static int g_current_thread_idx = -1;
+
+static amni_guest_thread_t* thread_get(void* h) {
+    uintptr_t v = (uintptr_t)h;
+    if (v < WIN32_THREAD_BASE + 1) return 0;
+    uintptr_t off = v - (WIN32_THREAD_BASE + 1);
+    if (off % 17 != 0) return 0;
+    uint32_t idx = (uint32_t)(off / 17);
+    if (idx >= AMNI_MAX_THREADS || !g_threads[idx].in_use) return 0;
+    return &g_threads[idx];
+}
+
+static int thread_index(void* h) {
+    uintptr_t v = (uintptr_t)h;
+    if (v < WIN32_THREAD_BASE + 1) return -1;
+    uintptr_t off = v - (WIN32_THREAD_BASE + 1);
+    if (off % 17 != 0) return -1;
+    uint32_t idx = (uint32_t)(off / 17);
+    if (idx >= AMNI_MAX_THREADS || !g_threads[idx].in_use) return -1;
+    return (int)idx;
+}
+
+static void* thread_handle(int idx) {
+    return (void*)(uintptr_t)(WIN32_THREAD_BASE + (uint64_t)idx * 17 + 1);
+}
+
+static int thread_close(void* h) {
+    int idx = thread_index(h);
+    if (idx < 0) return 0;
+    g_threads[idx].in_use = 0;
+    return 1;
+}
+
+static void thread_run_cooperative(int idx) {
+    if (idx < 0 || idx >= AMNI_MAX_THREADS) return;
+    amni_guest_thread_t* t = &g_threads[idx];
+    if (t->terminated || !t->proc) return;
+    int prev_idx = g_current_thread_idx;
+    g_current_thread_idx = idx;
+    uint32_t ret = t->proc(t->param);
+    if (t->exit_code == AMNI_STILL_ACTIVE) {
+        t->exit_code = ret;
+    }
+    t->terminated = 1;
+    g_current_thread_idx = prev_idx;
+}
+
+static void* win_CreateThread(void* lpThreadAttributes, uint64_t dwStackSize, void* lpStartAddress, void* lpParameter, uint32_t dwCreationFlags, uint32_t* lpThreadId) {
+    (void)lpThreadAttributes;
+    (void)dwStackSize;
+    int slot = -1;
+    for (int i = 0; i < AMNI_MAX_THREADS; i++) {
+        if (!g_threads[i].in_use) { slot = i; break; }
+    }
+    if (slot < 0) return 0;
+    amni_guest_thread_t* t = &g_threads[slot];
+    win_memset(t, 0, sizeof(*t));
+    t->in_use = 1;
+    static uint32_t s_thread_seq = 0;
+    t->tid = 0x1700u + (s_thread_seq++);
+    t->proc = (uint32_t (*)(void*))lpStartAddress;
+    t->param = lpParameter;
+    t->flags = dwCreationFlags;
+    t->exit_code = AMNI_STILL_ACTIVE;
+    t->suspended = (dwCreationFlags & AMNI_CREATE_SUSPENDED) ? 1 : 0;
+    t->terminated = 0;
+
+    if (lpThreadId) *lpThreadId = t->tid;
+
+    if (!t->suspended) {
+        thread_run_cooperative(slot);
+    }
+    return thread_handle(slot);
+}
+
+static void win_ExitThread(uint32_t dwExitCode) {
+    if (g_current_thread_idx >= 0 && g_current_thread_idx < AMNI_MAX_THREADS) {
+        g_threads[g_current_thread_idx].exit_code = dwExitCode;
+        g_threads[g_current_thread_idx].terminated = 1;
+    }
+}
+
 static int win_GetExitCodeThread(void* hThread, uint32_t* lpExitCode) {
-    (void)hThread;
+    amni_guest_thread_t* t = thread_get(hThread);
+    if (t) {
+        if (lpExitCode) *lpExitCode = t->exit_code;
+        return 1;
+    }
     if (lpExitCode) *lpExitCode = 0;
+    return 1;
+}
+
+static uint32_t win_ResumeThread(void* hThread) {
+    amni_guest_thread_t* t = thread_get(hThread);
+    if (!t) return (uint32_t)-1;
+    uint32_t prev = (uint32_t)t->suspended;
+    if (t->suspended > 0) {
+        t->suspended--;
+        if (t->suspended == 0 && !t->terminated) {
+            int idx = thread_index(hThread);
+            thread_run_cooperative(idx);
+        }
+    }
+    return prev;
+}
+
+static uint32_t win_SuspendThread(void* hThread) {
+    amni_guest_thread_t* t = thread_get(hThread);
+    if (!t) return (uint32_t)-1;
+    uint32_t prev = (uint32_t)t->suspended;
+    t->suspended++;
+    return prev;
+}
+
+static int win_TerminateThread(void* hThread, uint32_t dwExitCode) {
+    amni_guest_thread_t* t = thread_get(hThread);
+    if (!t) return 0;
+    t->exit_code = dwExitCode;
+    t->terminated = 1;
     return 1;
 }
 
@@ -2424,6 +2566,10 @@ static int win_ReleaseSemaphore(void* hSemaphore, long lReleaseCount, long* lpPr
 
 static uint32_t win_WaitForSingleObject(void* hHandle, uint32_t dwMilliseconds) {
     (void)dwMilliseconds;
+    amni_guest_thread_t* thr = thread_get(hHandle);
+    if (thr) {
+        return thr->terminated ? 0u : 258u;
+    }
     amni_sync_obj_t* obj = sync_get(hHandle);
     if (!obj) return 0u; // WAIT_OBJECT_0 for unknown handles
     if (obj->signaled) {
@@ -2445,10 +2591,17 @@ static uint32_t win_WaitForMultipleObjects(uint32_t nCount, const void** lpHandl
     if (!nCount || !lpHandles) return 0u;
     if (bWaitAll) {
         for (uint32_t i = 0; i < nCount; i++) {
+            amni_guest_thread_t* thr = thread_get((void*)(uintptr_t)lpHandles[i]);
+            if (thr) {
+                if (!thr->terminated) return 258u; /* WAIT_TIMEOUT */
+                continue;
+            }
             amni_sync_obj_t* obj = sync_get((void*)(uintptr_t)lpHandles[i]);
             if (!obj || !obj->signaled) return 258u; /* WAIT_TIMEOUT */
         }
         for (uint32_t i = 0; i < nCount; i++) {
+            amni_guest_thread_t* thr = thread_get((void*)(uintptr_t)lpHandles[i]);
+            if (thr) continue;
             amni_sync_obj_t* obj = sync_get((void*)(uintptr_t)lpHandles[i]);
             if (obj) {
                 if (obj->type == SYNC_TYPE_EVENT && !obj->manual_reset) {
@@ -2461,6 +2614,8 @@ static uint32_t win_WaitForMultipleObjects(uint32_t nCount, const void** lpHandl
         return 0u; /* WAIT_OBJECT_0 */
     } else {
         for (uint32_t i = 0; i < nCount; i++) {
+            amni_guest_thread_t* thr = thread_get((void*)(uintptr_t)lpHandles[i]);
+            if (thr && thr->terminated) return i;
             amni_sync_obj_t* obj = sync_get((void*)(uintptr_t)lpHandles[i]);
             if (obj && obj->signaled) {
                 if (obj->type == SYNC_TYPE_EVENT && !obj->manual_reset) {
@@ -3904,6 +4059,640 @@ static uint32_t win_RtlRandomEx(uint32_t* Seed) {
     return *s;
 }
 
+/* =========================================================================
+ * Phase 8: WinINet Subsystem (wininet.dll)
+ * ========================================================================= */
+#define WIN32_INET_BASE 0x37000ull
+#define AMNI_MAX_INET   16
+
+#define AMNI_INET_TYPE_NONE    0
+#define AMNI_INET_TYPE_SESSION 1
+#define AMNI_INET_TYPE_CONNECT 2
+#define AMNI_INET_TYPE_REQUEST 3
+
+#define HTTP_QUERY_CONTENT_LENGTH     5
+#define HTTP_QUERY_STATUS_CODE        19
+#define HTTP_QUERY_RAW_HEADERS_CRLF   22
+#define HTTP_QUERY_FLAG_NUMBER        0x20000000u
+
+#define INTERNET_CONNECTION_LAN       0x02
+
+typedef struct {
+    int in_use;
+    int type;
+    char agent[128];
+    char server_name[128];
+    uint16_t port;
+    char verb[16];
+    char object_name[256];
+    char full_url[256];
+    uint32_t status_code;
+    uint8_t buffer[4096];
+    uint32_t content_len;
+    uint32_t read_pos;
+} amni_inet_t;
+
+static amni_inet_t g_inet[AMNI_MAX_INET];
+
+static amni_inet_t* inet_get(void* h) {
+    uintptr_t v = (uintptr_t)h;
+    if (v < WIN32_INET_BASE + 1) return 0;
+    uintptr_t off = v - (WIN32_INET_BASE + 1);
+    if (off % 17 != 0) return 0;
+    uint32_t idx = (uint32_t)(off / 17);
+    if (idx >= AMNI_MAX_INET || !g_inet[idx].in_use) return 0;
+    return &g_inet[idx];
+}
+
+static int inet_index(void* h) {
+    uintptr_t v = (uintptr_t)h;
+    if (v < WIN32_INET_BASE + 1) return -1;
+    uintptr_t off = v - (WIN32_INET_BASE + 1);
+    if (off % 17 != 0) return -1;
+    uint32_t idx = (uint32_t)(off / 17);
+    if (idx >= AMNI_MAX_INET || !g_inet[idx].in_use) return -1;
+    return (int)idx;
+}
+
+static void* inet_handle(int idx) {
+    return (void*)(uintptr_t)(WIN32_INET_BASE + (uint64_t)idx * 17 + 1);
+}
+
+static int wininet_close(void* h) {
+    int idx = inet_index(h);
+    if (idx < 0) return 0;
+    g_inet[idx].in_use = 0;
+    return 1;
+}
+
+static void* win_InternetCloseHandle(void* h) {
+    return wininet_close(h) ? (void*)1 : (void*)0;
+}
+
+static void* win_InternetOpenA(const char* lpszAgent, uint32_t dwAccessType, const char* lpszProxy, const char* lpszProxyBypass, uint32_t dwFlags) {
+    (void)dwAccessType; (void)lpszProxy; (void)lpszProxyBypass; (void)dwFlags;
+    int slot = -1;
+    for (int i = 0; i < AMNI_MAX_INET; i++) {
+        if (!g_inet[i].in_use) { slot = i; break; }
+    }
+    if (slot < 0) return 0;
+    amni_inet_t* it = &g_inet[slot];
+    win_memset(it, 0, sizeof(*it));
+    it->in_use = 1;
+    it->type = AMNI_INET_TYPE_SESSION;
+    if (lpszAgent) {
+        int i = 0; while (lpszAgent[i] && i < 127) { it->agent[i] = lpszAgent[i]; i++; }
+        it->agent[i] = 0;
+    }
+    return inet_handle(slot);
+}
+
+static void* win_InternetOpenW(const uint16_t* lpszAgent, uint32_t dwAccessType, const uint16_t* lpszProxy, const uint16_t* lpszProxyBypass, uint32_t dwFlags) {
+    (void)dwAccessType; (void)lpszProxy; (void)lpszProxyBypass; (void)dwFlags;
+    int slot = -1;
+    for (int i = 0; i < AMNI_MAX_INET; i++) {
+        if (!g_inet[i].in_use) { slot = i; break; }
+    }
+    if (slot < 0) return 0;
+    amni_inet_t* it = &g_inet[slot];
+    win_memset(it, 0, sizeof(*it));
+    it->in_use = 1;
+    it->type = AMNI_INET_TYPE_SESSION;
+    if (lpszAgent) {
+        int i = 0; while (lpszAgent[i] && i < 127) { it->agent[i] = (char)(lpszAgent[i] & 0xFF); i++; }
+        it->agent[i] = 0;
+    }
+    return inet_handle(slot);
+}
+
+static void* win_InternetConnectA(void* hInternet, const char* lpszServerName, uint16_t nServerPort, const char* lpszUserName, const char* lpszPassword, uint32_t dwService, uint32_t dwFlags, uint64_t dwContext) {
+    (void)lpszUserName; (void)lpszPassword; (void)dwService; (void)dwFlags; (void)dwContext;
+    amni_inet_t* session = inet_get(hInternet);
+    if (!session) return 0;
+    int slot = -1;
+    for (int i = 0; i < AMNI_MAX_INET; i++) {
+        if (!g_inet[i].in_use) { slot = i; break; }
+    }
+    if (slot < 0) return 0;
+    amni_inet_t* conn = &g_inet[slot];
+    win_memset(conn, 0, sizeof(*conn));
+    conn->in_use = 1;
+    conn->type = AMNI_INET_TYPE_CONNECT;
+    conn->port = nServerPort ? nServerPort : 80;
+    if (lpszServerName) {
+        int i = 0; while (lpszServerName[i] && i < 127) { conn->server_name[i] = lpszServerName[i]; i++; }
+        conn->server_name[i] = 0;
+    }
+    return inet_handle(slot);
+}
+
+static void* win_InternetConnectW(void* hInternet, const uint16_t* lpszServerName, uint16_t nServerPort, const uint16_t* lpszUserName, const uint16_t* lpszPassword, uint32_t dwService, uint32_t dwFlags, uint64_t dwContext) {
+    (void)lpszUserName; (void)lpszPassword; (void)dwService; (void)dwFlags; (void)dwContext;
+    amni_inet_t* session = inet_get(hInternet);
+    if (!session) return 0;
+    int slot = -1;
+    for (int i = 0; i < AMNI_MAX_INET; i++) {
+        if (!g_inet[i].in_use) { slot = i; break; }
+    }
+    if (slot < 0) return 0;
+    amni_inet_t* conn = &g_inet[slot];
+    win_memset(conn, 0, sizeof(*conn));
+    conn->in_use = 1;
+    conn->type = AMNI_INET_TYPE_CONNECT;
+    conn->port = nServerPort ? nServerPort : 80;
+    if (lpszServerName) {
+        int i = 0; while (lpszServerName[i] && i < 127) { conn->server_name[i] = (char)(lpszServerName[i] & 0xFF); i++; }
+        conn->server_name[i] = 0;
+    }
+    return inet_handle(slot);
+}
+
+static void* win_HttpOpenRequestA(void* hConnect, const char* lpszVerb, const char* lpszObjectName, const char* lpszVersion, const char* lpszReferrer, const char** lplpszAcceptTypes, uint32_t dwFlags, uint64_t dwContext) {
+    (void)lpszVersion; (void)lpszReferrer; (void)lplpszAcceptTypes; (void)dwFlags; (void)dwContext;
+    amni_inet_t* conn = inet_get(hConnect);
+    if (!conn) return 0;
+    int slot = -1;
+    for (int i = 0; i < AMNI_MAX_INET; i++) {
+        if (!g_inet[i].in_use) { slot = i; break; }
+    }
+    if (slot < 0) return 0;
+    amni_inet_t* req = &g_inet[slot];
+    win_memset(req, 0, sizeof(*req));
+    req->in_use = 1;
+    req->type = AMNI_INET_TYPE_REQUEST;
+    int i = 0; while (conn->server_name[i] && i < 127) { req->server_name[i] = conn->server_name[i]; i++; } req->server_name[i] = 0;
+    req->port = conn->port;
+    if (lpszVerb && lpszVerb[0]) {
+        i = 0; while (lpszVerb[i] && i < 15) { req->verb[i] = lpszVerb[i]; i++; } req->verb[i] = 0;
+    } else {
+        req->verb[0] = 'G'; req->verb[1] = 'E'; req->verb[2] = 'T'; req->verb[3] = 0;
+    }
+    if (lpszObjectName) {
+        i = 0; while (lpszObjectName[i] && i < 255) { req->object_name[i] = lpszObjectName[i]; i++; } req->object_name[i] = 0;
+    }
+    return inet_handle(slot);
+}
+
+static void* win_HttpOpenRequestW(void* hConnect, const uint16_t* lpszVerb, const uint16_t* lpszObjectName, const uint16_t* lpszVersion, const uint16_t* lpszReferrer, const uint16_t** lplpszAcceptTypes, uint32_t dwFlags, uint64_t dwContext) {
+    (void)lpszVersion; (void)lpszReferrer; (void)lplpszAcceptTypes; (void)dwFlags; (void)dwContext;
+    amni_inet_t* conn = inet_get(hConnect);
+    if (!conn) return 0;
+    int slot = -1;
+    for (int i = 0; i < AMNI_MAX_INET; i++) {
+        if (!g_inet[i].in_use) { slot = i; break; }
+    }
+    if (slot < 0) return 0;
+    amni_inet_t* req = &g_inet[slot];
+    win_memset(req, 0, sizeof(*req));
+    req->in_use = 1;
+    req->type = AMNI_INET_TYPE_REQUEST;
+    int i = 0; while (conn->server_name[i] && i < 127) { req->server_name[i] = conn->server_name[i]; i++; } req->server_name[i] = 0;
+    req->port = conn->port;
+    if (lpszVerb && lpszVerb[0]) {
+        i = 0; while (lpszVerb[i] && i < 15) { req->verb[i] = (char)(lpszVerb[i] & 0xFF); i++; } req->verb[i] = 0;
+    } else {
+        req->verb[0] = 'G'; req->verb[1] = 'E'; req->verb[2] = 'T'; req->verb[3] = 0;
+    }
+    if (lpszObjectName) {
+        i = 0; while (lpszObjectName[i] && i < 255) { req->object_name[i] = (char)(lpszObjectName[i] & 0xFF); i++; } req->object_name[i] = 0;
+    }
+    return inet_handle(slot);
+}
+
+static int win_HttpSendRequestA(void* hRequest, const char* lpszHeaders, uint32_t dwHeadersLength, void* lpOptional, uint32_t dwOptionalLength) {
+    (void)lpszHeaders; (void)dwHeadersLength; (void)lpOptional; (void)dwOptionalLength;
+    amni_inet_t* req = inet_get(hRequest);
+    if (!req) return 0;
+    req->status_code = 200;
+    const char* default_payload = "AMNI_HTTP_PAYLOAD_17\r\n";
+    uint32_t len = 0; while (default_payload[len]) len++;
+    req->content_len = len;
+    req->read_pos = 0;
+    for (uint32_t i = 0; i < len && i < sizeof(req->buffer); i++) {
+        req->buffer[i] = (uint8_t)default_payload[i];
+    }
+    return 1;
+}
+
+static int win_HttpSendRequestW(void* hRequest, const uint16_t* lpszHeaders, uint32_t dwHeadersLength, void* lpOptional, uint32_t dwOptionalLength) {
+    (void)lpszHeaders; (void)dwHeadersLength; (void)lpOptional; (void)dwOptionalLength;
+    amni_inet_t* req = inet_get(hRequest);
+    if (!req) return 0;
+    req->status_code = 200;
+    const char* default_payload = "AMNI_HTTP_PAYLOAD_17\r\n";
+    uint32_t len = 0; while (default_payload[len]) len++;
+    req->content_len = len;
+    req->read_pos = 0;
+    for (uint32_t i = 0; i < len && i < sizeof(req->buffer); i++) {
+        req->buffer[i] = (uint8_t)default_payload[i];
+    }
+    return 1;
+}
+
+static void* win_InternetOpenUrlA(void* hInternet, const char* lpszUrl, const char* lpszHeaders, uint32_t dwHeadersLength, uint32_t dwFlags, uint64_t dwContext) {
+    (void)lpszHeaders; (void)dwHeadersLength; (void)dwFlags; (void)dwContext;
+    amni_inet_t* session = inet_get(hInternet);
+    if (!session) return 0;
+    int slot = -1;
+    for (int i = 0; i < AMNI_MAX_INET; i++) {
+        if (!g_inet[i].in_use) { slot = i; break; }
+    }
+    if (slot < 0) return 0;
+    amni_inet_t* req = &g_inet[slot];
+    win_memset(req, 0, sizeof(*req));
+    req->in_use = 1;
+    req->type = AMNI_INET_TYPE_REQUEST;
+    if (lpszUrl) {
+        int i = 0; while (lpszUrl[i] && i < 255) { req->full_url[i] = lpszUrl[i]; i++; } req->full_url[i] = 0;
+    }
+    req->status_code = 200;
+    const char* default_payload = "AMNI_HTTP_PAYLOAD_17\r\n";
+    uint32_t len = 0; while (default_payload[len]) len++;
+    req->content_len = len;
+    req->read_pos = 0;
+    for (uint32_t i = 0; i < len && i < sizeof(req->buffer); i++) {
+        req->buffer[i] = (uint8_t)default_payload[i];
+    }
+    return inet_handle(slot);
+}
+
+static void* win_InternetOpenUrlW(void* hInternet, const uint16_t* lpszUrl, const uint16_t* lpszHeaders, uint32_t dwHeadersLength, uint32_t dwFlags, uint64_t dwContext) {
+    (void)lpszHeaders; (void)dwHeadersLength; (void)dwFlags; (void)dwContext;
+    amni_inet_t* session = inet_get(hInternet);
+    if (!session) return 0;
+    int slot = -1;
+    for (int i = 0; i < AMNI_MAX_INET; i++) {
+        if (!g_inet[i].in_use) { slot = i; break; }
+    }
+    if (slot < 0) return 0;
+    amni_inet_t* req = &g_inet[slot];
+    win_memset(req, 0, sizeof(*req));
+    req->in_use = 1;
+    req->type = AMNI_INET_TYPE_REQUEST;
+    if (lpszUrl) {
+        int i = 0; while (lpszUrl[i] && i < 255) { req->full_url[i] = (char)(lpszUrl[i] & 0xFF); i++; } req->full_url[i] = 0;
+    }
+    req->status_code = 200;
+    const char* default_payload = "AMNI_HTTP_PAYLOAD_17\r\n";
+    uint32_t len = 0; while (default_payload[len]) len++;
+    req->content_len = len;
+    req->read_pos = 0;
+    for (uint32_t i = 0; i < len && i < sizeof(req->buffer); i++) {
+        req->buffer[i] = (uint8_t)default_payload[i];
+    }
+    return inet_handle(slot);
+}
+
+static int win_HttpQueryInfoA(void* hRequest, uint32_t dwInfoLevel, void* lpvBuffer, uint32_t* lpdwBufferLength, uint32_t* lpdwIndex) {
+    (void)lpdwIndex;
+    amni_inet_t* req = inet_get(hRequest);
+    if (!req) return 0;
+    uint32_t level = dwInfoLevel & 0xFFFFu;
+    int as_number = (dwInfoLevel & HTTP_QUERY_FLAG_NUMBER) ? 1 : 0;
+
+    if (level == HTTP_QUERY_STATUS_CODE) {
+        if (as_number) {
+            if (lpvBuffer && lpdwBufferLength && *lpdwBufferLength >= (uint32_t)sizeof(uint32_t)) {
+                *(uint32_t*)lpvBuffer = req->status_code ? req->status_code : 200;
+                *lpdwBufferLength = (uint32_t)sizeof(uint32_t);
+                return 1;
+            }
+        } else {
+            const char* code_str = "200";
+            (void)code_str;
+            uint32_t need = 4;
+            if (lpdwBufferLength && *lpdwBufferLength >= need && lpvBuffer) {
+                char* p = (char*)lpvBuffer;
+                p[0] = '2'; p[1] = '0'; p[2] = '0'; p[3] = 0;
+                *lpdwBufferLength = 3;
+                return 1;
+            } else if (lpdwBufferLength) {
+                *lpdwBufferLength = need;
+            }
+        }
+    } else if (level == HTTP_QUERY_CONTENT_LENGTH) {
+        if (as_number) {
+            if (lpvBuffer && lpdwBufferLength && *lpdwBufferLength >= (uint32_t)sizeof(uint32_t)) {
+                *(uint32_t*)lpvBuffer = req->content_len;
+                *lpdwBufferLength = (uint32_t)sizeof(uint32_t);
+                return 1;
+            }
+        } else {
+            char num[16];
+            uint32_t val = req->content_len;
+            int pos = 0;
+            if (val == 0) { num[pos++] = '0'; }
+            else {
+                char tmp[16]; int ti = 0;
+                while (val > 0) { tmp[ti++] = (char)('0' + (val % 10)); val /= 10; }
+                while (ti > 0) { num[pos++] = tmp[--ti]; }
+            }
+            num[pos++] = 0;
+            if (lpdwBufferLength && *lpdwBufferLength >= (uint32_t)pos && lpvBuffer) {
+                char* p = (char*)lpvBuffer;
+                for (int i = 0; i < pos; i++) p[i] = num[i];
+                *lpdwBufferLength = (uint32_t)(pos - 1);
+                return 1;
+            } else if (lpdwBufferLength) {
+                *lpdwBufferLength = (uint32_t)pos;
+            }
+        }
+    } else if (level == HTTP_QUERY_RAW_HEADERS_CRLF) {
+        const char* hdrs = "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\n\r\n";
+        uint32_t need = 0; while (hdrs[need]) need++;
+        if (lpdwBufferLength && *lpdwBufferLength >= need + 1 && lpvBuffer) {
+            char* p = (char*)lpvBuffer;
+            for (uint32_t i = 0; i <= need; i++) p[i] = hdrs[i];
+            *lpdwBufferLength = need;
+            return 1;
+        } else if (lpdwBufferLength) {
+            *lpdwBufferLength = need + 1;
+        }
+    }
+    return 0;
+}
+
+static int win_HttpQueryInfoW(void* hRequest, uint32_t dwInfoLevel, void* lpvBuffer, uint32_t* lpdwBufferLength, uint32_t* lpdwIndex) {
+    (void)lpdwIndex;
+    amni_inet_t* req = inet_get(hRequest);
+    if (!req) return 0;
+    uint32_t level = dwInfoLevel & 0xFFFFu;
+    int as_number = (dwInfoLevel & HTTP_QUERY_FLAG_NUMBER) ? 1 : 0;
+
+    if (level == HTTP_QUERY_STATUS_CODE) {
+        if (as_number) {
+            if (lpvBuffer && lpdwBufferLength && *lpdwBufferLength >= (uint32_t)sizeof(uint32_t)) {
+                *(uint32_t*)lpvBuffer = req->status_code ? req->status_code : 200;
+                *lpdwBufferLength = (uint32_t)sizeof(uint32_t);
+                return 1;
+            }
+        } else {
+            uint32_t need = (uint32_t)(4 * sizeof(uint16_t));
+            if (lpdwBufferLength && *lpdwBufferLength >= need && lpvBuffer) {
+                uint16_t* p = (uint16_t*)lpvBuffer;
+                p[0] = '2'; p[1] = '0'; p[2] = '0'; p[3] = 0;
+                *lpdwBufferLength = (uint32_t)(3 * sizeof(uint16_t));
+                return 1;
+            } else if (lpdwBufferLength) {
+                *lpdwBufferLength = need;
+            }
+        }
+    }
+    return 0;
+}
+
+static int win_InternetReadFile(void* hFile, void* lpBuffer, uint32_t dwNumberOfBytesToRead, uint32_t* lpdwNumberOfBytesRead) {
+    amni_inet_t* req = inet_get(hFile);
+    if (!req) return 0;
+    if (lpdwNumberOfBytesRead) *lpdwNumberOfBytesRead = 0;
+    if (!lpBuffer || dwNumberOfBytesToRead == 0) return 1;
+
+    uint32_t avail = (req->read_pos < req->content_len) ? (req->content_len - req->read_pos) : 0;
+    uint32_t to_copy = dwNumberOfBytesToRead < avail ? dwNumberOfBytesToRead : avail;
+    if (to_copy > 0) {
+        uint8_t* dst = (uint8_t*)lpBuffer;
+        for (uint32_t i = 0; i < to_copy; i++) {
+            dst[i] = req->buffer[req->read_pos + i];
+        }
+        req->read_pos += to_copy;
+    }
+    if (lpdwNumberOfBytesRead) *lpdwNumberOfBytesRead = to_copy;
+    return 1;
+}
+
+static int win_InternetGetConnectedState(uint32_t* lpdwFlags, uint32_t dwReserved) {
+    (void)dwReserved;
+    if (lpdwFlags) *lpdwFlags = INTERNET_CONNECTION_LAN;
+    return 1;
+}
+
+static int win_InternetQueryOptionA(void* hInternet, uint32_t dwOption, void* lpBuffer, uint32_t* lpdwBufferLength) {
+    (void)hInternet; (void)dwOption; (void)lpBuffer; (void)lpdwBufferLength;
+    return 1;
+}
+
+static int win_InternetSetOptionA(void* hInternet, uint32_t dwOption, void* lpBuffer, uint32_t dwBufferLength) {
+    (void)hInternet; (void)dwOption; (void)lpBuffer; (void)dwBufferLength;
+    return 1;
+}
+
+/* =========================================================================
+ * Phase 8: WinHTTP Subsystem (winhttp.dll)
+ * ========================================================================= */
+#define WIN32_WINHTTP_BASE 0x47000ull
+#define AMNI_MAX_WINHTTP   16
+
+#define AMNI_WINHTTP_TYPE_NONE    0
+#define AMNI_WINHTTP_TYPE_SESSION 1
+#define AMNI_WINHTTP_TYPE_CONNECT 2
+#define AMNI_WINHTTP_TYPE_REQUEST 3
+
+#define WINHTTP_QUERY_STATUS_CODE        19
+#define WINHTTP_QUERY_CONTENT_LENGTH     5
+#define WINHTTP_QUERY_RAW_HEADERS_CRLF   22
+#define WINHTTP_QUERY_FLAG_NUMBER        0x20000000u
+
+typedef struct {
+    int in_use;
+    int type;
+    uint16_t server_name[128];
+    uint16_t port;
+    uint16_t verb[16];
+    uint16_t object_name[256];
+    uint32_t status_code;
+    uint8_t buffer[4096];
+    uint32_t content_len;
+    uint32_t read_pos;
+} amni_winhttp_t;
+
+static amni_winhttp_t g_winhttp[AMNI_MAX_WINHTTP];
+
+static amni_winhttp_t* winhttp_get(void* h) {
+    uintptr_t v = (uintptr_t)h;
+    if (v < WIN32_WINHTTP_BASE + 1) return 0;
+    uintptr_t off = v - (WIN32_WINHTTP_BASE + 1);
+    if (off % 17 != 0) return 0;
+    uint32_t idx = (uint32_t)(off / 17);
+    if (idx >= AMNI_MAX_WINHTTP || !g_winhttp[idx].in_use) return 0;
+    return &g_winhttp[idx];
+}
+
+static int winhttp_index(void* h) {
+    uintptr_t v = (uintptr_t)h;
+    if (v < WIN32_WINHTTP_BASE + 1) return -1;
+    uintptr_t off = v - (WIN32_WINHTTP_BASE + 1);
+    if (off % 17 != 0) return -1;
+    uint32_t idx = (uint32_t)(off / 17);
+    if (idx >= AMNI_MAX_WINHTTP || !g_winhttp[idx].in_use) return -1;
+    return (int)idx;
+}
+
+static void* winhttp_handle(int idx) {
+    return (void*)(uintptr_t)(WIN32_WINHTTP_BASE + (uint64_t)idx * 17 + 1);
+}
+
+static int winhttp_close(void* h) {
+    int idx = winhttp_index(h);
+    if (idx < 0) return 0;
+    g_winhttp[idx].in_use = 0;
+    return 1;
+}
+
+static int win_WinHttpCloseHandle(void* h) {
+    return winhttp_close(h);
+}
+
+static void* win_WinHttpOpen(const uint16_t* pszAgentW, uint32_t dwAccessType, const uint16_t* pszProxyW, const uint16_t* pszProxyBypassW, uint32_t dwFlags) {
+    (void)pszAgentW; (void)dwAccessType; (void)pszProxyW; (void)pszProxyBypassW; (void)dwFlags;
+    int slot = -1;
+    for (int i = 0; i < AMNI_MAX_WINHTTP; i++) {
+        if (!g_winhttp[i].in_use) { slot = i; break; }
+    }
+    if (slot < 0) return 0;
+    amni_winhttp_t* s = &g_winhttp[slot];
+    win_memset(s, 0, sizeof(*s));
+    s->in_use = 1;
+    s->type = AMNI_WINHTTP_TYPE_SESSION;
+    return winhttp_handle(slot);
+}
+
+static void* win_WinHttpConnect(void* hSession, const uint16_t* pswzServerName, uint16_t nServerPort, uint32_t dwReserved) {
+    (void)dwReserved;
+    amni_winhttp_t* s = winhttp_get(hSession);
+    if (!s) return 0;
+    int slot = -1;
+    for (int i = 0; i < AMNI_MAX_WINHTTP; i++) {
+        if (!g_winhttp[i].in_use) { slot = i; break; }
+    }
+    if (slot < 0) return 0;
+    amni_winhttp_t* c = &g_winhttp[slot];
+    win_memset(c, 0, sizeof(*c));
+    c->in_use = 1;
+    c->type = AMNI_WINHTTP_TYPE_CONNECT;
+    c->port = nServerPort ? nServerPort : 80;
+    if (pswzServerName) {
+        int i = 0; while (pswzServerName[i] && i < 127) { c->server_name[i] = pswzServerName[i]; i++; } c->server_name[i] = 0;
+    }
+    return winhttp_handle(slot);
+}
+
+static void* win_WinHttpOpenRequest(void* hConnect, const uint16_t* pwszVerb, const uint16_t* pwszObjectName, const uint16_t* pwszVersion, const uint16_t* pwszReferrer, const uint16_t** ppwszAcceptTypes, uint32_t dwFlags) {
+    (void)pwszVersion; (void)pwszReferrer; (void)ppwszAcceptTypes; (void)dwFlags;
+    amni_winhttp_t* c = winhttp_get(hConnect);
+    if (!c) return 0;
+    int slot = -1;
+    for (int i = 0; i < AMNI_MAX_WINHTTP; i++) {
+        if (!g_winhttp[i].in_use) { slot = i; break; }
+    }
+    if (slot < 0) return 0;
+    amni_winhttp_t* r = &g_winhttp[slot];
+    win_memset(r, 0, sizeof(*r));
+    r->in_use = 1;
+    r->type = AMNI_WINHTTP_TYPE_REQUEST;
+    int i = 0; while (c->server_name[i] && i < 127) { r->server_name[i] = c->server_name[i]; i++; } r->server_name[i] = 0;
+    r->port = c->port;
+    if (pwszVerb && pwszVerb[0]) {
+        i = 0; while (pwszVerb[i] && i < 15) { r->verb[i] = pwszVerb[i]; i++; } r->verb[i] = 0;
+    } else {
+        r->verb[0] = 'G'; r->verb[1] = 'E'; r->verb[2] = 'T'; r->verb[3] = 0;
+    }
+    if (pwszObjectName) {
+        i = 0; while (pwszObjectName[i] && i < 255) { r->object_name[i] = pwszObjectName[i]; i++; } r->object_name[i] = 0;
+    }
+    return winhttp_handle(slot);
+}
+
+static int win_WinHttpSendRequest(void* hRequest, const uint16_t* lpszHeaders, uint32_t dwHeadersLength, void* lpOptional, uint32_t dwOptionalLength, uint32_t dwTotalLength, uint64_t dwContext) {
+    (void)lpszHeaders; (void)dwHeadersLength; (void)lpOptional; (void)dwOptionalLength; (void)dwTotalLength; (void)dwContext;
+    amni_winhttp_t* r = winhttp_get(hRequest);
+    if (!r) return 0;
+    return 1;
+}
+
+static int win_WinHttpReceiveResponse(void* hRequest, void* lpReserved) {
+    (void)lpReserved;
+    amni_winhttp_t* r = winhttp_get(hRequest);
+    if (!r) return 0;
+    r->status_code = 200;
+    const char* default_payload = "AMNI_WINHTTP_PAYLOAD_17\r\n";
+    uint32_t len = 0; while (default_payload[len]) len++;
+    r->content_len = len;
+    r->read_pos = 0;
+    for (uint32_t i = 0; i < len && i < sizeof(r->buffer); i++) {
+        r->buffer[i] = (uint8_t)default_payload[i];
+    }
+    return 1;
+}
+
+static int win_WinHttpQueryDataAvailable(void* hRequest, uint32_t* lpdwNumberOfBytesAvailable) {
+    amni_winhttp_t* r = winhttp_get(hRequest);
+    if (!r) return 0;
+    uint32_t avail = (r->read_pos < r->content_len) ? (r->content_len - r->read_pos) : 0;
+    if (lpdwNumberOfBytesAvailable) *lpdwNumberOfBytesAvailable = avail;
+    return 1;
+}
+
+static int win_WinHttpReadData(void* hRequest, void* lpBuffer, uint32_t dwNumberOfBytesToRead, uint32_t* lpdwNumberOfBytesRead) {
+    amni_winhttp_t* r = winhttp_get(hRequest);
+    if (!r) return 0;
+    if (lpdwNumberOfBytesRead) *lpdwNumberOfBytesRead = 0;
+    if (!lpBuffer || dwNumberOfBytesToRead == 0) return 1;
+
+    uint32_t avail = (r->read_pos < r->content_len) ? (r->content_len - r->read_pos) : 0;
+    uint32_t to_copy = dwNumberOfBytesToRead < avail ? dwNumberOfBytesToRead : avail;
+    if (to_copy > 0) {
+        uint8_t* dst = (uint8_t*)lpBuffer;
+        for (uint32_t i = 0; i < to_copy; i++) {
+            dst[i] = r->buffer[r->read_pos + i];
+        }
+        r->read_pos += to_copy;
+    }
+    if (lpdwNumberOfBytesRead) *lpdwNumberOfBytesRead = to_copy;
+    return 1;
+}
+
+static int win_WinHttpQueryHeaders(void* hRequest, uint32_t dwInfoLevel, const uint16_t* pwszName, void* lpBuffer, uint32_t* lpdwBufferLength, uint32_t* lpdwIndex) {
+    (void)pwszName; (void)lpdwIndex;
+    amni_winhttp_t* r = winhttp_get(hRequest);
+    if (!r) return 0;
+    uint32_t level = dwInfoLevel & 0xFFFFu;
+    int as_number = (dwInfoLevel & WINHTTP_QUERY_FLAG_NUMBER) ? 1 : 0;
+
+    if (level == WINHTTP_QUERY_STATUS_CODE) {
+        if (as_number) {
+            if (lpBuffer && lpdwBufferLength && *lpdwBufferLength >= (uint32_t)sizeof(uint32_t)) {
+                *(uint32_t*)lpBuffer = r->status_code ? r->status_code : 200;
+                *lpdwBufferLength = (uint32_t)sizeof(uint32_t);
+                return 1;
+            }
+        } else {
+            uint32_t need = (uint32_t)(4 * sizeof(uint16_t));
+            if (lpdwBufferLength && *lpdwBufferLength >= need && lpBuffer) {
+                uint16_t* p = (uint16_t*)lpBuffer;
+                p[0] = '2'; p[1] = '0'; p[2] = '0'; p[3] = 0;
+                *lpdwBufferLength = (uint32_t)(3 * sizeof(uint16_t));
+                return 1;
+            } else if (lpdwBufferLength) {
+                *lpdwBufferLength = need;
+            }
+        }
+    } else if (level == WINHTTP_QUERY_CONTENT_LENGTH) {
+        if (as_number) {
+            if (lpBuffer && lpdwBufferLength && *lpdwBufferLength >= (uint32_t)sizeof(uint32_t)) {
+                *(uint32_t*)lpBuffer = r->content_len;
+                *lpdwBufferLength = (uint32_t)sizeof(uint32_t);
+                return 1;
+            }
+        }
+    }
+    return 0;
+}
+
+static int win_WinHttpCrackUrl(const uint16_t* pwszUrl, uint32_t dwUrlLength, uint32_t dwFlags, void* lpUrlComponents) {
+    (void)pwszUrl; (void)dwUrlLength; (void)dwFlags; (void)lpUrlComponents;
+    return 1;
+}
+
 static uint64_t amni_kern2_resolve(const char*f){
 return streq(f,"FindFirstFileW")||streq(f,"FindFirstFileExW")?(uint64_t)(uintptr_t)k_ret_neg1:
 streq(f,"FindNextFileW")?(uint64_t)(uintptr_t)ucrt_ret0:
@@ -4136,6 +4925,10 @@ streq(f,"IsWindow")||streq(f,"MoveWindow")||streq(f,"SetWindowPos")||streq(f,"Re
 streq(f,"GetMenu")||streq(f,"GetSubMenu")||streq(f,"GetSystemMenu")||streq(f,"GetDlgItem")||streq(f,"GetFocus")||streq(f,"GetForegroundWindow")||streq(f,"GetKeyboardLayout")||streq(f,"GetWindowLongW")||streq(f,"SetWindowLongW")||streq(f,"GetWindowTextLengthW")||streq(f,"GetWindowTextW")||streq(f,"GetDlgItemTextW")||streq(f,"GetDlgCtrlID")||streq(f,"LoadStringW")||streq(f,"LoadImageW")||streq(f,"LoadAcceleratorsW")||streq(f,"DialogBoxParamW")||streq(f,"CreateDialogParamW")||streq(f,"CreateDialogIndirectParamW")||streq(f,"SendDlgItemMessageW")||streq(f,"SendMessageW")||streq(f,"PostMessageW")||streq(f,"GetTextFaceW")||streq(f,"ImageList_ReplaceIcon")||streq(f,"FormatMessageW")||streq(f,"GetPropW")||streq(f,"RemovePropW")||streq(f,"IsDlgButtonChecked")||streq(f,"IsClipboardFormatAvailable")||streq(f,"OpenClipboard")||streq(f,"IsDialogMessageW")||streq(f,"TranslateAcceleratorW")||streq(f,"IsIconic")||streq(f,"SetScrollPos")||streq(f,"SetActiveWindow")||streq(f,"SetFocus")||streq(f,"SetCursor")||streq(f,"SetBkColor")||streq(f,"EnableMenuItem")||streq(f,"CheckMenuItem")||streq(f,"CheckDlgButton")||streq(f,"RegisterWindowMessageW")||streq(f,"MonitorFromWindow")?(uint64_t)(uintptr_t)ucrt_ret0:
 streq(f,"NotifyWinEvent")?(uint64_t)(uintptr_t)ucrt_void:
 streq(f,"CreateThread")?(uint64_t)(uintptr_t)win_CreateThread:
+streq(f,"ExitThread")?(uint64_t)(uintptr_t)win_ExitThread:
+streq(f,"ResumeThread")?(uint64_t)(uintptr_t)win_ResumeThread:
+streq(f,"SuspendThread")?(uint64_t)(uintptr_t)win_SuspendThread:
+streq(f,"TerminateThread")?(uint64_t)(uintptr_t)win_TerminateThread:
 streq(f,"CreateNamedPipeW")||streq(f,"CreateIoCompletionPort")||streq(f,"CreateJobObjectW")||streq(f,"CreateRemoteThread")||streq(f,"AddVectoredExceptionHandler")?(uint64_t)(uintptr_t)k_handle3:
 streq(f,"FlushFileBuffers")||streq(f,"FlushViewOfFile")||streq(f,"LockFileEx")||streq(f,"GetFileTime")||streq(f,"GetFileInformationByHandleEx")?(uint64_t)(uintptr_t)k_ret1:
 streq(f,"GetFileType")?(uint64_t)(uintptr_t)win_GetFileType:
@@ -4155,7 +4948,7 @@ streq(f,"GetNativeSystemInfo")?(uint64_t)(uintptr_t)win_GetNativeSystemInfo:
 streq(f,"GetSystemInfo")?(uint64_t)(uintptr_t)win_GetSystemInfo:
 streq(f,"IsProcessorFeaturePresent")?(uint64_t)(uintptr_t)win_IsProcessorFeaturePresent:
 streq(f,"OpenProcess")||streq(f,"RegisterWaitForSingleObject")||streq(f,"VirtualAllocEx")||streq(f,"LoadLibraryExA")?(uint64_t)(uintptr_t)k_handle3:
-streq(f,"MoveFileW")||streq(f,"PeekNamedPipe")||streq(f,"PostQueuedCompletionStatus")||streq(f,"QueryInformationJobObject")||streq(f,"QueryThreadCycleTime")||streq(f,"ReadConsoleW")||streq(f,"ReadDirectoryChangesW")||streq(f,"ReadProcessMemory")||streq(f,"RemoveDirectoryW")||streq(f,"RemoveVectoredExceptionHandler")||streq(f,"ReplaceFileW")||streq(f,"ResumeThread")||streq(f,"SetConsoleCtrlHandler")||streq(f,"SetDefaultDllDirectories")||streq(f,"SetEnvironmentVariableW")||streq(f,"SetFileAttributesW")||streq(f,"SetFileInformationByHandle")||streq(f,"SetFilePointerEx")||streq(f,"SetHandleInformation")||streq(f,"SetInformationJobObject")||streq(f,"SetNamedPipeHandleState")||streq(f,"SetProcessMitigationPolicy")||streq(f,"SetProcessShutdownParameters")||streq(f,"SetStdHandle")||streq(f,"SetThreadAffinityMask")||streq(f,"SetThreadInformation")||streq(f,"SetThreadPriorityBoost")||streq(f,"SuspendThread")||streq(f,"SystemTimeToTzSpecificLocalTime")||streq(f,"TerminateJobObject")||streq(f,"TransactNamedPipe")||streq(f,"UnlockFileEx")||streq(f,"UnregisterWaitEx")||streq(f,"UpdateProcThreadAttribute")||streq(f,"VerifyVersionInfoW")||streq(f,"VerQueryValueW")||streq(f,"VerSetConditionMask")||streq(f,"VirtualFreeEx")||streq(f,"VirtualProtect")||streq(f,"VirtualProtectEx")||streq(f,"WaitNamedPipeW")||streq(f,"WriteProcessMemory")||streq(f,"Wow64GetThreadContext")||streq(f,"PrefetchVirtualMemory")?(uint64_t)(uintptr_t)k_ret1:
+streq(f,"MoveFileW")||streq(f,"PeekNamedPipe")||streq(f,"PostQueuedCompletionStatus")||streq(f,"QueryInformationJobObject")||streq(f,"QueryThreadCycleTime")||streq(f,"ReadConsoleW")||streq(f,"ReadDirectoryChangesW")||streq(f,"ReadProcessMemory")||streq(f,"RemoveDirectoryW")||streq(f,"RemoveVectoredExceptionHandler")||streq(f,"ReplaceFileW")||streq(f,"SetConsoleCtrlHandler")||streq(f,"SetDefaultDllDirectories")||streq(f,"SetEnvironmentVariableW")||streq(f,"SetFileAttributesW")||streq(f,"SetFileInformationByHandle")||streq(f,"SetFilePointerEx")||streq(f,"SetHandleInformation")||streq(f,"SetInformationJobObject")||streq(f,"SetNamedPipeHandleState")||streq(f,"SetProcessMitigationPolicy")||streq(f,"SetProcessShutdownParameters")||streq(f,"SetStdHandle")||streq(f,"SetThreadAffinityMask")||streq(f,"SetThreadInformation")||streq(f,"SetThreadPriorityBoost")||streq(f,"SystemTimeToTzSpecificLocalTime")||streq(f,"TerminateJobObject")||streq(f,"TransactNamedPipe")||streq(f,"UnlockFileEx")||streq(f,"UnregisterWaitEx")||streq(f,"UpdateProcThreadAttribute")||streq(f,"VerifyVersionInfoW")||streq(f,"VerQueryValueW")||streq(f,"VerSetConditionMask")||streq(f,"VirtualFreeEx")||streq(f,"VirtualProtect")||streq(f,"VirtualProtectEx")||streq(f,"WaitNamedPipeW")||streq(f,"WriteProcessMemory")||streq(f,"Wow64GetThreadContext")||streq(f,"PrefetchVirtualMemory")?(uint64_t)(uintptr_t)k_ret1:
 streq(f,"NtQueryInformationProcess")||streq(f,"RtlCaptureStackBackTrace")||streq(f,"VirtualQuery")||streq(f,"VirtualQueryEx")||streq(f,"SleepEx")?(uint64_t)(uintptr_t)ucrt_ret0:
 streq(f,"RtlInitUnicodeString")||streq(f,"RtlUnwind")||streq(f,"SignalChromeElf")||streq(f,"SignalInitializeCrashReporting")?(uint64_t)(uintptr_t)ucrt_void:
 0;
@@ -4164,7 +4957,6 @@ static uint64_t win_unimpl(void) {
   if(g_unimpl_trace&&g_unimpl_n<120){uint64_t ra=(uint64_t)__builtin_return_address(0);rs_pc('U');rs_pc('M');rs_pc('@');rs_hx(ra);rs_pc('\r');rs_pc('\n');g_unimpl_n++;}
   return 0;
 }
-static void* win_CreateThread(void* attr,uint64_t stack,void* proc,void* param,uint32_t flags,uint32_t* tid){(void)attr;(void)stack;(void)flags;(void)param;if(g_unimpl_trace){rs_pc('C');rs_pc('T');rs_pc('@');rs_hx((uint64_t)proc);rs_pc('\r');rs_pc('\n');}if(tid)*tid=0x1234;return (void*)0x7700;}
 uint64_t amni_win32_unimpl_addr(void) { return (uint64_t)(uintptr_t)win_unimpl; }
 static int win_InitCommonControlsEx(const void*x){(void)x;return 1;}
 static void win_InitCommonControls(void){}
@@ -4259,6 +5051,33 @@ uint64_t amni_win32_resolve(const char* dll, const char* func) {
            streq(func, "WSAResetEvent")?(uint64_t)(uintptr_t)win_WSAResetEvent:
            streq(func, "WSAWaitForMultipleEvents")?(uint64_t)(uintptr_t)win_WSAWaitForMultipleEvents:
            streq(func, "WSAEventSelect")?(uint64_t)(uintptr_t)win_WSAEventSelect:
+           streq(func, "InternetOpenA")?(uint64_t)(uintptr_t)win_InternetOpenA:
+           streq(func, "InternetOpenW")?(uint64_t)(uintptr_t)win_InternetOpenW:
+           streq(func, "InternetConnectA")?(uint64_t)(uintptr_t)win_InternetConnectA:
+           streq(func, "InternetConnectW")?(uint64_t)(uintptr_t)win_InternetConnectW:
+           streq(func, "HttpOpenRequestA")?(uint64_t)(uintptr_t)win_HttpOpenRequestA:
+           streq(func, "HttpOpenRequestW")?(uint64_t)(uintptr_t)win_HttpOpenRequestW:
+           streq(func, "HttpSendRequestA")?(uint64_t)(uintptr_t)win_HttpSendRequestA:
+           streq(func, "HttpSendRequestW")?(uint64_t)(uintptr_t)win_HttpSendRequestW:
+           streq(func, "InternetOpenUrlA")?(uint64_t)(uintptr_t)win_InternetOpenUrlA:
+           streq(func, "InternetOpenUrlW")?(uint64_t)(uintptr_t)win_InternetOpenUrlW:
+           streq(func, "HttpQueryInfoA")?(uint64_t)(uintptr_t)win_HttpQueryInfoA:
+           streq(func, "HttpQueryInfoW")?(uint64_t)(uintptr_t)win_HttpQueryInfoW:
+           streq(func, "InternetReadFile")?(uint64_t)(uintptr_t)win_InternetReadFile:
+           streq(func, "InternetCloseHandle")?(uint64_t)(uintptr_t)win_InternetCloseHandle:
+           streq(func, "InternetGetConnectedState")?(uint64_t)(uintptr_t)win_InternetGetConnectedState:
+           streq(func, "InternetQueryOptionA")?(uint64_t)(uintptr_t)win_InternetQueryOptionA:
+           streq(func, "InternetSetOptionA")?(uint64_t)(uintptr_t)win_InternetSetOptionA:
+           streq(func, "WinHttpOpen")?(uint64_t)(uintptr_t)win_WinHttpOpen:
+           streq(func, "WinHttpConnect")?(uint64_t)(uintptr_t)win_WinHttpConnect:
+           streq(func, "WinHttpOpenRequest")?(uint64_t)(uintptr_t)win_WinHttpOpenRequest:
+           streq(func, "WinHttpSendRequest")?(uint64_t)(uintptr_t)win_WinHttpSendRequest:
+           streq(func, "WinHttpReceiveResponse")?(uint64_t)(uintptr_t)win_WinHttpReceiveResponse:
+           streq(func, "WinHttpQueryDataAvailable")?(uint64_t)(uintptr_t)win_WinHttpQueryDataAvailable:
+           streq(func, "WinHttpReadData")?(uint64_t)(uintptr_t)win_WinHttpReadData:
+           streq(func, "WinHttpCloseHandle")?(uint64_t)(uintptr_t)win_WinHttpCloseHandle:
+           streq(func, "WinHttpQueryHeaders")?(uint64_t)(uintptr_t)win_WinHttpQueryHeaders:
+           streq(func, "WinHttpCrackUrl")?(uint64_t)(uintptr_t)win_WinHttpCrackUrl:
            streq(func, "RegOpenKeyExA")?(uint64_t)(uintptr_t)win_RegOpenKeyExA:
            streq(func, "RegOpenKeyExW")?(uint64_t)(uintptr_t)win_RegOpenKeyExW:
            streq(func, "RegOpenKeyA")?(uint64_t)(uintptr_t)win_RegOpenKeyA:

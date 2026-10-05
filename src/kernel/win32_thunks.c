@@ -1699,13 +1699,184 @@ static void* win_CreatePen(int style, int width, uint32_t color) {
     return (void*)(uint64_t)(0x7B000000ull | (color & 0xFFFFFFu));
 }
 
-static void* win_SelectObject(void* hdc, void* obj) {
+/* Phase 14: memory DCs and real bitmaps. Handles stay clear of window slots
+ * (0x4000), the screen DC (0x5000), and colour-tagged pens/brushes. */
+#define WIN_BMP_MAX 17
+#define WIN_MDC_MAX 17
+#define WIN_BMP_TAG 0x7A000000ull
+#define WIN_MDC_BASE 0x17170000ull
+#define WIN_SCREEN_DC 0x5000ull
+#define WIN_BMP_MAX_EDGE 1024
+
+typedef struct {
+    int live;
+    int stock;
+    int32_t w, h;
+    uint32_t* px;
+} win_bmp_t;
+
+typedef struct {
+    int live;
+    int bmp;
+} win_mdc_t;
+
+static win_bmp_t g_bmps[WIN_BMP_MAX];
+static win_mdc_t g_mdcs[WIN_MDC_MAX];
+static win_bmp_t g_screen;
+static int g_stock_bmp = -1;
+
+static void* bmp_handle(int i) {
+    return (void*)(uintptr_t)(WIN_BMP_TAG | (uint32_t)i);
+}
+
+static int bmp_index(void* h) {
+    uint64_t v = (uint64_t)(uintptr_t)h;
+    if ((v & 0xFF000000ull) != WIN_BMP_TAG) return -1;
+    uint32_t i = (uint32_t)(v & 0x00FFFFFFu);
+    if (i >= WIN_BMP_MAX || !g_bmps[i].live) return -1;
+    return (int)i;
+}
+
+static int mdc_index(void* h) {
+    uint64_t v = (uint64_t)(uintptr_t)h;
+    if (v < WIN_MDC_BASE || v >= WIN_MDC_BASE + (uint64_t)WIN_MDC_MAX) return -1;
+    int i = (int)(v - WIN_MDC_BASE);
+    if (!g_mdcs[i].live) return -1;
+    return i;
+}
+
+static int bmp_alloc(int32_t w, int32_t h, const void* bits, int bitcount) {
+    if (w <= 0 || h <= 0 || w > WIN_BMP_MAX_EDGE || h > WIN_BMP_MAX_EDGE) {
+        win_SetLastError(87);
+        return -1;
+    }
+    int slot = -1;
+    for (int i = 0; i < WIN_BMP_MAX; i++) if (!g_bmps[i].live) { slot = i; break; }
+    if (slot < 0) { win_SetLastError(8); return -1; }
+    uint64_t n = (uint64_t)w * (uint64_t)h;
+    uint32_t* px = (uint32_t*)xmalloc(n * 4u);
+    if (!px) { win_SetLastError(8); return -1; }
+    win_memset(px, 0, n * 4u);
+    if (bits && bitcount == 32) {
+        const uint32_t* src = (const uint32_t*)bits;
+        for (uint64_t i = 0; i < n; i++) px[i] = src[i] & 0x00FFFFFFu;
+    } else if (bits && bitcount == 24) {
+        const uint8_t* src = (const uint8_t*)bits;
+        uint32_t stride = ((uint32_t)w * 3u + 3u) & ~3u;
+        for (int32_t y = 0; y < h; y++) {
+            const uint8_t* row = src + (uint64_t)y * stride;
+            for (int32_t x = 0; x < w; x++) {
+                uint32_t b = row[x * 3], g = row[x * 3 + 1], r = row[x * 3 + 2];
+                px[(uint64_t)y * (uint64_t)w + (uint64_t)x] = r | (g << 8) | (b << 16);
+            }
+        }
+    } else if (bits && bitcount == 1) {
+        const uint8_t* src = (const uint8_t*)bits;
+        uint32_t stride = (((uint32_t)w + 31u) >> 5) << 2;
+        for (int32_t y = 0; y < h; y++) {
+            const uint8_t* row = src + (uint64_t)y * stride;
+            for (int32_t x = 0; x < w; x++) {
+                int on = (row[x >> 3] >> (7 - (x & 7))) & 1;
+                px[(uint64_t)y * (uint64_t)w + (uint64_t)x] = on ? 0x00FFFFFFu : 0u;
+            }
+        }
+    }
+    g_bmps[slot].live = 1;
+    g_bmps[slot].stock = 0;
+    g_bmps[slot].w = w;
+    g_bmps[slot].h = h;
+    g_bmps[slot].px = px;
+    win_SetLastError(0);
+    return slot;
+}
+
+static int bmp_stock(void) {
+    if (g_stock_bmp >= 0 && g_bmps[g_stock_bmp].live) return g_stock_bmp;
+    int s = bmp_alloc(1, 1, 0, 32);
+    if (s < 0) return -1;
+    g_bmps[s].stock = 1;
+    g_bmps[s].px[0] = 0x00FFFFFFu;
+    g_stock_bmp = s;
+    return s;
+}
+
+static win_bmp_t* dc_surface(void* hdc, int touch_screen) {
+    if ((uint64_t)(uintptr_t)hdc == WIN_SCREEN_DC) {
+        if (!g_screen.live && touch_screen) {
+            /* Match GetSystemMetrics: 1024 by 768. */
+            g_screen.w = 1024;
+            g_screen.h = 768;
+            g_screen.px = (uint32_t*)xmalloc((uint64_t)g_screen.w * (uint64_t)g_screen.h * 4u);
+            if (!g_screen.px) return 0;
+            win_memset(g_screen.px, 0, (uint64_t)g_screen.w * (uint64_t)g_screen.h * 4u);
+            g_screen.live = 1;
+            g_screen.stock = 1;
+        }
+        return g_screen.live ? &g_screen : 0;
+    }
+    int m = mdc_index(hdc);
+    if (m < 0) return 0;
+    int b = g_mdcs[m].bmp;
+    if (b < 0 || b >= WIN_BMP_MAX || !g_bmps[b].live) return 0;
+    return &g_bmps[b];
+}
+
+static void* win_CreateCompatibleDC(void* hdc) {
     (void)hdc;
+    for (int i = 0; i < WIN_MDC_MAX; i++) {
+        if (!g_mdcs[i].live) {
+            g_mdcs[i].live = 1;
+            g_mdcs[i].bmp = bmp_stock();
+            win_SetLastError(0);
+            return (void*)(uintptr_t)(WIN_MDC_BASE + (uint64_t)i);
+        }
+    }
+    win_SetLastError(8);
+    return 0;
+}
+
+static int win_DeleteDC(void* hdc) {
+    int m = mdc_index(hdc);
+    if (m < 0) return 0;
+    g_mdcs[m].live = 0;
+    g_mdcs[m].bmp = -1;
+    return 1;
+}
+
+static void* win_CreateCompatibleBitmap(void* hdc, int w, int h) {
+    (void)hdc;
+    int s = bmp_alloc(w, h, 0, 32);
+    return s < 0 ? 0 : bmp_handle(s);
+}
+
+static void* win_CreateBitmap(int w, int h, uint32_t planes, uint32_t bitcount, const void* bits) {
+    (void)planes;
+    int s = bmp_alloc(w, h, bits, (int)bitcount);
+    return s < 0 ? 0 : bmp_handle(s);
+}
+
+static void* win_SelectObject(void* hdc, void* obj) {
+    int bi = bmp_index(obj);
+    int m = mdc_index(hdc);
+    if (bi >= 0 && m >= 0) {
+        int prev = g_mdcs[m].bmp;
+        g_mdcs[m].bmp = bi;
+        return prev >= 0 ? bmp_handle(prev) : 0;
+    }
     return obj;
 }
 
 static int win_DeleteObject(void* obj) {
-    (void)obj;
+    int bi = bmp_index(obj);
+    if (bi < 0) return 1;
+    if (g_bmps[bi].stock) return 0;
+    for (int i = 0; i < WIN_MDC_MAX; i++) {
+        if (g_mdcs[i].bmp == bi) g_mdcs[i].bmp = g_stock_bmp;
+    }
+    xfree(g_bmps[bi].px);
+    g_bmps[bi].px = 0;
+    g_bmps[bi].live = 0;
+    g_bmps[bi].stock = 0;
     return 1;
 }
 
@@ -1739,9 +1910,66 @@ static int win_LineTo(void* hdc, int x, int y) {
     return 1;
 }
 
+static uint32_t* pix_at(win_bmp_t* b, int x, int y) {
+    if (!b || !b->px || x < 0 || y < 0 || x >= b->w || y >= b->h) return 0;
+    return &b->px[(uint64_t)y * (uint64_t)b->w + (uint64_t)x];
+}
+
+static uint32_t win_GetPixel(void* hdc, int x, int y) {
+    uint32_t* p = pix_at(dc_surface(hdc, 1), x, y);
+    if (!p) return 0xFFFFFFFFu;
+    return *p & 0x00FFFFFFu;
+}
+
 static uint32_t win_SetPixel(void* hdc, int x, int y, uint32_t color) {
-    (void)hdc; (void)x; (void)y;
-    return color;
+    uint32_t* p = pix_at(dc_surface(hdc, 1), x, y);
+    if (!p) return 0xFFFFFFFFu;
+    uint32_t old = *p & 0x00FFFFFFu;
+    *p = color & 0x00FFFFFFu;
+    return old;
+}
+
+static int win_BitBlt(void* dst, int x, int y, int w, int h, void* src, int sx, int sy, uint32_t rop) {
+    win_bmp_t* db = dc_surface(dst, 1);
+    if (!db || !db->px || w == 0 || h == 0) return 0;
+    int need_src = !(rop == 0x00000042u || rop == 0x00FF0062u || rop == 0x00550009u || rop == 0x00F00021u);
+    win_bmp_t* sb = 0;
+    if (need_src) {
+        sb = dc_surface(src, 1);
+        if (!sb || !sb->px) return 0;
+    }
+    if (w < 0) w = -w;
+    if (h < 0) h = -h;
+    for (int row = 0; row < h; row++) {
+        int dy = y + row;
+        int syy = sy + row;
+        if (dy < 0 || dy >= db->h) continue;
+        for (int col = 0; col < w; col++) {
+            int dx = x + col;
+            if (dx < 0 || dx >= db->w) continue;
+            uint32_t* dp = &db->px[(uint64_t)dy * (uint64_t)db->w + (uint64_t)dx];
+            uint32_t d = *dp & 0x00FFFFFFu;
+            uint32_t s = 0;
+            if (need_src) {
+                int sxx = sx + col;
+                if (syy < 0 || sxx < 0 || syy >= sb->h || sxx >= sb->w) continue;
+                s = sb->px[(uint64_t)syy * (uint64_t)sb->w + (uint64_t)sxx] & 0x00FFFFFFu;
+            }
+            uint32_t n = d;
+            if (rop == 0x00CC0020u) n = s;
+            else if (rop == 0x00330008u) n = (~s) & 0x00FFFFFFu;
+            else if (rop == 0x008800C6u) n = s & d;
+            else if (rop == 0x00EE0086u) n = s | d;
+            else if (rop == 0x00660046u) n = s ^ d;
+            else if (rop == 0x00000042u) n = 0;
+            else if (rop == 0x00FF0062u) n = 0x00FFFFFFu;
+            else if (rop == 0x00550009u) n = (~d) & 0x00FFFFFFu;
+            else if (rop == 0x00F00021u) n = 0;
+            else n = s;
+            *dp = n;
+        }
+    }
+    return 1;
 }
 
 static uint32_t win_SetTextColor(void* hdc, uint32_t color) {
@@ -3155,17 +3383,74 @@ static void win_GetLocalTime(win_systemtime_t* st) {
     win_GetSystemTime(st);
 }
 
-static int win_FileTimeToSystemTime(const uint64_t* ft, win_systemtime_t* st) {
-    (void)ft;
-    if (!st) return 0;
-    win_GetSystemTime(st);
+static int win_is_leap(uint32_t y) {
+    return ((y % 4u) == 0u && (y % 100u) != 0u) || ((y % 400u) == 0u);
+}
+
+/* 100 ns ticks since 1601-01-01 UTC. wDayOfWeek is computed, never trusted. */
+static int win_SystemTimeToFileTime(const win_systemtime_t* st, uint64_t* ft) {
+    if (!st || !ft) return 0;
+    if (st->wYear < 1601 || st->wMonth < 1 || st->wMonth > 12) return 0;
+    if (st->wHour > 23 || st->wMinute > 59 || st->wSecond > 59 || st->wMilliseconds > 999) return 0;
+    static const uint8_t mdays[12] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
+    static const uint16_t before[2][13] = {
+        {0, 0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334},
+        {0, 0, 31, 60, 91, 121, 152, 182, 213, 244, 274, 305, 335}
+    };
+    uint32_t dim = mdays[st->wMonth - 1u];
+    if (st->wMonth == 2 && win_is_leap(st->wYear)) dim = 29;
+    if (st->wDay < 1 || st->wDay > dim) return 0;
+    uint32_t prev = (uint32_t)st->wYear - 1u;
+    uint32_t leaps = (prev / 4u - 400u) - (prev / 100u - 16u) + (prev / 400u - 4u);
+    uint64_t days = (uint64_t)(st->wYear - 1601u) * 365ull + leaps
+        + before[win_is_leap(st->wYear)][st->wMonth] + (uint64_t)(st->wDay - 1u);
+    uint64_t sec = days * 86400ull
+        + (uint64_t)st->wHour * 3600ull
+        + (uint64_t)st->wMinute * 60ull
+        + (uint64_t)st->wSecond;
+    *ft = sec * 10000000ull + (uint64_t)st->wMilliseconds * 10000ull;
     return 1;
 }
 
-static int win_SystemTimeToFileTime(const win_systemtime_t* st, uint64_t* ft) {
-    (void)st;
-    if (!ft) return 0;
-    *ft = 133950000000000000ull;
+static int win_FileTimeToSystemTime(const uint64_t* ft, win_systemtime_t* st) {
+    if (!ft || !st) return 0;
+    uint64_t ticks = *ft;
+    uint64_t sec = ticks / 10000000ull;
+    uint32_t ms = (uint32_t)((ticks / 10000ull) % 1000ull);
+    uint64_t days = sec / 86400ull;
+    uint32_t rem = (uint32_t)(sec % 86400ull);
+    int64_t z = ((int64_t)days - 134774) + 719468;
+    int64_t era = (z >= 0 ? z : z - 146096) / 146097;
+    unsigned doe = (unsigned)(z - era * 146097);
+    unsigned yoe = (doe - doe / 1460u + doe / 36524u - doe / 146096u) / 365u;
+    int64_t y = (int64_t)yoe + era * 400;
+    unsigned doy = doe - (365u * yoe + yoe / 4u - yoe / 100u);
+    unsigned mp = (5u * doy + 2u) / 153u;
+    unsigned d = doy - (153u * mp + 2u) / 5u + 1u;
+    unsigned m = mp < 10u ? mp + 3u : mp - 9u;
+    y += (m <= 2u);
+    if (y < 1601 || y > 30827) return 0;
+    st->wYear = (uint16_t)y;
+    st->wMonth = (uint16_t)m;
+    st->wDay = (uint16_t)d;
+    st->wDayOfWeek = (uint16_t)((1ull + days) % 7ull);
+    st->wHour = (uint16_t)(rem / 3600u);
+    st->wMinute = (uint16_t)((rem % 3600u) / 60u);
+    st->wSecond = (uint16_t)(rem % 60u);
+    st->wMilliseconds = (uint16_t)ms;
+    return 1;
+}
+
+/* GetLocalTime matches GetSystemTime, so local FILETIME is UTC. */
+static int win_FileTimeToLocalFileTime(const uint64_t* utc, uint64_t* local) {
+    if (!utc || !local) return 0;
+    *local = *utc;
+    return 1;
+}
+
+static int win_LocalFileTimeToFileTime(const uint64_t* local, uint64_t* utc) {
+    if (!local || !utc) return 0;
+    *utc = *local;
     return 1;
 }
 
@@ -3241,6 +3526,113 @@ static void* thread_handle(int idx) {
     return (void*)(uintptr_t)(WIN32_THREAD_BASE + (uint64_t)idx * 17 + 1);
 }
 
+/* Phase 14: TLS and FLS. One value row per guest thread, row 0 is the main thread.
+ * 85 slots is 5*17 and above the Win32 minimum of 64. */
+#define WIN_TLS_SLOTS 85
+#define WIN_TLS_ROWS (AMNI_MAX_THREADS + 1)
+#define WIN_TLS_NONE 0xFFFFFFFFu
+
+typedef void (*win_fls_cb_t)(void*);
+
+static int g_tls_used[WIN_TLS_SLOTS];
+static void* g_tls_val[WIN_TLS_ROWS][WIN_TLS_SLOTS];
+static int g_fls_used[WIN_TLS_SLOTS];
+static win_fls_cb_t g_fls_cb[WIN_TLS_SLOTS];
+static void* g_fls_val[WIN_TLS_ROWS][WIN_TLS_SLOTS];
+
+static int tls_row(void) {
+    if (g_current_thread_idx < 0 || g_current_thread_idx >= AMNI_MAX_THREADS) return 0;
+    return g_current_thread_idx + 1;
+}
+
+static uint32_t win_TlsAlloc(void) {
+    for (uint32_t i = 0; i < WIN_TLS_SLOTS; i++) {
+        if (!g_tls_used[i]) {
+            g_tls_used[i] = 1;
+            for (int r = 0; r < WIN_TLS_ROWS; r++) g_tls_val[r][i] = 0;
+            win_SetLastError(0);
+            return i;
+        }
+    }
+    win_SetLastError(8);
+    return WIN_TLS_NONE;
+}
+
+static int win_TlsFree(uint32_t idx) {
+    if (idx >= WIN_TLS_SLOTS || !g_tls_used[idx]) { win_SetLastError(87); return 0; }
+    g_tls_used[idx] = 0;
+    for (int r = 0; r < WIN_TLS_ROWS; r++) g_tls_val[r][idx] = 0;
+    win_SetLastError(0);
+    return 1;
+}
+
+static void* win_TlsGetValue(uint32_t idx) {
+    if (idx >= WIN_TLS_SLOTS || !g_tls_used[idx]) { win_SetLastError(87); return 0; }
+    win_SetLastError(0);
+    return g_tls_val[tls_row()][idx];
+}
+
+static int win_TlsSetValue(uint32_t idx, void* val) {
+    if (idx >= WIN_TLS_SLOTS || !g_tls_used[idx]) { win_SetLastError(87); return 0; }
+    g_tls_val[tls_row()][idx] = val;
+    win_SetLastError(0);
+    return 1;
+}
+
+static void fls_clear_slot(uint32_t idx, int fire) {
+    for (int r = 0; r < WIN_TLS_ROWS; r++) {
+        void* v = g_fls_val[r][idx];
+        g_fls_val[r][idx] = 0;
+        if (fire && v && g_fls_cb[idx]) g_fls_cb[idx](v);
+    }
+}
+
+static uint32_t win_FlsAlloc(void* cb) {
+    for (uint32_t i = 0; i < WIN_TLS_SLOTS; i++) {
+        if (!g_fls_used[i]) {
+            g_fls_used[i] = 1;
+            g_fls_cb[i] = (win_fls_cb_t)cb;
+            for (int r = 0; r < WIN_TLS_ROWS; r++) g_fls_val[r][i] = 0;
+            win_SetLastError(0);
+            return i;
+        }
+    }
+    win_SetLastError(8);
+    return WIN_TLS_NONE;
+}
+
+static int win_FlsFree(uint32_t idx) {
+    if (idx >= WIN_TLS_SLOTS || !g_fls_used[idx]) { win_SetLastError(87); return 0; }
+    fls_clear_slot(idx, 1);
+    g_fls_cb[idx] = 0;
+    g_fls_used[idx] = 0;
+    win_SetLastError(0);
+    return 1;
+}
+
+static void* win_FlsGetValue(uint32_t idx) {
+    if (idx >= WIN_TLS_SLOTS || !g_fls_used[idx]) { win_SetLastError(87); return 0; }
+    win_SetLastError(0);
+    return g_fls_val[tls_row()][idx];
+}
+
+static int win_FlsSetValue(uint32_t idx, void* val) {
+    if (idx >= WIN_TLS_SLOTS || !g_fls_used[idx]) { win_SetLastError(87); return 0; }
+    g_fls_val[tls_row()][idx] = val;
+    win_SetLastError(0);
+    return 1;
+}
+
+static void fls_on_thread_exit(void) {
+    int row = tls_row();
+    for (uint32_t i = 0; i < WIN_TLS_SLOTS; i++) {
+        if (!g_fls_used[i]) continue;
+        void* v = g_fls_val[row][i];
+        g_fls_val[row][i] = 0;
+        if (v && g_fls_cb[i]) g_fls_cb[i](v);
+    }
+}
+
 static int thread_close(void* h) {
     int idx = thread_index(h);
     if (idx < 0) return 0;
@@ -3259,6 +3651,7 @@ static void thread_run_cooperative(int idx) {
         t->exit_code = ret;
     }
     t->terminated = 1;
+    fls_on_thread_exit();
     g_current_thread_idx = prev_idx;
 }
 
@@ -7370,6 +7763,28 @@ uint64_t amni_win32_resolve(const char* dll, const char* func) {
         case 0xF8F45725u: if (streq(func, "GetProcAddress")) return (uint64_t)(uintptr_t)win_GetProcAddress; break;
         case 0x4EE84FB8u: if (streq(func, "SetTimer")) return (uint64_t)(uintptr_t)win_SetTimer; break;
         case 0x9FF71B06u: if (streq(func, "KillTimer")) return (uint64_t)(uintptr_t)win_KillTimer; break;
+        case 0x537F795Bu: if (streq(func, "TlsAlloc")) return (uint64_t)(uintptr_t)win_TlsAlloc; break;
+        case 0xCCD84087u: if (streq(func, "TlsGetValue")) return (uint64_t)(uintptr_t)win_TlsGetValue; break;
+        case 0x7E0DB2F3u: if (streq(func, "TlsSetValue")) return (uint64_t)(uintptr_t)win_TlsSetValue; break;
+        case 0x182A6F20u: if (streq(func, "TlsFree")) return (uint64_t)(uintptr_t)win_TlsFree; break;
+        case 0xDBACFB39u: if (streq(func, "FlsAlloc")) return (uint64_t)(uintptr_t)win_FlsAlloc; break;
+        case 0x24BE8561u: if (streq(func, "FlsGetValue")) return (uint64_t)(uintptr_t)win_FlsGetValue; break;
+        case 0x93D31E35u: if (streq(func, "FlsSetValue")) return (uint64_t)(uintptr_t)win_FlsSetValue; break;
+        case 0x9A41256Au: if (streq(func, "FlsFree")) return (uint64_t)(uintptr_t)win_FlsFree; break;
+        case 0xC46E9C3Bu: if (streq(func, "SystemTimeToFileTime")) return (uint64_t)(uintptr_t)win_SystemTimeToFileTime; break;
+        case 0xD72C3677u: if (streq(func, "FileTimeToSystemTime")) return (uint64_t)(uintptr_t)win_FileTimeToSystemTime; break;
+        case 0x984BFAC3u: if (streq(func, "CompareFileTime")) return (uint64_t)(uintptr_t)win_CompareFileTime; break;
+        case 0xAC945291u: if (streq(func, "FileTimeToLocalFileTime")) return (uint64_t)(uintptr_t)win_FileTimeToLocalFileTime; break;
+        case 0xFC912B25u: if (streq(func, "LocalFileTimeToFileTime")) return (uint64_t)(uintptr_t)win_LocalFileTimeToFileTime; break;
+        case 0xD1420ADAu: if (streq(func, "CreateCompatibleDC")) return (uint64_t)(uintptr_t)win_CreateCompatibleDC; break;
+        case 0xBA44928Bu: if (streq(func, "DeleteDC")) return (uint64_t)(uintptr_t)win_DeleteDC; break;
+        case 0xB9D36FF0u: if (streq(func, "CreateCompatibleBitmap")) return (uint64_t)(uintptr_t)win_CreateCompatibleBitmap; break;
+        case 0x54D0385Eu: if (streq(func, "CreateBitmap")) return (uint64_t)(uintptr_t)win_CreateBitmap; break;
+        case 0x2A7904CEu: if (streq(func, "BitBlt")) return (uint64_t)(uintptr_t)win_BitBlt; break;
+        case 0xC9620821u: if (streq(func, "SetPixel")) return (uint64_t)(uintptr_t)win_SetPixel; break;
+        case 0x7B27A41Du: if (streq(func, "GetPixel")) return (uint64_t)(uintptr_t)win_GetPixel; break;
+        case 0x8D74F842u: if (streq(func, "SelectObject")) return (uint64_t)(uintptr_t)win_SelectObject; break;
+        case 0xFCAAA581u: if (streq(func, "DeleteObject")) return (uint64_t)(uintptr_t)win_DeleteObject; break;
         default: break;
     }
 

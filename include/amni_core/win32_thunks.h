@@ -26,5 +26,8 @@ void AMNI_SYSV_ABI amni_win32_set_resolver(uint64_t (*r)(const char*, const char
 uint64_t AMNI_SYSV_ABI amni_win32_resolve(const char* dll, const char* func);
 uint64_t AMNI_SYSV_ABI amni_win32_unimpl_addr(void);
 uint16_t* AMNI_SYSV_ABI amni_win32_cmdlineW(void);
+void AMNI_SYSV_ABI amni_win32_set_gui_yield(int enable, void (*yield_cb)(void*), void* ctx);
+int  AMNI_SYSV_ABI amni_win32_inject_mouse(uint32_t msg, uint32_t wParam, int32_t x, int32_t y);
+int  AMNI_SYSV_ABI amni_win32_inject_key(uint32_t msg, uint32_t vk, uint32_t scancode);
 #endif
 

@@ -95,9 +95,11 @@ static int win_ReadFile(void* h, void* buf, uint32_t len, uint32_t* nread, void*
 static uint32_t win_GetFileSize(void* h, uint32_t* hi) { if (hi) *hi = 0; winfile_t* f = wf_get(h); return f ? f->len : 0xFFFFFFFFu; }
 static int sync_close(void* h);
 static int map_close(void* h);
+static int sock_close(void* h);
 static int win_CloseHandle(void* h) {
     if (sync_close(h)) return 1;
     if (map_close(h)) return 1;
+    if (sock_close(h)) return 1;
     winfile_t* f = wf_get(h);
     if (f) {
         if (f->wmode) {
@@ -868,28 +870,40 @@ static int64_t win_DefWindowProcW(void* hwnd, uint32_t msg, uint64_t wp, uint64_
     return win_DefWindowProcA(hwnd, msg, wp, lp);
 }
 
+static int g_interactive_gui = 0;
+static void (*g_gui_yield_cb)(void*) = 0;
+static void* g_gui_yield_ctx = 0;
+
 static int win_GetMessageA(void* msg_out, void* hwnd, uint32_t min_msg, uint32_t max_msg) {
     (void)hwnd; (void)min_msg; (void)max_msg;
     if (g_thunk_quit && g_thunk_qhead == g_thunk_qtail) return 0;
 
     if (g_thunk_qhead == g_thunk_qtail) {
-        int found_active = 0;
-        for (int i = 0; i < WIN32_THUNK_MAX_WINS; i++) {
-            if (g_thunk_wins[i].used) {
-                found_active = 1;
-                void* wh = (void*)(uintptr_t)(0x4000ull + (uint64_t)i);
-                if (!g_thunk_wins[i].painted) {
-                    g_thunk_wins[i].painted = 1;
-                    thunk_post_msg(wh, 0x000Fu, 0, 0);
-                    thunk_post_msg(wh, 0x0201u, 1ull, ((uint64_t)24 << 16) | 24ull);
-                    thunk_post_msg(wh, 0x0102u, (uint64_t)'A', 1ull);
-                    thunk_post_msg(wh, 0x0012u, 0, 0);
-                    break;
+        if (g_interactive_gui) {
+            if (g_gui_yield_cb) {
+                g_gui_yield_cb(g_gui_yield_ctx);
+            }
+            if (g_thunk_quit && g_thunk_qhead == g_thunk_qtail) return 0;
+            if (g_thunk_qhead == g_thunk_qtail) return 0;
+        } else {
+            int found_active = 0;
+            for (int i = 0; i < WIN32_THUNK_MAX_WINS; i++) {
+                if (g_thunk_wins[i].used) {
+                    found_active = 1;
+                    void* wh = (void*)(uintptr_t)(0x4000ull + (uint64_t)i);
+                    if (!g_thunk_wins[i].painted) {
+                        g_thunk_wins[i].painted = 1;
+                        thunk_post_msg(wh, 0x000Fu, 0, 0);
+                        thunk_post_msg(wh, 0x0201u, 1ull, ((uint64_t)24 << 16) | 24ull);
+                        thunk_post_msg(wh, 0x0102u, (uint64_t)'A', 1ull);
+                        thunk_post_msg(wh, 0x0012u, 0, 0);
+                        break;
+                    }
                 }
             }
-        }
-        if (!found_active || g_thunk_qhead == g_thunk_qtail) {
-            return 0;
+            if (!found_active || g_thunk_qhead == g_thunk_qtail) {
+                return 0;
+            }
         }
     }
 
@@ -1168,6 +1182,37 @@ static int win_ClientToScreen(void* hwnd, int32_t* pt) {
             return 1;
         }
     }
+    return 1;
+}
+
+void AMNI_SYSV_ABI amni_win32_set_gui_yield(int enable, void (*yield_cb)(void*), void* ctx) {
+    g_interactive_gui = enable;
+    g_gui_yield_cb = yield_cb;
+    g_gui_yield_ctx = ctx;
+}
+
+static void* get_active_window(void) {
+    if (win_IsWindow(g_focused_hwnd)) return g_focused_hwnd;
+    for (int i = 0; i < WIN32_THUNK_MAX_WINS; i++) {
+        if (g_thunk_wins[i].used) {
+            return (void*)(uintptr_t)(0x4000ull + (uint64_t)i);
+        }
+    }
+    return 0;
+}
+
+int AMNI_SYSV_ABI amni_win32_inject_mouse(uint32_t msg, uint32_t wParam, int32_t x, int32_t y) {
+    void* wh = get_active_window();
+    if (!wh) return 0;
+    uint64_t lp = ((uint64_t)(uint16_t)y << 16) | (uint64_t)(uint16_t)x;
+    thunk_post_msg(wh, msg, (uint64_t)wParam, lp);
+    return 1;
+}
+
+int AMNI_SYSV_ABI amni_win32_inject_key(uint32_t msg, uint32_t vk, uint32_t scancode) {
+    void* wh = get_active_window();
+    if (!wh) return 0;
+    thunk_post_msg(wh, msg, (uint64_t)vk, (uint64_t)scancode);
     return 1;
 }
 
@@ -2396,17 +2441,58 @@ static uint32_t win_WaitForSingleObjectEx(void* hHandle, uint32_t dwMilliseconds
     return win_WaitForSingleObject(hHandle, dwMilliseconds);
 }
 static uint32_t win_WaitForMultipleObjects(uint32_t nCount, const void** lpHandles, int bWaitAll, uint32_t dwMilliseconds) {
-    (void)bWaitAll; (void)dwMilliseconds;
+    (void)dwMilliseconds;
     if (!nCount || !lpHandles) return 0u;
-    for (uint32_t i = 0; i < nCount; i++) {
-        amni_sync_obj_t* obj = sync_get((void*)(uintptr_t)lpHandles[i]);
-        if (obj && obj->signaled) return i;
+    if (bWaitAll) {
+        for (uint32_t i = 0; i < nCount; i++) {
+            amni_sync_obj_t* obj = sync_get((void*)(uintptr_t)lpHandles[i]);
+            if (!obj || !obj->signaled) return 258u; /* WAIT_TIMEOUT */
+        }
+        for (uint32_t i = 0; i < nCount; i++) {
+            amni_sync_obj_t* obj = sync_get((void*)(uintptr_t)lpHandles[i]);
+            if (obj) {
+                if (obj->type == SYNC_TYPE_EVENT && !obj->manual_reset) {
+                    obj->signaled = 0;
+                } else if (obj->type == SYNC_TYPE_SEMAPHORE) {
+                    if (--obj->sem_count <= 0) obj->signaled = 0;
+                }
+            }
+        }
+        return 0u; /* WAIT_OBJECT_0 */
+    } else {
+        for (uint32_t i = 0; i < nCount; i++) {
+            amni_sync_obj_t* obj = sync_get((void*)(uintptr_t)lpHandles[i]);
+            if (obj && obj->signaled) {
+                if (obj->type == SYNC_TYPE_EVENT && !obj->manual_reset) {
+                    obj->signaled = 0;
+                } else if (obj->type == SYNC_TYPE_SEMAPHORE) {
+                    if (--obj->sem_count <= 0) obj->signaled = 0;
+                }
+                return i; /* WAIT_OBJECT_0 + i */
+            }
+        }
+        return 258u; /* WAIT_TIMEOUT */
     }
-    return 0u;
 }
+
 static uint32_t win_WaitForMultipleObjectsEx(uint32_t nCount, const void** lpHandles, int bWaitAll, uint32_t dwMilliseconds, int bAlertable) {
     (void)bAlertable;
     return win_WaitForMultipleObjects(nCount, lpHandles, bWaitAll, dwMilliseconds);
+}
+
+static uint32_t win_SignalObjectAndWait(void* hObjectToSignal, void* hObjectToWaitOn, uint32_t dwMilliseconds, int bAlertable) {
+    (void)bAlertable;
+    amni_sync_obj_t* sig_obj = sync_get(hObjectToSignal);
+    if (sig_obj) {
+        if (sig_obj->type == SYNC_TYPE_EVENT) {
+            win_SetEvent(hObjectToSignal);
+        } else if (sig_obj->type == SYNC_TYPE_SEMAPHORE) {
+            win_ReleaseSemaphore(hObjectToSignal, 1, 0);
+        } else if (sig_obj->type == SYNC_TYPE_MUTEX) {
+            win_ReleaseMutex(hObjectToSignal);
+        }
+    }
+    return win_WaitForSingleObject(hObjectToWaitOn, dwMilliseconds);
 }
 
 /* =========================================================================
@@ -3114,6 +3200,710 @@ static int win_GetLogicalProcessorInformation(void* Buffer, uint32_t* ReturnedLe
     return 1;
 }
 
+/* =========================================================================
+ * Phase 7: Winsock 2 Subsystem (ws2_32.dll / wsock32.dll)
+ * ========================================================================= */
+#define WIN32_SOCK_BASE 0x27000ull
+#define AMNI_MAX_SOCKETS 32
+#define AMNI_SOCK_BUF_SIZE 4096
+
+#define AMNI_AF_UNSPEC 0
+#define AMNI_AF_INET   2
+#define AMNI_AF_INET6  23
+
+#define AMNI_SOCK_STREAM 1
+#define AMNI_SOCK_DGRAM  2
+
+#define AMNI_IPPROTO_TCP 6
+#define AMNI_IPPROTO_UDP 17
+
+#define AMNI_SOCK_STATE_CLOSED     0
+#define AMNI_SOCK_STATE_BOUND      1
+#define AMNI_SOCK_STATE_LISTENING  2
+#define AMNI_SOCK_STATE_CONNECTED  3
+
+typedef struct {
+    int in_use;
+    int af;
+    int type;
+    int protocol;
+    int state;
+    uint32_t bind_ip;
+    uint16_t bind_port;
+    uint32_t peer_ip;
+    uint16_t peer_port;
+    int peer_sock_idx;
+    int nonblocking;
+    amni_sync_obj_t* event_obj;
+    uint8_t rx_buf[AMNI_SOCK_BUF_SIZE];
+    uint32_t rx_head;
+    uint32_t rx_tail;
+    uint32_t rx_len;
+    int backlog[8];
+    int backlog_count;
+} amni_socket_t;
+
+static amni_socket_t g_socks[AMNI_MAX_SOCKETS];
+static int g_socks_inited = 0;
+static int g_wsa_last_error = 0;
+
+static void socks_init_if_needed(void) {
+    if (g_socks_inited) return;
+    g_socks_inited = 1;
+    win_memset(g_socks, 0, sizeof(g_socks));
+    for (int i = 0; i < AMNI_MAX_SOCKETS; i++) {
+        g_socks[i].peer_sock_idx = -1;
+    }
+}
+
+static amni_socket_t* sock_get(void* h) {
+    uintptr_t v = (uintptr_t)h;
+    if (v < WIN32_SOCK_BASE + 1) return 0;
+    uintptr_t off = v - (WIN32_SOCK_BASE + 1);
+    if (off % 17 != 0) return 0;
+    uint32_t idx = (uint32_t)(off / 17);
+    if (idx >= AMNI_MAX_SOCKETS || !g_socks[idx].in_use) return 0;
+    return &g_socks[idx];
+}
+
+static int sock_index(void* h) {
+    uintptr_t v = (uintptr_t)h;
+    if (v < WIN32_SOCK_BASE + 1) return -1;
+    uintptr_t off = v - (WIN32_SOCK_BASE + 1);
+    if (off % 17 != 0) return -1;
+    uint32_t idx = (uint32_t)(off / 17);
+    if (idx >= AMNI_MAX_SOCKETS || !g_socks[idx].in_use) return -1;
+    return (int)idx;
+}
+
+static void* sock_handle(int idx) {
+    return (void*)(uintptr_t)(WIN32_SOCK_BASE + (uint64_t)idx * 17 + 1);
+}
+
+static int sock_close(void* h) {
+    int idx = sock_index(h);
+    if (idx < 0) return 0;
+    amni_socket_t* s = &g_socks[idx];
+    if (s->peer_sock_idx >= 0 && s->peer_sock_idx < AMNI_MAX_SOCKETS) {
+        g_socks[s->peer_sock_idx].peer_sock_idx = -1;
+    }
+    s->in_use = 0;
+    return 1;
+}
+
+static int win_WSAStartup(uint16_t wVersionRequired, void* lpWSAData) {
+    (void)wVersionRequired;
+    socks_init_if_needed();
+    if (lpWSAData) {
+        uint8_t* p = (uint8_t*)lpWSAData;
+        win_memset(p, 0, 400);
+        *(uint16_t*)(p + 0) = 0x0202; /* Version 2.2 */
+        *(uint16_t*)(p + 2) = 0x0202; /* HighVersion 2.2 */
+        const char* desc = "Amni Winsock 2.2 Subsystem";
+        int i = 0; while (desc[i] && i < 256) { p[4 + i] = (uint8_t)desc[i]; i++; } p[4 + i] = 0;
+        const char* status = "Running";
+        i = 0; while (status[i] && i < 128) { p[261 + i] = (uint8_t)status[i]; i++; } p[261 + i] = 0;
+    }
+    g_wsa_last_error = 0;
+    return 0;
+}
+
+static int win_WSACleanup(void) {
+    return 0;
+}
+
+static int win_WSAGetLastError(void) {
+    return g_wsa_last_error;
+}
+
+static void win_WSASetLastError(int iError) {
+    g_wsa_last_error = iError;
+}
+
+static void* win_socket(int af, int type, int protocol) {
+    socks_init_if_needed();
+    int slot = -1;
+    for (int i = 0; i < AMNI_MAX_SOCKETS; i++) {
+        if (!g_socks[i].in_use) { slot = i; break; }
+    }
+    if (slot < 0) {
+        g_wsa_last_error = 10055; /* WSAENOBUFS */
+        return (void*)(uintptr_t)(~0ull);
+    }
+    amni_socket_t* s = &g_socks[slot];
+    win_memset(s, 0, sizeof(*s));
+    s->in_use = 1;
+    s->af = af;
+    s->type = type;
+    s->protocol = protocol;
+    s->state = AMNI_SOCK_STATE_CLOSED;
+    s->peer_sock_idx = -1;
+    return sock_handle(slot);
+}
+
+static int win_closesocket(void* s) {
+    if (!sock_close(s)) {
+        g_wsa_last_error = 10038; /* WSAENOTSOCK */
+        return -1;
+    }
+    return 0;
+}
+
+static int win_bind(void* s, const void* name, int namelen) {
+    (void)namelen;
+    amni_socket_t* sk = sock_get(s);
+    if (!sk) { g_wsa_last_error = 10038; return -1; }
+    if (name) {
+        const uint8_t* p = (const uint8_t*)name;
+        sk->bind_port = *(const uint16_t*)(p + 2);
+        sk->bind_ip = *(const uint32_t*)(p + 4);
+    }
+    sk->state = AMNI_SOCK_STATE_BOUND;
+    return 0;
+}
+
+static int win_listen(void* s, int backlog) {
+    (void)backlog;
+    amni_socket_t* sk = sock_get(s);
+    if (!sk) { g_wsa_last_error = 10038; return -1; }
+    sk->state = AMNI_SOCK_STATE_LISTENING;
+    sk->backlog_count = 0;
+    return 0;
+}
+
+static int win_connect(void* s, const void* name, int namelen) {
+    (void)namelen;
+    amni_socket_t* cli = sock_get(s);
+    if (!cli) { g_wsa_last_error = 10038; return -1; }
+    if (!name) { g_wsa_last_error = 10014; return -1; }
+    const uint8_t* p = (const uint8_t*)name;
+    uint16_t target_port = *(const uint16_t*)(p + 2);
+    uint32_t target_ip = *(const uint32_t*)(p + 4);
+
+    int srv_idx = -1;
+    for (int i = 0; i < AMNI_MAX_SOCKETS; i++) {
+        if (g_socks[i].in_use && g_socks[i].state == AMNI_SOCK_STATE_LISTENING && g_socks[i].bind_port == target_port) {
+            srv_idx = i;
+            break;
+        }
+    }
+    if (srv_idx < 0) {
+        for (int i = 0; i < AMNI_MAX_SOCKETS; i++) {
+            if (g_socks[i].in_use && g_socks[i].state == AMNI_SOCK_STATE_LISTENING) {
+                srv_idx = i;
+                break;
+            }
+        }
+    }
+    if (srv_idx < 0) {
+        g_wsa_last_error = 10061; /* WSAECONNREFUSED */
+        return -1;
+    }
+
+    int srv_conn_idx = -1;
+    for (int i = 0; i < AMNI_MAX_SOCKETS; i++) {
+        if (!g_socks[i].in_use) { srv_conn_idx = i; break; }
+    }
+    if (srv_conn_idx < 0) {
+        g_wsa_last_error = 10055;
+        return -1;
+    }
+
+    int cli_idx = sock_index(s);
+    amni_socket_t* srv_conn = &g_socks[srv_conn_idx];
+    win_memset(srv_conn, 0, sizeof(*srv_conn));
+    srv_conn->in_use = 1;
+    srv_conn->af = cli->af;
+    srv_conn->type = cli->type;
+    srv_conn->protocol = cli->protocol;
+    srv_conn->state = AMNI_SOCK_STATE_CONNECTED;
+    srv_conn->bind_ip = g_socks[srv_idx].bind_ip;
+    srv_conn->bind_port = g_socks[srv_idx].bind_port;
+    srv_conn->peer_ip = cli->bind_ip ? cli->bind_ip : 0x0100007f;
+    srv_conn->peer_port = cli->bind_port ? cli->bind_port : 0x1717;
+    srv_conn->peer_sock_idx = cli_idx;
+
+    cli->state = AMNI_SOCK_STATE_CONNECTED;
+    cli->peer_ip = target_ip;
+    cli->peer_port = target_port;
+    cli->peer_sock_idx = srv_conn_idx;
+
+    amni_socket_t* srv = &g_socks[srv_idx];
+    if (srv->backlog_count < 8) {
+        srv->backlog[srv->backlog_count++] = srv_conn_idx;
+    }
+    if (srv->event_obj) {
+        srv->event_obj->signaled = 1;
+    }
+
+    g_wsa_last_error = 0;
+    return 0;
+}
+
+static void* win_accept(void* s, void* addr, int* addrlen) {
+    amni_socket_t* srv = sock_get(s);
+    if (!srv) { g_wsa_last_error = 10038; return (void*)(uintptr_t)(~0ull); }
+    if (srv->backlog_count == 0) {
+        g_wsa_last_error = 10035; /* WSAEWOULDBLOCK */
+        return (void*)(uintptr_t)(~0ull);
+    }
+    int conn_idx = srv->backlog[0];
+    for (int i = 0; i < srv->backlog_count - 1; i++) {
+        srv->backlog[i] = srv->backlog[i + 1];
+    }
+    srv->backlog_count--;
+
+    if (addr && addrlen && *addrlen >= 16) {
+        uint8_t* p = (uint8_t*)addr;
+        win_memset(p, 0, 16);
+        *(uint16_t*)(p + 0) = (uint16_t)g_socks[conn_idx].af;
+        *(uint16_t*)(p + 2) = g_socks[conn_idx].peer_port;
+        *(uint32_t*)(p + 4) = g_socks[conn_idx].peer_ip;
+        *addrlen = 16;
+    }
+    g_wsa_last_error = 0;
+    return sock_handle(conn_idx);
+}
+
+static int win_send(void* s, const char* buf, int len, int flags) {
+    (void)flags;
+    amni_socket_t* sk = sock_get(s);
+    if (!sk) { g_wsa_last_error = 10038; return -1; }
+    if (sk->peer_sock_idx < 0 || !g_socks[sk->peer_sock_idx].in_use) {
+        g_wsa_last_error = 10057; /* WSAENOTCONN */
+        return -1;
+    }
+    amni_socket_t* peer = &g_socks[sk->peer_sock_idx];
+    int written = 0;
+    while (written < len && peer->rx_len < AMNI_SOCK_BUF_SIZE) {
+        peer->rx_buf[peer->rx_head] = (uint8_t)buf[written++];
+        peer->rx_head = (peer->rx_head + 1) % AMNI_SOCK_BUF_SIZE;
+        peer->rx_len++;
+    }
+    if (peer->event_obj) {
+        peer->event_obj->signaled = 1;
+    }
+    return written;
+}
+
+static int win_recv(void* s, char* buf, int len, int flags) {
+    (void)flags;
+    amni_socket_t* sk = sock_get(s);
+    if (!sk) { g_wsa_last_error = 10038; return -1; }
+    if (sk->rx_len == 0) {
+        if (sk->peer_sock_idx < 0 || !g_socks[sk->peer_sock_idx].in_use) {
+            return 0; /* EOF */
+        }
+        if (sk->nonblocking) {
+            g_wsa_last_error = 10035; /* WSAEWOULDBLOCK */
+            return -1;
+        }
+        return 0;
+    }
+    int read_bytes = 0;
+    while (read_bytes < len && sk->rx_len > 0) {
+        buf[read_bytes++] = (char)sk->rx_buf[sk->rx_tail];
+        sk->rx_tail = (sk->rx_tail + 1) % AMNI_SOCK_BUF_SIZE;
+        sk->rx_len--;
+    }
+    return read_bytes;
+}
+
+static int win_sendto(void* s, const char* buf, int len, int flags, const void* to, int tolen) {
+    (void)to; (void)tolen;
+    return win_send(s, buf, len, flags);
+}
+
+static int win_recvfrom(void* s, char* buf, int len, int flags, void* from, int* fromlen) {
+    int ret = win_recv(s, buf, len, flags);
+    if (ret >= 0 && from && fromlen && *fromlen >= 16) {
+        amni_socket_t* sk = sock_get(s);
+        uint8_t* p = (uint8_t*)from;
+        win_memset(p, 0, 16);
+        if (sk) {
+            *(uint16_t*)(p + 0) = (uint16_t)sk->af;
+            *(uint16_t*)(p + 2) = sk->peer_port;
+            *(uint32_t*)(p + 4) = sk->peer_ip;
+        }
+        *fromlen = 16;
+    }
+    return ret;
+}
+
+typedef struct {
+    uint32_t fd_count;
+    void* fd_array[64];
+} win_fd_set_t;
+
+static int win_select(int nfds, void* readfds, void* writefds, void* exceptfds, const void* timeout) {
+    (void)nfds; (void)timeout;
+    int total_ready = 0;
+    if (readfds) {
+        win_fd_set_t* rf = (win_fd_set_t*)readfds;
+        uint32_t out_count = 0;
+        for (uint32_t i = 0; i < rf->fd_count; i++) {
+            amni_socket_t* sk = sock_get(rf->fd_array[i]);
+            if (sk) {
+                int ready = 0;
+                if (sk->state == AMNI_SOCK_STATE_LISTENING) {
+                    if (sk->backlog_count > 0) ready = 1;
+                } else {
+                    if (sk->rx_len > 0 || (sk->peer_sock_idx >= 0 && !g_socks[sk->peer_sock_idx].in_use)) ready = 1;
+                }
+                if (ready) {
+                    rf->fd_array[out_count++] = rf->fd_array[i];
+                }
+            }
+        }
+        rf->fd_count = out_count;
+        total_ready += (int)out_count;
+    }
+    if (writefds) {
+        win_fd_set_t* wf = (win_fd_set_t*)writefds;
+        uint32_t out_count = 0;
+        for (uint32_t i = 0; i < wf->fd_count; i++) {
+            amni_socket_t* sk = sock_get(wf->fd_array[i]);
+            if (sk && (sk->state == AMNI_SOCK_STATE_CONNECTED || sk->state == AMNI_SOCK_STATE_BOUND)) {
+                wf->fd_array[out_count++] = wf->fd_array[i];
+            }
+        }
+        wf->fd_count = out_count;
+        total_ready += (int)out_count;
+    }
+    if (exceptfds) {
+        win_fd_set_t* ef = (win_fd_set_t*)exceptfds;
+        ef->fd_count = 0;
+    }
+    return total_ready;
+}
+
+static int win_ioctlsocket(void* s, long cmd, uint32_t* argp) {
+    amni_socket_t* sk = sock_get(s);
+    if (!sk) { g_wsa_last_error = 10038; return -1; }
+    if (!argp) { g_wsa_last_error = 10014; return -1; }
+    if (cmd == (long)0x8004667e || cmd == (long)0x8004667eUL) { /* FIONBIO */
+        sk->nonblocking = (*argp != 0);
+        return 0;
+    }
+    if (cmd == (long)0x4004667f || cmd == (long)0x4004667fUL) { /* FIONREAD */
+        *argp = sk->rx_len;
+        return 0;
+    }
+    return 0;
+}
+
+static int win_setsockopt(void* s, int level, int optname, const char* optval, int optlen) {
+    (void)s; (void)level; (void)optname; (void)optval; (void)optlen;
+    return 0;
+}
+
+static int win_getsockopt(void* s, int level, int optname, char* optval, int* optlen) {
+    (void)s; (void)level; (void)optname;
+    if (optval && optlen && *optlen >= 4) {
+        *(uint32_t*)optval = 1;
+        *optlen = 4;
+    }
+    return 0;
+}
+
+static int win_getsockname(void* s, void* name, int* namelen) {
+    amni_socket_t* sk = sock_get(s);
+    if (!sk) { g_wsa_last_error = 10038; return -1; }
+    if (name && namelen && *namelen >= 16) {
+        uint8_t* p = (uint8_t*)name;
+        win_memset(p, 0, 16);
+        *(uint16_t*)(p + 0) = (uint16_t)sk->af;
+        *(uint16_t*)(p + 2) = sk->bind_port;
+        *(uint32_t*)(p + 4) = sk->bind_ip;
+        *namelen = 16;
+    }
+    return 0;
+}
+
+static int win_getpeername(void* s, void* name, int* namelen) {
+    amni_socket_t* sk = sock_get(s);
+    if (!sk) { g_wsa_last_error = 10038; return -1; }
+    if (name && namelen && *namelen >= 16) {
+        uint8_t* p = (uint8_t*)name;
+        win_memset(p, 0, 16);
+        *(uint16_t*)(p + 0) = (uint16_t)sk->af;
+        *(uint16_t*)(p + 2) = sk->peer_port;
+        *(uint32_t*)(p + 4) = sk->peer_ip;
+        *namelen = 16;
+    }
+    return 0;
+}
+
+static uint16_t win_htons(uint16_t x) {
+    return (uint16_t)((x << 8) | (x >> 8));
+}
+static uint16_t win_ntohs(uint16_t x) {
+    return (uint16_t)((x << 8) | (x >> 8));
+}
+static uint32_t win_htonl(uint32_t x) {
+    return (((x & 0xFF000000u) >> 24) | ((x & 0x00FF0000u) >> 8) |
+            ((x & 0x0000FF00u) << 8)  | ((x & 0x000000FFu) << 24));
+}
+static uint32_t win_ntohl(uint32_t x) {
+    return win_htonl(x);
+}
+
+static uint32_t win_inet_addr(const char* cp) {
+    if (!cp) return 0xFFFFFFFFu;
+    uint32_t parts[4] = {0, 0, 0, 0};
+    int part_idx = 0;
+    while (*cp) {
+        if (*cp >= '0' && *cp <= '9') {
+            parts[part_idx] = parts[part_idx] * 10 + (uint32_t)(*cp - '0');
+            if (parts[part_idx] > 255) return 0xFFFFFFFFu;
+        } else if (*cp == '.') {
+            part_idx++;
+            if (part_idx > 3) return 0xFFFFFFFFu;
+        } else {
+            return 0xFFFFFFFFu;
+        }
+        cp++;
+    }
+    if (part_idx != 3) return 0xFFFFFFFFu;
+    return (parts[0] & 0xFF) | ((parts[1] & 0xFF) << 8) | ((parts[2] & 0xFF) << 16) | ((parts[3] & 0xFF) << 24);
+}
+
+static char g_inet_ntoa_buf[32];
+static char* win_inet_ntoa(uint32_t in) {
+    uint8_t octets[4];
+    octets[0] = (uint8_t)(in & 0xFF);
+    octets[1] = (uint8_t)((in >> 8) & 0xFF);
+    octets[2] = (uint8_t)((in >> 16) & 0xFF);
+    octets[3] = (uint8_t)((in >> 24) & 0xFF);
+    char* p = g_inet_ntoa_buf;
+    for (int i = 0; i < 4; i++) {
+        uint8_t val = octets[i];
+        if (val >= 100) { *p++ = (char)('0' + (val / 100)); val %= 100; *p++ = (char)('0' + (val / 10)); val %= 10; }
+        else if (val >= 10) { *p++ = (char)('0' + (val / 10)); val %= 10; }
+        *p++ = (char)('0' + val);
+        if (i < 3) *p++ = '.';
+    }
+    *p = 0;
+    return g_inet_ntoa_buf;
+}
+
+static struct {
+    char* h_name;
+    char** h_aliases;
+    int16_t h_addrtype;
+    int16_t h_length;
+    char** h_addr_list;
+    char* h_addrs[2];
+    uint32_t addr;
+    char name_buf[64];
+} g_hostent_data;
+
+static void* win_gethostbyname(const char* name) {
+    g_hostent_data.h_name = g_hostent_data.name_buf;
+    g_hostent_data.h_aliases = 0;
+    g_hostent_data.h_addrtype = 2; /* AF_INET */
+    g_hostent_data.h_length = 4;
+    g_hostent_data.h_addr_list = g_hostent_data.h_addrs;
+    g_hostent_data.h_addrs[0] = (char*)&g_hostent_data.addr;
+    g_hostent_data.h_addrs[1] = 0;
+
+    int k = 0;
+    if (name) while (name[k] && k < 63) { g_hostent_data.name_buf[k] = name[k]; k++; }
+    g_hostent_data.name_buf[k] = 0;
+
+    if (name && (streq(name, "amni") || streq(name, "creed") || streq(name, "amni.org"))) {
+        /* Creed Base-17 IP: 17.17.17.17 */
+        g_hostent_data.addr = 0x11111111u;
+    } else if (!name || streq(name, "localhost") || streq(name, "127.0.0.1") || streq(name, "loopback")) {
+        g_hostent_data.addr = 0x0100007fu; /* 127.0.0.1 */
+    } else {
+        uint32_t a = win_inet_addr(name);
+        g_hostent_data.addr = (a != 0xFFFFFFFFu) ? a : 0x0100007fu;
+    }
+    return &g_hostent_data;
+}
+
+typedef struct win_addrinfo_internal {
+    int ai_flags;
+    int ai_family;
+    int ai_socktype;
+    int ai_protocol;
+    uint64_t ai_addrlen;
+    char* ai_canonname;
+    void* ai_addr;
+    struct win_addrinfo_internal* ai_next;
+    uint8_t sockaddr_storage[16];
+} win_addrinfo_internal_t;
+
+static win_addrinfo_internal_t g_ai_node;
+
+static int win_getaddrinfo(const char* pNodeName, const char* pServiceName,
+                           const void* pHints, void** ppResult) {
+    (void)pHints;
+    if (!ppResult) return 10014;
+    win_memset(&g_ai_node, 0, sizeof(g_ai_node));
+    g_ai_node.ai_family = 2; /* AF_INET */
+    g_ai_node.ai_socktype = 1; /* SOCK_STREAM */
+    g_ai_node.ai_protocol = 6; /* IPPROTO_TCP */
+    g_ai_node.ai_addrlen = 16;
+    g_ai_node.ai_addr = g_ai_node.sockaddr_storage;
+    g_ai_node.ai_next = 0;
+
+    uint16_t port = 0;
+    if (pServiceName) {
+        uint32_t p = 0;
+        const char* s = pServiceName;
+        while (*s >= '0' && *s <= '9') { p = p * 10 + (uint32_t)(*s - '0'); s++; }
+        port = win_htons((uint16_t)p);
+    }
+
+    uint32_t ip = 0x0100007fu; /* 127.0.0.1 */
+    if (pNodeName) {
+        if (streq(pNodeName, "amni") || streq(pNodeName, "creed") || streq(pNodeName, "amni.org")) {
+            ip = 0x11111111u; /* 17.17.17.17 */
+        } else {
+            uint32_t parsed = win_inet_addr(pNodeName);
+            if (parsed != 0xFFFFFFFFu) ip = parsed;
+        }
+    }
+
+    uint8_t* sa = g_ai_node.sockaddr_storage;
+    *(uint16_t*)(sa + 0) = 2; /* AF_INET */
+    *(uint16_t*)(sa + 2) = port;
+    *(uint32_t*)(sa + 4) = ip;
+
+    *ppResult = &g_ai_node;
+    return 0;
+}
+
+static void win_freeaddrinfo(void* ai) {
+    (void)ai;
+}
+
+static int win_shutdown(void* s, int how) {
+    (void)s; (void)how;
+    return 0;
+}
+
+static void* win_WSACreateEvent(void) {
+    return win_CreateEventA(0, 1, 0, 0);
+}
+static int win_WSACloseEvent(void* hEvent) {
+    return win_CloseHandle(hEvent);
+}
+static int win_WSASetEvent(void* hEvent) {
+    return win_SetEvent(hEvent);
+}
+static int win_WSAResetEvent(void* hEvent) {
+    return win_ResetEvent(hEvent);
+}
+static uint32_t win_WSAWaitForMultipleEvents(uint32_t cEvents, const void** lphEvents, int fWaitAll, uint32_t dwTimeout, int fAlertable) {
+    return win_WaitForMultipleObjectsEx(cEvents, lphEvents, fWaitAll, dwTimeout, fAlertable);
+}
+static int win_WSAEventSelect(void* s, void* hEventObject, long lNetworkEvents) {
+    (void)lNetworkEvents;
+    amni_socket_t* sk = sock_get(s);
+    if (!sk) { g_wsa_last_error = 10038; return -1; }
+    sk->event_obj = sync_get(hEventObject);
+    return 0;
+}
+
+/* =========================================================================
+ * Phase 7: NTDLL Native Subsystem (ntdll.dll)
+ * ========================================================================= */
+typedef struct {
+    uint16_t Length;
+    uint16_t MaximumLength;
+    uint16_t* Buffer;
+} win_UNICODE_STRING;
+
+typedef struct {
+    uint16_t Length;
+    uint16_t MaximumLength;
+    char* Buffer;
+} win_ANSI_STRING;
+
+static void win_RtlInitUnicodeString(win_UNICODE_STRING* DestinationString, const uint16_t* SourceString) {
+    if (!DestinationString) return;
+    DestinationString->Buffer = (uint16_t*)SourceString;
+    if (!SourceString) {
+        DestinationString->Length = 0;
+        DestinationString->MaximumLength = 0;
+    } else {
+        uint16_t len = 0;
+        while (SourceString[len]) len++;
+        DestinationString->Length = (uint16_t)(len * 2);
+        DestinationString->MaximumLength = (uint16_t)((len + 1) * 2);
+    }
+}
+
+static void win_RtlInitAnsiString(win_ANSI_STRING* DestinationString, const char* SourceString) {
+    if (!DestinationString) return;
+    DestinationString->Buffer = (char*)SourceString;
+    if (!SourceString) {
+        DestinationString->Length = 0;
+        DestinationString->MaximumLength = 0;
+    } else {
+        uint16_t len = 0;
+        while (SourceString[len]) len++;
+        DestinationString->Length = len;
+        DestinationString->MaximumLength = (uint16_t)(len + 1);
+    }
+}
+
+static void win_RtlFreeUnicodeString(win_UNICODE_STRING* UnicodeString) {
+    (void)UnicodeString;
+}
+
+static void win_RtlFreeAnsiString(win_ANSI_STRING* AnsiString) {
+    (void)AnsiString;
+}
+
+static int32_t win_NtQuerySystemInformation(uint32_t SystemInformationClass, void* SystemInformation, uint32_t SystemInformationLength, uint32_t* ReturnLength) {
+    (void)SystemInformationClass;
+    if (SystemInformation && SystemInformationLength) {
+        win_memset(SystemInformation, 0, SystemInformationLength);
+    }
+    if (ReturnLength) *ReturnLength = SystemInformationLength;
+    return 0; /* STATUS_SUCCESS */
+}
+
+static int32_t win_NtQueryInformationProcess(void* ProcessHandle, uint32_t ProcessInformationClass, void* ProcessInformation, uint32_t ProcessInformationLength, uint32_t* ReturnLength) {
+    (void)ProcessHandle; (void)ProcessInformationClass;
+    if (ProcessInformation && ProcessInformationLength) {
+        win_memset(ProcessInformation, 0, ProcessInformationLength);
+    }
+    if (ReturnLength) *ReturnLength = ProcessInformationLength;
+    return 0; /* STATUS_SUCCESS */
+}
+
+static int32_t win_NtAllocateVirtualMemory(void* ProcessHandle, void** BaseAddress, uintptr_t ZeroBits, uint64_t* RegionSize, uint32_t AllocationType, uint32_t Protect) {
+    (void)ProcessHandle; (void)ZeroBits;
+    if (!BaseAddress || !RegionSize) return (int32_t)0xC000000D; /* STATUS_INVALID_PARAMETER */
+    void* p = win_VirtualAlloc(*BaseAddress, *RegionSize ? *RegionSize : 4096, AllocationType, Protect);
+    if (!p) return (int32_t)0xC0000017; /* STATUS_NO_MEMORY */
+    *BaseAddress = p;
+    return 0; /* STATUS_SUCCESS */
+}
+
+static int32_t win_NtFreeVirtualMemory(void* ProcessHandle, void** BaseAddress, uint64_t* RegionSize, uint32_t FreeType) {
+    (void)ProcessHandle;
+    if (!BaseAddress) return (int32_t)0xC000000D;
+    win_VirtualFree(*BaseAddress, RegionSize ? *RegionSize : 0, FreeType);
+    return 0;
+}
+
+static int32_t win_RtlGetVersion(void* lpVersionInformation) {
+    return win_GetVersionExW(lpVersionInformation) ? 0 : (int32_t)0xC0000001;
+}
+
+static uint32_t win_RtlRandomEx(uint32_t* Seed) {
+    static uint32_t s_seed = 0x17171717u;
+    uint32_t* s = Seed ? Seed : &s_seed;
+    *s = (*s * 1103515245u + 12345u) ^ 0x17171717u;
+    return *s;
+}
+
 static uint64_t amni_kern2_resolve(const char*f){
 return streq(f,"FindFirstFileW")||streq(f,"FindFirstFileExW")?(uint64_t)(uintptr_t)k_ret_neg1:
 streq(f,"FindNextFileW")?(uint64_t)(uintptr_t)ucrt_ret0:
@@ -3223,6 +4013,17 @@ streq(f,"WaitForSingleObject")?(uint64_t)(uintptr_t)win_WaitForSingleObject:
 streq(f,"WaitForSingleObjectEx")?(uint64_t)(uintptr_t)win_WaitForSingleObjectEx:
 streq(f,"WaitForMultipleObjects")?(uint64_t)(uintptr_t)win_WaitForMultipleObjects:
 streq(f,"WaitForMultipleObjectsEx")?(uint64_t)(uintptr_t)win_WaitForMultipleObjectsEx:
+streq(f,"SignalObjectAndWait")?(uint64_t)(uintptr_t)win_SignalObjectAndWait:
+streq(f,"RtlInitUnicodeString")?(uint64_t)(uintptr_t)win_RtlInitUnicodeString:
+streq(f,"RtlInitAnsiString")?(uint64_t)(uintptr_t)win_RtlInitAnsiString:
+streq(f,"RtlFreeUnicodeString")?(uint64_t)(uintptr_t)win_RtlFreeUnicodeString:
+streq(f,"RtlFreeAnsiString")?(uint64_t)(uintptr_t)win_RtlFreeAnsiString:
+streq(f,"NtQuerySystemInformation")?(uint64_t)(uintptr_t)win_NtQuerySystemInformation:
+streq(f,"NtQueryInformationProcess")?(uint64_t)(uintptr_t)win_NtQueryInformationProcess:
+streq(f,"NtAllocateVirtualMemory")?(uint64_t)(uintptr_t)win_NtAllocateVirtualMemory:
+streq(f,"NtFreeVirtualMemory")?(uint64_t)(uintptr_t)win_NtFreeVirtualMemory:
+streq(f,"RtlGetVersion")?(uint64_t)(uintptr_t)win_RtlGetVersion:
+streq(f,"RtlRandomEx")?(uint64_t)(uintptr_t)win_RtlRandomEx:
 streq(f,"WaitForThreadpoolTimerCallbacks")||streq(f,"SwitchToThread")?(uint64_t)(uintptr_t)ucrt_ret0:
 streq(f,"SetThreadpoolTimer")||streq(f,"CloseThreadpoolTimer")?(uint64_t)(uintptr_t)ucrt_void:
 streq(f,"GlobalAlloc")||streq(f,"LocalAlloc")?(uint64_t)(uintptr_t)k_galloc:
@@ -3422,6 +4223,42 @@ uint64_t amni_win32_resolve(const char* dll, const char* func) {
     uint64_t k2=amni_kern2_resolve(func); if(k2) return k2;
     return streq(func, "_acmdln")?(uint64_t)(uintptr_t)&g_acmdln_var:
            streq(func, "_wcmdln")?(uint64_t)(uintptr_t)&g_wcmdln_var:
+           streq(func, "WSAStartup")?(uint64_t)(uintptr_t)win_WSAStartup:
+           streq(func, "WSACleanup")?(uint64_t)(uintptr_t)win_WSACleanup:
+           streq(func, "WSAGetLastError")?(uint64_t)(uintptr_t)win_WSAGetLastError:
+           streq(func, "WSASetLastError")?(uint64_t)(uintptr_t)win_WSASetLastError:
+           streq(func, "socket")?(uint64_t)(uintptr_t)win_socket:
+           streq(func, "closesocket")?(uint64_t)(uintptr_t)win_closesocket:
+           streq(func, "bind")?(uint64_t)(uintptr_t)win_bind:
+           streq(func, "listen")?(uint64_t)(uintptr_t)win_listen:
+           streq(func, "connect")?(uint64_t)(uintptr_t)win_connect:
+           streq(func, "accept")?(uint64_t)(uintptr_t)win_accept:
+           streq(func, "send")?(uint64_t)(uintptr_t)win_send:
+           streq(func, "recv")?(uint64_t)(uintptr_t)win_recv:
+           streq(func, "sendto")?(uint64_t)(uintptr_t)win_sendto:
+           streq(func, "recvfrom")?(uint64_t)(uintptr_t)win_recvfrom:
+           streq(func, "select")?(uint64_t)(uintptr_t)win_select:
+           streq(func, "ioctlsocket")?(uint64_t)(uintptr_t)win_ioctlsocket:
+           streq(func, "setsockopt")?(uint64_t)(uintptr_t)win_setsockopt:
+           streq(func, "getsockopt")?(uint64_t)(uintptr_t)win_getsockopt:
+           streq(func, "getsockname")?(uint64_t)(uintptr_t)win_getsockname:
+           streq(func, "getpeername")?(uint64_t)(uintptr_t)win_getpeername:
+           streq(func, "htons")?(uint64_t)(uintptr_t)win_htons:
+           streq(func, "ntohs")?(uint64_t)(uintptr_t)win_ntohs:
+           streq(func, "htonl")?(uint64_t)(uintptr_t)win_htonl:
+           streq(func, "ntohl")?(uint64_t)(uintptr_t)win_ntohl:
+           streq(func, "inet_addr")?(uint64_t)(uintptr_t)win_inet_addr:
+           streq(func, "inet_ntoa")?(uint64_t)(uintptr_t)win_inet_ntoa:
+           streq(func, "gethostbyname")?(uint64_t)(uintptr_t)win_gethostbyname:
+           streq(func, "getaddrinfo")?(uint64_t)(uintptr_t)win_getaddrinfo:
+           streq(func, "freeaddrinfo")?(uint64_t)(uintptr_t)win_freeaddrinfo:
+           streq(func, "shutdown")?(uint64_t)(uintptr_t)win_shutdown:
+           streq(func, "WSACreateEvent")?(uint64_t)(uintptr_t)win_WSACreateEvent:
+           streq(func, "WSACloseEvent")?(uint64_t)(uintptr_t)win_WSACloseEvent:
+           streq(func, "WSASetEvent")?(uint64_t)(uintptr_t)win_WSASetEvent:
+           streq(func, "WSAResetEvent")?(uint64_t)(uintptr_t)win_WSAResetEvent:
+           streq(func, "WSAWaitForMultipleEvents")?(uint64_t)(uintptr_t)win_WSAWaitForMultipleEvents:
+           streq(func, "WSAEventSelect")?(uint64_t)(uintptr_t)win_WSAEventSelect:
            streq(func, "RegOpenKeyExA")?(uint64_t)(uintptr_t)win_RegOpenKeyExA:
            streq(func, "RegOpenKeyExW")?(uint64_t)(uintptr_t)win_RegOpenKeyExW:
            streq(func, "RegOpenKeyA")?(uint64_t)(uintptr_t)win_RegOpenKeyA:

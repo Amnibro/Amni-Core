@@ -62,6 +62,7 @@ run build/test_pe_run.exe    build/wintext_gui.exe
 run build/test_pe_run.exe    build/winreg.exe
 run build/test_pe_run.exe    build/winmore.exe
 run build/test_pe_run.exe    build/winmmap.exe
+run build/test_pe_run.exe    build/winsock.exe
 run build/test_pe_run.exe    build/win32hi.exe
 run build/test_pe_run.exe    build/win32gui.exe
 run build/test_pe_run.exe    build/win32more.exe

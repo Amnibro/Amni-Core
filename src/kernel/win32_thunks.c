@@ -94,8 +94,10 @@ static int win_ReadFile(void* h, void* buf, uint32_t len, uint32_t* nread, void*
 }
 static uint32_t win_GetFileSize(void* h, uint32_t* hi) { if (hi) *hi = 0; winfile_t* f = wf_get(h); return f ? f->len : 0xFFFFFFFFu; }
 static int sync_close(void* h);
+static int map_close(void* h);
 static int win_CloseHandle(void* h) {
     if (sync_close(h)) return 1;
+    if (map_close(h)) return 1;
     winfile_t* f = wf_get(h);
     if (f) {
         if (f->wmode) {
@@ -737,6 +739,11 @@ typedef struct {
     int x, y, w, h;
     int painted;
     uint32_t clicks;
+    uint32_t style;
+    uint32_t exStyle;
+    uint64_t user_data;
+    int visible;
+    int enabled;
 } thunk_win_t;
 
 static thunk_win_t g_thunk_wins[WIN32_THUNK_MAX_WINS];
@@ -775,6 +782,11 @@ static uint16_t win_RegisterClassA(const void* wcp) {
         w->wndproc = wndproc;
         w->painted = 0;
         w->clicks = 0;
+        w->style = 0;
+        w->exStyle = 0;
+        w->user_data = 0;
+        w->visible = 1;
+        w->enabled = 1;
         int k = 0; if (cls) while (cls[k] && k < 63) { w->class_name[k] = cls[k]; k++; }
         w->class_name[k] = 0;
     }
@@ -787,7 +799,7 @@ static uint16_t win_RegisterClassW(const void* wcp) {
 
 static void* win_CreateWindowExA(uint32_t exStyle, const char* cls, const char* title, uint32_t style,
                                  int x, int y, int w, int h, void* parent, void* menu, void* inst, void* param) {
-    (void)exStyle; (void)style; (void)parent; (void)menu; (void)inst; (void)param;
+    (void)cls; (void)parent; (void)menu; (void)inst; (void)param;
     int slot = -1;
     for (int i = 0; i < WIN32_THUNK_MAX_WINS; i++) {
         if (g_thunk_wins[i].used && g_thunk_wins[i].title[0] == 0) {
@@ -803,6 +815,11 @@ static void* win_CreateWindowExA(uint32_t exStyle, const char* cls, const char* 
     thunk_win_t* win = &g_thunk_wins[slot];
     win->used = 1;
     win->x = x; win->y = y; win->w = w; win->h = h;
+    win->style = style;
+    win->exStyle = exStyle;
+    win->user_data = 0;
+    win->visible = 1;
+    win->enabled = 1;
     int k = 0; if (title) while (title[k] && k < 95) { win->title[k] = title[k]; k++; }
     win->title[k] = 0;
     return (void*)(uintptr_t)(0x4000ull + (uint64_t)slot);
@@ -817,7 +834,13 @@ static void* win_CreateWindowExW(uint32_t exStyle, const uint16_t* cls, const ui
 }
 
 static int win_ShowWindow(void* hwnd, int cmd) {
-    (void)cmd;
+    uint64_t hval = (uint64_t)(uintptr_t)hwnd;
+    if (hval >= 0x4000ull && hval < 0x4000ull + WIN32_THUNK_MAX_WINS) {
+        int s = (int)(hval - 0x4000ull);
+        if (g_thunk_wins[s].used) {
+            g_thunk_wins[s].visible = (cmd == 0) ? 0 : 1;
+        }
+    }
     thunk_post_msg(hwnd, 0x000Fu, 0, 0);
     return 1;
 }
@@ -929,6 +952,223 @@ static int64_t win_DispatchMessageA(const void* m) {
 
 static int64_t win_DispatchMessageW(const void* m) {
     return win_DispatchMessageA(m);
+}
+
+static int win_PostMessageA(void* hwnd, uint32_t msg, uint64_t wp, uint64_t lp) {
+    thunk_post_msg(hwnd, msg, wp, lp);
+    return 1;
+}
+
+static int win_PostMessageW(void* hwnd, uint32_t msg, uint64_t wp, uint64_t lp) {
+    return win_PostMessageA(hwnd, msg, wp, lp);
+}
+
+static int64_t win_SendMessageA(void* hwnd, uint32_t msg, uint64_t wp, uint64_t lp) {
+    uint64_t hval = (uint64_t)(uintptr_t)hwnd;
+    if (hval >= 0x4000ull && hval < 0x4000ull + WIN32_THUNK_MAX_WINS) {
+        int idx = (int)(hval - 0x4000ull);
+        if (g_thunk_wins[idx].used && g_thunk_wins[idx].wndproc) {
+            int64_t (*wproc)(void*, uint32_t, uint64_t, uint64_t) =
+                (int64_t (*)(void*, uint32_t, uint64_t, uint64_t))(uintptr_t)g_thunk_wins[idx].wndproc;
+            return wproc(hwnd, msg, wp, lp);
+        }
+    }
+    return win_DefWindowProcA(hwnd, msg, wp, lp);
+}
+
+static int64_t win_SendMessageW(void* hwnd, uint32_t msg, uint64_t wp, uint64_t lp) {
+    return win_SendMessageA(hwnd, msg, wp, lp);
+}
+
+static uint64_t win_GetWindowLongPtrA(void* hwnd, int idx) {
+    uint64_t hval = (uint64_t)(uintptr_t)hwnd;
+    if (hval >= 0x4000ull && hval < 0x4000ull + WIN32_THUNK_MAX_WINS) {
+        int s = (int)(hval - 0x4000ull);
+        if (g_thunk_wins[s].used) {
+            if (idx == -21) return g_thunk_wins[s].user_data;
+            if (idx == -4) return (uint64_t)(uintptr_t)g_thunk_wins[s].wndproc;
+            if (idx == -16) return (uint64_t)g_thunk_wins[s].style;
+            if (idx == -20) return (uint64_t)g_thunk_wins[s].exStyle;
+            if (idx == -12) return 0x17u;
+        }
+    }
+    return 0;
+}
+
+static uint64_t win_GetWindowLongPtrW(void* hwnd, int idx) { return win_GetWindowLongPtrA(hwnd, idx); }
+static uint32_t win_GetWindowLongA(void* hwnd, int idx) { return (uint32_t)win_GetWindowLongPtrA(hwnd, idx); }
+static uint32_t win_GetWindowLongW(void* hwnd, int idx) { return (uint32_t)win_GetWindowLongPtrA(hwnd, idx); }
+
+static uint64_t win_SetWindowLongPtrA(void* hwnd, int idx, uint64_t new_val) {
+    uint64_t hval = (uint64_t)(uintptr_t)hwnd;
+    if (hval >= 0x4000ull && hval < 0x4000ull + WIN32_THUNK_MAX_WINS) {
+        int s = (int)(hval - 0x4000ull);
+        if (g_thunk_wins[s].used) {
+            uint64_t old = 0;
+            if (idx == -21) { old = g_thunk_wins[s].user_data; g_thunk_wins[s].user_data = new_val; return old; }
+            if (idx == -4) { old = (uint64_t)(uintptr_t)g_thunk_wins[s].wndproc; g_thunk_wins[s].wndproc = (void*)(uintptr_t)new_val; return old; }
+            if (idx == -16) { old = (uint64_t)g_thunk_wins[s].style; g_thunk_wins[s].style = (uint32_t)new_val; return old; }
+            if (idx == -20) { old = (uint64_t)g_thunk_wins[s].exStyle; g_thunk_wins[s].exStyle = (uint32_t)new_val; return old; }
+        }
+    }
+    return 0;
+}
+
+static uint64_t win_SetWindowLongPtrW(void* hwnd, int idx, uint64_t new_val) { return win_SetWindowLongPtrA(hwnd, idx, new_val); }
+static uint32_t win_SetWindowLongA(void* hwnd, int idx, uint32_t new_val) { return (uint32_t)win_SetWindowLongPtrA(hwnd, idx, (uint64_t)new_val); }
+static uint32_t win_SetWindowLongW(void* hwnd, int idx, uint32_t new_val) { return (uint32_t)win_SetWindowLongPtrA(hwnd, idx, (uint64_t)new_val); }
+
+static int win_GetWindowRect(void* hwnd, int32_t* rect) {
+    if (!rect) return 0;
+    uint64_t hval = (uint64_t)(uintptr_t)hwnd;
+    if (hval >= 0x4000ull && hval < 0x4000ull + WIN32_THUNK_MAX_WINS) {
+        int s = (int)(hval - 0x4000ull);
+        if (g_thunk_wins[s].used) {
+            rect[0] = g_thunk_wins[s].x;
+            rect[1] = g_thunk_wins[s].y;
+            rect[2] = g_thunk_wins[s].x + g_thunk_wins[s].w;
+            rect[3] = g_thunk_wins[s].y + g_thunk_wins[s].h;
+            return 1;
+        }
+    }
+    rect[0] = 0; rect[1] = 0; rect[2] = 640; rect[3] = 480;
+    return 1;
+}
+
+static int win_SetWindowTextA(void* hwnd, const char* str) {
+    uint64_t hval = (uint64_t)(uintptr_t)hwnd;
+    if (hval >= 0x4000ull && hval < 0x4000ull + WIN32_THUNK_MAX_WINS) {
+        int s = (int)(hval - 0x4000ull);
+        if (g_thunk_wins[s].used) {
+            int k = 0; if (str) while (str[k] && k < 95) { g_thunk_wins[s].title[k] = str[k]; k++; }
+            g_thunk_wins[s].title[k] = 0;
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static int win_SetWindowTextW(void* hwnd, const uint16_t* wstr) {
+    char buf[96]; int i = 0;
+    if (wstr) while (wstr[i] && i < 95) { buf[i] = (char)(wstr[i] & 0xFF); i++; }
+    buf[i] = 0;
+    return win_SetWindowTextA(hwnd, buf);
+}
+
+static int win_GetWindowTextA(void* hwnd, char* str, int max_count) {
+    if (!str || max_count <= 0) return 0;
+    uint64_t hval = (uint64_t)(uintptr_t)hwnd;
+    if (hval >= 0x4000ull && hval < 0x4000ull + WIN32_THUNK_MAX_WINS) {
+        int s = (int)(hval - 0x4000ull);
+        if (g_thunk_wins[s].used) {
+            int i = 0;
+            while (g_thunk_wins[s].title[i] && i < max_count - 1) {
+                str[i] = g_thunk_wins[s].title[i];
+                i++;
+            }
+            str[i] = 0;
+            return i;
+        }
+    }
+    str[0] = 0;
+    return 0;
+}
+
+static int win_GetWindowTextW(void* hwnd, uint16_t* wstr, int max_count) {
+    if (!wstr || max_count <= 0) return 0;
+    char buf[96];
+    int n = win_GetWindowTextA(hwnd, buf, (max_count < 96) ? max_count : 96);
+    for (int i = 0; i < n; i++) wstr[i] = (uint16_t)(unsigned char)buf[i];
+    wstr[n] = 0;
+    return n;
+}
+
+static int win_GetWindowTextLengthA(void* hwnd) {
+    uint64_t hval = (uint64_t)(uintptr_t)hwnd;
+    if (hval >= 0x4000ull && hval < 0x4000ull + WIN32_THUNK_MAX_WINS) {
+        int s = (int)(hval - 0x4000ull);
+        if (g_thunk_wins[s].used) {
+            int i = 0;
+            while (g_thunk_wins[s].title[i]) i++;
+            return i;
+        }
+    }
+    return 0;
+}
+
+static int win_GetWindowTextLengthW(void* hwnd) { return win_GetWindowTextLengthA(hwnd); }
+
+static int win_IsWindow(void* hwnd) {
+    uint64_t hval = (uint64_t)(uintptr_t)hwnd;
+    if (hval >= 0x4000ull && hval < 0x4000ull + WIN32_THUNK_MAX_WINS) {
+        int s = (int)(hval - 0x4000ull);
+        return g_thunk_wins[s].used ? 1 : 0;
+    }
+    return 0;
+}
+
+static int win_IsWindowVisible(void* hwnd) {
+    uint64_t hval = (uint64_t)(uintptr_t)hwnd;
+    if (hval >= 0x4000ull && hval < 0x4000ull + WIN32_THUNK_MAX_WINS) {
+        int s = (int)(hval - 0x4000ull);
+        return (g_thunk_wins[s].used && g_thunk_wins[s].visible) ? 1 : 0;
+    }
+    return 0;
+}
+
+static int win_EnableWindow(void* hwnd, int enable) {
+    uint64_t hval = (uint64_t)(uintptr_t)hwnd;
+    if (hval >= 0x4000ull && hval < 0x4000ull + WIN32_THUNK_MAX_WINS) {
+        int s = (int)(hval - 0x4000ull);
+        if (g_thunk_wins[s].used) {
+            int prev = g_thunk_wins[s].enabled;
+            g_thunk_wins[s].enabled = enable ? 1 : 0;
+            return prev ? 0 : 1;
+        }
+    }
+    return 0;
+}
+
+static void* g_focused_hwnd = (void*)0x4000ull;
+static void* win_SetFocus(void* hwnd) {
+    void* prev = g_focused_hwnd;
+    if (win_IsWindow(hwnd)) g_focused_hwnd = hwnd;
+    return prev;
+}
+
+static void* win_GetFocus(void) { return g_focused_hwnd; }
+static void* win_GetForegroundWindow(void) { return g_focused_hwnd; }
+static int win_SetForegroundWindow(void* hwnd) {
+    if (win_IsWindow(hwnd)) { g_focused_hwnd = hwnd; return 1; }
+    return 0;
+}
+
+static int win_ScreenToClient(void* hwnd, int32_t* pt) {
+    if (!pt) return 0;
+    uint64_t hval = (uint64_t)(uintptr_t)hwnd;
+    if (hval >= 0x4000ull && hval < 0x4000ull + WIN32_THUNK_MAX_WINS) {
+        int s = (int)(hval - 0x4000ull);
+        if (g_thunk_wins[s].used) {
+            pt[0] -= g_thunk_wins[s].x;
+            pt[1] -= g_thunk_wins[s].y;
+            return 1;
+        }
+    }
+    return 1;
+}
+
+static int win_ClientToScreen(void* hwnd, int32_t* pt) {
+    if (!pt) return 0;
+    uint64_t hval = (uint64_t)(uintptr_t)hwnd;
+    if (hval >= 0x4000ull && hval < 0x4000ull + WIN32_THUNK_MAX_WINS) {
+        int s = (int)(hval - 0x4000ull);
+        if (g_thunk_wins[s].used) {
+            pt[0] += g_thunk_wins[s].x;
+            pt[1] += g_thunk_wins[s].y;
+            return 1;
+        }
+    }
+    return 1;
 }
 
 static void* win_BeginPaint(void* hwnd, void* ps) {
@@ -2665,6 +2905,215 @@ static int win_IsProcessorFeaturePresent(uint32_t feature) {
     return 0;
 }
 
+/* =========================================================================
+ * Phase 6: Memory-Mapped Files & System/Processor Telemetry Subsystem
+ * ========================================================================= */
+#define WIN32_MAP_BASE 0x17000ull
+#define WIN32_MAP_MAX  16
+
+typedef struct {
+    int used;
+    void* file_h;        /* original file handle or INVALID_HANDLE_VALUE */
+    char name[64];
+    uint32_t flProtect;
+    uint64_t max_size;
+    uint8_t* mem;
+    int owns_mem;
+    int is_file_backed;
+} amni_file_map_t;
+
+static amni_file_map_t g_file_maps[WIN32_MAP_MAX];
+
+static int map_close(void* h) {
+    uint64_t val = (uint64_t)(uintptr_t)h;
+    if (val >= WIN32_MAP_BASE && val < WIN32_MAP_BASE + WIN32_MAP_MAX) {
+        int slot = (int)(val - WIN32_MAP_BASE);
+        if (g_file_maps[slot].used) {
+            if (g_file_maps[slot].owns_mem && g_file_maps[slot].mem) {
+                xfree(g_file_maps[slot].mem);
+                g_file_maps[slot].mem = 0;
+            }
+            g_file_maps[slot].used = 0;
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static void* win_CreateFileMappingA(void* hFile, void* lpSec, uint32_t flProtect,
+                                    uint32_t dwMaxSizeHigh, uint32_t dwMaxSizeLow,
+                                    const char* lpName) {
+    (void)lpSec;
+    if (lpName && lpName[0]) {
+        for (int i = 0; i < WIN32_MAP_MAX; i++) {
+            if (g_file_maps[i].used && streq(g_file_maps[i].name, lpName)) {
+                win_SetLastError(183); /* ERROR_ALREADY_EXISTS */
+                return (void*)(uintptr_t)(WIN32_MAP_BASE + (uint64_t)i);
+            }
+        }
+    }
+
+    int slot = -1;
+    for (int i = 0; i < WIN32_MAP_MAX; i++) {
+        if (!g_file_maps[i].used) { slot = i; break; }
+    }
+    if (slot < 0) {
+        win_SetLastError(8); /* ERROR_NOT_ENOUGH_MEMORY */
+        return 0;
+    }
+
+    uint64_t max_size = ((uint64_t)dwMaxSizeHigh << 32) | dwMaxSizeLow;
+    amni_file_map_t* m = &g_file_maps[slot];
+    m->used = 1;
+    m->flProtect = flProtect;
+    m->file_h = hFile;
+    int k = 0; if (lpName) while (lpName[k] && k < 63) { m->name[k] = lpName[k]; k++; }
+    m->name[k] = 0;
+
+    int is_anon = (hFile == (void*)(uintptr_t)~0ull || hFile == (void*)(uintptr_t)0xFFFFFFFFu || hFile == 0);
+    if (is_anon) {
+        if (max_size == 0) max_size = 65536;
+        m->max_size = max_size;
+        m->mem = (uint8_t*)xmalloc(max_size);
+        if (!m->mem) {
+            m->used = 0;
+            win_SetLastError(8);
+            return 0;
+        }
+        for (uint64_t b = 0; b < max_size; b++) m->mem[b] = 0;
+        m->owns_mem = 1;
+        m->is_file_backed = 0;
+    } else {
+        winfile_t* f = wf_get(hFile);
+        if (!f) {
+            m->used = 0;
+            win_SetLastError(6); /* ERROR_INVALID_HANDLE */
+            return 0;
+        }
+        if (max_size == 0) max_size = f->len;
+        if (max_size == 0) max_size = 4096;
+        if (max_size > sizeof(f->buf)) max_size = sizeof(f->buf);
+        if (f->len < max_size) f->len = (uint32_t)max_size;
+        m->max_size = max_size;
+        m->mem = f->buf;
+        m->owns_mem = 0;
+        m->is_file_backed = 1;
+    }
+
+    win_SetLastError(0);
+    return (void*)(uintptr_t)(WIN32_MAP_BASE + (uint64_t)slot);
+}
+
+static void* win_CreateFileMappingW(void* hFile, void* lpSec, uint32_t flProtect,
+                                    uint32_t dwMaxSizeHigh, uint32_t dwMaxSizeLow,
+                                    const uint16_t* lpName) {
+    char name_buf[64]; int i = 0;
+    if (lpName) while (lpName[i] && i < 63) { name_buf[i] = (char)(lpName[i] & 0xFF); i++; }
+    name_buf[i] = 0;
+    return win_CreateFileMappingA(hFile, lpSec, flProtect, dwMaxSizeHigh, dwMaxSizeLow, lpName ? name_buf : 0);
+}
+
+static void* win_OpenFileMappingA(uint32_t dwDesiredAccess, int bInheritHandle, const char* lpName) {
+    (void)dwDesiredAccess; (void)bInheritHandle;
+    if (lpName && lpName[0]) {
+        for (int i = 0; i < WIN32_MAP_MAX; i++) {
+            if (g_file_maps[i].used && streq(g_file_maps[i].name, lpName)) {
+                win_SetLastError(0);
+                return (void*)(uintptr_t)(WIN32_MAP_BASE + (uint64_t)i);
+            }
+        }
+    }
+    win_SetLastError(2); /* ERROR_FILE_NOT_FOUND */
+    return 0;
+}
+
+static void* win_OpenFileMappingW(uint32_t dwDesiredAccess, int bInheritHandle, const uint16_t* lpName) {
+    char name_buf[64]; int i = 0;
+    if (lpName) while (lpName[i] && i < 63) { name_buf[i] = (char)(lpName[i] & 0xFF); i++; }
+    name_buf[i] = 0;
+    return win_OpenFileMappingA(dwDesiredAccess, bInheritHandle, lpName ? name_buf : 0);
+}
+
+static void* win_MapViewOfFile(void* hFileMappingObject, uint32_t dwDesiredAccess,
+                               uint32_t dwFileOffsetHigh, uint32_t dwFileOffsetLow,
+                               uint64_t dwNumberOfBytesToMap) {
+    (void)dwDesiredAccess; (void)dwNumberOfBytesToMap;
+    uint64_t val = (uint64_t)(uintptr_t)hFileMappingObject;
+    if (val < WIN32_MAP_BASE || val >= WIN32_MAP_BASE + WIN32_MAP_MAX) {
+        win_SetLastError(6);
+        return 0;
+    }
+    int slot = (int)(val - WIN32_MAP_BASE);
+    if (!g_file_maps[slot].used || !g_file_maps[slot].mem) {
+        win_SetLastError(6);
+        return 0;
+    }
+    uint64_t offset = ((uint64_t)dwFileOffsetHigh << 32) | dwFileOffsetLow;
+    if (offset >= g_file_maps[slot].max_size) {
+        win_SetLastError(87);
+        return 0;
+    }
+    win_SetLastError(0);
+    return (void*)(g_file_maps[slot].mem + offset);
+}
+
+static void* win_MapViewOfFileEx(void* hFileMappingObject, uint32_t dwDesiredAccess,
+                                 uint32_t dwFileOffsetHigh, uint32_t dwFileOffsetLow,
+                                 uint64_t dwNumberOfBytesToMap, void* lpBaseAddress) {
+    (void)lpBaseAddress;
+    return win_MapViewOfFile(hFileMappingObject, dwDesiredAccess, dwFileOffsetHigh, dwFileOffsetLow, dwNumberOfBytesToMap);
+}
+
+static int win_UnmapViewOfFile(const void* lpBaseAddress) {
+    (void)lpBaseAddress;
+    return 1;
+}
+
+static int win_FlushViewOfFile(const void* lpBaseAddress, uint64_t dwNumberOfBytesToFlush) {
+    (void)lpBaseAddress; (void)dwNumberOfBytesToFlush;
+    return 1;
+}
+
+static int win_GetProcessTimes(void* hProcess, uint64_t* lpCreationTime, uint64_t* lpExitTime,
+                               uint64_t* lpKernelTime, uint64_t* lpUserTime) {
+    (void)hProcess;
+    if (lpCreationTime) *lpCreationTime = 0x01D0000000000000ull;
+    if (lpExitTime) *lpExitTime = 0;
+    if (lpKernelTime) *lpKernelTime = 170000ull;
+    if (lpUserTime) *lpUserTime = 337000ull;
+    return 1;
+}
+
+static int win_GetThreadTimes(void* hThread, uint64_t* lpCreationTime, uint64_t* lpExitTime,
+                              uint64_t* lpKernelTime, uint64_t* lpUserTime) {
+    (void)hThread;
+    if (lpCreationTime) *lpCreationTime = 0x01D0000000000000ull;
+    if (lpExitTime) *lpExitTime = 0;
+    if (lpKernelTime) *lpKernelTime = 170000ull;
+    if (lpUserTime) *lpUserTime = 337000ull;
+    return 1;
+}
+
+static uint32_t win_GetCurrentProcessorNumber(void) {
+    return 0;
+}
+
+static int win_GetLogicalProcessorInformation(void* Buffer, uint32_t* ReturnedLength) {
+    if (!ReturnedLength) { win_SetLastError(87); return 0; }
+    uint32_t needed = 32;
+    if (!Buffer || *ReturnedLength < needed) {
+        *ReturnedLength = needed;
+        win_SetLastError(122); /* ERROR_INSUFFICIENT_BUFFER */
+        return 0;
+    }
+    uint8_t* p = (uint8_t*)Buffer;
+    for (uint32_t i = 0; i < needed; i++) p[i] = 0;
+    *(uint64_t*)(p + 0) = 1ull;
+    *(uint32_t*)(p + 8) = 0;
+    *ReturnedLength = needed;
+    return 1;
+}
+
 static uint64_t amni_kern2_resolve(const char*f){
 return streq(f,"FindFirstFileW")||streq(f,"FindFirstFileExW")?(uint64_t)(uintptr_t)k_ret_neg1:
 streq(f,"FindNextFileW")?(uint64_t)(uintptr_t)ucrt_ret0:
@@ -2692,8 +3141,46 @@ streq(f,"GetComputerNameA")?(uint64_t)(uintptr_t)k_GetComputerNameA:
 streq(f,"GetSystemTimePreciseAsFileTime")?(uint64_t)(uintptr_t)win_GetSystemTimeAsFileTime:
 streq(f,"GetWindowsDirectoryW")?(uint64_t)(uintptr_t)k_WindowsDirW:
 streq(f,"SetEndOfFile")||streq(f,"GetFileInformationByHandle")?(uint64_t)(uintptr_t)k_ret1:
-streq(f,"CreateFileMappingW")||streq(f,"MapViewOfFile")?(uint64_t)(uintptr_t)ucrt_ret0:
-streq(f,"UnmapViewOfFile")?(uint64_t)(uintptr_t)k_ret1:
+streq(f,"CreateFileMappingA")?(uint64_t)(uintptr_t)win_CreateFileMappingA:
+streq(f,"CreateFileMappingW")?(uint64_t)(uintptr_t)win_CreateFileMappingW:
+streq(f,"OpenFileMappingA")?(uint64_t)(uintptr_t)win_OpenFileMappingA:
+streq(f,"OpenFileMappingW")?(uint64_t)(uintptr_t)win_OpenFileMappingW:
+streq(f,"MapViewOfFile")?(uint64_t)(uintptr_t)win_MapViewOfFile:
+streq(f,"MapViewOfFileEx")?(uint64_t)(uintptr_t)win_MapViewOfFileEx:
+streq(f,"UnmapViewOfFile")?(uint64_t)(uintptr_t)win_UnmapViewOfFile:
+streq(f,"FlushViewOfFile")?(uint64_t)(uintptr_t)win_FlushViewOfFile:
+streq(f,"GetProcessTimes")?(uint64_t)(uintptr_t)win_GetProcessTimes:
+streq(f,"GetThreadTimes")?(uint64_t)(uintptr_t)win_GetThreadTimes:
+streq(f,"GetCurrentProcessorNumber")?(uint64_t)(uintptr_t)win_GetCurrentProcessorNumber:
+streq(f,"GetLogicalProcessorInformation")?(uint64_t)(uintptr_t)win_GetLogicalProcessorInformation:
+streq(f,"PostMessageA")?(uint64_t)(uintptr_t)win_PostMessageA:
+streq(f,"PostMessageW")?(uint64_t)(uintptr_t)win_PostMessageW:
+streq(f,"SendMessageA")?(uint64_t)(uintptr_t)win_SendMessageA:
+streq(f,"SendMessageW")?(uint64_t)(uintptr_t)win_SendMessageW:
+streq(f,"GetWindowLongA")?(uint64_t)(uintptr_t)win_GetWindowLongA:
+streq(f,"GetWindowLongW")?(uint64_t)(uintptr_t)win_GetWindowLongW:
+streq(f,"SetWindowLongA")?(uint64_t)(uintptr_t)win_SetWindowLongA:
+streq(f,"SetWindowLongW")?(uint64_t)(uintptr_t)win_SetWindowLongW:
+streq(f,"GetWindowLongPtrA")?(uint64_t)(uintptr_t)win_GetWindowLongPtrA:
+streq(f,"GetWindowLongPtrW")?(uint64_t)(uintptr_t)win_GetWindowLongPtrW:
+streq(f,"SetWindowLongPtrA")?(uint64_t)(uintptr_t)win_SetWindowLongPtrA:
+streq(f,"SetWindowLongPtrW")?(uint64_t)(uintptr_t)win_SetWindowLongPtrW:
+streq(f,"GetWindowRect")?(uint64_t)(uintptr_t)win_GetWindowRect:
+streq(f,"SetWindowTextA")?(uint64_t)(uintptr_t)win_SetWindowTextA:
+streq(f,"SetWindowTextW")?(uint64_t)(uintptr_t)win_SetWindowTextW:
+streq(f,"GetWindowTextA")?(uint64_t)(uintptr_t)win_GetWindowTextA:
+streq(f,"GetWindowTextW")?(uint64_t)(uintptr_t)win_GetWindowTextW:
+streq(f,"GetWindowTextLengthA")?(uint64_t)(uintptr_t)win_GetWindowTextLengthA:
+streq(f,"GetWindowTextLengthW")?(uint64_t)(uintptr_t)win_GetWindowTextLengthW:
+streq(f,"IsWindow")?(uint64_t)(uintptr_t)win_IsWindow:
+streq(f,"IsWindowVisible")?(uint64_t)(uintptr_t)win_IsWindowVisible:
+streq(f,"EnableWindow")?(uint64_t)(uintptr_t)win_EnableWindow:
+streq(f,"SetFocus")?(uint64_t)(uintptr_t)win_SetFocus:
+streq(f,"GetFocus")?(uint64_t)(uintptr_t)win_GetFocus:
+streq(f,"GetForegroundWindow")?(uint64_t)(uintptr_t)win_GetForegroundWindow:
+streq(f,"SetForegroundWindow")?(uint64_t)(uintptr_t)win_SetForegroundWindow:
+streq(f,"ScreenToClient")?(uint64_t)(uintptr_t)win_ScreenToClient:
+streq(f,"ClientToScreen")?(uint64_t)(uintptr_t)win_ClientToScreen:
 streq(f,"LoadLibraryA")?(uint64_t)(uintptr_t)win_LoadLibraryA:
 streq(f,"LoadLibraryW")||streq(f,"LoadLibraryExW")?(uint64_t)(uintptr_t)win_LoadLibraryW:
 streq(f,"LoadLibraryExA")?(uint64_t)(uintptr_t)win_LoadLibraryExA:

@@ -1,0 +1,108 @@
+use os
+use dictionary
+LIBS_TEXT := "kernel32,user32,gdi32,advapi32,ntdll,shell32,ole32,oleaut32,ws2_32,winmm,comctl32,comdlg32,version,shlwapi,psapi,msvcrt,imm32,winspool,wininet,crypt32,bcrypt,iphlpapi,userenv,uxtheme,dwmapi,setupapi,d3d9,opengl32,dsound,dinput8,secur32,rpcrt4,wsock32,mpr,netapi32,msimg32,gdiplus"
+name_hash(name const byte[:]) uint:
+	h uint ~= 2166136261
+	for c name: h = ((h ^ c) * 16777619) & 4294967295
+	h
+read_listing(lib const byte[:], scratch const byte[:], out byte[>..]&) bool:
+	cmd byte[>..] ~= []
+	cmd.append("i686-w64-mingw32-nm /usr/i686-w64-mingw32/lib/lib")
+	cmd.append(lib)
+	cmd.append(".a > ")
+	cmd.append(scratch)
+	cmd.append(" 2>/dev/null")
+	run_command(cmd)
+	ok := read_file(scratch, out)
+	ok && out.len > 0
+var pool byte[>..]
+var stdcall = dictionary<const byte[:], int> {}
+var plain = dictionary<const byte[:], int> {}
+var imports = dictionary<const byte[:], int> {}
+intern(name const byte[:]) const byte[:]:
+	start := pool.len
+	pool.append(name)
+	pool[start..]
+note(d dictionary<const byte[:], int>&, name const byte[:], v int):
+	if !d.contains(name): d.insert(intern(name), v)
+parse_listing(text const byte[:]):
+	for line split(text, '\n'):
+		w := words(line)
+		if w.len != 3: continue
+		kind := w[1]
+		sym := w[2]
+		if sym.len == 0 || sym[0] == '@': continue
+		last ~= -1
+		for i sym.len: if sym[i] == '@': last = i
+		if last >= 1 && last + 1 < sym.len:
+			digits ~= true
+			for j last + 1..sym.len: if sym[j] < '0' || sym[j] > '9': digits = false
+			if digits:
+				n, ok := parse_int(sym[last + 1..], 10)
+				if ok:
+					base ~= sym[..last]
+					if starts_with(base, "__imp__"):
+						base = base[7..]
+					else:
+						if base.len > 0 && base[0] == '_': base = base[1..]
+					note(stdcall, base, n)
+					continue
+		if kind == "T" && sym[0] == '_':
+			note(plain, sym[1..], 0)
+		else:
+			if kind == "I" && starts_with(sym, "__imp__"): note(imports, sym[7..], 0);
+is_data_import(name const byte[:]) bool: !stdcall.contains(name) && !plain.contains(name)
+struct Entry { hash uint, val int, name const byte[:] }
+build_table(es Entry[>..]&) int:
+	data ~= 0
+	each(stdcall) { k, v =>
+		if v > 0 && v <= 1000 && v % 4 == 0 { es.push(Entry{name_hash(k), v / 4, k}); }
+	}
+	each(imports) { k, v =>
+		if is_data_import(k) { es.push(Entry{name_hash(k), 255, k}); data += 1; }
+	}
+	stable_sort(es) { a, b => a.hash < b.hash }
+	for i 1..es.len:
+		if es[i].hash == es[i - 1].hash:
+			print("hash collision: ", es[i - 1].name, " ", es[i].name)
+			exit(1)
+	data
+main():
+	a := args()
+	out_path byte[>..] ~= []
+	if a.len > 1:
+		out_path.append(a[1])
+	else:
+		out_path.append("include/amni_core/win32_stdcall.h")
+	scratch byte[>..] ~= []
+	scratch.append(out_path)
+	scratch.append(".nm")
+	nlibs ~= 0
+	for lib split(LIBS_TEXT, ','):
+		listing byte[>..] ~= []
+		if read_listing(lib, scratch, listing):
+			parse_listing(listing)
+			nlibs += 1
+	delete_file(scratch)
+	es Entry[>..] ~= []
+	data := build_table(es)
+	text byte[>..] ~= []
+	text.append("#ifndef AMNI_CORE_WIN32_STDCALL_H\n")
+	text.append("#define AMNI_CORE_WIN32_STDCALL_H\n")
+	text.append("#include <stdint.h>\n")
+	format(text, "#define AMNI_STDCALL32_N ", es.len, "\n")
+	text.append("static const uint32_t g_stdcall32_hash[AMNI_STDCALL32_N]={\n")
+	for e, i es:
+		text.append("0x")
+		format_int(text, e.hash as int, 16, 8, '0')
+		text.push(',')
+		if (i + 1) % 17 == 0 || i + 1 == es.len: text.push('\n')
+	text.append("};\n")
+	text.append("static const uint8_t g_stdcall32_bytes[AMNI_STDCALL32_N]={\n")
+	for e, i es:
+		format(text, e.val, ",")
+		if (i + 1) % 34 == 0 || i + 1 == es.len: text.push('\n')
+	text.append("};\n")
+	text.append("#endif\n")
+	write_file(out_path, text)
+	print("stdcall32: ", es.len, " entries, ", data, " data, ", nlibs, " libraries");

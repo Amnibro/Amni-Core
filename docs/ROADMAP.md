@@ -18,7 +18,7 @@
 - ✅ **Built-in IDE + language:** Amni Studio + AmniScript interpreter (write code, click Run, no toolchain)
 - ⏳ **In progress / next:**
   - Wine growth → more kernel32 + a minimal CRT (run standard real console `.exe`s) → **user32/gdi32 → our gfx + a cooperative/fiber message loop** (run real Win32 **GUI** windows in Amni-Core). North star: amni-browse (Servo/Rust — runs natively today; full in-wine support is a months-to-year climb).
-  - **Win32 (32-bit / i386) PE support**, not just Win64 (x86_64): needs a 32-bit compatibility-mode code segment (we run in 64-bit long mode), the **stdcall** ABI (stack args), and PE32 (not PE32+) parsing. Widens compat to the large body of 32-bit Windows apps.
+  - **Win32 (32-bit / i386) PE support** — running: PE32 console and GUI programs execute in a compatibility-mode segment; each import goes through a small stdcall thunk into the 64-bit Win32 layer, and WndProc calls go back into the guest through a 64→32 callback path. Stack cleanup sizes come from a generated table (`include/amni_core/win32_stdcall.h`, source `tools/stdcall32/gen.gold`; rebuild `gen.he` with `hcn` and run it from the repo root). Decorated imports (`_Name@N`) are accepted too. **Still open:** `CreateThread` and timer/sort callbacks for 32-bit guests, launching 32-bit programs on the GUI thread, fixed-base images without relocations, varargs with 64-bit or floating-point arguments.
   - **Amni+** polyglot orchestrator: language-tagged blocks; AmniScript local, other langs dispatched to runners over the network.
   - **HTTPS/TLS** over the live socket (reach the modern web).
   - **GUI-first polish:** Settings pickers (bg/cursor), Files double-click to open/run (file associations), load/save in Studio.

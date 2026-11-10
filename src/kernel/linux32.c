@@ -75,7 +75,7 @@ static uint64_t l32_build_cow_cr3(uint64_t* rv, uint64_t* rs, uint64_t* rc, int 
     return (uint64_t)(uintptr_t)pml4;
 }
 static uint8_t g_l32_tss[128] __attribute__((aligned(16)));
-static uint8_t g_l32_iststk[65536] __attribute__((aligned(16)));
+static uint8_t g_l32_iststk[0x70000] __attribute__((aligned(16)));
 uint16_t g_l32_tsssel; uint16_t g_l32_oldtr;
 static int64_t l32_switch(uint32_t cur_eax) {
     if (g_l32_cur < 0) { g_l32_cur = 0; g_l32t[0].used = 1; g_l32t[0].runnable = 1; g_l32t[0].cr3 = g_l32_procr3; }
@@ -195,9 +195,43 @@ static int64_t l32_sockmsg(int fd, uint32_t umsg, uint32_t flags, int snd) {
     if (!snd && r >= 0) { wr32le((uint8_t*)(uintptr_t)(m + 4), (uint32_t)xm[1]); wr32le((uint8_t*)(uintptr_t)(m + 24), (uint32_t)xm[6]); }
     return r;
 }
+static int64_t (*g_l32_winhook)(uint32_t, uint32_t*) = 0; static uint32_t g_l32_winteb = 0;
+void amni_linux32_set_winhook(int64_t (*h)(uint32_t, uint32_t*), uint32_t teb32) { g_l32_winhook = h; g_l32_winteb = teb32; }
+void amni_linux32_exit(int code) { g_l32_code = code; amni_longjmp(&g_l32_jmp, 1); }
+uint16_t g_l32_sel32c; static uint64_t g_l32_cbsp[8]; static int g_l32_cbdepth = 0; static uint32_t g_l32_stubaddr = 0;
+AMNI_SYSV int64_t amni_l32_cb_enter(uint32_t fn, uint32_t esp32, uint64_t* spslot);
+AMNI_SYSV void amni_l32_cb_leave(uint64_t sp, uint64_t ret);
+__asm__(
+".text\n"
+".globl amni_l32_cb_enter\n"
+"amni_l32_cb_enter:\n\t"
+"push %rbx\n\t push %rbp\n\t push %r12\n\t push %r13\n\t push %r14\n\t push %r15\n\t"
+"mov %rsp, (%rdx)\n\t"
+"lgdt g_l32_newgdtr(%rip)\n\t lidt g_l32_newidtr(%rip)\n\t"
+"movw g_l32_sel32d(%rip), %ax\n\t mov %ax, %ds\n\t mov %ax, %es\n\t"
+"movzwl g_l32_sel32d(%rip), %eax\n\t push %rax\n\t mov %esi, %eax\n\t push %rax\n\t push $2\n\t movzwl g_l32_sel32c(%rip), %eax\n\t push %rax\n\t mov %edi, %eax\n\t push %rax\n\t"
+"iretq\n"
+".globl amni_l32_cb_leave\n"
+"amni_l32_cb_leave:\n\t"
+"mov %rdi, %rsp\n\t mov %rsi, %rax\n\t"
+"pop %r15\n\t pop %r14\n\t pop %r13\n\t pop %r12\n\t pop %rbp\n\t pop %rbx\n\t"
+"ret\n"
+);
+int64_t amni_linux32_callback(uint32_t fn, const uint32_t* args, int n) {
+    uint64_t* of = (uint64_t*)(uintptr_t)g_l32_isrframe; uint64_t* ist = (uint64_t*)(void*)(g_l32_tss + 0x24); uint64_t oist = *ist, nist = ((uint64_t)(uintptr_t)__builtin_frame_address(0) - 4096u) & ~15ull;
+    if (!g_l32_winhook || !fn || !of || g_l32_cbdepth >= 7 || nist < (uint64_t)(uintptr_t)g_l32_iststk + 32768u || nist > (uint64_t)(uintptr_t)g_l32_iststk + sizeof(g_l32_iststk)) return 0;
+    uint32_t esp = (((uint32_t)of[10] - 256u) & ~15u) - (uint32_t)(n + 1) * 4u; uint32_t* st = (uint32_t*)(uintptr_t)esp;
+    st[0] = g_l32_stubaddr + 80u; for (int i = 0; i < n; i++) st[1 + i] = args[i];
+    int d = g_l32_cbdepth++; *ist = nist;
+    int64_t r = amni_l32_cb_enter(fn, esp, &g_l32_cbsp[d]);
+    g_l32_cbdepth = d; *ist = oist; g_l32_isrframe = (uint64_t)(uintptr_t)of;
+    return r;
+}
 AMNI_SYSV int64_t l32_dispatch(uint32_t nr, uint32_t a1, uint32_t a2, uint32_t a3, uint32_t a4, uint32_t a5);
 AMNI_SYSV int64_t l32_dispatch(uint32_t nr, uint32_t a1, uint32_t a2, uint32_t a3, uint32_t a4, uint32_t a5) {
     uint32_t a6 = g_l32_arg6;
+    if (g_l32_winhook && nr == 0x58000000u && g_l32_cbdepth > 0) amni_l32_cb_leave(g_l32_cbsp[g_l32_cbdepth - 1], (uint64_t)a1);
+    if (g_l32_winhook && (nr >> 24) == 0x57u) { uint64_t* wf = (uint64_t*)(uintptr_t)g_l32_isrframe; int64_t wr = g_l32_winhook(nr & 0xFFFFFFu, (uint32_t*)(uintptr_t)(uint32_t)wf[10]); wf[3] = (uint64_t)wr >> 32; return (int64_t)(uint32_t)wr; }
     l32_logn(nr);
     if (g_l32_trace && (nr == 295 || nr == 5) && g_l32_ser) { const char* pp = (const char*)(uintptr_t)((nr == 295) ? a2 : a1); g_l32_ser('['); for (int q = 0; pp && pp[q] && q < 72; q++) g_l32_ser(pp[q]); g_l32_ser(']'); }
     if (nr == 1 || nr == 252) { if (g_l32_threaded && g_l32_cur >= 0) { uint32_t ct = g_l32t[g_l32_cur].ctid; if (ct) { *(volatile int*)(uintptr_t)ct = 0; for (int i = 0; i < L32_NTHR; i++) if (g_l32t[i].used && g_l32t[i].blocked && g_l32t[i].fuaddr == ct) { g_l32t[i].blocked = 0; g_l32t[i].runnable = 1; } } g_l32_zpid = g_l32t[g_l32_cur].tid; g_l32_zstatus = (int)a1; g_l32t[g_l32_cur].exited = 1; g_l32t[g_l32_cur].runnable = 0; int64_t r = l32_switch(0); if (r != L32_NOSW) return r; } g_l32_code = (int)a1; amni_longjmp(&g_l32_jmp, 1); return 0; }
@@ -278,7 +312,7 @@ __asm__(
 int amni_linux32_run(uint64_t entry32, uint64_t image_base, uint32_t image_size, uint64_t stack_base, uint32_t stack_size, uint8_t* low_stub_page, uint32_t low_stub_addr, int argc, char** argv, const amni_l32_aux_t* aux) {
     (void)image_base; (void)image_size;
     uint32_t base32 = (uint32_t)(uintptr_t)stack_base;
-    uint32_t sp = l32_stack_build((uint8_t*)(uintptr_t)stack_base, base32, stack_size, argc, argv, L32_DEFENV, L32_NDEFENV, aux, (uint32_t)entry32);
+    uint32_t sp = g_l32_winhook ? (((base32 + stack_size - 256u) & ~15u) - 4u) : l32_stack_build((uint8_t*)(uintptr_t)stack_base, base32, stack_size, argc, argv, L32_DEFENV, L32_NDEFENV, aux, (uint32_t)entry32);
     uint16_t glim = 0; uint64_t gbase = 0; seg32_read_gdtr(&glim, &gbase);
     uint64_t cs64 = seg32_read_cs();
     uint32_t gdtsz = (uint32_t)glim + 1;
@@ -290,7 +324,7 @@ int amni_linux32_run(uint64_t entry32, uint64_t image_base, uint32_t image_size,
     uint16_t sel32c = (uint16_t)gdtsz, sel32d = (uint16_t)(gdtsz + 8); g_l32_sel32d = sel32d;
     uint32_t tssoff = gdtsz + 16 + L32_TLS_SLOTS * 8;
     for (int i = 0; i < 128; i++) g_l32_tss[i] = 0;
-    uint64_t iststop = (uint64_t)(uintptr_t)&g_l32_iststk[65536];
+    uint64_t iststop = (uint64_t)(uintptr_t)&g_l32_iststk[sizeof(g_l32_iststk)];
     *(uint64_t*)(void*)(g_l32_tss + 4) = iststop;
     *(uint64_t*)(void*)(g_l32_tss + 0x24) = iststop;
     *(uint16_t*)(void*)(g_l32_tss + 0x66) = 0x68;
@@ -320,6 +354,8 @@ int amni_linux32_run(uint64_t entry32, uint64_t image_base, uint32_t image_size,
     uint8_t* s = low_stub_page; int p = 0;
     s[p++] = 0xB8; wr32le(s + p, sel32d); p += 4;
     s[p++] = 0x8E; s[p++] = 0xD8; s[p++] = 0x8E; s[p++] = 0xC0; s[p++] = 0x8E; s[p++] = 0xD0;
+    if (g_l32_winhook) { static const uint8_t xt[9] = { 0x89, 0xC3, 0xB8, 0x01, 0x00, 0x00, 0x00, 0xCD, 0x80 }; static const uint8_t ct[9] = { 0x89, 0xC3, 0xB8, 0x00, 0x00, 0x00, 0x58, 0xCD, 0x80 }; for (int k = 0; k < 9; k++) { s[64 + k] = xt[k]; s[80 + k] = ct[k]; } g_l32_stubaddr = low_stub_addr; g_l32_sel32c = sel32c; g_l32_cbdepth = 0; g_l32_isrframe = 0; wr32le((uint8_t*)(uintptr_t)sp, low_stub_addr + 64u); wr32le((uint8_t*)(uintptr_t)(sp + 4u), g_l32_winteb ? *(uint32_t*)(uintptr_t)(g_l32_winteb + 0x30u) : 0); }
+    if (g_l32_winhook && g_l32_winteb) { uint32_t fo = gdtsz + 16u + (L32_TLS_SLOTS - 1u) * 8u; seg32_make_desc(g_l32_gdt + fo, g_l32_winteb, 0xFFFFF, SEG32_ACCESS_DATA, SEG32_FLAGS_32); s[p++] = 0xB8; wr32le(s + p, fo); p += 4; s[p++] = 0x8E; s[p++] = 0xE0; }
     s[p++] = 0xBC; wr32le(s + p, sp); p += 4;
     s[p++] = 0xB8; wr32le(s + p, (uint32_t)entry32); p += 4;
     s[p++] = 0xFF; s[p++] = 0xE0;

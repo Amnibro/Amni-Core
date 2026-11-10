@@ -1,7 +1,12 @@
 typedef unsigned int UINT;
 typedef unsigned long DWORD;
+#ifdef __i386__
+typedef unsigned long ULL;
+typedef long LRESULT;
+#else
 typedef unsigned long long ULL;
 typedef long long LRESULT;
+#endif
 __declspec(dllimport) LRESULT DefWindowProcA(void*, UINT, ULL, ULL);
 __declspec(dllimport) unsigned short RegisterClassA(const void*);
 __declspec(dllimport) void* CreateWindowExA(DWORD, const char*, const char*, DWORD, int, int, int, int, void*, void*, void*, void*);
@@ -45,7 +50,7 @@ static LRESULT WndProc(void* h, UINT msg, ULL wp, ULL lp) {
     if (msg == 0x0002) { PostQuitMessage(0); return 0; }
     return DefWindowProcA(h, msg, wp, lp);
 }
-void mainCRTStartup(void) {
+void __cdecl mainCRTStartup(void) {
     WNDCLASSA wc;
     for (unsigned i = 0; i < sizeof(wc); i++) ((char*)&wc)[i] = 0;
     wc.lpfnWndProc = (void*)WndProc;

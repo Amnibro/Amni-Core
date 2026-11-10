@@ -1,0 +1,35 @@
+use std
+use os
+into gen.he
+lang he
+
+This program builds the table that tells Amni-Core how many argument bytes each 32-bit Windows function removes from the stack when it returns, read from the MinGW i686 import libraries.
+
+The libraries, in priority order, are kernel32, user32, gdi32, advapi32, ntdll, shell32, ole32, oleaut32, ws2_32, winmm, comctl32, comdlg32, version, shlwapi, psapi, msvcrt, imm32, winspool, wininet, crypt32, bcrypt, iphlpapi, userenv, uxtheme, dwmapi, setupapi, d3d9, opengl32, dsound, dinput8, secur32, rpcrt4, wsock32, mpr, netapi32, msimg32 and gdiplus.
+
+`name_hash(name)` is the 32-bit FNV-1a hash of the name's bytes as an unsigned 64-bit value: start from 2166136261, and for each byte xor the byte in, multiply by 16777619 and keep only the low 32 bits.
+
+The symbol listing of one library is read by running the shell command "i686-w64-mingw32-nm /usr/i686-w64-mingw32/lib/lib" then the library name then ".a > " then the scratch file path then " 2>/dev/null", and then reading the scratch file whole. The scratch file path is the output path followed by ".nm". A library whose listing comes back empty is skipped. The scratch file is deleted at the end.
+
+Every listing line that splits on whitespace into exactly three words is a symbol line: an address, a kind letter and a symbol. Other lines are ignored. A symbol line means one of three things, checked in this order:
+- The symbol has an "@" after its first character and only decimal digits after the last "@": it is a stdcall function. Its name is the symbol before that "@" with a leading "__imp__" removed if present, otherwise with one leading "_" removed. Its argument bytes are the decimal number. Symbols that start with "@" are ignored.
+- The kind is "T" and the symbol starts with "_": it is a plain function whose name is the symbol without that first "_".
+- The kind is "I" and the symbol starts with "__imp__": it is an import whose name is the symbol without that prefix.
+
+After all libraries are read, a data import is an import name that is neither a stdcall function nor a plain function in any library.
+
+The table gets one entry for each stdcall function whose argument bytes are above zero, at most 1000 and a multiple of four, with the value argument bytes divided by four; and one entry for each data import, with the value 255. When several libraries give the same name, the first one read wins, and a stdcall entry wins over a data import. Each entry is keyed by `name_hash` of its name. If two different names have the same hash, print "hash collision: " followed by the two names separated by a space, and exit the process with status 1. Entries are sorted by hash, smallest first.
+
+`main` takes the output path from the first command-line argument after the program name, or "include/amni_core/win32_stdcall.h" when none is given. It reads the libraries, builds the table and writes the output file with exactly these lines, where N is the number of entries:
+- "#ifndef AMNI_CORE_WIN32_STDCALL_H"
+- "#define AMNI_CORE_WIN32_STDCALL_H"
+- "#include <stdint.h>"
+- "#define AMNI_STDCALL32_N " followed by N
+- "static const uint32_t g_stdcall32_hash[AMNI_STDCALL32_N]={"
+- the hashes, 17 to a line, each written as "0x" plus eight lowercase hex digits followed by a comma
+- "};"
+- "static const uint8_t g_stdcall32_bytes[AMNI_STDCALL32_N]={"
+- the values in the same order, 34 to a line, each written in decimal followed by a comma
+- "};"
+- "#endif"
+Every line ends with a newline. Then it prints one line: "stdcall32: " followed by N, " entries, ", the number of data imports, " data, ", the number of libraries read, " libraries".

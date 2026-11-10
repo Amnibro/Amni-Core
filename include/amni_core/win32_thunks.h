@@ -29,5 +29,7 @@ uint16_t* AMNI_SYSV_ABI amni_win32_cmdlineW(void);
 void AMNI_SYSV_ABI amni_win32_set_gui_yield(int enable, void (*yield_cb)(void*), void* ctx);
 int  AMNI_SYSV_ABI amni_win32_inject_mouse(uint32_t msg, uint32_t wParam, int32_t x, int32_t y);
 int  AMNI_SYSV_ABI amni_win32_inject_key(uint32_t msg, uint32_t vk, uint32_t scancode);
+void AMNI_SYSV_ABI amni_win32_proc_reset(void);
+void AMNI_SYSV_ABI amni_win32_set_guest32(int64_t (*call)(uint32_t fn, const uint32_t* args, int n));
 #endif
 

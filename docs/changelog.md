@@ -1,3 +1,10 @@
+## 2026-11-09 PE32 GUI + Win32 layer parity
+- 32-bit Windows programs (PE32) run, console and GUI: imports go through stdcall thunks, WndProc callbacks and message loops go through a 64→32 callback path. Stack cleanup sizes come from a generated table (`include/amni_core/win32_stdcall.h`, 12,692 entries, source `tools/stdcall32/gen.gold`); decorated imports (`_Name@N`) use N directly.
+- Window, class and desktop slots are recycled when programs exit. Per-process Win32 state (threads, TLS/FLS, timers, memory DCs, bitmaps, screen surface) resets when the last Win32 program exits.
+- Desktop windows answer IsWindow, IsWindowVisible, GetWindowText, SendMessage, PostMessage, SetWindowPos, MoveWindow, Get/SetWindowPlacement and report their real desktop position. Clipboard calls reach the real clipboard. SetPixel, SelectObject, DeleteObject and GetDC(0) reach the memory-bitmap layer; window DCs moved to 0x5100 so the screen DC keeps 0x5000. KillTimer reports whether a timer existed.
+- `programs/build_win.sh` builds 32-bit import libraries with the mingw dlltool when llvm-dlltool is missing.
+- Verified on Linux under QEMU/KVM: 3 boots of 16 commands (26 distinct programs, plus repeat runs of the stateful ones), every exit code 0. Host suite: 5399 passed, 0 failed. Kernel 2240512 bytes.
+- Limits: 32-bit guests cannot yet use CreateThread, timer or sort callbacks, the GUI-thread launcher, fixed-base images without relocations, or varargs with 64-bit or floating-point arguments.
 ## 2026-08-16 r333 PE70 0x70
 - Real PE 0x70 after 0x6f. Frozen pe70 193251: SEVENT 6f,70 PE70=1 PE6F=1 HEXE=1 HRUN 401000 wine-done=1 FRAME=20 HUD=0.
 ## 2026-08-16 r333 PE6F 0x6f

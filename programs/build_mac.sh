@@ -10,7 +10,7 @@ echo "Building hellomac (Mach-O, freestanding static-PIE)..."
 $CLANG -target x86_64-apple-macos11 \
     -nostdlib -ffreestanding -fPIC -fuse-ld=lld \
     -fno-stack-protector -fno-unwind-tables -fno-asynchronous-unwind-tables \
-    -Wl,-e,_start -Wl,-no_fixup_chains \
+    -fuse-ld=lld -Wl,-e,_start -Wl,-no_fixup_chains \
     -O2 -I. -o "$OUTDIR/hellomac" \
     crt0_mac.c hello_mac.c
 SIZE=$(stat -c%s "$OUTDIR/hellomac" 2>/dev/null || stat -f%z "$OUTDIR/hellomac" 2>/dev/null)

@@ -393,17 +393,19 @@ void gfx_start_menu(gfx_ctx_t*c){if(c->menu_open!=GFX_MENU_START)return;static c
 void gfx_ctx_menu(gfx_ctx_t*c){if(c->menu_open!=GFX_MENU_CTX)return;static const char*items[]={"New Terminal","System Info","Files","Settings","Refresh"};int n=5;int32_t mh=n*GFX_CTX_ITEM_H+6;int32_t mx=c->ctx_x,my=c->ctx_y;(mx+GFX_CTX_W>(int32_t)c->w)?(mx=(int32_t)c->w-GFX_CTX_W):(void)0;(my+mh>(int32_t)c->h-GFX_TASKBAR_H)?(my=(int32_t)c->h-GFX_TASKBAR_H-mh):(void)0;gfx_shadow(c,mx,my,GFX_CTX_W,mh);gfx_glass_panel(c,mx,my,GFX_CTX_W,mh,8,gTH_glass,126);for(int i=0;i<n;i++){int32_t iy=my+3+i*GFX_CTX_ITEM_H;int32_t hov=(c->mx>=mx&&c->mx<mx+GFX_CTX_W&&c->my>=iy&&c->my<iy+GFX_CTX_ITEM_H)?1:0;(hov)?gfx_fill_round(c,mx+2,iy,GFX_CTX_W-4,GFX_CTX_ITEM_H,5,gfx_blend(gTH_winbody,gTH_accent,105),RC_ALL):(void)0;gfx_str_ui(c,mx+10,iy+(GFX_CTX_ITEM_H-13)/2,items[i],hov?COL_WHT:COL(190,196,210));}}
 void gfx_win_ctx_menu(gfx_ctx_t*c){if(c->menu_open!=GFX_MENU_WIN_CTX)return;static const char*items[]={"Close","Minimize","Maximize","Snap Left","Snap Right"};int n=5;int32_t mh=n*GFX_CTX_ITEM_H+6;int32_t mx=c->ctx_x,my=c->ctx_y;(mx+GFX_CTX_W>(int32_t)c->w)?(mx=(int32_t)c->w-GFX_CTX_W):(void)0;(my+mh>(int32_t)c->h-GFX_TASKBAR_H)?(my=(int32_t)c->h-GFX_TASKBAR_H-mh):(void)0;gfx_shadow(c,mx,my,GFX_CTX_W,mh);gfx_glass_panel(c,mx,my,GFX_CTX_W,mh,8,gTH_glass,126);for(int i=0;i<n;i++){int32_t iy=my+3+i*GFX_CTX_ITEM_H;int32_t hov=(c->mx>=mx&&c->mx<mx+GFX_CTX_W&&c->my>=iy&&c->my<iy+GFX_CTX_ITEM_H)?1:0;(hov)?gfx_fill_round(c,mx+2,iy,GFX_CTX_W-4,GFX_CTX_ITEM_H,5,gfx_blend(gTH_winbody,gTH_accent,105),RC_ALL):(void)0;col_t ic=(i==0)?COL_RED:(i==1)?COL_YEL:(i==2)?COL_GRN:COL_LBLU;gfx_fill_round(c,mx+6,iy+(GFX_CTX_ITEM_H-6)/2,6,6,2,ic,RC_ALL);gfx_str_ui(c,mx+16,iy+(GFX_CTX_ITEM_H-13)/2,items[i],hov?COL_WHT:COL(190,196,210));}}
 int gfx_win_open(gfx_ctx_t* c,const char* title,int32_t x,int32_t y,int32_t w,int32_t h,uint8_t app_id,col_t tbar){
-if(c->win_cnt>=GFX_MAX_WIN)return -1;
-int idx=c->win_cnt++;
+int idx=c->win_cnt<GFX_MAX_WIN?c->win_cnt:-1;
+for(int i=0;i<c->win_cnt&&idx<0;i++)if(!c->wins[i].active&&c->wins[i].app_id==app_id)idx=i;
+for(int i=0;i<c->win_cnt&&idx<0;i++)if(!c->wins[i].active)idx=i;
+if(idx<0)return -1;
+if(idx==c->win_cnt){c->win_cnt++;c->z_order[idx]=(int8_t)idx;}
 win_t*wi=&c->wins[idx];
 wi->active=1;wi->focused=1;wi->dragging=0;wi->minimized=0;wi->maximized=0;wi->resizing=0;
 wi->x=x;wi->y=y;wi->w=w;wi->h=h;
 wi->rx=x;wi->ry=y;wi->rw=w;wi->rh=h;
 wi->drag_ox=0;wi->drag_oy=0;
 wi->tbar_col=tbar;wi->title=title;wi->app_id=app_id;
-for(int i=0;i<c->win_cnt-1;i++)c->wins[i].focused=0;
+for(int i=0;i<c->win_cnt;i++)if(i!=idx)c->wins[i].focused=0;
 c->focus_idx=idx;
-c->z_order[idx]=(int8_t)idx;
 gfx_bring_front(c,idx);
 return idx;
 }

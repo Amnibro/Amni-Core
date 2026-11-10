@@ -14,4 +14,7 @@ void amni_linux32_set_trace(int on);
 void amni_linux32_set_lowalloc(uint64_t (*f)(uint64_t));
 void amni_linux32_add_region(uint64_t v, uint64_t s);
 void amni_linux32_reset_regions(void);
+void amni_linux32_set_winhook(int64_t (*h)(uint32_t idx, uint32_t* esp), uint32_t teb32);
+void amni_linux32_exit(int code);
+int64_t amni_linux32_callback(uint32_t fn, const uint32_t* args, int n);
 #endif

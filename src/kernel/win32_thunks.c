@@ -17,6 +17,8 @@ static int (*g_fileread)(const char*, void*, uint32_t) = 0;
 static uint32_t g_last_error = 0;
 void amni_win32_set_output(uint64_t (*w)(int, const void*, uint64_t)) { g_write = w; }
 void amni_win32_set_exit(void (*e)(int)) { g_exit = e; }
+static int64_t (*g_guest32)(uint32_t, const uint32_t*, int) = 0;
+void amni_win32_set_guest32(int64_t (*g)(uint32_t, const uint32_t*, int)) { g_guest32 = g; }
 void amni_win32_set_filewrite(int (*f)(const char*, const void*, uint64_t)) { g_filewrite = f; }
 void amni_win32_set_fileread(int (*f)(const char*, void*, uint32_t)) { g_fileread = f; }
 #define WINFILE_BASE 0x3000ull
@@ -753,8 +755,8 @@ static int64_t win_InterlockedCompareExchange64(int64_t volatile* dest, int64_t 
 
 typedef void(*pvfv_t)(void);
 typedef int(*pifv_t)(void);
-static void ucrt_initterm(pvfv_t*a,pvfv_t*b){for(pvfv_t*p=a;p<b;p++)if(*p)(*p)();}
-static int ucrt_initterm_e(pifv_t*a,pifv_t*b){for(pifv_t*p=a;p<b;p++)if(*p){int r=(*p)();if(r)return r;}return 0;}
+static void ucrt_initterm(pvfv_t*a,pvfv_t*b){if(g_guest32){for(uint32_t*q=(uint32_t*)(void*)a;q<(uint32_t*)(void*)b;q++)if(*q)g_guest32(*q,0,0);return;}for(pvfv_t*p=a;p<b;p++)if(*p)(*p)();}
+static int ucrt_initterm_e(pifv_t*a,pifv_t*b){if(g_guest32){for(uint32_t*q=(uint32_t*)(void*)a;q<(uint32_t*)(void*)b;q++){int r=*q?(int)g_guest32(*q,0,0):0;if(r)return r;}return 0;}for(pifv_t*p=a;p<b;p++)if(*p){int r=(*p)();if(r)return r;}return 0;}
 static int g_commode=0,g_argc=0,g_errno_v=0;
 static char*g_argv_arr[1]={0};static char**g_argv=g_argv_arr;
 static char*g_env_arr[1]={0};
@@ -3539,6 +3541,8 @@ static void* g_tls_val[WIN_TLS_ROWS][WIN_TLS_SLOTS];
 static int g_fls_used[WIN_TLS_SLOTS];
 static win_fls_cb_t g_fls_cb[WIN_TLS_SLOTS];
 static void* g_fls_val[WIN_TLS_ROWS][WIN_TLS_SLOTS];
+static uint32_t g_thread_seq = 0;
+void AMNI_SYSV_ABI amni_win32_proc_reset(void) { win_memset(g_threads, 0, sizeof(g_threads)); g_current_thread_idx = -1; g_thread_seq = 0; win_memset(g_tls_used, 0, sizeof(g_tls_used)); win_memset(g_tls_val, 0, sizeof(g_tls_val)); win_memset(g_fls_used, 0, sizeof(g_fls_used)); win_memset(g_fls_cb, 0, sizeof(g_fls_cb)); win_memset(g_fls_val, 0, sizeof(g_fls_val)); win_memset(g_timers, 0, sizeof(g_timers)); win_memset(g_tls, 0, sizeof(g_tls)); g_tls_n = 1; for (int i = 0; i < WIN_BMP_MAX; i++) if (g_bmps[i].live && !g_bmps[i].stock) { xfree(g_bmps[i].px); g_bmps[i].px = 0; g_bmps[i].live = 0; } for (int i = 0; i < WIN_MDC_MAX; i++) { g_mdcs[i].live = 0; g_mdcs[i].bmp = -1; } if (g_screen.live && g_screen.px) win_memset(g_screen.px, 0, (uint64_t)g_screen.w * (uint64_t)g_screen.h * 4u); }
 
 static int tls_row(void) {
     if (g_current_thread_idx < 0 || g_current_thread_idx >= AMNI_MAX_THREADS) return 0;
@@ -3666,8 +3670,7 @@ static void* win_CreateThread(void* lpThreadAttributes, uint64_t dwStackSize, vo
     amni_guest_thread_t* t = &g_threads[slot];
     win_memset(t, 0, sizeof(*t));
     t->in_use = 1;
-    static uint32_t s_thread_seq = 0;
-    t->tid = 0x1700u + (s_thread_seq++);
+    t->tid = 0x1700u + (g_thread_seq++);
     t->proc = (uint32_t (*)(void*))lpStartAddress;
     t->param = lpParameter;
     t->flags = dwCreationFlags;

@@ -20,6 +20,7 @@
 #include"amni_core/seg32.h"
 #include"amni_core/compat_win32.h"
 #include"amni_core/linux32.h"
+#include"amni_core/win32_stdcall.h"
 #define VER_MAJ 0
 #define VER_MIN 17
 #define VER_PAT 0
@@ -2764,12 +2765,14 @@ if(v==0){term_putc(t,'0');return;}
 while(v&&i<20){tmp[i++]='0'+(char)(v%10);v/=10;}
 for(int j=i-1;j>=0;j--)term_putc(t,tmp[j]);
 }
-static uint64_t g_pe_handler[64];static uint32_t g_pe_argbytes[64];static int g_pe_isexit[64];static int g_win_is32;
+#define PE32_MAXIMP 2048
+static uint64_t g_pe_handler[PE32_MAXIMP];static uint32_t g_pe_argbytes[24];static int g_pe_isexit[24];static int g_win_is32;static int win_proc_done(int rc);static int g_win_live;static void win_proc_begin(void){if(!g_win_live++)amni_win32_proc_reset();}
 volatile uint32_t g_pe_ret_eip,g_pe_ret_esp,g_pe_ret_eax,g_pe_exited,g_pe_exitcode;
 uint8_t g_gw_farptr[6],g_retfar2[6],g_pe_backptr[6],g_caller_farptr[6];
 static char g_pe_out[1024];static volatile uint32_t g_pe_outlen;
 static uint64_t pe32_capture(int fd,const void*buf,uint64_t len){(void)fd;const char*p=(const char*)buf;for(uint64_t i=0;i<len&&g_pe_outlen<sizeof(g_pe_out)-1;i++)g_pe_out[g_pe_outlen++]=p[i];return len;}
 static void pe_w32(uint8_t*p,uint32_t v){p[0]=(uint8_t)v;p[1]=(uint8_t)(v>>8);p[2]=(uint8_t)(v>>16);p[3]=(uint8_t)(v>>24);}
+static int pe32_is(const uint8_t*d,uint64_t sz){uint32_t o=sz>0x40?*(const uint32_t*)(const void*)(d+0x3C):0;return o&&(uint64_t)o+24<sz&&*(const uint16_t*)(const void*)(d+o+4)==0x14C;}
 typedef uint64_t(*pf12)(uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t);
 static uint64_t pe32_call(uint64_t fn,uint32_t*a,int n){uint64_t b[12];for(int i=0;i<12;i++)b[i]=(i<n)?(uint64_t)a[i]:0;return ((pf12)(uintptr_t)fn)(b[0],b[1],b[2],b[3],b[4],b[5],b[6],b[7],b[8],b[9],b[10],b[11]);}
 __attribute__((used)) void pe32_gateway_c(uint32_t idx,uint32_t*stack32){
@@ -2839,56 +2842,44 @@ pe_w32(g_caller_farptr,base+PD_CALLER);g_caller_farptr[4]=(uint8_t)sel32c;g_call
 }
 static int pe_streq(const char*a,const char*b){int i=0;for(;a[i]&&b[i];i++)if(a[i]!=b[i])return 0;return a[i]==b[i];}
 static uint64_t efi_win_resolve(const char*dll,const char*func);
-static uint32_t pe32_argbytes(const char*f){return pe_streq(f,"WriteFile")?20:pe_streq(f,"ReadFile")?20:pe_streq(f,"GetStdHandle")?4:pe_streq(f,"ExitProcess")?4:pe_streq(f,"CloseHandle")?4:pe_streq(f,"GetLastError")?0:pe_streq(f,"SetLastError")?4:pe_streq(f,"CreateFileA")?28:pe_streq(f,"GetFileSize")?8:pe_streq(f,"WriteConsoleA")?20:pe_streq(f,"Sleep")?4:pe_streq(f,"GetCommandLineA")?0:pe_streq(f,"GetProcessHeap")?0:pe_streq(f,"HeapAlloc")?12:pe_streq(f,"HeapFree")?12:pe_streq(f,"lstrlenA")?4:pe_streq(f,"GetModuleHandleA")?4:pe_streq(f,"GetTickCount")?0:pe_streq(f,"RegisterClassA")?4:pe_streq(f,"RegisterClassExA")?4:pe_streq(f,"CreateWindowExA")?48:pe_streq(f,"CreateWindowA")?44:pe_streq(f,"ShowWindow")?8:pe_streq(f,"UpdateWindow")?4:pe_streq(f,"DefWindowProcA")?16:pe_streq(f,"GetMessageA")?16:pe_streq(f,"PeekMessageA")?20:pe_streq(f,"TranslateMessage")?4:pe_streq(f,"DispatchMessageA")?4:pe_streq(f,"PostQuitMessage")?4:pe_streq(f,"BeginPaint")?8:pe_streq(f,"EndPaint")?8:pe_streq(f,"GetDC")?4:pe_streq(f,"ReleaseDC")?8:pe_streq(f,"TextOutA")?20:pe_streq(f,"FillRect")?12:pe_streq(f,"Rectangle")?20:pe_streq(f,"SetTextColor")?8:pe_streq(f,"SetBkMode")?8:pe_streq(f,"GetStockObject")?4:pe_streq(f,"CreateSolidBrush")?4:pe_streq(f,"DeleteObject")?4:pe_streq(f,"GetClientRect")?8:pe_streq(f,"GetSystemMetrics")?4:pe_streq(f,"LoadCursorA")?8:pe_streq(f,"LoadIconA")?8:pe_streq(f,"InvalidateRect")?12:pe_streq(f,"DestroyWindow")?4:pe_streq(f,"CreateFileMappingA")?24:pe_streq(f,"CreateFileMappingW")?24:pe_streq(f,"OpenFileMappingA")?12:pe_streq(f,"OpenFileMappingW")?12:pe_streq(f,"MapViewOfFile")?20:pe_streq(f,"MapViewOfFileEx")?24:pe_streq(f,"UnmapViewOfFile")?4:pe_streq(f,"FlushViewOfFile")?8:pe_streq(f,"PostMessageA")?16:pe_streq(f,"PostMessageW")?16:pe_streq(f,"SendMessageA")?16:pe_streq(f,"SendMessageW")?16:pe_streq(f,"GetWindowLongA")?8:pe_streq(f,"GetWindowLongW")?8:pe_streq(f,"SetWindowLongA")?12:pe_streq(f,"SetWindowLongW")?12:pe_streq(f,"GetWindowLongPtrA")?8:pe_streq(f,"GetWindowLongPtrW")?8:pe_streq(f,"SetWindowLongPtrA")?12:pe_streq(f,"SetWindowLongPtrW")?12:pe_streq(f,"GetWindowRect")?8:pe_streq(f,"SetWindowTextA")?8:pe_streq(f,"SetWindowTextW")?8:pe_streq(f,"GetWindowTextA")?12:pe_streq(f,"GetWindowTextW")?12:pe_streq(f,"GetWindowTextLengthA")?4:pe_streq(f,"GetWindowTextLengthW")?4:pe_streq(f,"IsWindow")?4:pe_streq(f,"IsWindowVisible")?4:pe_streq(f,"EnableWindow")?8:pe_streq(f,"SetFocus")?4:pe_streq(f,"GetFocus")?0:pe_streq(f,"GetForegroundWindow")?0:pe_streq(f,"SetForegroundWindow")?4:pe_streq(f,"ScreenToClient")?8:pe_streq(f,"ClientToScreen")?8:pe_streq(f,"CreateEventA")?16:pe_streq(f,"CreateEventW")?16:pe_streq(f,"SetEvent")?4:pe_streq(f,"ResetEvent")?4:pe_streq(f,"PulseEvent")?4:pe_streq(f,"CreateMutexA")?12:pe_streq(f,"CreateMutexW")?12:pe_streq(f,"ReleaseMutex")?4:pe_streq(f,"CreateSemaphoreA")?16:pe_streq(f,"CreateSemaphoreW")?16:pe_streq(f,"ReleaseSemaphore")?16:pe_streq(f,"WaitForSingleObject")?8:pe_streq(f,"WaitForSingleObjectEx")?12:pe_streq(f,"GetSystemInfo")?4:pe_streq(f,"GetNativeSystemInfo")?4:pe_streq(f,"GlobalMemoryStatusEx")?4:pe_streq(f,"GetVersionExA")?4:pe_streq(f,"GetVersionExW")?4:pe_streq(f,"GetSystemTime")?4:pe_streq(f,"GetLocalTime")?4:pe_streq(f,"RegOpenKeyExA")?20:pe_streq(f,"RegOpenKeyExW")?20:pe_streq(f,"RegCreateKeyExA")?36:pe_streq(f,"RegCreateKeyExW")?36:pe_streq(f,"RegQueryValueExA")?24:pe_streq(f,"RegQueryValueExW")?24:pe_streq(f,"RegSetValueExA")?24:pe_streq(f,"RegSetValueExW")?24:pe_streq(f,"RegCloseKey")?4:pe_streq(f,"PathFileExistsA")?4:pe_streq(f,"PathFileExistsW")?4:pe_streq(f,"GetProcessTimes")?20:pe_streq(f,"GetThreadTimes")?20:pe_streq(f,"GetCurrentProcessorNumber")?0:pe_streq(f,"GetLogicalProcessorInformation")?8:pe_streq(f,"WSAStartup")?8:pe_streq(f,"WSACleanup")?0:pe_streq(f,"WSAGetLastError")?0:pe_streq(f,"WSASetLastError")?4:pe_streq(f,"socket")?12:pe_streq(f,"closesocket")?4:pe_streq(f,"bind")?12:pe_streq(f,"listen")?8:pe_streq(f,"connect")?12:pe_streq(f,"accept")?12:pe_streq(f,"send")?16:pe_streq(f,"recv")?16:pe_streq(f,"select")?20:pe_streq(f,"ioctlsocket")?12:pe_streq(f,"htons")?4:pe_streq(f,"ntohs")?4:pe_streq(f,"htonl")?4:pe_streq(f,"ntohl")?4:pe_streq(f,"inet_addr")?4:pe_streq(f,"inet_ntoa")?4:pe_streq(f,"gethostbyname")?4:pe_streq(f,"getaddrinfo")?16:pe_streq(f,"freeaddrinfo")?4:pe_streq(f,"WaitForMultipleObjects")?16:pe_streq(f,"WaitForMultipleObjectsEx")?20:pe_streq(f,"SignalObjectAndWait")?16:pe_streq(f,"RtlInitUnicodeString")?8:pe_streq(f,"RtlInitAnsiString")?8:pe_streq(f,"NtQuerySystemInformation")?16:pe_streq(f,"NtQueryInformationProcess")?20:pe_streq(f,"NtAllocateVirtualMemory")?24:pe_streq(f,"NtFreeVirtualMemory")?16:pe_streq(f,"RtlGetVersion")?4:pe_streq(f,"RtlRandomEx")?4:pe_streq(f,"CreateThread")?24:pe_streq(f,"ExitThread")?4:pe_streq(f,"GetExitCodeThread")?8:pe_streq(f,"ResumeThread")?4:pe_streq(f,"SuspendThread")?4:pe_streq(f,"TerminateThread")?8:pe_streq(f,"InternetOpenA")?20:pe_streq(f,"InternetOpenW")?20:pe_streq(f,"InternetConnectA")?32:pe_streq(f,"InternetConnectW")?32:pe_streq(f,"HttpOpenRequestA")?32:pe_streq(f,"HttpOpenRequestW")?32:pe_streq(f,"HttpSendRequestA")?20:pe_streq(f,"HttpSendRequestW")?20:pe_streq(f,"InternetOpenUrlA")?24:pe_streq(f,"InternetOpenUrlW")?24:pe_streq(f,"HttpQueryInfoA")?20:pe_streq(f,"HttpQueryInfoW")?20:pe_streq(f,"InternetReadFile")?16:pe_streq(f,"InternetCloseHandle")?4:pe_streq(f,"InternetGetConnectedState")?8:pe_streq(f,"InternetQueryOptionA")?16:pe_streq(f,"InternetSetOptionA")?16:pe_streq(f,"WinHttpOpen")?20:pe_streq(f,"WinHttpConnect")?16:pe_streq(f,"WinHttpOpenRequest")?28:pe_streq(f,"WinHttpSendRequest")?28:pe_streq(f,"WinHttpReceiveResponse")?8:pe_streq(f,"WinHttpQueryDataAvailable")?8:pe_streq(f,"WinHttpReadData")?16:pe_streq(f,"WinHttpCloseHandle")?4:pe_streq(f,"WinHttpQueryHeaders")?24:pe_streq(f,"WinHttpCrackUrl")?16:pe_streq(f,"CryptAcquireContextA")||pe_streq(f,"CryptAcquireContextW")?20:pe_streq(f,"CryptReleaseContext")?8:pe_streq(f,"CryptGenRandom")?12:pe_streq(f,"CryptCreateHash")?20:pe_streq(f,"CryptHashData")?16:pe_streq(f,"CryptGetHashParam")?20:pe_streq(f,"CryptDestroyHash")?4:pe_streq(f,"CryptDeriveKey")?20:pe_streq(f,"CryptDestroyKey")?4:pe_streq(f,"SysAllocString")?4:pe_streq(f,"SysAllocStringLen")?8:pe_streq(f,"SysFreeString")?4:pe_streq(f,"SysStringLen")?4:pe_streq(f,"SysStringByteLen")?4:pe_streq(f,"VariantInit")?4:pe_streq(f,"VariantClear")?4:pe_streq(f,"VariantCopy")?8:pe_streq(f,"CommandLineToArgvW")?8:pe_streq(f,"SHGetFolderPathA")||pe_streq(f,"SHGetFolderPathW")?20:pe_streq(f,"SHGetSpecialFolderPathA")||pe_streq(f,"SHGetSpecialFolderPathW")?16:pe_streq(f,"SHGetKnownFolderPath")?16:pe_streq(f,"ShellExecuteA")||pe_streq(f,"ShellExecuteW")?24:pe_streq(f,"ShellExecuteExA")||pe_streq(f,"ShellExecuteExW")?4:pe_streq(f,"FindFirstFileA")||pe_streq(f,"FindFirstFileW")?8:pe_streq(f,"FindFirstFileExA")||pe_streq(f,"FindFirstFileExW")?24:pe_streq(f,"FindNextFileA")||pe_streq(f,"FindNextFileW")?8:pe_streq(f,"FindClose")?4:pe_streq(f,"SetFilePointer")?16:pe_streq(f,"SetFilePointerEx")?20:pe_streq(f,"DeleteFileA")||pe_streq(f,"DeleteFileW")?4:pe_streq(f,"CopyFileA")||pe_streq(f,"CopyFileW")?12:pe_streq(f,"MoveFileA")||pe_streq(f,"MoveFileW")?8:pe_streq(f,"AddVectoredExceptionHandler")?8:pe_streq(f,"RemoveVectoredExceptionHandler")?4:pe_streq(f,"SetUnhandledExceptionFilter")?4:pe_streq(f,"RaiseException")?16:pe_streq(f,"FormatMessageA")||pe_streq(f,"FormatMessageW")?28:pe_streq(f,"GetFileVersionInfoSizeA")||pe_streq(f,"GetFileVersionInfoSizeW")?8:pe_streq(f,"GetFileVersionInfoA")||pe_streq(f,"GetFileVersionInfoW")?16:pe_streq(f,"VerQueryValueA")||pe_streq(f,"VerQueryValueW")?16:pe_streq(f,"VirtualQuery")?12:pe_streq(f,"VirtualQueryEx")?16:pe_streq(f,"VirtualProtect")?16:pe_streq(f,"VirtualProtectEx")?20:pe_streq(f,"GetStartupInfoA")||pe_streq(f,"GetStartupInfoW")?4:pe_streq(f,"ExpandEnvironmentStringsA")||pe_streq(f,"ExpandEnvironmentStringsW")?12:pe_streq(f,"OpenClipboard")?4:pe_streq(f,"CloseClipboard")?0:pe_streq(f,"EmptyClipboard")?0:pe_streq(f,"SetClipboardData")?8:pe_streq(f,"GetClipboardData")?4:pe_streq(f,"IsClipboardFormatAvailable")?4:pe_streq(f,"EnumClipboardFormats")?4:pe_streq(f,"RegisterClipboardFormatA")||pe_streq(f,"RegisterClipboardFormatW")?4:pe_streq(f,"TextOutW")?20:pe_streq(f,"DrawTextA")||pe_streq(f,"DrawTextW")?20:pe_streq(f,"GetTextExtentPoint32A")||pe_streq(f,"GetTextExtentPoint32W")?16:pe_streq(f,"GetTextMetricsA")||pe_streq(f,"GetTextMetricsW")?8:pe_streq(f,"SetWindowPos")?28:pe_streq(f,"MoveWindow")?24:pe_streq(f,"GetWindowPlacement")||pe_streq(f,"SetWindowPlacement")?8:pe_streq(f,"InitializeCriticalSection")||pe_streq(f,"DeleteCriticalSection")||pe_streq(f,"EnterCriticalSection")||pe_streq(f,"LeaveCriticalSection")||pe_streq(f,"TryEnterCriticalSection")?4:pe_streq(f,"InitializeCriticalSectionAndSpinCount")?8:pe_streq(f,"InterlockedIncrement")||pe_streq(f,"InterlockedDecrement")||pe_streq(f,"InterlockedIncrement64")||pe_streq(f,"InterlockedDecrement64")?4:pe_streq(f,"InterlockedExchange")||pe_streq(f,"InterlockedExchangeAdd")?8:pe_streq(f,"InterlockedCompareExchange")||pe_streq(f,"InterlockedExchange64")?12:pe_streq(f,"InterlockedCompareExchange64")?20:pe_streq(f,"FreeLibrary")?4:pe_streq(f,"GetProcAddress")?8:pe_streq(f,"SetTimer")?16:pe_streq(f,"KillTimer")?8:0;}
+static uint32_t pe32_argbytes(const char*f){uint32_t h=2166136261u;for(const uint8_t*p=(const uint8_t*)f;*p;p++)h=(h^*p)*16777619u;int lo=0,hi=AMNI_STDCALL32_N-1;while(lo<=hi){int m=(lo+hi)/2;uint32_t v=g_stdcall32_hash[m];if(v==h)return g_stdcall32_bytes[m]==255?0xFFFFu:(uint32_t)g_stdcall32_bytes[m]*4u;if(v<h)lo=m+1;else hi=m-1;}return 0;}
 static uint8_t* g_tr_region;static uint32_t g_tr_base;static int g_tr_next;
 static uint64_t pe32_tramp_resolver(const char*dll,const char*func){
-int idx=g_tr_next++;if(idx>=64)return 0;
-g_pe_handler[idx]=efi_win_resolve(dll,func);g_pe_argbytes[idx]=pe32_argbytes(func);g_pe_isexit[idx]=pe_streq(func,"ExitProcess")?1:0;
-uint32_t s=(uint32_t)idx*11;
-g_tr_region[s]=0xB8;pe_w32(g_tr_region+s+1,(uint32_t)idx);g_tr_region[s+5]=0xFF;g_tr_region[s+6]=0x2D;pe_w32(g_tr_region+s+7,(uint32_t)(uintptr_t)&g_gw_farptr[0]);
-return (uint64_t)(g_tr_base+s);
+char nm[96];int dn=-1,n=0,a;while(func&&func[n])n++;a=n;while(a>0&&func[a-1]>='0'&&func[a-1]<='9')a--;
+if(func&&func[0]=='_'&&a<n&&a>2&&a<97&&func[a-1]=='@'){dn=0;for(int i=a;i<n;i++)dn=dn*10+(func[i]-'0');for(int i=1;i<a-1;i++)nm[i-1]=func[i];nm[a-2]=0;func=nm;}
+uint64_t h=efi_win_resolve(dll,func);uint32_t nb=dn>=0?(uint32_t)dn:pe32_argbytes(func);
+if(nb==0xFFFFu||g_tr_next>=PE32_MAXIMP)return nb==0xFFFFu?h:0;
+int idx=g_tr_next++;uint8_t*s=g_tr_region+(uint32_t)idx*12;g_pe_handler[idx]=h;
+s[0]=0xB8;pe_w32(s+1,0x57000000u|(uint32_t)idx);s[5]=0xCD;s[6]=0x80;s[7]=0xC2;s[8]=(uint8_t)nb;s[9]=(uint8_t)(nb>>8);
+return (uint64_t)(g_tr_base+(uint32_t)idx*12);
 }
-#define PX_STKTOP 0x7000u
-#define PX_LAUNCH 0x7000u
-#define PX_ENTRYPTR 0x7010u
-#define PX_TRAMPS 0x7020u
-static void pe32_execute(term_state_t*t,uint8_t*data,uint64_t sz){
-amni_loaded_image_t img;
-if(!amni_pe_load(data,(uint32_t)sz,efi_alloc_low,&img)){term_puts(t,"  sub-4GB PE32 load failed (cannot exec)\n");return;}
-if((uint64_t)img.entry_addr>=0x100000000ull||(uint64_t)(void*)&pe32_gateway>=0x100000000ull||(uint64_t)(uintptr_t)&g_gw_farptr[0]>=0x100000000ull){term_puts(t,"  image/kernel >=4GB, cannot exec\n");return;}
-uint16_t glim=0;uint64_t gbase=0;seg32_read_gdtr(&glim,&gbase);uint16_t cs64=(uint16_t)seg32_read_cs();
-efi_physical_address_t lpg=0xFFFFFFFF;
-if(amni_bs_ap(1,2,16,&lpg)!=EFI_SUCCESS||lpg+0x10000>0x100000000ull){term_puts(t,"  sub-4GB tramp alloc failed\n");return;}
-uint8_t*pg=(uint8_t*)(uint64_t)lpg;for(uint32_t i=0;i<16*4096;i++)pg[i]=0;
-uint32_t base=(uint32_t)lpg;uint32_t gdtsz=(uint32_t)glim+1;
-for(uint32_t i=0;i<gdtsz&&i<2048;i++)pg[i]=((uint8_t*)gbase)[i];
-seg32_make_desc(pg+gdtsz,0,0xFFFFF,SEG32_ACCESS_CODE,SEG32_FLAGS_32);
-seg32_make_desc(pg+gdtsz+8,0,0xFFFFF,SEG32_ACCESS_DATA,SEG32_FLAGS_32);
-uint16_t sel32c=(uint16_t)gdtsz;uint16_t newlim=(uint16_t)(gdtsz+16-1);
-amni_win32_set_output(pe32_capture);amni_win32_set_exit(amni_exec_exit);amni_win32_set_filewrite(win32_filewrite);amni_win32_set_fileread(win32_fileread);
-g_pe_outlen=0;g_pe_exited=0;g_pe_exitcode=0;g_win_is32=1;
-pe_w32(g_gw_farptr,(uint32_t)(uintptr_t)&pe32_gateway);g_gw_farptr[4]=(uint8_t)cs64;g_gw_farptr[5]=(uint8_t)(cs64>>8);
-g_retfar2[4]=(uint8_t)sel32c;g_retfar2[5]=(uint8_t)(sel32c>>8);
-g_pe_backptr[4]=(uint8_t)cs64;g_pe_backptr[5]=(uint8_t)(cs64>>8);
-g_tr_region=pg+PX_TRAMPS;g_tr_base=base+PX_TRAMPS;g_tr_next=0;
-amni_pe_resolve_imports(&img,data,(uint32_t)sz,pe32_tramp_resolver);
-uint32_t o=PX_LAUNCH;pg[o++]=0xBC;pe_w32(pg+o,base+PX_STKTOP);o+=4;pg[o++]=0xFF;pg[o++]=0x25;pe_w32(pg+o,base+PX_ENTRYPTR);o+=4;
-pe_w32(pg+PX_ENTRYPTR,(uint32_t)img.entry_addr);
-pe_w32(g_caller_farptr,base+PX_LAUNCH);g_caller_farptr[4]=(uint8_t)sel32c;g_caller_farptr[5]=(uint8_t)(sel32c>>8);
-uint8_t oldg[10],newg[10];
-oldg[0]=(uint8_t)glim;oldg[1]=(uint8_t)(glim>>8);for(int i=0;i<8;i++)oldg[2+i]=(uint8_t)(gbase>>(i*8));
-newg[0]=(uint8_t)newlim;newg[1]=(uint8_t)(newlim>>8);for(int i=0;i<8;i++)newg[2+i]=(uint8_t)(((uint64_t)base)>>(i*8));
-seg32_probe(pg,g_caller_farptr,g_pe_backptr,oldg,newg);
-for(uint32_t i=0;i<g_pe_outlen;i++)term_putc(t,g_pe_out[i]);
-term_puts(t,"Process exited with code: ");term_dec(t,(uint64_t)g_pe_exitcode);term_putc(t,'\n');
-if(img.memory_base)gBS->free_pages((efi_physical_address_t)img.memory_base,(img.memory_size+4095)/4096);
-if(img.stack_base)gBS->free_pages((efi_physical_address_t)img.stack_base,(img.stack_size+4095)/4096);
-gBS->free_pages((efi_physical_address_t)lpg,16);
+static int64_t pe32_hook(uint32_t idx,uint32_t*esp){return(idx<(uint32_t)g_tr_next&&g_pe_handler[idx])?(int64_t)pe32_call(g_pe_handler[idx],esp+1,12):0;}
+#define PE32_TEB 4096u
+#define PE32_PEB 6144u
+#define PE32_TRAMPS 8192u
+static int pe32_execute(term_state_t*t,amni_loaded_image_t*img,uint8_t*data,uint64_t sz){
+uint32_t po=*(uint32_t*)(void*)(data+0x3C);int fixed=(*(uint16_t*)(void*)(data+po+22))&1;
+uint64_t pgsz=PE32_TRAMPS+PE32_MAXIMP*12u;uint8_t*pg=(uint8_t*)efi_alloc_low(pgsz);uint64_t stk=(uint64_t)(uintptr_t)img->stack_base;
+const char*why=(fixed&&img->load_base!=img->info.image_base)?"the image has no relocations and needs its fixed base":!pg?"no memory below 4 GB for the call thunks":(img->load_base+img->memory_size>0x100000000ull||!stk||stk+img->stack_size>0x100000000ull)?"the image or its stack is above 4 GB":((uint64_t)(uintptr_t)&g_pe_handler[0]>=0x100000000ull)?"the kernel is above 4 GB":0;
+if(why){term_puts(t,"  32-bit PE not run: ");term_puts(t,why);term_putc(t,'\n');ser_puts("WIN32-EXEC: not run: ");ser_puts(why);ser_puts("\r\n");if(pg)gBS->free_pages((efi_physical_address_t)(uintptr_t)pg,(pgsz+4095)/4096);return -1;}
+uint32_t base=(uint32_t)(uintptr_t)pg,teb=base+PE32_TEB,peb=base+PE32_PEB;
+pe_w32(pg+PE32_TEB,0xFFFFFFFFu);pe_w32(pg+PE32_TEB+4,(uint32_t)(stk+img->stack_size));pe_w32(pg+PE32_TEB+8,(uint32_t)stk);pe_w32(pg+PE32_TEB+0x18,teb);pe_w32(pg+PE32_TEB+0x20,100);pe_w32(pg+PE32_TEB+0x24,101);pe_w32(pg+PE32_TEB+0x30,peb);
+pe_w32(pg+PE32_PEB+8,(uint32_t)img->load_base);pe_w32(pg+PE32_PEB+0x18,1);
+g_tr_region=pg+PE32_TRAMPS;g_tr_base=base+PE32_TRAMPS;g_tr_next=0;g_win_is32=1;win_proc_begin();
+int bound=amni_pe_resolve_imports(img,data,(uint32_t)sz,pe32_tramp_resolver)?(int)img->info.import_count:0;
+ser_puts("WIN-IMPORTS bound=");ser_dec((uint64_t)bound);ser_puts(" i386-thunks=");ser_dec((uint64_t)g_tr_next);ser_puts("\r\n");
+amni_win32_set_exit(amni_linux32_exit);amni_linux32_set_log(ser_putc);amni_linux32_set_lowalloc((uint64_t(*)(uint64_t))efi_alloc_low);amni_linux32_reset_regions();amni_linux32_set_winhook(pe32_hook,teb);amni_win32_set_guest32(amni_linux32_callback);
+int low=g_lx_low2g;g_lx_low2g=1;
+int rc=amni_linux32_run(img->entry_addr,img->load_base,(uint32_t)img->memory_size,stk,(uint32_t)img->stack_size,pg,base,0,0,0);
+g_lx_low2g=low;amni_linux32_set_winhook(0,0);amni_win32_set_guest32(0);g_win_is32=0;win_proc_done(0);
+if(rc<=-100){term_puts(t,"  32-bit program faulted (vector ");term_dec(t,(uint64_t)amni_linux32_last_faultvec());term_puts(t,") and was stopped; the system keeps running\n");ser_puts("WIN32-FAULT vec=");ser_dec((uint64_t)amni_linux32_last_faultvec());ser_puts(" cr2=0x");ser_hex32((uint32_t)amni_linux32_last_cr2());ser_puts(" f0=0x");ser_hex32((uint32_t)amni_linux32_last_frame(0));ser_puts(" f1=0x");ser_hex32((uint32_t)amni_linux32_last_frame(1));ser_puts(" f2=0x");ser_hex32((uint32_t)amni_linux32_last_frame(2));ser_puts(" base=0x");ser_hex32((uint32_t)img->load_base);ser_puts("\r\n");}
+gBS->free_pages((efi_physical_address_t)(uintptr_t)pg,(pgsz+4095)/4096);
+return rc;
 }
 #define AMNI_APP_WIN32 32
-typedef struct{uint64_t wndproc;char clsname[64];}win32class_t;
+typedef struct{uint64_t wndproc;char clsname[64];int owner;}win32class_t;
 typedef struct{uint8_t type;int16_t x,y,w,h;uint32_t col;char text[48];}gdicmd_t;
-typedef struct{int gfx_idx;uint64_t wndproc;char title[96];uint8_t*paintbuf;int cw,ch;gdicmd_t cmds[64];int ncmd;uint32_t textcol;int curx,cury;uint32_t pencol;uint8_t*dib;int dibw,dibh;uint64_t userdata;uint32_t style;}win32hwnd_t;
+typedef struct{int gfx_idx;uint64_t wndproc;char title[96];uint8_t*paintbuf;int cw,ch;gdicmd_t cmds[64];int ncmd;uint32_t textcol;int curx,cury;uint32_t pencol;uint8_t*dib;int dibw,dibh;uint64_t userdata;uint32_t style;int owner,parent;}win32hwnd_t;
 static win32class_t g_wclasses[8];static int g_wclass_n;
 static win32hwnd_t g_whwnd[8];static int g_whwnd_n;
 static volatile uint32_t g_win_quit,g_win_quitcode;
@@ -2897,53 +2888,54 @@ static winmsg_t g_msgq[96];static int g_msgq_head,g_msgq_tail;
 static struct{void*hwnd;uint64_t id;uint32_t period,next;int on;}g_wtimers[8];
 static void msg_post(void*hwnd,uint32_t msg,uint64_t wp,uint64_t lp);static int win_MessageBoxA(void*o,const char*text,const char*cap,uint32_t type);
 void amni_kth_yield(void);int amni_kth_in_thread(void);volatile int g_iapp_on_thread=0;volatile uint32_t g_iapp_gm_yields=0;
+static int hwnd_dead(int k){for(int n=0;n<8;n++){win32hwnd_t*w=&g_whwnd[k];if(w->gfx_idx>=0)return !gG.wins[w->gfx_idx].active||gG.wins[w->gfx_idx].app_id!=AMNI_APP_WIN32;if(w->gfx_idx!=-1||!w->owner)return 1;if(w->parent<0||w->parent==k)return 0;k=w->parent;}return 0;}
+static int hwnd_alloc(void){int k=0;while(k<g_whwnd_n&&!hwnd_dead(k))k++;if(k>=8){k=0;while(k<8&&g_whwnd[k].owner)k++;if(k>=8)return -1;gfx_win_close(&gG,g_whwnd[k].gfx_idx);}if(k==g_whwnd_n)g_whwnd_n++;g_whwnd[k].gfx_idx=-2;g_whwnd[k].wndproc=0;g_whwnd[k].parent=-1;g_whwnd[k].owner=amni_kth_in_thread()?2:1;return k;}
+static void hwnd_bind(int si,int idx){for(int k=0;k<g_whwnd_n;k++)if(g_whwnd[k].gfx_idx==idx)g_whwnd[k].gfx_idx=-2;g_whwnd[si].gfx_idx=idx;}
+static int win_proc_done(int rc){int o=amni_kth_in_thread()?2:1;if(g_win_live>0&&!--g_win_live)for(int t=0;t<8;t++)g_wtimers[t].on=0;for(int k=0;k<g_whwnd_n;k++)if(g_whwnd[k].owner==o){g_whwnd[k].wndproc=0;g_whwnd[k].owner=0;for(int t=0;t<8;t++)if(g_wtimers[t].hwnd==(void*)(uint64_t)(0x4000u+(uint32_t)k))g_wtimers[t].on=0;}for(int i=0;i<8;i++)if(g_wclasses[i].owner==o){g_wclasses[i].owner=0;g_wclasses[i].wndproc=0;g_wclasses[i].clsname[0]=0;}return rc;}
+static uint64_t wclass_put(uint64_t proc,const char*n){int s=-1,o=amni_kth_in_thread()?2:1;for(int i=0;i<8&&s<0;i++)if(g_wclasses[i].owner==o&&pe_streq(n,g_wclasses[i].clsname))s=i;for(int i=0;i<8&&s<0;i++)if(!g_wclasses[i].owner)s=i;if(s<0)return 0;if(s>=g_wclass_n)g_wclass_n=s+1;g_wclasses[s].wndproc=proc;g_wclasses[s].owner=o;int j=0;while(n[j]&&j<63){g_wclasses[s].clsname[j]=n[j];j++;}g_wclasses[s].clsname[j]=0;return (uint64_t)(s+1);}
 static uint64_t win_RegisterClassA(const void*wcp){
-if(!wcp||g_wclass_n>=8)return 0;
-const uint8_t*p=(const uint8_t*)wcp;
-win32class_t*c=&g_wclasses[g_wclass_n];
-const char*cls;
-if(g_win_is32){c->wndproc=(uint64_t)*(const uint32_t*)(p+4);cls=(const char*)(uint64_t)*(const uint32_t*)(p+36);}
-else{c->wndproc=*(const uint64_t*)(p+8);cls=(const char*)*(const uint64_t*)(p+64);}
-int i=0;if(cls)while(cls[i]&&i<63){c->clsname[i]=cls[i];i++;}c->clsname[i]=0;
-return (uint64_t)(++g_wclass_n);
+if(!wcp)return 0;
+const uint8_t*p=(const uint8_t*)wcp;const char*cls=g_win_is32?(const char*)(uint64_t)*(const uint32_t*)(p+36):(const char*)*(const uint64_t*)(p+64);
+char nm[64];int i=0;if(cls&&(uint64_t)(uintptr_t)cls>=0x10000ull)while(cls[i]&&i<63){nm[i]=cls[i];i++;}nm[i]=0;
+return wclass_put(g_win_is32?(uint64_t)*(const uint32_t*)(p+4):*(const uint64_t*)(p+8),nm);
 }
+static int64_t win_callproc(uint64_t proc,void*hwnd,uint32_t msg,uint64_t wp,uint64_t lp){uint32_t a[4]={(uint32_t)(uintptr_t)hwnd,msg,(uint32_t)wp,(uint32_t)lp};return g_win_is32?(int64_t)(int32_t)amni_linux32_callback((uint32_t)proc,a,4):((int64_t(*)(void*,uint32_t,uint64_t,uint64_t))(uintptr_t)proc)(hwnd,msg,wp,lp);}
+static uint64_t thunk_fn(const char*n){return amni_win32_resolve("user32.dll",n);}
 static win32hwnd_t*hwnd_get(void*h){uint64_t v=(uint64_t)(uintptr_t)h;if(v>=0x4000ull&&v<0x4000ull+(uint64_t)g_whwnd_n)return &g_whwnd[v-0x4000ull];return 0;}
 static void*win_CreateWindowExA(uint32_t ex,const char*cls,const char*name,uint32_t style,int x,int y,int w,int h,void*par,void*menu,void*inst,void*lp){
 (void)ex;(void)menu;
-if(g_whwnd_n>=8)return 0;
-win32hwnd_t*hw=&g_whwnd[g_whwnd_n];
+int si=hwnd_alloc();if(si<0)return 0;
+win32hwnd_t*hw=&g_whwnd[si];
 int ti=0;if(name)while(name[ti]&&ti<95){hw->title[ti]=name[ti];ti++;}hw->title[ti]=0;
-hw->wndproc=0;for(int ci=0;ci<g_wclass_n;ci++)if(cls&&pe_streq(cls,g_wclasses[ci].clsname)){hw->wndproc=g_wclasses[ci].wndproc;break;}
+hw->wndproc=0;for(int ci=0;ci<g_wclass_n;ci++)if(cls&&g_wclasses[ci].owner==hw->owner&&pe_streq(cls,g_wclasses[ci].clsname)){hw->wndproc=g_wclasses[ci].wndproc;break;}
 if(style&0x40000000u){
 hw->gfx_idx=-1;hw->cw=(w>0&&w<4000?w:0);hw->ch=(h>0&&h<3000?h:0);hw->ncmd=0;hw->textcol=0;hw->paintbuf=0;hw->curx=0;hw->cury=0;hw->pencol=0;hw->dib=0;hw->dibw=0;hw->dibh=0;
-g_whwnd_n++;ser_puts("WIN-GUI child class='");ser_puts(cls?cls:"?");ser_puts("'\r\n");
-return (void*)(uint64_t)(0x4000u+(uint32_t)(g_whwnd_n-1));
+{uint64_t pv=(uint64_t)(uintptr_t)par;hw->parent=(pv>=0x4000ull&&pv<0x4000ull+(uint64_t)g_whwnd_n)?(int)(pv-0x4000ull):-1;}ser_puts("WIN-GUI child class='");ser_puts(cls?cls:"?");ser_puts("'\r\n");
+return (void*)(uint64_t)(0x4000u+(uint32_t)si);
 }
 g_msgq_head=g_msgq_tail=0;
 if(x==(int)0x80000000||x<0||x>4000)x=120;if(y==(int)0x80000000||y<0||y>3000)y=80;
 if(w<=0||w>4000)w=460;if(h<=0||h>3000)h=320;
 int idx=gfx_win_open(&gG,hw->title,x,y,w,h,(uint8_t)AMNI_APP_WIN32,(col_t){70,120,200,0xFF});
 if(idx<0)return 0;
-hw->gfx_idx=idx;hw->cw=w;hw->ch=h;hw->ncmd=0;hw->textcol=0;hw->paintbuf=0;hw->curx=0;hw->cury=0;hw->pencol=0;hw->dib=0;hw->dibw=0;hw->dibh=0;
-g_whwnd_n++;gG.focus_idx=idx;
+hwnd_bind(si,idx);hw->cw=w;hw->ch=h;hw->ncmd=0;hw->textcol=0;hw->paintbuf=0;hw->curx=0;hw->cury=0;hw->pencol=0;hw->dib=0;hw->dibw=0;hw->dibh=0;
+gG.focus_idx=idx;
 ser_puts("WIN-GUI CreateWindow '");ser_puts(hw->title);ser_puts("' ");ser_dec((uint64_t)w);ser_puts("x");ser_dec((uint64_t)h);ser_puts("\r\n");
-void*hwnd=(void*)(uint64_t)(0x4000u+(uint32_t)(g_whwnd_n-1));
+void*hwnd=(void*)(uint64_t)(0x4000u+(uint32_t)si);
 if(hw->wndproc){
 uint8_t cs[80];for(int i=0;i<80;i++)cs[i]=0;
 *(void**)(cs+0x00)=lp;*(void**)(cs+0x08)=inst;*(void**)(cs+0x18)=par;
 *(int*)(cs+0x20)=h;*(int*)(cs+0x24)=w;*(int*)(cs+0x28)=y;*(int*)(cs+0x2C)=x;*(uint32_t*)(cs+0x30)=style;
-int64_t(*wp)(void*,uint32_t,uint64_t,uint64_t)=(int64_t(*)(void*,uint32_t,uint64_t,uint64_t))(uintptr_t)hw->wndproc;
-wp(hwnd,0x0081u,0,(uint64_t)(uintptr_t)cs);wp(hwnd,0x0001u,0,(uint64_t)(uintptr_t)cs);
+if(g_win_is32){for(int i=0;i<80;i++)cs[i]=0;pe_w32(cs,(uint32_t)(uintptr_t)lp);pe_w32(cs+4,(uint32_t)(uintptr_t)inst);pe_w32(cs+12,(uint32_t)(uintptr_t)par);pe_w32(cs+16,(uint32_t)h);pe_w32(cs+20,(uint32_t)w);pe_w32(cs+24,(uint32_t)y);pe_w32(cs+28,(uint32_t)x);pe_w32(cs+32,style);pe_w32(cs+36,(uint32_t)(uintptr_t)name);pe_w32(cs+40,(uint32_t)(uintptr_t)cls);}
+win_callproc(hw->wndproc,hwnd,0x0081u,0,(uint64_t)(uintptr_t)cs);win_callproc(hw->wndproc,hwnd,0x0001u,0,(uint64_t)(uintptr_t)cs);
 }
 return hwnd;
 }
 static uint64_t win_RegisterClassW(const void*wcp){
-if(!wcp||g_wclass_n>=8)return 0;
-const uint8_t*p=(const uint8_t*)wcp;win32class_t*c=&g_wclasses[g_wclass_n];const uint16_t*cls;
-if(g_win_is32){c->wndproc=(uint64_t)*(const uint32_t*)(p+4);cls=(const uint16_t*)(uint64_t)*(const uint32_t*)(p+36);}
-else{c->wndproc=*(const uint64_t*)(p+8);cls=(const uint16_t*)*(const uint64_t*)(p+64);}
-int i=0;if(cls&&(uint64_t)(uintptr_t)cls>=0x10000ull)while(cls[i]&&i<63){c->clsname[i]=(char)(cls[i]&0xFF);i++;}c->clsname[i]=0;
-return (uint64_t)(++g_wclass_n);
+if(!wcp)return 0;
+const uint8_t*p=(const uint8_t*)wcp;const uint16_t*cls=g_win_is32?(const uint16_t*)(uint64_t)*(const uint32_t*)(p+36):(const uint16_t*)*(const uint64_t*)(p+64);
+char nm[64];int i=0;if(cls&&(uint64_t)(uintptr_t)cls>=0x10000ull)while(cls[i]&&i<63){nm[i]=(char)(cls[i]&0xFF);i++;}nm[i]=0;
+return wclass_put(g_win_is32?(uint64_t)*(const uint32_t*)(p+4):*(const uint64_t*)(p+8),nm);
 }
 static void*win_CreateWindowExW(uint32_t ex,const uint16_t*clsW,const uint16_t*nameW,uint32_t style,int x,int y,int w,int h,void*par,void*menu,void*inst,void*lp){
 static char cls8[64];static char name8[96];
@@ -2961,10 +2953,10 @@ static int win_DestroyWindow(void*h){win32hwnd_t*hw=hwnd_get(h);if(hw)gfx_win_cl
 static void win_PostQuitMessage(int code){g_win_quitcode=(uint32_t)code;g_win_quit=1;msg_post(0,0x0012u,(uint64_t)(uint32_t)code,0);}
 static void*win_LoadDummy(void){return (void*)1;}
 static int win_GetSystemMetrics(int i){return i==0?(int)gG.w:i==1?(int)gG.h:0;}
-static win32hwnd_t*hdc_hwnd(void*hdc){uint64_t v=(uint64_t)(uintptr_t)hdc;if(v>=0x5000ull&&v<0x5000ull+(uint64_t)g_whwnd_n)return &g_whwnd[v-0x5000ull];return 0;}
-static void*win_BeginPaint(void*h,void*ps){win32hwnd_t*hw=hwnd_get(h);if(!hw)return 0;hw->ncmd=0;hw->textcol=0;void*hdc=(void*)(uint64_t)(0x5000u+(uint32_t)(hw-g_whwnd));if(ps){uint8_t*p=(uint8_t*)ps;*(uint64_t*)(p+0)=(uint64_t)(uintptr_t)hdc;*(int32_t*)(p+16)=0;*(int32_t*)(p+20)=0;*(int32_t*)(p+24)=hw->cw;*(int32_t*)(p+28)=hw->ch-GFX_TITLEBAR_H;}return hdc;}
+static win32hwnd_t*hdc_hwnd(void*hdc){uint64_t v=(uint64_t)(uintptr_t)hdc;if(v>=0x5100ull&&v<0x5100ull+(uint64_t)g_whwnd_n)return &g_whwnd[v-0x5000ull];return 0;}
+static void*win_BeginPaint(void*h,void*ps){win32hwnd_t*hw=hwnd_get(h);if(!hw)return 0;hw->ncmd=0;hw->textcol=0;void*hdc=(void*)(uint64_t)(0x5100u+(uint32_t)(hw-g_whwnd));if(ps){uint8_t*p=(uint8_t*)ps;int o=g_win_is32?8:16;if(g_win_is32)pe_w32(p,(uint32_t)(uintptr_t)hdc);else *(uint64_t*)(p+0)=(uint64_t)(uintptr_t)hdc;*(int32_t*)(p+o)=0;*(int32_t*)(p+o+4)=0;*(int32_t*)(p+o+8)=hw->cw;*(int32_t*)(p+o+12)=hw->ch-GFX_TITLEBAR_H;}return hdc;}
 static int win_EndPaint(void*h,void*ps){(void)h;(void)ps;return 1;}
-static void*win_GetDC(void*h){win32hwnd_t*hw=hwnd_get(h);if(!hw)return 0;return (void*)(uint64_t)(0x5000u+(uint32_t)(hw-g_whwnd));}
+static void*win_GetDC(void*h){win32hwnd_t*hw=hwnd_get(h);if(!hw)return h?0:((void*(*)(void*))(uintptr_t)thunk_fn("GetDC"))(h);return (void*)(uint64_t)(0x5100u+(uint32_t)(hw-g_whwnd));}
 static int win_ReleaseDC(void*h,void*hdc){(void)h;(void)hdc;return 1;}
 static uint32_t win_SetTextColor(void*hdc,uint32_t c){win32hwnd_t*hw=hdc_hwnd(hdc);if(hw)hw->textcol=c;return c;}
 static int win_SetBkMode(void*hdc,int m){(void)hdc;(void)m;return 1;}
@@ -2977,10 +2969,10 @@ static int win_InvalidateRect(void*h,const void*r,int e){(void)h;(void)r;(void)e
 static int win_MoveToEx(void*hdc,int x,int y,int32_t*old){win32hwnd_t*hw=hdc_hwnd(hdc);if(hw){if(old){old[0]=hw->curx;old[1]=hw->cury;}hw->curx=x;hw->cury=y;}return 1;}
 static int win_LineTo(void*hdc,int x,int y){win32hwnd_t*hw=hdc_hwnd(hdc);if(!hw||hw->ncmd>=64)return 0;gdicmd_t*c=&hw->cmds[hw->ncmd++];c->type=4;c->x=(int16_t)hw->curx;c->y=(int16_t)hw->cury;c->w=(int16_t)x;c->h=(int16_t)y;c->col=hw->pencol;hw->curx=x;hw->cury=y;return 1;}
 static int win_Ellipse(void*hdc,int l,int t,int r,int b){win32hwnd_t*hw=hdc_hwnd(hdc);if(!hw||hw->ncmd>=64)return 0;gdicmd_t*c=&hw->cmds[hw->ncmd++];c->type=5;c->x=(int16_t)l;c->y=(int16_t)t;c->w=(int16_t)r;c->h=(int16_t)b;c->col=hw->pencol;return 1;}
-static uint32_t win_SetPixel(void*hdc,int x,int y,uint32_t col){win32hwnd_t*hw=hdc_hwnd(hdc);if(hw&&hw->ncmd<48){gdicmd_t*c=&hw->cmds[hw->ncmd++];c->type=6;c->x=(int16_t)x;c->y=(int16_t)y;c->col=col;}return col;}
+static uint32_t win_SetPixel(void*hdc,int x,int y,uint32_t col){win32hwnd_t*hw=hdc_hwnd(hdc);if(!hw)return ((uint32_t(*)(void*,int,int,uint32_t))(uintptr_t)thunk_fn("SetPixel"))(hdc,x,y,col);if(hw->ncmd<48){gdicmd_t*c=&hw->cmds[hw->ncmd++];c->type=6;c->x=(int16_t)x;c->y=(int16_t)y;c->col=col;}return col;}
 static int win_RoundRect(void*hdc,int l,int t,int r,int b,int ew,int eh){(void)ew;(void)eh;win32hwnd_t*hw=hdc_hwnd(hdc);if(!hw||hw->ncmd>=64)return 0;gdicmd_t*c=&hw->cmds[hw->ncmd++];c->type=7;c->x=(int16_t)l;c->y=(int16_t)t;c->w=(int16_t)(r-l);c->h=(int16_t)(b-t);c->col=hw->pencol;return 1;}
 static void*win_CreatePen(int style,int width,uint32_t col){(void)style;(void)width;return (void*)(uint64_t)(0x7D000000ull|(uint64_t)(col&0xFFFFFFu));}
-static void*win_SelectObject(void*hdc,void*obj){win32hwnd_t*hw=hdc_hwnd(hdc);uint64_t v=(uint64_t)(uintptr_t)obj;if(hw&&(v&0xFF000000ull)==0x7D000000ull)hw->pencol=(uint32_t)(v&0xFFFFFFu);return (void*)(uint64_t)0x7D000000ull;}
+static void*win_SelectObject(void*hdc,void*obj){win32hwnd_t*hw=hdc_hwnd(hdc);uint64_t v=(uint64_t)(uintptr_t)obj;if(!hw)return ((void*(*)(void*,void*))(uintptr_t)thunk_fn("SelectObject"))(hdc,obj);if((v&0xFF000000ull)==0x7D000000ull)hw->pencol=(uint32_t)(v&0xFFFFFFu);return (void*)(uint64_t)0x7D000000ull;}
 static int win_dib_store(void*hdc,int dx,int dy,int w,int h,const void*bits,const void*bmi){
 win32hwnd_t*hw=hdc_hwnd(hdc);if(!hw||!bits||hw->ncmd>=64)return 0;
 int bh=h,topdown=0;if(bmi){int32_t bih=*(const int32_t*)((const uint8_t*)bmi+8);if(bih<0){topdown=1;bh=-bih;}else bh=bih;}
@@ -2997,7 +2989,7 @@ return bh;
 static int win_SetDIBitsToDevice(void*hdc,int dx,int dy,int w,int h,int sx,int sy,int sl,int nl,const void*bits,const void*bmi,uint32_t u){(void)sx;(void)sy;(void)sl;(void)nl;(void)u;return win_dib_store(hdc,dx,dy,w,h,bits,bmi);}
 static int win_StretchDIBits(void*hdc,int dx,int dy,int dw,int dh,int sx,int sy,int sw,int sh,const void*bits,const void*bmi,uint32_t u,uint32_t rop){(void)dw;(void)dh;(void)sx;(void)sy;(void)u;(void)rop;return win_dib_store(hdc,dx,dy,sw,sh,bits,bmi);}
 static void msg_post(void*hwnd,uint32_t msg,uint64_t wp,uint64_t lp){int n=(g_msgq_tail+1)%96;if(n==g_msgq_head)return;g_msgq[g_msgq_tail]=(winmsg_t){hwnd,msg,wp,lp};g_msgq_tail=n;}
-static void msg_write(void*m,void*hwnd,uint32_t msg,uint64_t wp,uint64_t lp){uint8_t*p=(uint8_t*)m;*(uint64_t*)(p+0)=(uint64_t)(uintptr_t)hwnd;*(uint32_t*)(p+8)=msg;*(uint64_t*)(p+16)=wp;*(uint64_t*)(p+24)=lp;}
+static void msg_write(void*m,void*hwnd,uint32_t msg,uint64_t wp,uint64_t lp){uint8_t*p=(uint8_t*)m;if(g_win_is32){pe_w32(p,(uint32_t)(uintptr_t)hwnd);pe_w32(p+4,msg);pe_w32(p+8,(uint32_t)wp);pe_w32(p+12,(uint32_t)lp);return;}*(uint64_t*)(p+0)=(uint64_t)(uintptr_t)hwnd;*(uint32_t*)(p+8)=msg;*(uint64_t*)(p+16)=wp;*(uint64_t*)(p+24)=lp;}
 static void frame(gfx_ctx_t*c);
 static int win_GetMessageA(void*m,void*hwnd,uint32_t mn,uint32_t mx){(void)hwnd;(void)mn;(void)mx;
 {extern int amni_linux_exited(void);if(amni_linux_exited()){if(m)msg_write(m,0,0x0012,0,0);return 0;}}
@@ -3018,7 +3010,7 @@ if(m)msg_write(m,e.hwnd,e.msg,e.wp,e.lp);return 1;
 }
 static int win_TranslateMessage(const void*m){(void)m;return 0;}
 static int64_t win_DispatchMessageA(const void*m){const uint8_t*p=(const uint8_t*)m;
-void*hwnd=(void*)*(const uint64_t*)(p+0);uint32_t msg=*(const uint32_t*)(p+8);uint64_t wp=*(const uint64_t*)(p+16);uint64_t lp=*(const uint64_t*)(p+24);
+void*hwnd=g_win_is32?(void*)(uint64_t)*(const uint32_t*)(p+0):(void*)*(const uint64_t*)(p+0);uint32_t msg=*(const uint32_t*)(p+(g_win_is32?4:8));uint64_t wp=g_win_is32?(uint64_t)*(const uint32_t*)(p+8):*(const uint64_t*)(p+16);uint64_t lp=g_win_is32?(uint64_t)*(const uint32_t*)(p+12):*(const uint64_t*)(p+24);
 static int g_pkey_arm=0;static char g_care[16];static int g_caren=0;static int g_carei=0;static int g_shift=0;static int g_sela=-1;static int g_ctrl=0;static char g_clip[16];static int g_clipn=0;static char g_undo[16];static int g_undon=0;static int g_undoi=0;
 if(msg==0x0101u&&wp==0x10ull)g_shift=0;
 if(msg==0x0101u&&wp==0x11ull)g_ctrl=0;
@@ -3026,39 +3018,50 @@ if(msg==0x0100u){ser_puts("[R333-KDN]");if(g_pkey_arm){if(wp==0x10ull)g_shift=1;
 if(msg==0x0102u){ser_puts("[R333-WCHAR]");if(g_pkey_arm){char ch=(char)(wp&0x7f);if(ch==8){if(g_sela>=0&&g_sela!=g_carei){int a=g_sela<g_carei?g_sela:g_carei,b=g_sela<g_carei?g_carei:g_sela,k,n=b-a;for(k=a;k<g_caren-n;k++)g_care[k]=g_care[k+n];g_caren-=n;g_carei=a;g_sela=-1;ser_puts("[R333-REP]");}else{if(g_caren>0)g_caren--;if(g_carei>g_caren)g_carei=g_caren;}ser_puts("[R333-BKSP]");}else if(ch==13){ser_puts("[R333-ENTR]");}else if(g_caren<14&&((ch>='A'&&ch<='Z')||(ch>='a'&&ch<='z'))){if(g_sela>=0&&g_sela!=g_carei){int a=g_sela<g_carei?g_sela:g_carei,b=g_sela<g_carei?g_carei:g_sela,k,n=b-a;for(k=a;k<g_caren-n;k++)g_care[k]=g_care[k+n];g_caren-=n;g_carei=a;g_sela=-1;ser_puts("[R333-REP]");}int mid=(g_carei<g_caren);int k;for(k=g_caren;k>g_carei;k--)g_care[k]=g_care[k-1];g_care[g_carei++]=ch;g_caren++;if(mid)ser_puts("[R333-INS]");}g_care[g_caren]=0;win32hwnd_t*ph=hwnd_get(hwnd);if(ph&&ph->gfx_idx>=0){void*hdc=win_GetDC(hwnd);if(hdc){char line[16];int li=0,ci;for(ci=0;ci<g_carei;ci++)line[li++]=g_care[ci];line[li++]='|';for(ci=g_carei;ci<g_caren;ci++)line[li++]=g_care[ci];line[li]=0;win_TextOutA(hdc,30,200,line,li);ser_puts("[R333-CARE ");ser_puts(line);ser_puts("]\r\n");ser_puts("[R333-PKEY]");}}static int pk;if(++pk>=3){g_pkey_arm=0;extern void amni_linux_mbox_done(void);amni_linux_mbox_done();}}}
 if(msg==0x0201u){ser_puts("[R333-WCLK]");win32hwnd_t*th=hwnd_get(hwnd);if(th&&th->wndproc){void*hdc=win_BeginPaint(hwnd,0);if(hdc){win_TextOutA(hdc,24,180,"CLICK",5);win_EndPaint(hwnd,0);ser_puts("[R333-WHIT]");}win_MessageBoxA(hwnd,"clicked","Amni",0);ser_puts("[R333-MBOX]");}else {ser_puts("[R333-MOK]");if(th){gfx_win_close(&gG,th->gfx_idx);th->gfx_idx=-1;ser_puts("[R333-MCLOSE]");}int got=0;void*par=0;for(int fk=0;fk<g_whwnd_n;fk++)if(g_whwnd[fk].wndproc&&g_whwnd[fk].gfx_idx>=0){gG.focus_idx=g_whwnd[fk].gfx_idx;if(gG.focus_idx>=0&&gG.wins[gG.focus_idx].active)gG.wins[gG.focus_idx].focused=1;ser_puts("[R333-MFOC]");got=1;par=(void*)(uint64_t)(0x4000u+(uint32_t)fk);break;}if(!got&&gG.focus_idx>=0&&gG.focus_idx<gG.win_cnt&&gG.wins[gG.focus_idx].active){gG.wins[gG.focus_idx].focused=1;ser_puts("[R333-MFOC]");}if(par){g_pkey_arm=1;g_caren=0;g_carei=0;g_care[0]=0;msg_post(par,0x0100u,(uint64_t)'H',1ull);msg_post(par,0x0102u,(uint64_t)'H',1ull);msg_post(par,0x0100u,(uint64_t)'i',1ull);msg_post(par,0x0102u,(uint64_t)'i',1ull);msg_post(par,0x0100u,0x10ull,1ull);msg_post(par,0x0100u,0x24ull,1ull);msg_post(par,0x0100u,0x11ull,1ull);msg_post(par,0x0100u,0x43ull,1ull);msg_post(par,0x0101u,0x10ull,0ull);msg_post(par,0x0101u,0x11ull,0ull);msg_post(par,0x0100u,0x23ull,1ull);msg_post(par,0x0100u,0x11ull,1ull);msg_post(par,0x0100u,0x56ull,1ull);msg_post(par,0x0101u,0x11ull,0ull);msg_post(par,0x0100u,0x11ull,1ull);msg_post(par,0x0100u,0x5Aull,1ull);msg_post(par,0x0101u,0x11ull,0ull);msg_post(par,0x0100u,0x11ull,1ull);msg_post(par,0x0100u,0x59ull,1ull);msg_post(par,0x0101u,0x11ull,0ull);msg_post(par,0x0100u,0x11ull,1ull);msg_post(par,0x0100u,0x46ull,1ull);msg_post(par,0x0101u,0x11ull,0ull);msg_post(par,0x0100u,0x72ull,1ull);msg_post(par,0x0100u,0x71ull,1ull);msg_post(par,0x0100u,0x11ull,1ull);msg_post(par,0x0100u,0x48ull,1ull);msg_post(par,0x0101u,0x11ull,0ull);msg_post(par,0x0100u,0x11ull,1ull);msg_post(par,0x0100u,0x47ull,1ull);msg_post(par,0x0101u,0x11ull,0ull);msg_post(par,0x0100u,0x11ull,1ull);msg_post(par,0x0100u,0x10ull,1ull);msg_post(par,0x0100u,0x27ull,1ull);msg_post(par,0x0101u,0x10ull,0ull);msg_post(par,0x0101u,0x11ull,0ull);msg_post(par,0x0100u,0x11ull,1ull);msg_post(par,0x0100u,0x25ull,1ull);msg_post(par,0x0101u,0x11ull,0ull);msg_post(par,0x0100u,0x11ull,1ull);msg_post(par,0x0100u,0x27ull,1ull);msg_post(par,0x0101u,0x11ull,0ull);msg_post(par,0x0100u,0x10ull,1ull);msg_post(par,0x0100u,0x24ull,1ull);msg_post(par,0x0101u,0x10ull,0ull);msg_post(par,0x0100u,0x09ull,1ull);msg_post(par,0x0100u,0x10ull,1ull);msg_post(par,0x0100u,0x09ull,1ull);msg_post(par,0x0101u,0x10ull,0ull);msg_post(par,0x0100u,0x11ull,1ull);msg_post(par,0x0100u,0x44ull,1ull);msg_post(par,0x0101u,0x11ull,0ull);msg_post(par,0x0100u,0x11ull,1ull);msg_post(par,0x0100u,0x4Aull,1ull);msg_post(par,0x0101u,0x11ull,0ull);msg_post(par,0x0100u,0x11ull,1ull);msg_post(par,0x0100u,0x49ull,1ull);msg_post(par,0x0101u,0x11ull,0ull);msg_post(par,0x0100u,0x11ull,1ull);msg_post(par,0x0100u,0x55ull,1ull);msg_post(par,0x0101u,0x11ull,0ull);msg_post(par,0x0100u,0x11ull,1ull);msg_post(par,0x0100u,0x4Bull,1ull);msg_post(par,0x0101u,0x11ull,0ull);msg_post(par,0x0100u,0x11ull,1ull);msg_post(par,0x0100u,0x54ull,1ull);msg_post(par,0x0101u,0x11ull,0ull);msg_post(par,0x0100u,0x11ull,1ull);msg_post(par,0x0100u,0xBFull,1ull);msg_post(par,0x0101u,0x11ull,0ull);msg_post(par,0x0100u,0x11ull,1ull);msg_post(par,0x0100u,0x57ull,1ull);msg_post(par,0x0101u,0x11ull,0ull);msg_post(par,0x0100u,0x11ull,1ull);msg_post(par,0x0100u,0x2Eull,1ull);msg_post(par,0x0101u,0x11ull,0ull);msg_post(par,0x0100u,0x11ull,1ull);msg_post(par,0x0100u,0x4Cull,1ull);msg_post(par,0x0101u,0x11ull,0ull);msg_post(par,0x0100u,0x11ull,1ull);msg_post(par,0x0100u,0x58ull,1ull);msg_post(par,0x0101u,0x10ull,0ull);msg_post(par,0x0101u,0x11ull,0ull);msg_post(par,0x0100u,13ull,1ull);msg_post(par,0x0102u,13ull,1ull);}frame(&gG);}}
 win32hwnd_t*hw=hwnd_get(hwnd);uint64_t proc=hw?hw->wndproc:0;
-if(proc){int64_t(*wndproc)(void*,uint32_t,uint64_t,uint64_t)=(int64_t(*)(void*,uint32_t,uint64_t,uint64_t))(uintptr_t)proc;return wndproc(hwnd,msg,wp,lp);}
+if(proc)return win_callproc(proc,hwnd,msg,wp,lp);
 return 0;
 }
 static void*win_CreateSolidBrush(uint32_t c){return (void*)(uint64_t)(0x7C000000ull|(uint64_t)(c&0xFFFFFFu));}
-static int win_DeleteObject(void*o){(void)o;return 1;}
+static int win_DeleteObject(void*o){return ((int(*)(void*))(uintptr_t)thunk_fn("DeleteObject"))(o);}
 static int win_MessageBoxW(void*o,const uint16_t*text,const uint16_t*cap,uint32_t type){
 (void)o;(void)type;
-if(g_whwnd_n>=8)return 1;
-win32hwnd_t*hw=&g_whwnd[g_whwnd_n];
+int si=hwnd_alloc();if(si<0)return 1;
+win32hwnd_t*hw=&g_whwnd[si];
 int ti=0;if(cap)while(cap[ti]&&ti<95){hw->title[ti]=(char)(cap[ti]&0xFF);ti++;}hw->title[ti]=0;
 int idx=gfx_win_open(&gG,ti?hw->title:"Message",200,160,440,160,(uint8_t)AMNI_APP_WIN32,(col_t){70,120,200,0xFF});
 if(idx<0)idx=gfx_win_open(&gG,ti?hw->title:"Message",40,40,360,140,(uint8_t)AMNI_APP_WIN32,(col_t){70,120,200,0xFF});
 ser_puts("[R333-MWIN idx=");ser_dec((uint32_t)(int32_t)idx);ser_puts(" title=");ser_puts(ti?hw->title:"Message");ser_puts(" text=");{int z=0;if(text)while(text[z]&&z<46){ser_putc((char)(text[z]&0xFF));z++;}}ser_puts("]\r\n");
 if(idx<0)return 1;
-hw->gfx_idx=idx;hw->cw=440;hw->ch=160;hw->ncmd=0;hw->textcol=0x202020u;hw->wndproc=0;hw->paintbuf=0;hw->curx=0;hw->cury=0;hw->pencol=0;hw->dib=0;hw->dibw=0;hw->dibh=0;
+hwnd_bind(si,idx);hw->cw=440;hw->ch=160;hw->ncmd=0;hw->textcol=0x202020u;hw->wndproc=0;hw->paintbuf=0;hw->curx=0;hw->cury=0;hw->pencol=0;hw->dib=0;hw->dibw=0;hw->dibh=0;
 gdicmd_t*c=&hw->cmds[hw->ncmd++];c->type=1;c->x=20;c->y=28;c->col=0x202020u;int k=0;if(text)while(text[k]&&k<46){c->text[k]=(char)(text[k]&0xFF);k++;}c->text[k]=0;
 gdicmd_t*bb=&hw->cmds[hw->ncmd++];bb->type=2;bb->x=176;bb->y=90;bb->w=80;bb->h=28;bb->col=0x4078C8u;
 gdicmd_t*bt=&hw->cmds[hw->ncmd++];bt->type=1;bt->x=204;bt->y=96;bt->col=0xFFFFFFu;bt->text[0]='O';bt->text[1]='K';bt->text[2]=0;
-g_whwnd_n++;gG.focus_idx=idx;
+gG.focus_idx=idx;
 ser_puts("WIN-GUI CreateWindow '");ser_puts(hw->title);ser_puts("' 440x160\r\n");return 1;}
 static int win_MessageBoxA(void*o,const char*text,const char*cap,uint32_t type){uint16_t wt[64],wc[96];int i=0;if(text)for(;text[i]&&i<63;i++)wt[i]=(uint16_t)(unsigned char)text[i];wt[i]=0;int j=0;if(cap)for(;cap[j]&&j<95;j++)wc[j]=(uint16_t)(unsigned char)cap[j];wc[j]=0;return win_MessageBoxW(o,wt,wc,type);}
 uint64_t amni_win32_iat(const char* f){if(!f||!f[0])return 0;return pe_streq(f,"RegisterClassA")||pe_streq(f,"RegisterClassExA")?(uint64_t)(uintptr_t)win_RegisterClassA:pe_streq(f,"CreateWindowExA")||pe_streq(f,"CreateWindowA")?(uint64_t)(uintptr_t)win_CreateWindowExA:pe_streq(f,"ShowWindow")?(uint64_t)(uintptr_t)win_ShowWindow:pe_streq(f,"UpdateWindow")?(uint64_t)(uintptr_t)win_UpdateWindow:pe_streq(f,"DefWindowProcA")?(uint64_t)(uintptr_t)win_DefWindowProcA:pe_streq(f,"BeginPaint")?(uint64_t)(uintptr_t)win_BeginPaint:pe_streq(f,"EndPaint")?(uint64_t)(uintptr_t)win_EndPaint:pe_streq(f,"GetStockObject")?(uint64_t)(uintptr_t)win_GetStockObject:pe_streq(f,"FillRect")?(uint64_t)(uintptr_t)win_FillRect:pe_streq(f,"SetTextColor")?(uint64_t)(uintptr_t)win_SetTextColor:pe_streq(f,"TextOutA")?(uint64_t)(uintptr_t)win_TextOutA:pe_streq(f,"Rectangle")?(uint64_t)(uintptr_t)win_Rectangle:pe_streq(f,"CreateSolidBrush")?(uint64_t)(uintptr_t)win_CreateSolidBrush:pe_streq(f,"GetMessageA")?(uint64_t)(uintptr_t)win_GetMessageA:pe_streq(f,"TranslateMessage")?(uint64_t)(uintptr_t)win_TranslateMessage:pe_streq(f,"DispatchMessageA")?(uint64_t)(uintptr_t)win_DispatchMessageA:pe_streq(f,"PostQuitMessage")?(uint64_t)(uintptr_t)win_PostQuitMessage:pe_streq(f,"MessageBoxA")?(uint64_t)(uintptr_t)win_MessageBoxA:pe_streq(f,"LoadCursorA")||pe_streq(f,"LoadIconA")?(uint64_t)(uintptr_t)win_LoadDummy:0;}
 static uint64_t win_GetWindowLongPtrW(void*h,int idx){win32hwnd_t*hw=hwnd_get(h);if(!hw)return 0;return idx==-21?hw->userdata:idx==-4?hw->wndproc:idx==-16?(uint64_t)hw->style:0;}
 static uint64_t win_SetWindowLongPtrW(void*h,int idx,uint64_t v){win32hwnd_t*hw=hwnd_get(h);if(!hw)return 0;uint64_t old=(idx==-21)?hw->userdata:(idx==-4)?hw->wndproc:(idx==-16)?(uint64_t)hw->style:0;if(idx==-21)hw->userdata=v;else if(idx==-4)hw->wndproc=v;else if(idx==-16)hw->style=(uint32_t)v;return old;}
 static void*win_GetParent(void*h){(void)h;return 0;}
-static int win_GetWindowRect(void*h,int32_t*r){win32hwnd_t*hw=hwnd_get(h);if(r){r[0]=0;r[1]=0;r[2]=hw?hw->cw:0;r[3]=hw?hw->ch:0;}return 1;}
+static win_t*hwnd_gw(win32hwnd_t*hw){return hw&&hw->gfx_idx>=0?&gG.wins[hw->gfx_idx]:0;}
+static int win_GetWindowRect(void*h,int32_t*r){win32hwnd_t*hw=hwnd_get(h);win_t*g=hwnd_gw(hw);if(r){r[0]=g?g->x:0;r[1]=g?g->y:0;r[2]=r[0]+(hw?hw->cw:0);r[3]=r[1]+(hw?hw->ch:0);}return 1;}
+static int win_IsWindow(void*h){win32hwnd_t*hw=hwnd_get(h);return hw&&hw->owner&&!hwnd_dead((int)(hw-g_whwnd));}
+static int win_GetWindowTextA(void*h,char*b,int n){win32hwnd_t*hw=hwnd_get(h);int i=0;if(hw&&b&&n>0){while(hw->title[i]&&i<n-1){b[i]=hw->title[i];i++;}b[i]=0;}return i;}
+static int win_GetWindowTextW(void*h,uint16_t*b,int n){win32hwnd_t*hw=hwnd_get(h);int i=0;if(hw&&b&&n>0){while(hw->title[i]&&i<n-1){b[i]=(uint8_t)hw->title[i];i++;}b[i]=0;}return i;}
+static int win_GetWindowTextLengthA(void*h){win32hwnd_t*hw=hwnd_get(h);int i=0;while(hw&&hw->title[i])i++;return i;}
+static int64_t win_SendMessageA(void*h,uint32_t m,uint64_t wp,uint64_t lp){win32hwnd_t*hw=hwnd_get(h);return hw?(hw->wndproc?win_callproc(hw->wndproc,h,m,wp,lp):0):((int64_t(*)(void*,uint32_t,uint64_t,uint64_t))(uintptr_t)thunk_fn("SendMessageA"))(h,m,wp,lp);}
+static int win_PostMessageA(void*h,uint32_t m,uint64_t wp,uint64_t lp){if(h&&!win_IsWindow(h))return 0;msg_post(h,m,wp,lp);return 1;}
+static int win_SetWindowPos(void*h,void*after,int x,int y,int cx,int cy,uint32_t fl){(void)after;win32hwnd_t*hw=hwnd_get(h);if(!win_IsWindow(h))return 0;win_t*g=hwnd_gw(hw);if(!(fl&1u)&&cx>0&&cx<4000&&cy>0&&cy<3000){hw->cw=cx;hw->ch=cy;if(g){g->w=cx;g->h=cy;}}if(!(fl&2u)&&g){g->x=x;g->y=y;}return 1;}
+static int win_MoveWindow(void*h,int x,int y,int w,int hh,int rp){(void)rp;return win_SetWindowPos(h,0,x,y,w,hh,0);}
+static int win_GetWindowPlacement(void*h,uint32_t*p){win32hwnd_t*hw=hwnd_get(h);if(!p||!win_IsWindow(h))return 0;win_t*g=hwnd_gw(hw);int32_t r[4];win_GetWindowRect(h,r);if(g&&g->maximized){r[0]=g->rx;r[1]=g->ry;r[2]=g->rx+g->rw;r[3]=g->ry+g->rh;}p[0]=44;p[1]=0;p[2]=g&&g->minimized?2u:g&&g->maximized?3u:1u;p[3]=p[4]=p[5]=p[6]=0xFFFFFFFFu;for(int i=0;i<4;i++)p[7+i]=(uint32_t)r[i];return 1;}
+static int win_SetWindowPlacement(void*h,const uint32_t*p){return p?win_SetWindowPos(h,0,(int)p[7],(int)p[8],(int)(p[9]-p[7]),(int)(p[10]-p[8]),0):0;}
 static int win_ClientToScreen(void*h,int32_t*p){(void)h;(void)p;return 1;}
 static int win_ScreenToClient(void*h,int32_t*p){(void)h;(void)p;return 1;}
 static int win_GetCursorPos(int32_t*p){if(p){p[0]=(int32_t)gG.mx;p[1]=(int32_t)gG.my;}return 1;}
 static uint64_t win_SetTimer(void*h,uint64_t id,uint32_t ms,void*proc){(void)proc;uint32_t per=ms<16u?1u:ms/16u;uint64_t rid=id?id:1;for(int i=0;i<8;i++)if(g_wtimers[i].on&&g_wtimers[i].hwnd==h&&g_wtimers[i].id==rid){g_wtimers[i].period=per;g_wtimers[i].next=(uint32_t)gG.frame_cnt+per;return rid;}for(int i=0;i<8;i++)if(!g_wtimers[i].on){g_wtimers[i].hwnd=h;g_wtimers[i].id=rid;g_wtimers[i].period=per;g_wtimers[i].next=(uint32_t)gG.frame_cnt+per;g_wtimers[i].on=1;break;}return rid;}
-static int win_KillTimer(void*h,uint64_t id){for(int i=0;i<8;i++)if(g_wtimers[i].on&&g_wtimers[i].hwnd==h&&g_wtimers[i].id==(id?id:1))g_wtimers[i].on=0;return 1;}
+static int win_KillTimer(void*h,uint64_t id){int r=0;for(int i=0;i<8;i++)if(g_wtimers[i].on&&g_wtimers[i].hwnd==h&&g_wtimers[i].id==(id?id:1)){g_wtimers[i].on=0;r=1;}return r;}
 static int win_GetClassInfoW(void*i,const void*c,void*wc){(void)i;(void)c;(void)wc;return 0;}
-static int64_t win_CallWindowProcW(uint64_t proc,void*h,uint32_t m,uint64_t wp,uint64_t lp){if(proc){int64_t(*p)(void*,uint32_t,uint64_t,uint64_t)=(int64_t(*)(void*,uint32_t,uint64_t,uint64_t))(uintptr_t)proc;return p(h,m,wp,lp);}return 0;}
+static int64_t win_CallWindowProcW(uint64_t proc,void*h,uint32_t m,uint64_t wp,uint64_t lp){return proc?win_callproc(proc,h,m,wp,lp):0;}
 static int16_t win_GetKeyState(int vk){(void)vk;return 0;}
 static void*win_GetCapture(void){return 0;}
 static void*win_SetCapture(void*h){(void)h;return 0;}
@@ -3076,8 +3079,6 @@ static int win_menu1(void){return 1;}
 static void*win_LoadMenuW(void*i,const void*n){(void)i;(void)n;return (void*)(uint64_t)(g_menu_ctr++);}
 static int win_GetMenuItemCount(void*m){(void)m;return 0;}
 static int win_TrackPopupMenuEx(void*m,uint32_t f,int x,int y,void*h,void*tpm){(void)m;(void)f;(void)x;(void)y;(void)h;(void)tpm;return 0;}
-static uint32_t win_RegisterClipboardFormatW(const void*s){(void)s;return 0xC001u;}
-static void*win_SetClipboardData(uint32_t f,void*h){(void)f;return h;}
 static void*win_LoadBitmapW(void*i,const void*n){(void)i;(void)n;return 0;}
 static void*win_ChildWindowFromPointEx(void*h,uint64_t pt,uint32_t f){(void)pt;(void)f;return h;}
 static void*win_comctl_toolbar(void){return 0;}
@@ -3086,8 +3087,18 @@ static int g_dd_n=0;
 static uint64_t win_DdEntry43(uint64_t a,uint64_t b,uint64_t c,uint64_t d){if(g_dd_n<24){ser_puts("DD43 a=0x");ser_hex32((uint32_t)(a>>32));ser_hex32((uint32_t)a);ser_puts(" b=0x");ser_hex32((uint32_t)(b>>32));ser_hex32((uint32_t)b);ser_puts(" c=0x");ser_hex32((uint32_t)(c>>32));ser_hex32((uint32_t)c);ser_puts(" d=0x");ser_hex32((uint32_t)(d>>32));ser_hex32((uint32_t)d);ser_puts("\r\n");g_dd_n++;}return 0;}
 static uint64_t gui_resolve(const char*f){
 return pe_streq(f,"DdEntry43")?(uint64_t)(uintptr_t)win_DdEntry43:
-pe_streq(f,"GetWindowLongPtrW")||pe_streq(f,"GetWindowLongW")||pe_streq(f,"GetWindowLongA")?(uint64_t)(uintptr_t)win_GetWindowLongPtrW:
-pe_streq(f,"SetWindowLongPtrW")||pe_streq(f,"SetWindowLongW")||pe_streq(f,"SetWindowLongA")?(uint64_t)(uintptr_t)win_SetWindowLongPtrW:
+pe_streq(f,"GetWindowLongPtrW")||pe_streq(f,"GetWindowLongPtrA")||pe_streq(f,"GetWindowLongW")||pe_streq(f,"GetWindowLongA")?(uint64_t)(uintptr_t)win_GetWindowLongPtrW:
+pe_streq(f,"SetWindowLongPtrW")||pe_streq(f,"SetWindowLongPtrA")||pe_streq(f,"SetWindowLongW")||pe_streq(f,"SetWindowLongA")?(uint64_t)(uintptr_t)win_SetWindowLongPtrW:
+pe_streq(f,"IsWindow")||pe_streq(f,"IsWindowVisible")?(uint64_t)(uintptr_t)win_IsWindow:
+pe_streq(f,"GetWindowTextA")?(uint64_t)(uintptr_t)win_GetWindowTextA:
+pe_streq(f,"GetWindowTextW")?(uint64_t)(uintptr_t)win_GetWindowTextW:
+pe_streq(f,"GetWindowTextLengthA")||pe_streq(f,"GetWindowTextLengthW")?(uint64_t)(uintptr_t)win_GetWindowTextLengthA:
+pe_streq(f,"SendMessageA")||pe_streq(f,"SendMessageW")?(uint64_t)(uintptr_t)win_SendMessageA:
+pe_streq(f,"PostMessageA")||pe_streq(f,"PostMessageW")?(uint64_t)(uintptr_t)win_PostMessageA:
+pe_streq(f,"SetWindowPos")?(uint64_t)(uintptr_t)win_SetWindowPos:
+pe_streq(f,"MoveWindow")?(uint64_t)(uintptr_t)win_MoveWindow:
+pe_streq(f,"GetWindowPlacement")?(uint64_t)(uintptr_t)win_GetWindowPlacement:
+pe_streq(f,"SetWindowPlacement")?(uint64_t)(uintptr_t)win_SetWindowPlacement:
 pe_streq(f,"GetParent")?(uint64_t)(uintptr_t)win_GetParent:
 pe_streq(f,"GetWindowRect")?(uint64_t)(uintptr_t)win_GetWindowRect:
 pe_streq(f,"ClientToScreen")?(uint64_t)(uintptr_t)win_ClientToScreen:
@@ -3113,10 +3124,8 @@ pe_streq(f,"CreatePopupMenu")||pe_streq(f,"CreateMenu")?(uint64_t)(uintptr_t)win
 pe_streq(f,"LoadMenuW")||pe_streq(f,"LoadMenuA")?(uint64_t)(uintptr_t)win_LoadMenuW:
 pe_streq(f,"GetMenuItemCount")?(uint64_t)(uintptr_t)win_GetMenuItemCount:
 pe_streq(f,"TrackPopupMenuEx")||pe_streq(f,"TrackPopupMenu")?(uint64_t)(uintptr_t)win_TrackPopupMenuEx:
-pe_streq(f,"RegisterClipboardFormatW")||pe_streq(f,"RegisterClipboardFormatA")?(uint64_t)(uintptr_t)win_RegisterClipboardFormatW:
-pe_streq(f,"SetClipboardData")?(uint64_t)(uintptr_t)win_SetClipboardData:
 pe_streq(f,"LoadBitmapW")||pe_streq(f,"LoadBitmapA")?(uint64_t)(uintptr_t)win_LoadBitmapW:
-pe_streq(f,"AppendMenuW")||pe_streq(f,"AppendMenuA")||pe_streq(f,"InsertMenuItemW")||pe_streq(f,"InsertMenuItemA")||pe_streq(f,"SetMenuItemInfoW")||pe_streq(f,"GetMenuItemInfoW")||pe_streq(f,"CheckMenuRadioItem")||pe_streq(f,"CheckMenuItem")||pe_streq(f,"EnableMenuItem")||pe_streq(f,"RemoveMenu")||pe_streq(f,"DeleteMenu")||pe_streq(f,"DestroyMenu")||pe_streq(f,"DrawMenuBar")||pe_streq(f,"SetMenu")||pe_streq(f,"ModifyMenuW")||pe_streq(f,"OpenClipboard")||pe_streq(f,"CloseClipboard")||pe_streq(f,"EmptyClipboard")?(uint64_t)(uintptr_t)win_menu1:
+pe_streq(f,"AppendMenuW")||pe_streq(f,"AppendMenuA")||pe_streq(f,"InsertMenuItemW")||pe_streq(f,"InsertMenuItemA")||pe_streq(f,"SetMenuItemInfoW")||pe_streq(f,"GetMenuItemInfoW")||pe_streq(f,"CheckMenuRadioItem")||pe_streq(f,"CheckMenuItem")||pe_streq(f,"EnableMenuItem")||pe_streq(f,"RemoveMenu")||pe_streq(f,"DeleteMenu")||pe_streq(f,"DestroyMenu")||pe_streq(f,"DrawMenuBar")||pe_streq(f,"SetMenu")||pe_streq(f,"ModifyMenuW")?(uint64_t)(uintptr_t)win_menu1:
 pe_streq(f,"CreateToolbarEx")?(uint64_t)(uintptr_t)win_comctl_toolbar:
 pe_streq(f,"PropertySheetW")||pe_streq(f,"PropertySheetA")?(uint64_t)(uintptr_t)win_comctl_propsheet:
 pe_streq(f,"MessageBoxW")?(uint64_t)(uintptr_t)win_MessageBoxW:
@@ -4176,7 +4185,7 @@ if(!amni_efi_file_read(&gFiles,wpath,&data,&sz)){
 term_puts(t,"Cannot read file: ");for(int i=0;i<namelen;i++)term_putc(t,fname[i]);term_putc(t,'\n');
 }else{
 amni_loaded_image_t pe_img;
-if(!amni_pe_load(data, (uint32_t)sz, efi_alloc, &pe_img)){
+if(!amni_pe_load(data, (uint32_t)sz, pe32_is(data,sz)?efi_alloc_low:efi_alloc, &pe_img)){
 term_puts(t,"Invalid PE/Win32 executable");exec_fmt_hint(t,data,sz);term_putc(t,'\n');
 }else{
 term_puts(t,"Loaded Win32 Executable: ");
@@ -4192,13 +4201,13 @@ amni_efi_syscalls_init(&gSyscallCtx,&gKernelApi);amni_efi_set_framebuffer(gG.fb,
 amni_win32_set_output(pe32_out_tee);
 amni_win32_set_exit(amni_exec_exit);
 amni_win32_set_filewrite(win32_filewrite);amni_win32_set_fileread(win32_fileread);
-g_win_is32=0;int bound=amni_pe_resolve_imports(&pe_img,data,(uint32_t)sz,efi_win_resolve)?(int)pe_img.info.import_count:-1;
-term_puts(t,"Imports bound: ");term_dec(t,(uint64_t)(bound<0?0:bound));term_putc(t,'\n');
+g_win_is32=0;int bound=pe_img.info.is_64bit?(amni_pe_resolve_imports(&pe_img,data,(uint32_t)sz,efi_win_resolve)?(int)pe_img.info.import_count:-1):0;
+pe_img.info.is_64bit?(term_puts(t,"Imports bound: "),term_dec(t,(uint64_t)(bound<0?0:bound)),term_putc(t,'\n')):(void)0;
 if(!pe_img.info.is_64bit){
-term_puts(t,"32-bit PE (PE32/i386): execution is a work-in-progress -- it needs a full i386 loader plus per-import 32->64 stdcall trampolines. Skipping to keep the OS stable (this path was #UD-faulting and taking down the whole system). 64-bit PE32+ Windows apps run fully.\n");
-ser_puts("WIN-EXEC: skipped 32-bit PE (i386 WIP, no 32->64 trampolines) to avoid an OS-fatal #UD\r\n");
+int exit_code=pe32_execute(t,&pe_img,data,sz);
+term_puts(t,"Process exited with code: ");term_dec(t,(uint64_t)(exit_code<0?-exit_code:exit_code));term_putc(t,'\n');
 }else{
-int exit_code = amni_exec_pe(&pe_img, &win32_ctx);
+int exit_code = win_proc_done((win_proc_begin(),amni_exec_pe(&pe_img, &win32_ctx)));
 term_puts(t,"Process exited with code: ");term_dec(t,(uint64_t)exit_code);term_putc(t,'\n');
 }
 
@@ -7264,7 +7273,7 @@ static void amni_kth_start_live(void){for(int i=0;i<KTH_MAX;i++)gKth[i].state=0;
 int amni_kth_in_thread(void){return gKthCur>=0;}
 /* A3 interactive GUI: run a Win32 GUI app's WinMain on a kthread so win_GetMessageA parks (yields) instead of exiting -> the window stays live, the desktop ticks it, routed clicks reach its WndProc */
 static amni_loaded_image_t g_iapp_img;static amni_nt_ctx_t g_iapp_ctx;
-static void gui_app_trampoline(void){int ec=amni_exec_pe(&g_iapp_img,&g_iapp_ctx);g_iapp_on_thread=0;ser_puts("GUI-THREAD: app exited code=");ser_dec((uint32_t)ec);ser_puts("\r\n");amni_kth_exit();}
+static void gui_app_trampoline(void){int ec=win_proc_done((win_proc_begin(),amni_exec_pe(&g_iapp_img,&g_iapp_ctx)));g_iapp_on_thread=0;ser_puts("GUI-THREAD: app exited code=");ser_dec((uint32_t)ec);ser_puts("\r\n");amni_kth_exit();}
 static void* efi_pool_alloc(uint64_t n){ void* p=0; if(gBS->allocate_pool(4,(uint64_t)n,&p)!=EFI_SUCCESS) return 0; return p; }
 static void efi_pool_free(void* p){ if(p) gBS->free_pool(p); }
 extern void amni_win32_set_pool(void* (*a)(uint64_t), void (*f)(void*));
@@ -7602,16 +7611,14 @@ gSyscallCtx.heap_base=0;gSyscallCtx.heap_end=0;gSyscallCtx.heap_size=0;
 amni_efi_syscalls_init(&gSyscallCtx,&gKernelApi);amni_efi_set_framebuffer(gG.fb,gG.stride,gG.w,gG.h,gG.is_bgr);
 amni_loaded_image_t img;int ok=0,code=0;
 if(kind==1){
-if(amni_pe_load(data,(uint32_t)sz,efi_alloc,&img)){
+if(amni_pe_load(data,(uint32_t)sz,pe32_is(data,sz)?efi_alloc_low:efi_alloc,&img)){
 static amni_nt_ctx_t nctx;amni_nt_init(&nctx,100,img.load_base);
 char acmd[128];int acl=0;for(int i=0;i<flen&&acl<127;i++)acmd[acl++]=fname[i];acmd[acl]=0;amni_win32_set_cmdline(acmd);
 amni_win32_set_output(pe32_out_tee);amni_win32_set_exit(amni_exec_exit);
 amni_win32_set_filewrite(win32_filewrite);amni_win32_set_fileread(win32_fileread);
 ser_puts("WIN-LOAD ");ser_puts(acmd);ser_puts(" base=0x");for(int sh=44;sh>=0;sh-=4)ser_putc("0123456789abcdef"[(img.load_base>>sh)&15]);ser_puts("\r\n");
-amni_pe_resolve_imports(&img,data,(uint32_t)sz,efi_win_resolve);
-ser_puts("WIN-IMPORTS bound=");ser_dec((uint64_t)img.info.import_count);ser_puts("\r\n");
-if(!img.info.is_64bit){ser_puts("WIN-EXEC: skipped 32-bit PE (i386 WIP, no 32->64 trampolines) to avoid an OS-fatal #UD\r\n");term_puts(t,"  32-bit PE (i386): execution is WIP -- skipped to keep the OS stable; 64-bit apps run.\n");code=0;ok=1;}
-else{code=amni_exec_pe(&img,&nctx);ok=1;}}
+if(!img.info.is_64bit){code=pe32_execute(t,&img,data,sz);ok=1;}
+else{amni_pe_resolve_imports(&img,data,(uint32_t)sz,efi_win_resolve);ser_puts("WIN-IMPORTS bound=");ser_dec((uint64_t)img.info.import_count);ser_puts("\r\n");code=win_proc_done((win_proc_begin(),amni_exec_pe(&img,&nctx)));ok=1;}}
 }else if(kind==3){
 char acmd[128];int acl=0;for(int i=0;i<flen&&acl<127;i++)acmd[acl++]=fname[i];acmd[acl]=0;
 if(amni_pe_load(data,(uint32_t)sz,efi_alloc,&img)){ser_puts("WIN-SCAN ");ser_puts(acmd);ser_puts(" base=0x");for(int sh=44;sh>=0;sh-=4)ser_putc("0123456789abcdef"[(img.load_base>>sh)&15]);ser_puts("\r\n");amni_pe_resolve_imports(&img,data,(uint32_t)sz,efi_win_resolve);ser_puts("WIN-SCAN-DONE ");ser_puts(acmd);ser_puts(" bound=");ser_dec((uint64_t)img.info.import_count);ser_puts("\r\n");term_puts(t,"[scan] ");term_puts(t,acmd);term_puts(t," imports bound=");term_dec(t,(uint64_t)img.info.import_count);term_putc(t,'\n');ok=1;code=0;}

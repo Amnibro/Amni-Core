@@ -15,6 +15,8 @@ gen_lib() {
         else
             llvm-dlltool -m i386:x86-64 -d "$def" -D "$dll" -l "$lib"
         fi
+    elif [ "$mach" = "x86" ] && command -v i686-w64-mingw32-dlltool >/dev/null 2>&1; then
+        i686-w64-mingw32-dlltool -k -d "$def" -D "$dll" -l "$lib"
     else
         local actual_def="$def"
         if [ "$mach" = "x86" ]; then
@@ -79,16 +81,17 @@ build_one(){
     echo "Built: $OUTDIR/$2.exe"
 }
 echo "Synthesizing 32-bit (i386) import libraries..."
-printf 'LIBRARY kernel32.dll\nEXPORTS\nGetStdHandle@4\nWriteFile@20\nExitProcess@4\nCreateFileMappingA@24\nMapViewOfFile@20\nUnmapViewOfFile@4\nCloseHandle@4\n' > "$OUTDIR/kernel32_32.def"
+printf 'LIBRARY kernel32.dll\nEXPORTS\nGetStdHandle@4\nWriteFile@20\nExitProcess@4\nCreateFileMappingA@24\nMapViewOfFile@20\nUnmapViewOfFile@4\nCloseHandle@4\nlstrcpyA@8\nlstrcatA@8\nlstrlenA@4\nMulDiv@12\n' > "$OUTDIR/kernel32_32.def"
 gen_lib "$OUTDIR/kernel32_32.def" "$OUTDIR/kernel32_32.lib" kernel32.dll x86
-printf 'LIBRARY user32.dll\nEXPORTS\nRegisterClassA@4\nCreateWindowExA@48\nShowWindow@8\nDefWindowProcA@16\n' > "$OUTDIR/user32_32.def"
+printf 'LIBRARY user32.dll\nEXPORTS\nRegisterClassA@4\nCreateWindowExA@48\nShowWindow@8\nDefWindowProcA@16\nUpdateWindow@4\nGetMessageA@16\nTranslateMessage@4\nDispatchMessageA@4\nPostQuitMessage@4\n' > "$OUTDIR/user32_32.def"
 gen_lib "$OUTDIR/user32_32.def" "$OUTDIR/user32_32.lib" user32.dll x86
 printf 'LIBRARY gdi32.dll\nEXPORTS\nBeginPaint@8\nEndPaint@8\nCreateSolidBrush@4\nFillRect@12\nSetTextColor@8\nTextOutA@20\nRectangle@20\n' > "$OUTDIR/gdi32_32.def"
 gen_lib "$OUTDIR/gdi32_32.def" "$OUTDIR/gdi32_32.lib" gdi32.dll x86
+SAFESEH32=$(command -v llvm-dlltool >/dev/null 2>&1 || ! command -v i686-w64-mingw32-dlltool >/dev/null 2>&1 || echo -safeseh:no)
 build_one32(){
     echo "Building $2.exe (32-bit i386) from $1..."
-    clang -target i386-unknown-windows -ffreestanding -fno-stack-protector -fno-vectorize -fno-slp-vectorize -O2 -c "$1" -o "$OUTDIR/$2.o"
-    lld-link -machine:x86 -subsystem:console -entry:mainCRTStartup "$OUTDIR/$2.o" "$OUTDIR/kernel32_32.lib" "$OUTDIR/user32_32.lib" "$OUTDIR/gdi32_32.lib" -out:"$OUTDIR/$2.exe"
+    clang -target i386-unknown-windows -ffreestanding -fno-stack-protector -fno-vectorize -fno-slp-vectorize -O2 ${3:-} -c "$1" -o "$OUTDIR/$2.o"
+    lld-link -machine:x86 -subsystem:console -entry:mainCRTStartup $SAFESEH32 "$OUTDIR/$2.o" "$OUTDIR/kernel32_32.lib" "$OUTDIR/user32_32.lib" "$OUTDIR/gdi32_32.lib" -out:"$OUTDIR/$2.exe"
     echo "Built: $OUTDIR/$2.exe (PE32)"
 }
 build_one hello_win.c hellowin
@@ -118,4 +121,6 @@ build_one winpix.c winpix
 build_one32 win32hi.c win32hi
 build_one32 win32gui.c win32gui
 build_one32 win32more.c win32more
+build_one32 win32std.c win32std
+build_one32 winmsg_gui.c win32msg -mrtd
 

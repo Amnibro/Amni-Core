@@ -1,0 +1,124 @@
+extern ld1(p u64) u8 = "hr_ld1"
+extern st1(p u64, v u8) = "hr_st1"
+extern ld2(p u64) u16 = "hr_ld2"
+extern st2(p u64, v u16) = "hr_st2"
+extern ld4(p u64) u32 = "hr_ld4"
+extern st4(p u64, v u32) = "hr_st4"
+extern ld8(p u64) u64 = "hr_ld8"
+extern st8(p u64, v u64) = "hr_st8"
+extern hcopy(d u64, s u64, n u64) = "hr_copy"
+extern hzero(d u64, n u64) = "hr_zero"
+streq_n(a u64, b u64, n int) int:
+	for i n:
+		ca u8 := ld1(a + (i as! u64)); cb u8 := ld1(b + (i as! u64))
+		if ca != cb: return 0
+		if ca == (0 as! u8): return 1
+	1
+strcpy_n(dst u64, src u64, cap int):
+	i ~= 0
+	while i < cap - 1:
+		c u8 := ld1(src + (i as! u64))
+		if c == (0 as! u8): break
+		st1(dst + (i as! u64), c)
+		i += 1
+	st1(dst + (i as! u64), 0 as! u8)
+export "amni_dns_init" dns_init(ctx u64, server_ip u32):
+	if ctx == (0 as! u64): return
+	hzero(ctx, 5648 as! u64)
+	st4(ctx + (5636 as! u64), server_ip)
+	st2(ctx + (5640 as! u64), 1 as! u16)
+export "amni_dns_cache_insert" dns_cache_insert(ctx u64, name u64, ip u32, ttl u32, ts u64) i32:
+	if ctx == (0 as! u64) || name == (0 as! u64): return 0 as! i32
+	for i 64:
+		e u64 := ctx + ((i * 88) as! u64)
+		if ld1(e + (80 as! u64)) != (0 as! u8) && streq_n(e, name, 64) != 0:
+			st4(e + (64 as! u64), ip); st4(e + (68 as! u64), ttl); st8(e + (72 as! u64), ts)
+			return 1 as! i32
+	cnt u32 := ld4(ctx + (5632 as! u64))
+	if cnt >= (64 as! u32): return 0 as! i32
+	for i 64:
+		e u64 := ctx + ((i * 88) as! u64)
+		if ld1(e + (80 as! u64)) == (0 as! u8):
+			strcpy_n(e, name, 64)
+			st4(e + (64 as! u64), ip); st4(e + (68 as! u64), ttl); st8(e + (72 as! u64), ts)
+			st1(e + (80 as! u64), 1 as! u8)
+			nc u32 := cnt + (1 as! u32)
+			st4(ctx + (5632 as! u64), nc)
+			return 1 as! i32
+	0 as! i32
+export "amni_dns_cache_lookup" dns_cache_lookup(ctx u64, name u64, ip_out u64) i32:
+	if ctx == (0 as! u64) || name == (0 as! u64) || ip_out == (0 as! u64): return 0 as! i32
+	for i 64:
+		e u64 := ctx + ((i * 88) as! u64)
+		if ld1(e + (80 as! u64)) != (0 as! u8) && streq_n(e, name, 64) != 0:
+			st4(ip_out, ld4(e + (64 as! u64)))
+			return 1 as! i32
+	0 as! i32
+export "amni_dns_build_query" dns_build_query(ctx u64, name u64, buf u64, buf_size u32, out_len u64) i32:
+	if ctx == (0 as! u64) || name == (0 as! u64) || buf == (0 as! u64) || out_len == (0 as! u64) || buf_size < (32 as! u32): return 0 as! i32
+	txid u16 := ld2(ctx + (5640 as! u64))
+	ntx u16 := txid + (1 as! u16)
+	st2(ctx + (5640 as! u64), ntx)
+	st1(buf, (((txid as! u32) >> (8 as! u32)) & (0xFF as! u32)) as! u8)
+	st1(buf + (1 as! u64), ((txid as! u32) & (0xFF as! u32)) as! u8)
+	st1(buf + (2 as! u64), 1 as! u8); st1(buf + (3 as! u64), 0 as! u8)
+	st1(buf + (4 as! u64), 0 as! u8); st1(buf + (5 as! u64), 1 as! u8)
+	for z 6..12: st1(buf + (z as! u64), 0 as! u8)
+	pos u32 ~= 12 as! u32
+	p u64 ~= name
+	while ld1(p) != (0 as! u8):
+		d u64 ~= p
+		while ld1(d) != (0 as! u8) && ld1(d) != (46 as! u8): d += 1 as! u64
+		ll u32 := (d - p) as! u32
+		if pos + (1 as! u32) + ll >= buf_size: return 0 as! i32
+		st1(buf + (pos as! u64), (ll & (0xFF as! u32)) as! u8)
+		pos += 1 as! u32
+		hcopy(buf + (pos as! u64), p, ll as! u64)
+		pos += ll
+		if ld1(d) != (0 as! u8): p = d + (1 as! u64)
+		else: p = d
+	st1(buf + (pos as! u64), 0 as! u8)
+	pos += 1 as! u32
+	if pos + (4 as! u32) > buf_size: return 0 as! i32
+	st1(buf + (pos as! u64), 0 as! u8); st1(buf + ((pos + (1 as! u32)) as! u64), 1 as! u8)
+	st1(buf + ((pos + (2 as! u32)) as! u64), 0 as! u8); st1(buf + ((pos + (3 as! u32)) as! u64), 1 as! u8)
+	fl u32 := pos + (4 as! u32)
+	st4(out_len, fl)
+	1 as! i32
+export "amni_dns_parse_response" dns_parse_response(ctx u64, data u64, len u32, ip_out u64) i32:
+	if ctx == (0 as! u64) || data == (0 as! u64) || ip_out == (0 as! u64) || len < (12 as! u32): return 0 as! i32
+	flags u32 := ((ld1(data + (2 as! u64)) as! u32) << (8 as! u32)) | (ld1(data + (3 as! u64)) as! u32)
+	if (flags & (0x8000 as! u32)) == (0 as! u32): return 0 as! i32
+	ancount u32 := ((ld1(data + (6 as! u64)) as! u32) << (8 as! u32)) | (ld1(data + (7 as! u64)) as! u32)
+	if ancount == (0 as! u32): return 0 as! i32
+	pos u32 ~= 12 as! u32
+	while pos < len && ld1(data + (pos as! u64)) != (0 as! u8):
+		b u32 := ld1(data + (pos as! u64)) as! u32
+		if (b & (0xC0 as! u32)) != (0 as! u32): pos += 2 as! u32; break
+		pos += b + (1 as! u32)
+	if pos < len && ld1(data + (pos as! u64)) == (0 as! u8): pos += 1 as! u32
+	pos += 4 as! u32
+	if pos + (12 as! u32) > len: return 0 as! i32
+	if ((ld1(data + (pos as! u64)) as! u32) & (0xC0 as! u32)) != (0 as! u32):
+		pos += 2 as! u32
+	else:
+		while pos < len && ld1(data + (pos as! u64)) != (0 as! u8): pos += (ld1(data + (pos as! u64)) as! u32) + (1 as! u32)
+		pos += 1 as! u32
+	if pos + (10 as! u32) > len: return 0 as! i32
+	rtype u32 := ((ld1(data + (pos as! u64)) as! u32) << (8 as! u32)) | (ld1(data + ((pos + (1 as! u32)) as! u64)) as! u32)
+	rdlen u32 := ((ld1(data + ((pos + (8 as! u32)) as! u64)) as! u32) << (8 as! u32)) | (ld1(data + ((pos + (9 as! u32)) as! u64)) as! u32)
+	pos += 10 as! u32
+	if rtype == (1 as! u32) && rdlen == (4 as! u32) && pos + (4 as! u32) <= len:
+		ip u32 := ((ld1(data + (pos as! u64)) as! u32) << (24 as! u32)) | ((ld1(data + ((pos + (1 as! u32)) as! u64)) as! u32) << (16 as! u32)) | ((ld1(data + ((pos + (2 as! u32)) as! u64)) as! u32) << (8 as! u32)) | (ld1(data + ((pos + (3 as! u32)) as! u64)) as! u32)
+		st4(ip_out, ip)
+		return 1 as! i32
+	0 as! i32
+export "amni_dns_cache_expire" dns_cache_expire(ctx u64, now u64):
+	if ctx == (0 as! u64): return
+	for i 64:
+		e u64 := ctx + ((i * 88) as! u64)
+		if ld1(e + (80 as! u64)) != (0 as! u8) && (now - ld8(e + (72 as! u64))) > (ld4(e + (68 as! u64)) as! u64):
+			st1(e + (80 as! u64), 0 as! u8)
+			nc u32 := ld4(ctx + (5632 as! u64)) - (1 as! u32)
+			st4(ctx + (5632 as! u64), nc)
+main(): return

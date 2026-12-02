@@ -1,0 +1,148 @@
+extern ld1(p u64) u8 = "hr_ld1"
+extern st1(p u64, v u8) = "hr_st1"
+extern ld2(p u64) u16 = "hr_ld2"
+extern st4(p u64, v u32) = "hr_st4"
+extern st8(p u64, v u64) = "hr_st8"
+extern hcopy(d u64, s u64, n u64) = "hr_copy"
+extern fptr(s str) u64 = "hr_ffi_ptr"
+extern bptr(b const byte[:]) u64 = "hr_ffi_ptr"
+g_mc_arg0 byte[16] ~= []
+g_mc_argv byte[16] ~= []
+g_mc_env byte[8] ~= []
+g_mc_seed u32 ~= 1 as! u32
+eq(p u64, s str) bool:
+	if p == (0 as! u64): return false
+	sp u64 := fptr(s); n := len(s)
+	for i n:
+		if ld1(p + (i as! u64)) != ld1(sp + (i as! u64)): return false
+	ld1(p + (n as! u64)) == (0 as! u8)
+mc_onexit(f u64) u64:
+	f
+mc_dllonexit(f u64, b u64, e u64) u64:
+	f
+mc_getmainargs(argc u64, argv u64, env u64, wild i32, si u64) i32:
+	a0 u64 := bptr(g_mc_arg0[..]); av u64 := bptr(g_mc_argv[..]); ev u64 := bptr(g_mc_env[..])
+	hcopy(a0, fptr("7zfm.exe"), 9 as! u64)
+	st8(av, a0); st8(av + (8 as! u64), 0 as! u64); st8(ev, 0 as! u64)
+	if argc != (0 as! u64): st4(argc, 1 as! u32)
+	if argv != (0 as! u64): st8(argv, av)
+	if env != (0 as! u64): st8(env, ev)
+	0 as! i32
+mc_xcptfilter(code u32, p u64) i32:
+	0 as! i32
+mc_wcsstr(h u64, n u64) u64:
+	if h == (0 as! u64) || n == (0 as! u64): return 0 as! u64
+	if ld2(n) == (0 as! u16): return h
+	hp u64 ~= h
+	while ld2(hp) != (0 as! u16):
+		a u64 ~= hp; b u64 ~= n
+		while ld2(a) != (0 as! u16) && ld2(b) != (0 as! u16) && ld2(a) == ld2(b):
+			a = a + (2 as! u64); b = b + (2 as! u64)
+		if ld2(b) == (0 as! u16): return hp
+		hp = hp + (2 as! u64)
+	0 as! u64
+mc_srand(s u32):
+	g_mc_seed = s
+mc_rand() i32:
+	g_mc_seed = (g_mc_seed * (1103515245 as! u32)) + (12345 as! u32)
+	((g_mc_seed >> (16 as! u32)) & (0x7FFF as! u32)) as! i32
+mc_isdigit(c i32) i32:
+	if c >= (48 as! i32) && c <= (57 as! i32): 1 as! i32 else: 0 as! i32
+mc_isalpha(c i32) i32:
+	if (c >= (65 as! i32) && c <= (90 as! i32)) || (c >= (97 as! i32) && c <= (122 as! i32)): 1 as! i32 else: 0 as! i32
+mc_isalnum(c i32) i32:
+	if mc_isdigit(c) != (0 as! i32) || mc_isalpha(c) != (0 as! i32): 1 as! i32 else: 0 as! i32
+mc_islower(c i32) i32:
+	if c >= (97 as! i32) && c <= (122 as! i32): 1 as! i32 else: 0 as! i32
+mc_isupper(c i32) i32:
+	if c >= (65 as! i32) && c <= (90 as! i32): 1 as! i32 else: 0 as! i32
+mc_isspace(c i32) i32:
+	if c == (32 as! i32) || (c >= (9 as! i32) && c <= (13 as! i32)): 1 as! i32 else: 0 as! i32
+mc_isxdigit(c i32) i32:
+	if mc_isdigit(c) != (0 as! i32) || (c >= (97 as! i32) && c <= (102 as! i32)) || (c >= (65 as! i32) && c <= (70 as! i32)): 1 as! i32 else: 0 as! i32
+mc_isprint(c i32) i32:
+	if c >= (32 as! i32) && c < (127 as! i32): 1 as! i32 else: 0 as! i32
+mc_iscntrl(c i32) i32:
+	if (c >= (0 as! i32) && c < (32 as! i32)) || c == (127 as! i32): 1 as! i32 else: 0 as! i32
+mc_ispunct(c i32) i32:
+	if mc_isprint(c) != (0 as! i32) && mc_isalnum(c) == (0 as! i32) && c != (32 as! i32): 1 as! i32 else: 0 as! i32
+mc_isgraph(c i32) i32:
+	if mc_isprint(c) != (0 as! i32) && c != (32 as! i32): 1 as! i32 else: 0 as! i32
+mc_tolower(c i32) i32:
+	if mc_isupper(c) != (0 as! i32): c + (32 as! i32) else: c
+mc_toupper(c i32) i32:
+	if mc_islower(c) != (0 as! i32): c - (32 as! i32) else: c
+mc_btowc(c i32) i32:
+	c
+mc_noop1(p u64):
+	x := p
+mc_stricmp(a u64, b u64) i32:
+	if a == (0 as! u64) || b == (0 as! u64):
+		if a == b: return 0 as! i32
+		return if a != (0 as! u64): 1 as! i32 else: -1 as! i32
+	pa u64 ~= a; pb u64 ~= b
+	while ld1(pa) != (0 as! u8) && ld1(pb) != (0 as! u8):
+		ca i32 := mc_tolower(ld1(pa) as! i32); cb i32 := mc_tolower(ld1(pb) as! i32)
+		if ca != cb: return ca - cb
+		pa = pa + (1 as! u64); pb = pb + (1 as! u64)
+	mc_tolower(ld1(pa) as! i32) - mc_tolower(ld1(pb) as! i32)
+mc_strnicmp(a u64, b u64, n u64) i32:
+	i u64 ~= 0 as! u64
+	while i < n:
+		ba u8 := ld1(a + i); bb u8 := ld1(b + i)
+		if ba == (0 as! u8) && bb == (0 as! u8): return 0 as! i32
+		ca i32 := mc_tolower(ba as! i32); cb i32 := mc_tolower(bb as! i32)
+		if ca != cb: return ca - cb
+		i = i + (1 as! u64)
+	0 as! i32
+mc_qsort(base u64, n u64, sz u64, cmp u64):
+	if base == (0 as! u64) || cmp == (0 as! u64) || sz == (0 as! u64): return
+	gap u64 ~= n / (2 as! u64)
+	while gap > (0 as! u64):
+		i u64 ~= gap
+		while i < n:
+			j u64 ~= i
+			while j >= gap:
+				x u64 := base + ((j - gap) * sz); y u64 := base + (j * sz)
+				if c_call<i32>(cmp, x, y) <= (0 as! i32): break
+				k u64 ~= 0 as! u64
+				while k < sz:
+					t u8 := ld1(x + k); st1(x + k, ld1(y + k)); st1(y + k, t)
+					k = k + (1 as! u64)
+				j = j - gap
+			i = i + (1 as! u64)
+		gap = gap / (2 as! u64)
+mc_get_osfhandle(fd i32) i64:
+	-1 as! i64
+mc_fpclass(d f64) i32:
+	0x0100 as! i32
+export "crt_msvcrt_resolve" crt_msvcrt_resolve(func u64) u64:
+	if eq(func, "isdigit") || eq(func, "iswdigit"): return c_callback(mc_isdigit)
+	if eq(func, "isalpha") || eq(func, "iswalpha"): return c_callback(mc_isalpha)
+	if eq(func, "isalnum") || eq(func, "iswalnum"): return c_callback(mc_isalnum)
+	if eq(func, "islower") || eq(func, "iswlower"): return c_callback(mc_islower)
+	if eq(func, "isupper") || eq(func, "iswupper"): return c_callback(mc_isupper)
+	if eq(func, "isspace") || eq(func, "iswspace"): return c_callback(mc_isspace)
+	if eq(func, "isxdigit") || eq(func, "iswxdigit"): return c_callback(mc_isxdigit)
+	if eq(func, "isprint") || eq(func, "iswprint"): return c_callback(mc_isprint)
+	if eq(func, "iscntrl") || eq(func, "iswcntrl"): return c_callback(mc_iscntrl)
+	if eq(func, "ispunct") || eq(func, "iswpunct"): return c_callback(mc_ispunct)
+	if eq(func, "isgraph") || eq(func, "iswgraph"): return c_callback(mc_isgraph)
+	if eq(func, "tolower") || eq(func, "towlower") || eq(func, "_tolower"): return c_callback(mc_tolower)
+	if eq(func, "toupper") || eq(func, "towupper") || eq(func, "_toupper"): return c_callback(mc_toupper)
+	if eq(func, "btowc"): return c_callback(mc_btowc)
+	if eq(func, "_lock_file") || eq(func, "_unlock_file") || eq(func, "_lock") || eq(func, "_unlock"): return c_callback(mc_noop1)
+	if eq(func, "_stricmp") || eq(func, "stricmp") || eq(func, "strcmpi") || eq(func, "_strcmpi"): return c_callback(mc_stricmp)
+	if eq(func, "_strnicmp") || eq(func, "strnicmp"): return c_callback(mc_strnicmp)
+	if eq(func, "qsort"): return c_callback(mc_qsort)
+	if eq(func, "_get_osfhandle"): return c_callback(mc_get_osfhandle)
+	if eq(func, "_dclass") || eq(func, "_fpclass") || eq(func, "_ldclass"): return c_callback(mc_fpclass)
+	if eq(func, "_onexit"): return c_callback(mc_onexit)
+	if eq(func, "__dllonexit"): return c_callback(mc_dllonexit)
+	if eq(func, "__getmainargs") || eq(func, "__wgetmainargs"): return c_callback(mc_getmainargs)
+	if eq(func, "_XcptFilter"): return c_callback(mc_xcptfilter)
+	if eq(func, "wcsstr"): return c_callback(mc_wcsstr)
+	if eq(func, "srand"): return c_callback(mc_srand)
+	if eq(func, "rand"): return c_callback(mc_rand)
+	0 as! u64
+main(): return

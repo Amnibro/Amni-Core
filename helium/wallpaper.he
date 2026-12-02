@@ -1,0 +1,254 @@
+extern ld1(p u64) u8 = "hr_ld1"
+extern st1(p u64, v u8) = "hr_st1"
+extern ld2(p u64) u16 = "hr_ld2"
+extern st2(p u64, v u16) = "hr_st2"
+extern ld4(p u64) u32 = "hr_ld4"
+extern st4(p u64, v u32) = "hr_st4"
+extern ld8(p u64) u64 = "hr_ld8"
+extern st8(p u64, v u64) = "hr_st8"
+extern hzero(d u64, n u64) = "hr_zero"
+g_ad i32 ~= 0 as! i32
+g_aw i32 ~= 0 as! i32
+g_ah i32 ~= 0 as! i32
+g_ridge i32[12288] ~= []
+wp_prng(sa u64) u32:
+	x u32 ~= ld4(sa)
+	x = x ^ (x << (13 as! u32))
+	x = x ^ (x >> (17 as! u32))
+	x = x ^ (x << (5 as! u32))
+	st4(sa, x)
+	x
+wp_clamp8(v int) int:
+	if v < 0: return 0
+	if v > 255: return 255
+	v
+wp_pack(r int, g int, b int) u32:
+	(b as! u32) | ((g as! u32) << (8 as! u32)) | ((r as! u32) << (16 as! u32)) | (0xFF000000 as! u32)
+wp_h2(x int, y int) u32:
+	h u32 ~= (((x as! u32) * (2654435761 as! u32)) ^ ((y as! u32) * (2246822519 as! u32)))
+	h = (h ^ (h >> (15 as! u32))) * (0x2c1b3c6d as! u32)
+	h ^ (h >> (13 as! u32))
+wp_vnoise(x int, seed int, cell int) int:
+	xi := x / cell; t := x % cell
+	h0 := (wp_h2(xi, seed) & (0xFF as! u32)) as! int
+	h1 := (wp_h2(xi + 1, seed) & (0xFF as! u32)) as! int
+	tt := t * t * (3 * cell - 2 * t) / (cell * cell)
+	h0 + (h1 - h0) * tt / cell
+sin_at(ctx u64, idx int) int:
+	(ld2(ctx + (24 as! u64) + (((idx & 255) * 2) as! u64)) as! i16) as! int
+export "amni_wallpaper_init" wallpaper_init(ctx u64, w u32, h u32, buf u64):
+	hzero(ctx, 3904 as! u64)
+	st4(ctx + (8 as! u64), w); st4(ctx + (12 as! u64), h)
+	st8(ctx + (16 as! u64), buf); st4(ctx, 0 as! u32)
+	st4(ctx + (3900 as! u64), 0xDEADBEEF as! u32)
+	for i 256:
+		ang := i & 127
+		half ~= 0
+		if ang <= 64: half = ang * 256 / 64
+		else: half = (128 - ang) * 256 / 64
+		half = (half * (512 - half)) / 256
+		sv i16 ~= half as! i16
+		if i >= 128: sv = (-half) as! i16
+		st2(ctx + (24 as! u64) + ((i * 2) as! u64), sv as! u16)
+	st4(ctx + (2936 as! u64), 200 as! u32)
+	sa u64 := ctx + (3900 as! u64)
+	for s 200:
+		st u64 := ctx + (536 as! u64) + ((s * 12) as! u64)
+		st4(st, wp_prng(sa) % w); st4(st + (4 as! u64), wp_prng(sa) % h)
+		st1(st + (8 as! u64), ((100 as! u32) + (wp_prng(sa) % (156 as! u32))) as! u8)
+		st1(st + (9 as! u64), (wp_prng(sa) & (255 as! u32)) as! u8)
+		st1(st + (10 as! u64), ((1 as! u32) + (wp_prng(sa) % (4 as! u32))) as! u8)
+	h8 u32 := h << (8 as! u32)
+	for c 80:
+		mc u64 := ctx + (2940 as! u64) + ((c * 12) as! u64)
+		st4(mc, wp_prng(sa) % h8)
+		st4(mc + (4 as! u64), (128 as! u32) + (wp_prng(sa) % (385 as! u32)))
+		st1(mc + (8 as! u64), ((5 as! u32) + (wp_prng(sa) % (21 as! u32))) as! u8)
+		st1(mc + (9 as! u64), (wp_prng(sa) & (255 as! u32)) as! u8)
+		st1(mc + (10 as! u64), ((160 as! u32) + (wp_prng(sa) % (96 as! u32))) as! u8)
+export "amni_wallpaper_set_mode" wallpaper_set_mode(ctx u64, mode u32):
+	if mode >= (4 as! u32): return
+	st4(ctx, mode); st4(ctx + (4 as! u64), 0 as! u32)
+	if mode == (2 as! u32):
+		sa u64 := ctx + (3900 as! u64)
+		h8 u32 := ld4(ctx + (12 as! u64)) << (8 as! u32)
+		for c 80:
+			mc u64 := ctx + (2940 as! u64) + ((c * 12) as! u64)
+			ny i32 := -((wp_prng(sa) % h8) as! i32)
+			st4(mc, ny as! u32)
+			st4(mc + (4 as! u64), (128 as! u32) + (wp_prng(sa) % (385 as! u32)))
+			st1(mc + (8 as! u64), ((5 as! u32) + (wp_prng(sa) % (21 as! u32))) as! u8)
+			st1(mc + (9 as! u64), (wp_prng(sa) & (255 as! u32)) as! u8)
+			st1(mc + (10 as! u64), ((160 as! u32) + (wp_prng(sa) % (96 as! u32))) as! u8)
+export "amni_wallpaper_tick" wallpaper_tick(ctx u64):
+	nf u32 := ld4(ctx + (4 as! u64)) + (1 as! u32)
+	st4(ctx + (4 as! u64), nf)
+export "amni_wallpaper_get_mode" wallpaper_get_mode(ctx u64) u32: ld4(ctx)
+export "amni_wallpaper_invalidate" wallpaper_invalidate(): g_ad = 0 as! i32
+wp_render_aurora(ctx u64):
+	w := ld4(ctx + (8 as! u64)) as! int; h := ld4(ctx + (12 as! u64)) as! int
+	if g_ad != (0 as! i32) && (g_aw as! int) == w && (g_ah as! int) == h: return
+	f := ld4(ctx + (4 as! u64)) as! int; buf u64 := ld8(ctx + (16 as! u64))
+	skyY int[6] := [0,360,580,760,910,1000]
+	skyR int[6] := [48,120,214,252,255,255]
+	skyG int[6] := [56,74,84,132,184,150]
+	skyB int[6] := [120,168,130,78,98,80]
+	mbase int[3] := [h * 77 / 100, h * 86 / 100, h * 95 / 100]
+	mamp int[3] := [h * 9 / 100, h * 10 / 100, h * 11 / 100]
+	mcell int[3] := [210, 140, 96]; mseed int[3] := [11, 23, 37]
+	mcr int[3] := [74, 52, 28]; mcg int[3] := [52, 36, 20]; mcb int[3] := [104, 72, 46]
+	sunx := w * 72 / 100; suny := h * 70 / 100
+	sw32 := w * 32 / 100; sunr := sw32 * sw32
+	vcx := w / 2; vcy := h / 2; vmax := vcx * vcx + vcy * vcy + 1
+	rlim := if w < 4096: w else: 4096
+	for L 3:
+		for x rlim: g_ridge[L * 4096 + x] = (mbase[L] - mamp[L] * wp_vnoise(x, mseed[L], mcell[L]) / 255) as! i32
+	hd := if h > 1: h - 1 else: 1
+	for y h:
+		fy := y * 1000 / hd; sk ~= 0
+		for k 4:
+			if fy >= skyY[k + 1]: sk = k + 1
+		span := skyY[sk + 1] - skyY[sk]
+		tt := if span > 0: (fy - skyY[sk]) * 255 / span else: 0
+		sr := skyR[sk] + (skyR[sk + 1] - skyR[sk]) * tt / 255
+		sg := skyG[sk] + (skyG[sk + 1] - skyG[sk]) * tt / 255
+		sb := skyB[sk] + (skyB[sk + 1] - skyB[sk]) * tt / 255
+		for x w:
+			r ~= sr; g ~= sg; b ~= sb
+			dxs := x - sunx; dys := y - suny; ds := dxs * dxs + dys * dys
+			if ds < sunr && sunr > 0:
+				fd := sunr - ds; a := fd * fd / sunr * 200 / sunr
+				r += 255 * a / 255; g += 216 * a / 255; b += 150 * a / 255
+			xi := if x < 4096: x else: 4095
+			for L 3:
+				rg := g_ridge[L * 4096 + xi] as! int
+				if y >= rg:
+					if y < rg + 2: r = 150 + L * 8; g = 156 + L * 8; b = 168 + L * 8
+					else:
+						shd ~= 100 - (y - rg) * 26 / (h / 4 + 1)
+						if shd < 62: shd = 62
+						r = mcr[L] * shd / 100; g = mcg[L] * shd / 100; b = mcb[L] * shd / 100
+			gn := ((wp_h2(x, y) & (7 as! u32)) as! int) - 3
+			r += gn; g += gn; b += gn
+			vd := (x - vcx) * (x - vcx) + (y - vcy) * (y - vcy)
+			vf := 100 - (20 * vd / vmax)
+			r = r * vf / 100; g = g * vf / 100; b = b * vf / 100
+			st4(buf + (((y * w + x) * 4) as! u64), wp_pack(wp_clamp8(r), wp_clamp8(g), wp_clamp8(b)))
+	sc := ld4(ctx + (2936 as! u64)) as! int
+	for s sc:
+		st u64 := ctx + (536 as! u64) + ((s * 12) as! u64)
+		sx := (ld4(st) as! i32) as! int; sy := (ld4(st + (4 as! u64)) as! i32) as! int
+		if sx < 0 || sx >= w || sy < 0 || sy >= h || sy > h * 55 / 100: continue
+		tw := sin_at(ctx, (ld1(st + (9 as! u64)) as! int) + f * (ld1(st + (10 as! u64)) as! int))
+		br := wp_clamp8((ld1(st + (8 as! u64)) as! int) + tw / 4)
+		addr u64 := buf + (((sy * w + sx) * 4) as! u64)
+		ex u32 := ld4(addr)
+		er := (((ex >> (16 as! u32)) & (0xFF as! u32)) as! int) + br
+		eg := (((ex >> (8 as! u32)) & (0xFF as! u32)) as! int) + br
+		eb := ((ex & (0xFF as! u32)) as! int) + br
+		st4(addr, wp_pack(wp_clamp8(er), wp_clamp8(eg), wp_clamp8(eb)))
+	g_ad = 1 as! i32; g_aw = w as! i32; g_ah = h as! i32
+wp_render_nebula(ctx u64):
+	w := ld4(ctx + (8 as! u64)) as! int; h := ld4(ctx + (12 as! u64)) as! int
+	f := ld4(ctx + (4 as! u64)) as! int; buf u64 := ld8(ctx + (16 as! u64))
+	cx1 := (w * 3 / 4) + sin_at(ctx, f) * w / (256 * 8)
+	cy1 := (h / 3) + sin_at(ctx, f * 2 + 64) * h / (256 * 12)
+	cx2 := (w / 4) + sin_at(ctx, f + 128) * w / (256 * 6)
+	cy2 := (h * 2 / 3) + sin_at(ctx, f * 3 + 32) * h / (256 * 10)
+	hd := if h > 0: h else: 1
+	for y h:
+		bgr := 6 - (y * 4 / hd); bgg := 4 - (y * 3 / hd); bgb := 20 - (y * 10 / hd)
+		for x w:
+			r ~= bgr; g ~= bgg; b ~= bgb
+			dx1 := x - cx1; dy1 := y - cy1; dist1 := (dx1 * dx1 + dy1 * dy1) / 256
+			if dist1 < 800:
+				gl := (800 - dist1) * 255 / 800
+				r += gl * 3 / 4; g += gl / 6; b += gl
+			dx2 := x - cx2; dy2 := y - cy2; dist2 := (dx2 * dx2 + dy2 * dy2) / 256
+			if dist2 < 600:
+				gl := (600 - dist2) * 255 / 600
+				r += gl / 5; g += gl / 2; b += gl * 4 / 5
+			st4(buf + (((y * w + x) * 4) as! u64), wp_pack(wp_clamp8(r), wp_clamp8(g), wp_clamp8(b)))
+	sc := ld4(ctx + (2936 as! u64)) as! int
+	for s sc:
+		st u64 := ctx + (536 as! u64) + ((s * 12) as! u64)
+		sx := (ld4(st) as! i32) as! int; sy := (ld4(st + (4 as! u64)) as! i32) as! int
+		if sx < 0 || sx >= w || sy < 0 || sy >= h: continue
+		tw := sin_at(ctx, (ld1(st + (9 as! u64)) as! int) + f * (ld1(st + (10 as! u64)) as! int))
+		br := wp_clamp8((ld1(st + (8 as! u64)) as! int) + tw / 3)
+		addr u64 := buf + (((sy * w + sx) * 4) as! u64)
+		ex u32 := ld4(addr)
+		er := (((ex >> (16 as! u32)) & (0xFF as! u32)) as! int) + br
+		eg := (((ex >> (8 as! u32)) & (0xFF as! u32)) as! int) + br
+		eb := ((ex & (0xFF as! u32)) as! int) + br
+		st4(addr, wp_pack(wp_clamp8(er), wp_clamp8(eg), wp_clamp8(eb)))
+wp_render_matrix(ctx u64):
+	w := ld4(ctx + (8 as! u64)) as! int; h := ld4(ctx + (12 as! u64)) as! int
+	buf u64 := ld8(ctx + (16 as! u64))
+	cw ~= if w > 0: w / 80 else: 1
+	if cw < 1: cw = 1
+	bh := cw
+	hzero(buf, ((w * h * 4) as! u64))
+	sa u64 := ctx + (3900 as! u64)
+	h8 u32 := (h as! u32) << (8 as! u32)
+	for c 80:
+		mc u64 := ctx + (2940 as! u64) + ((c * 12) as! u64)
+		my := ((ld4(mc) as! i32) as! int) + ((ld4(mc + (4 as! u64)) as! i32) as! int)
+		st4(mc, (my as! i32) as! u32)
+		cp := ((ld1(mc + (9 as! u64)) as! int) + 1) & 255
+		st1(mc + (9 as! u64), cp as! u8)
+		hpy := my >> 8
+		mlen := ld1(mc + (8 as! u64)) as! int
+		mbr := ld1(mc + (10 as! u64)) as! int
+		if hpy > h + mlen * bh:
+			ny i32 := -((wp_prng(sa) % h8) as! i32)
+			st4(mc, ny as! u32)
+			st4(mc + (4 as! u64), (128 as! u32) + (wp_prng(sa) % (385 as! u32)))
+			st1(mc + (8 as! u64), ((5 as! u32) + (wp_prng(sa) % (21 as! u32))) as! u8)
+			st1(mc + (10 as! u64), ((160 as! u32) + (wp_prng(sa) % (96 as! u32))) as! u8)
+			st1(mc + (9 as! u64), (wp_prng(sa) & (255 as! u32)) as! u8)
+			continue
+		cx := c * cw
+		for t mlen:
+			by0 := hpy - t * bh
+			if by0 < 0 || by0 >= h: continue
+			tb := if t == 0: mbr else: mbr * (mlen - t) / mlen
+			gv := wp_clamp8(tb)
+			rv := if t == 0: gv / 2 else: 0
+			bv := if t == 0: gv / 4 else: 0
+			pseed := (cp + t) * 7 + c * 13
+			by ~= 0
+			while by < bh && by0 + by < h:
+				bx ~= 0
+				while bx < cw && cx + bx < w:
+					hh := (pseed + by * 5 + bx * 3) ^ (pseed >> 3)
+					if (hh & 1) != 0: st4(buf + ((((by0 + by) * w + cx + bx) * 4) as! u64), wp_pack(rv, gv, bv))
+					bx += 1
+				by += 1
+wp_render_gradient_flow(ctx u64):
+	w := ld4(ctx + (8 as! u64)) as! int; h := ld4(ctx + (12 as! u64)) as! int
+	f := ld4(ctx + (4 as! u64)) as! int; buf u64 := ld8(ctx + (16 as! u64))
+	hd := if h > 0: h else: 1
+	for y h:
+		val := 100 + y * 80 / hd; cv := val * 200 / 255; mv := val - cv
+		for x w:
+			hue := (x + y / 2 + f * 2) % 1536
+			sec := hue / 256; frac := hue % 256
+			f2 := if frac < 128: 256 - frac * 2 else: frac * 2 - 256
+			xv := cv * (256 - f2) / 256
+			r ~= 0; g ~= 0; b ~= 0
+			if sec == 0: r = cv; g = xv
+			elif sec == 1: r = xv; g = cv
+			elif sec == 2: g = cv; b = xv
+			elif sec == 3: g = xv; b = cv
+			elif sec == 4: r = xv; b = cv
+			else: r = cv; b = xv
+			st4(buf + (((y * w + x) * 4) as! u64), wp_pack(wp_clamp8(r + mv), wp_clamp8(g + mv), wp_clamp8(b + mv)))
+export "amni_wallpaper_render" wallpaper_render(ctx u64):
+	if ld8(ctx + (16 as! u64)) == (0 as! u64): return
+	m u32 := ld4(ctx)
+	if m == (0 as! u32): wp_render_aurora(ctx)
+	elif m == (1 as! u32): wp_render_nebula(ctx)
+	elif m == (2 as! u32): wp_render_matrix(ctx)
+	elif m == (3 as! u32): wp_render_gradient_flow(ctx)
+main(): return

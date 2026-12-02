@@ -1,0 +1,15 @@
+use std
+into helium/chacha20poly1305.he
+lang he
+
+This module implements RFC 8439 ChaCha20, Poly1305 and ChaCha20-Poly1305 AEAD in freestanding Helium for Amni-Core's TLS and kernel crypto stack.
+
+`amni_chacha20_block(key, counter, nonce, out)` initializes the 16-word state from the ChaCha20 constant words, 32-byte little-endian key, 32-bit block counter and 12-byte little-endian nonce, executes ten double rounds of column and diagonal quarter-rounds, adds the initial state and writes 64 little-endian bytes to out.
+
+`amni_chacha20_xor(key, counter, nonce, in, out, len)` generates sequential ChaCha20 keystream blocks starting at counter and xors len bytes from in into out.
+
+`amni_poly1305(key, msg, len, tag)` computes the RFC 8439 Poly1305 authenticator using five 26-bit limbs modulo two to the 130 minus 5, clamping r from the first 16 key bytes, processing full 16-byte blocks with bit 128 set and any trailing partial block with a 1 terminator byte, finalizing with constant-time modular reduction and adding the 128-bit pad s from the upper 16 key bytes into tag.
+
+`amni_aead_chacha20poly1305_seal(key, nonce, aad, aad_len, plain, plen, cipher_out, tag_out)` derives the one-time Poly1305 key from ChaCha20 block 0, encrypts plain from block 1 into cipher_out and computes the Poly1305 tag over padded aad, padded ciphertext and little-endian 64-bit byte lengths.
+
+`amni_aead_chacha20poly1305_open(key, nonce, aad, aad_len, cipher, clen, tag, plain_out)` recomputes the expected Poly1305 tag, compares it in constant time against tag, returns 0 on mismatch, or decrypts cipher from block 1 into plain_out and returns 1.

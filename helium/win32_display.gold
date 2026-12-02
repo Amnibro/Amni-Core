@@ -1,0 +1,7 @@
+# win32_display
+
+Win32 User32 display/monitor enumeration and GDI32 D3DKMT kernel-mode graphics thunk shims for loaded PE images on Amni-Core.
+
+`win32_display_resolve(func)` resolves `EnumDisplayDevicesA/W`, `EnumDisplaySettings*`, `GetSystemMetrics`, `EnumDisplayMonitors`, `MonitorFromWindow/Point/Rect`, `GetMonitorInfoA/W`, and the `D3DKMT*` adapter, device, context, allocation, sync, and command submission thunks to Win64 callable function pointers, returning zero when unmatched.
+
+Display enumeration exposes a single primary `Amni Display Adapter` (`\\.\DISPLAY1`) supporting six standard modes (`1024x768`, `800x600`, `640x480`, `1280x1024`, `1280x720`, `1920x1080`) at 32 bpp and 60 Hz. When `g_unimpl_trace` is nonzero, D3DKMT and display-setting calls log short diagnostic lines to COM1 (`0x3F8`).

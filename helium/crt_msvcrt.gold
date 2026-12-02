@@ -1,0 +1,7 @@
+# crt_msvcrt
+
+Classic MSVCRT startup, character classification, case-insensitive string compare, wide substring search, Shell-sort `qsort`, PRNG, and float-class import shims for loaded PE images on Amni-Core.
+
+`crt_msvcrt_resolve(func)` matches MSVCRT export names including `_onexit`, `__dllonexit`, `__getmainargs`, `__wgetmainargs`, `_XcptFilter`, `wcsstr`, `srand`, `rand`, ASCII/wide `is*` predicates, `tolower`/`toupper`/`btowc`, file-lock no-ops, `_stricmp`/`_strnicmp`, `qsort`, `_get_osfhandle`, and `_fpclass`/`_dclass`/`_ldclass`, returning a Win64 callable function address or zero when unmatched.
+
+`__getmainargs` and `__wgetmainargs` populate valid `argc`, `argv`, and `env` pointers backed by module-level BSS storage (`7zfm.exe`) so CRT startup never dereferences uninitialized memory. `qsort` performs an in-place byte-swapping Shell sort invoking the caller's Win64 comparator via `c_call`.

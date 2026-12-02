@@ -1,0 +1,421 @@
+extern ld1(p u64) u8 = "hr_ld1"
+extern st1(p u64, v u8) = "hr_st1"
+extern ld4(p u64) u32 = "hr_ld4"
+extern st4(p u64, v u32) = "hr_st4"
+extern ld8(p u64) u64 = "hr_ld8"
+extern st8(p u64, v u64) = "hr_st8"
+extern ldf8(p u64) f64 = "hr_ldf8"
+extern inb(p u16) u8 = "hr_inb"
+extern outb(p u16, v u8) = "hr_outb"
+extern fptr(s str) u64 = "hr_ffi_ptr"
+extern bptr(b const byte[:]) u64 = "hr_ffi_ptr"
+g_cs_out u64 ~= 0 as! u64
+g_cs_commit u64 ~= 0 as! u64
+g_cs_load u64 ~= 0 as! u64
+g_cf byte[132096] ~= []
+g_vf_buf byte[2048] ~= []
+eq(p u64, s str) bool:
+	if p == (0 as! u64): return false
+	sp u64 := fptr(s); n := len(s)
+	for i n:
+		if ld1(p + (i as! u64)) != ld1(sp + (i as! u64)): return false
+	ld1(p + (n as! u64)) == (0 as! u8)
+export "crt_stdio_set_output" set_out(w u64):
+	g_cs_out = w
+export "crt_stdio_set_file_io" set_fio(commit u64, load u64):
+	g_cs_commit = commit; g_cs_load = load
+ser_putc(c u8):
+	g ~= 0
+	while (inb(0x3FD as! u16) & (0x20 as! u8)) == (0 as! u8) && g < 100000: g += 1
+	outb(0x3F8 as! u16, c)
+sink_write(fd i32, p u64, n u64):
+	if g_cs_out != (0 as! u64):
+		r u64 := c_call<u64>(g_cs_out, fd, p, n); return
+	i u64 ~= 0 as! u64
+	while i < n:
+		c u8 := ld1(p + i)
+		if c == (10 as! u8): ser_putc(13 as! u8)
+		ser_putc(c)
+		i = i + (1 as! u64)
+cf_slot(s int) u64:
+	bptr(g_cf[..]) + ((s as! u64) * (16512 as! u64))
+from_handle(f u64) u64:
+	if f >= (3 as! u64) && f < (11 as! u64):
+		p u64 := cf_slot((f - (3 as! u64)) as! int)
+		if ld4(p) != (0 as! u32): return p
+	0 as! u64
+cs_digits(tmp u64, v_in u64, base u64, upper bool) int:
+	dl u64 := if upper: fptr("0123456789ABCDEF") else: fptr("0123456789abcdef")
+	if v_in == (0 as! u64):
+		st1(tmp, 48 as! u8); return 1
+	rev byte[24] ~= []; rp u64 := bptr(rev[..])
+	v u64 ~= v_in; r ~= 0
+	while v != (0 as! u64):
+		st1(rp + (r as! u64), ld1(dl + (v % base)))
+		v = v / base; r += 1
+	n ~= 0
+	while r > 0:
+		r -= 1; st1(tmp + (n as! u64), ld1(rp + (r as! u64))); n += 1
+	n
+cs_dtoa(out u64, val f64, prec_in int) int:
+	prec := if prec_in < 0: 6 else: prec_in
+	ip u64 := val as! u64; frac f64 ~= val - (ip as! f64)
+	tmp byte[24] ~= []; tp u64 := bptr(tmp[..])
+	il := cs_digits(tp, ip, 10 as! u64, false); n ~= 0
+	for i il:
+		st1(out + (n as! u64), ld1(tp + (i as! u64))); n += 1
+	if prec > 0:
+		st1(out + (n as! u64), 46 as! u8); n += 1
+		for i prec:
+			frac = frac * 10.0
+			d ~= frac as! int
+			if d < 0: d = 0
+			if d > 9: d = 9
+			st1(out + (n as! u64), (48 + d) as! u8); n += 1
+			frac = frac - (d as! f64)
+	n
+put_c(out u64, cap u64, n u64, c u8) u64:
+	if out != (0 as! u64) && cap != (0 as! u64) && n + (1 as! u64) < cap: st1(out + n, c)
+	n + (1 as! u64)
+cs_vfmt(out u64, cap u64, fmt u64, ap_in u64) i32:
+	n u64 ~= 0 as! u64; p u64 ~= fmt; ap u64 ~= ap_in
+	tmp byte[40] ~= []; tp u64 := bptr(tmp[..])
+	db byte[40] ~= []; dbp u64 := bptr(db[..])
+	while ld1(p) != (0 as! u8):
+		ch u8 := ld1(p)
+		if ch != (37 as! u8):
+			n = put_c(out, cap, n, ch); p = p + (1 as! u64); continue
+		p = p + (1 as! u64)
+		zero ~= false; left ~= false; plus ~= false; space ~= false
+		while true:
+			fc u8 := ld1(p)
+			if fc == (48 as! u8): zero = true
+			else if fc == (45 as! u8): left = true
+			else if fc == (43 as! u8): plus = true
+			else if fc == (32 as! u8): space = true
+			else: break
+			p = p + (1 as! u64)
+		width ~= 0
+		while ld1(p) >= (48 as! u8) && ld1(p) <= (57 as! u8):
+			width = width * 10 + ((ld1(p) - (48 as! u8)) as! int); p = p + (1 as! u64)
+		prec ~= -1
+		if ld1(p) == (46 as! u8):
+			p = p + (1 as! u64); prec = 0
+			while ld1(p) >= (48 as! u8) && ld1(p) <= (57 as! u8):
+				prec = prec * 10 + ((ld1(p) - (48 as! u8)) as! int); p = p + (1 as! u64)
+		lng ~= 0
+		while ld1(p) == (108 as! u8):
+			lng += 1; p = p + (1 as! u64)
+		lc u8 := ld1(p)
+		if lc == (122 as! u8) || lc == (106 as! u8) || lc == (116 as! u8):
+			lng = 2; p = p + (1 as! u64)
+		else if lc == (104 as! u8): p = p + (1 as! u64)
+		conv u8 := ld1(p)
+		if conv != (0 as! u8): p = p + (1 as! u64)
+		tl ~= 0; neg ~= false
+		if conv == (100 as! u8) || conv == (105 as! u8):
+			raw u64 := ld8(ap); ap = ap + (8 as! u64)
+			v i64 := if lng >= 2: raw as! i64 else: (raw as! i32) as! i64
+			uv u64 ~= 0 as! u64
+			if v < (0 as! i64):
+				neg = true; uv = ((0 as! u64) - (v as! u64))
+			else: uv = v as! u64
+			tl = cs_digits(tp, uv, 10 as! u64, false)
+		else if conv == (117 as! u8):
+			raw u64 := ld8(ap); ap = ap + (8 as! u64)
+			uv u64 := if lng >= 2: raw else: (raw as! u32) as! u64
+			tl = cs_digits(tp, uv, 10 as! u64, false)
+		else if conv == (120 as! u8) || conv == (88 as! u8):
+			raw u64 := ld8(ap); ap = ap + (8 as! u64)
+			uv u64 := if lng >= 2: raw else: (raw as! u32) as! u64
+			tl = cs_digits(tp, uv, 16 as! u64, conv == (88 as! u8))
+		else if conv == (111 as! u8):
+			raw u64 := ld8(ap); ap = ap + (8 as! u64)
+			uv u64 := if lng >= 2: raw else: (raw as! u32) as! u64
+			tl = cs_digits(tp, uv, 8 as! u64, false)
+		else if conv == (112 as! u8):
+			uv u64 := ld8(ap); ap = ap + (8 as! u64)
+			n = put_c(out, cap, n, 48 as! u8); n = put_c(out, cap, n, 120 as! u8)
+			dl := cs_digits(tp, uv, 16 as! u64, false)
+			for i dl: n = put_c(out, cap, n, ld1(tp + (i as! u64)))
+			continue
+		else if conv == (99 as! u8):
+			st1(tp, ld8(ap) as! u8); ap = ap + (8 as! u64); tl = 1
+		else if conv == (102 as! u8) || conv == (70 as! u8) || conv == (103 as! u8) || conv == (71 as! u8) || conv == (101 as! u8) || conv == (69 as! u8):
+			dv f64 ~= ldf8(ap); ap = ap + (8 as! u64)
+			if dv < 0.0:
+				neg = true; dv = -dv
+			dp := if prec < 0: 6 else: prec
+			dn := cs_dtoa(dbp, dv, dp)
+			for i dn:
+				if tl < 38:
+					st1(tp + (tl as! u64), ld1(dbp + (i as! u64))); tl += 1
+		else if conv == (115 as! u8):
+			sp u64 ~= ld8(ap); ap = ap + (8 as! u64)
+			if sp == (0 as! u64): sp = fptr("(null)")
+			sl ~= 0
+			while ld1(sp + (sl as! u64)) != (0 as! u8) && (prec < 0 || sl < prec): sl += 1
+			pd ~= width - sl
+			if !left:
+				while pd > 0:
+					n = put_c(out, cap, n, 32 as! u8); pd -= 1
+			for i sl: n = put_c(out, cap, n, ld1(sp + (i as! u64)))
+			if left:
+				while pd > 0:
+					n = put_c(out, cap, n, 32 as! u8); pd -= 1
+			continue
+		else if conv == (37 as! u8):
+			n = put_c(out, cap, n, 37 as! u8); continue
+		else:
+			n = put_c(out, cap, n, 37 as! u8)
+			if conv != (0 as! u8): n = put_c(out, cap, n, conv)
+			continue
+		sign := if neg || plus || space: 1 else: 0
+		pd ~= width - (tl + sign)
+		if !left && !zero:
+			while pd > 0:
+				n = put_c(out, cap, n, 32 as! u8); pd -= 1
+		if neg: n = put_c(out, cap, n, 45 as! u8)
+		else if plus: n = put_c(out, cap, n, 43 as! u8)
+		else if space: n = put_c(out, cap, n, 32 as! u8)
+		if !left && zero:
+			while pd > 0:
+				n = put_c(out, cap, n, 48 as! u8); pd -= 1
+		for i tl: n = put_c(out, cap, n, ld1(tp + (i as! u64)))
+		if left:
+			while pd > 0:
+				n = put_c(out, cap, n, 32 as! u8); pd -= 1
+	if out != (0 as! u64) && cap != (0 as! u64):
+		pos u64 := if n < cap: n else: cap - (1 as! u64)
+		st1(out + pos, 0 as! u8)
+	n as! i32
+crt_vsprintf(opts u64, buf u64, cnt u64, fmt u64, loc u64, ap u64) i32:
+	if fmt == (0 as! u64): return -1 as! i32
+	n i32 := cs_vfmt(buf, cnt, fmt, ap)
+	if cnt != (0 as! u64) && (n as! u64) >= cnt && (opts & (1 as! u64)) == (0 as! u64): return -1 as! i32
+	n
+crt_vsnprintf(opts u64, buf u64, cnt u64, fmt u64, loc u64, ap u64) i32:
+	if fmt == (0 as! u64): return -1 as! i32
+	cs_vfmt(buf, cnt, fmt, ap)
+crt_vfprintf(opts u64, stream u64, fmt u64, loc u64, ap u64) i32:
+	if fmt == (0 as! u64): return -1 as! i32
+	bp u64 := bptr(g_vf_buf[..])
+	n i32 := cs_vfmt(bp, 2048 as! u64, fmt, ap)
+	wn u64 := if n < (0 as! i32): 0 as! u64 else: n as! u64
+	w u64 := if n < (2048 as! i32): wn else: 2047 as! u64
+	f u64 := from_handle(stream)
+	if f != (0 as! u64) && ld4(f + (4 as! u64)) != (0 as! u32):
+		fl u32 ~= ld4(f + (16 as! u64)); i u64 ~= 0 as! u64
+		while i < w && fl < (16384 as! u32):
+			st1(f + (128 as! u64) + (fl as! u64), ld1(bp + i))
+			fl = fl + (1 as! u32); i = i + (1 as! u64)
+		st4(f + (16 as! u64), fl)
+	else:
+		fd i32 := if stream == (2 as! u64): 2 as! i32 else: 1 as! i32
+		sink_write(fd, bp, w)
+	n
+cs_issp(c u8) bool:
+	c == (32 as! u8) || (c >= (9 as! u8) && c <= (13 as! u8))
+cs_hexv(c u8) i32:
+	if c >= (48 as! u8) && c <= (57 as! u8): return (c - (48 as! u8)) as! i32
+	if c >= (97 as! u8) && c <= (102 as! u8): return ((c - (97 as! u8)) + (10 as! u8)) as! i32
+	if c >= (65 as! u8) && c <= (70 as! u8): return ((c - (65 as! u8)) + (10 as! u8)) as! i32
+	-1 as! i32
+crt_vsscanf(opts u64, buf u64, cnt u64, fmt u64, loc u64, ap_in u64) i32:
+	if buf == (0 as! u64) || fmt == (0 as! u64): return -1 as! i32
+	b u64 ~= buf; bend u64 := buf + cnt; p u64 ~= fmt; ap u64 ~= ap_in; ass ~= 0
+	while ld1(p) != (0 as! u8):
+		pc u8 := ld1(p)
+		if cs_issp(pc):
+			while b < bend && cs_issp(ld1(b)): b = b + (1 as! u64)
+			p = p + (1 as! u64); continue
+		if pc != (37 as! u8):
+			if b < bend && ld1(b) == pc:
+				b = b + (1 as! u64); p = p + (1 as! u64); continue
+			break
+		p = p + (1 as! u64); lng ~= 0
+		while ld1(p) == (108 as! u8):
+			lng += 1; p = p + (1 as! u64)
+		if ld1(p) == (104 as! u8): p = p + (1 as! u64)
+		conv u8 := ld1(p)
+		if conv != (0 as! u8): p = p + (1 as! u64)
+		if conv != (99 as! u8):
+			while b < bend && cs_issp(ld1(b)): b = b + (1 as! u64)
+		if b >= bend: break
+		if conv == (100 as! u8) || conv == (105 as! u8) || conv == (117 as! u8):
+			neg ~= false
+			if ld1(b) == (45 as! u8):
+				neg = true; b = b + (1 as! u64)
+			else if ld1(b) == (43 as! u8): b = b + (1 as! u64)
+			if b >= bend || ld1(b) < (48 as! u8) || ld1(b) > (57 as! u8): break
+			v i64 ~= 0 as! i64
+			while b < bend && ld1(b) >= (48 as! u8) && ld1(b) <= (57 as! u8):
+				v = (v * (10 as! i64)) + ((ld1(b) - (48 as! u8)) as! i64); b = b + (1 as! u64)
+			if neg: v = (0 as! i64) - v
+			dst u64 := ld8(ap); ap = ap + (8 as! u64)
+			if lng >= 2: st8(dst, v as! u64)
+			else: st4(dst, v as! u32)
+			ass += 1
+		else if conv == (120 as! u8) || conv == (88 as! u8):
+			if b + (1 as! u64) < bend && ld1(b) == (48 as! u8) && (ld1(b + (1 as! u64)) == (120 as! u8) || ld1(b + (1 as! u64)) == (88 as! u8)):
+				b = b + (2 as! u64)
+			if b >= bend || cs_hexv(ld1(b)) < (0 as! i32): break
+			v u64 ~= 0 as! u64
+			while b < bend:
+				hv i32 := cs_hexv(ld1(b))
+				if hv < (0 as! i32): break
+				v = (v * (16 as! u64)) + (hv as! u64); b = b + (1 as! u64)
+			dst u64 := ld8(ap); ap = ap + (8 as! u64)
+			if lng >= 2: st8(dst, v)
+			else: st4(dst, v as! u32)
+			ass += 1
+		else if conv == (115 as! u8):
+			dst u64 := ld8(ap); ap = ap + (8 as! u64); wr ~= 0
+			while b < bend && !cs_issp(ld1(b)):
+				st1(dst + (wr as! u64), ld1(b)); wr += 1; b = b + (1 as! u64)
+			st1(dst + (wr as! u64), 0 as! u8)
+			if wr == 0: break
+			ass += 1
+		else if conv == (99 as! u8):
+			dst u64 := ld8(ap); ap = ap + (8 as! u64)
+			st1(dst, ld1(b)); b = b + (1 as! u64); ass += 1
+		else if conv == (37 as! u8):
+			if b < bend && ld1(b) == (37 as! u8): b = b + (1 as! u64)
+			else: break
+		else: break
+	if ass != 0: ass as! i32 else: -1 as! i32
+crt_write(fd i32, buf u64, ln u32) i32:
+	if buf == (0 as! u64): return -1 as! i32
+	if fd == (1 as! i32) || fd == (2 as! i32):
+		sink_write(fd, buf, ln as! u64); return ln as! i32
+	f u64 := from_handle((fd as! i64) as! u64)
+	if f != (0 as! u64) && ld4(f + (4 as! u64)) != (0 as! u32):
+		fl u32 ~= ld4(f + (16 as! u64)); i u32 ~= 0 as! u32
+		while i < ln && fl < (16384 as! u32):
+			st1(f + (128 as! u64) + (fl as! u64), ld1(buf + (i as! u64)))
+			fl = fl + (1 as! u32); i = i + (1 as! u32)
+		st4(f + (16 as! u64), fl); return i as! i32
+	sink_write(1 as! i32, buf, ln as! u64)
+	ln as! i32
+crt_fileno(stream u64) i32:
+	if stream == (1 as! u64): return 1 as! i32
+	if stream == (2 as! u64): return 2 as! i32
+	if from_handle(stream) != (0 as! u64): return stream as! i32
+	-1 as! i32
+crt_ferror(stream u64) i32:
+	f u64 := from_handle(stream)
+	if f != (0 as! u64): ld4(f + (8 as! u64)) as! i32 else: 0 as! i32
+crt_feof(stream u64) i32:
+	f u64 := from_handle(stream)
+	if f != (0 as! u64) && ld4(f + (20 as! u64)) >= ld4(f + (16 as! u64)): 1 as! i32 else: 0 as! i32
+crt_fseek(stream u64, off i32, whence i32) i32:
+	f u64 := from_handle(stream)
+	if f == (0 as! u64): return -1 as! i32
+	fl i32 := ld4(f + (16 as! u64)) as! i32; fp i32 := ld4(f + (20 as! u64)) as! i32
+	b2 i32 := if whence == (2 as! i32): fl else: 0 as! i32
+	base i32 := if whence == (1 as! i32): fp else: b2
+	np i32 ~= base + off
+	if np < (0 as! i32): np = 0 as! i32
+	if np > fl: np = fl
+	st4(f + (20 as! u64), np as! u32); st4(f + (12 as! u64), 0 as! u32)
+	0 as! i32
+crt_ftell(stream u64) i32:
+	f u64 := from_handle(stream)
+	if f != (0 as! u64): ld4(f + (20 as! u64)) as! i32 else: -1 as! i32
+crt_fgets(dst u64, n i32, stream u64) u64:
+	f u64 := from_handle(stream)
+	if f == (0 as! u64) || n <= (0 as! i32): return 0 as! u64
+	fl u32 := ld4(f + (16 as! u64)); fp u32 ~= ld4(f + (20 as! u64))
+	if fp >= fl: return 0 as! u64
+	i i32 ~= 0 as! i32
+	while i < n - (1 as! i32) && fp < fl:
+		c u8 := ld1(f + (128 as! u64) + (fp as! u64)); fp = fp + (1 as! u32)
+		st1(dst + (i as! u64), c); i = i + (1 as! i32)
+		if c == (10 as! u8): break
+	st4(f + (20 as! u64), fp); st1(dst + (i as! u64), 0 as! u8)
+	dst
+crt_setmode(fd i32, mode i32) i32:
+	0x4000 as! i32
+crt_fflush(stream u64) i32:
+	f u64 := from_handle(stream)
+	if f != (0 as! u64) && ld4(f + (4 as! u64)) != (0 as! u32) && g_cs_commit != (0 as! u64):
+		r i32 := c_call<i32>(g_cs_commit, f + (24 as! u64), f + (128 as! u64), ld4(f + (16 as! u64)) as! u64)
+	0 as! i32
+crt_fwrite(p u64, sz u64, nmemb u64, stream u64) u64:
+	tot u64 := sz * nmemb
+	if tot == (0 as! u64) || p == (0 as! u64): return 0 as! u64
+	f u64 := from_handle(stream)
+	if f != (0 as! u64) && ld4(f + (4 as! u64)) != (0 as! u32):
+		fl u32 ~= ld4(f + (16 as! u64)); i u64 ~= 0 as! u64
+		while i < tot && fl < (16384 as! u32):
+			st1(f + (128 as! u64) + (fl as! u64), ld1(p + i))
+			fl = fl + (1 as! u32); i = i + (1 as! u64)
+		st4(f + (16 as! u64), fl)
+		return if sz != (0 as! u64): i / sz else: 0 as! u64
+	fd i32 := if stream == (2 as! u64): 2 as! i32 else: 1 as! i32
+	sink_write(fd, p, tot)
+	nmemb
+crt_fread(p u64, sz u64, nmemb u64, stream u64) u64:
+	tot u64 := sz * nmemb
+	if tot == (0 as! u64) || p == (0 as! u64): return 0 as! u64
+	f u64 := from_handle(stream)
+	if f == (0 as! u64): return 0 as! u64
+	fl u32 := ld4(f + (16 as! u64)); fp u32 := ld4(f + (20 as! u64))
+	avail u64 := (fl - fp) as! u64; got u64 := if tot < avail: tot else: avail
+	i u64 ~= 0 as! u64
+	while i < got:
+		st1(p + i, ld1(f + (128 as! u64) + (fp as! u64) + i)); i = i + (1 as! u64)
+	st4(f + (20 as! u64), fp + (got as! u32))
+	if sz != (0 as! u64): got / sz else: 0 as! u64
+crt_fopen(name u64, mode u64) u64:
+	if name == (0 as! u64) || mode == (0 as! u64): return 0 as! u64
+	slot ~= -1
+	for i 8:
+		if ld4(cf_slot(i)) == (0 as! u32):
+			slot = i; break
+	if slot < 0: return 0 as! u64
+	f u64 := cf_slot(slot); k ~= 0
+	while k < 95 && ld1(name + (k as! u64)) != (0 as! u8):
+		st1(f + (24 as! u64) + (k as! u64), ld1(name + (k as! u64))); k += 1
+	st1(f + (24 as! u64) + (k as! u64), 0 as! u8)
+	st4(f, 1 as! u32); st4(f + (8 as! u64), 0 as! u32); st4(f + (12 as! u64), 0 as! u32)
+	st4(f + (16 as! u64), 0 as! u32); st4(f + (20 as! u64), 0 as! u32)
+	m0 u8 := ld1(mode); wr := m0 == (119 as! u8) || m0 == (97 as! u8)
+	wmv u32 := if wr: 1 as! u32 else: 0 as! u32
+	st4(f + (4 as! u64), wmv)
+	if m0 == (97 as! u8) && g_cs_load != (0 as! u64):
+		got i32 := c_call<i32>(g_cs_load, f + (24 as! u64), f + (128 as! u64), 16384 as! u32)
+		if got > (0 as! i32):
+			st4(f + (16 as! u64), got as! u32); st4(f + (20 as! u64), got as! u32)
+	else if !wr && g_cs_load != (0 as! u64):
+		got i32 := c_call<i32>(g_cs_load, f + (24 as! u64), f + (128 as! u64), 16384 as! u32)
+		glv u32 := if got > (0 as! i32): got as! u32 else: 0 as! u32
+		st4(f + (16 as! u64), glv)
+	(slot + 3) as! u64
+crt_fclose(stream u64) i32:
+	f u64 := from_handle(stream)
+	if f == (0 as! u64): return -1 as! i32
+	if ld4(f + (4 as! u64)) != (0 as! u32) && g_cs_commit != (0 as! u64):
+		r i32 := c_call<i32>(g_cs_commit, f + (24 as! u64), f + (128 as! u64), ld4(f + (16 as! u64)) as! u64)
+	st4(f, 0 as! u32)
+	0 as! i32
+export "crt_stdio_resolve" crt_stdio_resolve(func u64) u64:
+	if eq(func, "__stdio_common_vsprintf"): return c_callback(crt_vsprintf)
+	if eq(func, "__stdio_common_vsnprintf"): return c_callback(crt_vsnprintf)
+	if eq(func, "__stdio_common_vsscanf"): return c_callback(crt_vsscanf)
+	if eq(func, "__stdio_common_vfprintf"): return c_callback(crt_vfprintf)
+	if eq(func, "_write"): return c_callback(crt_write)
+	if eq(func, "_fileno"): return c_callback(crt_fileno)
+	if eq(func, "ferror"): return c_callback(crt_ferror)
+	if eq(func, "feof"): return c_callback(crt_feof)
+	if eq(func, "fseek"): return c_callback(crt_fseek)
+	if eq(func, "ftell"): return c_callback(crt_ftell)
+	if eq(func, "fgets"): return c_callback(crt_fgets)
+	if eq(func, "_setmode"): return c_callback(crt_setmode)
+	if eq(func, "fflush"): return c_callback(crt_fflush)
+	if eq(func, "fwrite"): return c_callback(crt_fwrite)
+	if eq(func, "fread"): return c_callback(crt_fread)
+	if eq(func, "fopen"): return c_callback(crt_fopen)
+	if eq(func, "fclose"): return c_callback(crt_fclose)
+	0 as! u64
+main(): return

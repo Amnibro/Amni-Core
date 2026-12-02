@@ -1,0 +1,5 @@
+Reffelt-256 SPN block cipher for Amni-Core OS.
+Operates on 256-byte blocks arranged as an 8x8 grid of 4-byte tuples with 512-bit keys and 16 rounds.
+Each round applies the AES S-box fused with the MDS MixColumns matrix over GF(2^8), XORs a per-round 256-byte shadow squeezed from a key-seeded SHAKE-256 sponge, rotates rows left by (y*(round+1)) mod 8 tuples, and cascades XOR across four 16-tuple lane groups.
+Decryption reverses the four layers and applies the inverse S-box after inverse MixColumns.
+Exports C-ABI symbols amni_reffelt_init, amni_reffelt_encrypt, and amni_reffelt_decrypt matching include/amni_core/reffelt.h layout (key at 0, shadow_sponge at 64, block_count at 408, size 416).

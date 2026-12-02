@@ -1,0 +1,1633 @@
+extern ld1(p u64) u8 = "hr_ld1"
+extern st1(p u64, v u8) = "hr_st1"
+extern ld4(p u64) u32 = "hr_ld4"
+extern st4(p u64, v u32) = "hr_st4"
+extern ld8(p u64) u64 = "hr_ld8"
+extern st8(p u64, v u64) = "hr_st8"
+extern hzero(d u64, n u64) = "hr_zero"
+extern fptr(s str) u64 = "hr_ffi_ptr"
+extern bptr(b const byte[:]) u64 = "hr_ffi_ptr"
+g_toks byte[65536] ~= []
+g_nt i32 ~= 0 as! i32
+g_pool byte[32768] ~= []
+g_pool_len i32 ~= 0 as! i32
+g_vars byte[16384] ~= []
+g_nvars i32 ~= 0 as! i32
+g_global_end i32 ~= 0 as! i32
+g_fbase byte[160] ~= []
+g_depth i32 ~= 0 as! i32
+g_funcs byte[8192] ~= []
+g_nfuncs i32 ~= 0 as! i32
+g_arr_data byte[131072] ~= []
+g_arr_len byte[256] ~= []
+g_narr i32 ~= 0 as! i32
+g_out_ptr u64 ~= 0 as! u64
+g_out_cap i32 ~= 0 as! i32
+g_out_pos i32 ~= 0 as! i32
+g_pos i32 ~= 0 as! i32
+g_err i32 ~= 0 as! i32
+g_steps i32 ~= 0 as! i32
+g_exec i32 ~= 0 as! i32
+g_flow i32 ~= 0 as! i32
+g_rty i32 ~= 0 as! i32
+g_last_val i64 ~= 0 as! i64
+g_last_ty i32 ~= 0 as! i32
+g_ret_val i64 ~= 0 as! i64
+g_ret_ty i32 ~= 0 as! i32
+g_main_called i32 ~= 0 as! i32
+g_cv_fb u64 ~= 0 as! u64
+g_cv_w i32 ~= 0 as! i32
+g_cv_h i32 ~= 0 as! i32
+g_cv_stride i32 ~= 0 as! i32
+tok_ptr(idx i32) u64:
+	bptr(g_toks[..]) + ((idx as! u64) * (16 as! u64))
+tok_ty(idx i32) i32:
+	if idx < (0 as! i32) || idx >= g_nt: return 0 as! i32
+	ld4(tok_ptr(idx)) as! i32
+tok_aux(idx i32) i32:
+	if idx < (0 as! i32) || idx >= g_nt: return 0 as! i32
+	ld4(tok_ptr(idx) + (4 as! u64)) as! i32
+tok_val(idx i32) i64:
+	if idx < (0 as! i32) || idx >= g_nt: return 0 as! i64
+	ld8(tok_ptr(idx) + (8 as! u64)) as! i64
+push_tok(ty i32, aux i32, val i64):
+	if g_nt >= (4090 as! i32): return
+	p u64 := tok_ptr(g_nt)
+	st4(p, ty as! u32)
+	st4(p + (4 as! u64), aux as! u32)
+	st8(p + (8 as! u64), val as! u64)
+	g_nt = g_nt + (1 as! i32)
+pool_base() u64:
+	bptr(g_pool[..])
+pool_put(c u8) i32:
+	if g_pool_len >= (32760 as! i32): return -1 as! i32
+	idx i32 := g_pool_len
+	st1(pool_base() + (idx as! u64), c)
+	g_pool_len = g_pool_len + (1 as! i32)
+	idx
+pack_str(off i32, slen i32) i64:
+	(((off as! i64) & (0xFFFFFF as! i64)) << (24 as! i64)) | ((slen as! i64) & (0xFFFFFF as! i64))
+str_off(v i64) i32:
+	((v >> (24 as! i64)) & (0xFFFFFF as! i64)) as! i32
+str_len(v i64) i32:
+	(v & (0xFFFFFF as! i64)) as! i32
+pool_eq_lit(off i32, slen i32, s str) bool:
+	n i32 := len(s) as! i32
+	if slen != n: return false
+	sp u64 := fptr(s)
+	pb u64 := pool_base() + (off as! u64)
+	i i32 ~= 0 as! i32
+	while i < n:
+		if ld1(pb + (i as! u64)) != ld1(sp + (i as! u64)): return false
+		i = i + (1 as! i32)
+	true
+pool_eq_pool(o1 i32, l1 i32, o2 i32, l2 i32) bool:
+	if l1 != l2: return false
+	p1 u64 := pool_base() + (o1 as! u64)
+	p2 u64 := pool_base() + (o2 as! u64)
+	i i32 ~= 0 as! i32
+	while i < l1:
+		if ld1(p1 + (i as! u64)) != ld1(p2 + (i as! u64)): return false
+		i = i + (1 as! i32)
+	true
+emit_ch(c u8):
+	if g_out_ptr == (0 as! u64) || g_out_cap <= (0 as! i32): return
+	if g_out_pos < (g_out_cap - (1 as! i32)):
+		st1(g_out_ptr + (g_out_pos as! u64), c)
+		g_out_pos = g_out_pos + (1 as! i32)
+	st1(g_out_ptr + (g_out_pos as! u64), 0 as! u8)
+emit_lit(s str):
+	sp u64 := fptr(s)
+	n i32 := len(s) as! i32
+	i i32 ~= 0 as! i32
+	while i < n:
+		emit_ch(ld1(sp + (i as! u64)))
+		i = i + (1 as! i32)
+emit_pool_str(off i32, slen i32):
+	pb u64 := pool_base() + (off as! u64)
+	i i32 ~= 0 as! i32
+	while i < slen:
+		emit_ch(ld1(pb + (i as! u64)))
+		i = i + (1 as! i32)
+emit_i64(n i64):
+	if n == (0 as! i64): emit_ch(48 as! u8); return
+	u u64 ~= n as! u64
+	if n < (0 as! i64):
+		emit_ch(45 as! u8)
+		u = (0 as! u64) - (n as! u64)
+	buf byte[24] ~= []
+	k i32 ~= 0 as! i32
+	while u > (0 as! u64) && k < (24 as! i32):
+		d u64 := u % (10 as! u64)
+		buf[k as! int] = ((48 as! u64) + d) as! byte
+		u = u / (10 as! u64)
+		k = k + (1 as! i32)
+	while k > (0 as! i32):
+		k = k - (1 as! i32)
+		emit_ch(buf[k as! int] as! u8)
+set_err(code i32, msg str):
+	if g_err != (0 as! i32): return
+	g_err = code
+	g_out_pos = 0 as! i32
+	if g_out_ptr != (0 as! u64) && g_out_cap > (0 as! i32):
+		st1(g_out_ptr, 0 as! u8)
+	emit_lit("error: ")
+	emit_lit(msg)
+	emit_lit("\n")
+step_tick():
+	g_steps = g_steps + (1 as! i32)
+	if g_steps > (500000 as! i32):
+		set_err(9 as! i32, "step limit exceeded")
+is_dig(c u8) bool:
+	c >= (48 as! u8) && c <= (57 as! u8)
+is_hex(c u8) bool:
+	(c >= (48 as! u8) && c <= (57 as! u8)) || (c >= (65 as! u8) && c <= (70 as! u8)) || (c >= (97 as! u8) && c <= (102 as! u8))
+hex_val(c u8) i64:
+	if c >= (48 as! u8) && c <= (57 as! u8): return (c - (48 as! u8)) as! i64
+	if c >= (65 as! u8) && c <= (70 as! u8): return ((c - (65 as! u8)) as! i64) + (10 as! i64)
+	((c - (97 as! u8)) as! i64) + (10 as! i64)
+is_alp(c u8) bool:
+	(c >= (97 as! u8) && c <= (122 as! u8)) || (c >= (65 as! u8) && c <= (90 as! u8)) || c == (95 as! u8)
+is_alnum(c u8) bool:
+	is_alp(c) || is_dig(c)
+classify_kw(off i32, slen i32) i32:
+	if pool_eq_lit(off, slen, "if"): return 50 as! i32
+	if pool_eq_lit(off, slen, "else"): return 51 as! i32
+	if pool_eq_lit(off, slen, "while"): return 52 as! i32
+	if pool_eq_lit(off, slen, "for"): return 53 as! i32
+	if pool_eq_lit(off, slen, "break"): return 54 as! i32
+	if pool_eq_lit(off, slen, "continue"): return 55 as! i32
+	if pool_eq_lit(off, slen, "return"): return 56 as! i32
+	if pool_eq_lit(off, slen, "true"): return 57 as! i32
+	if pool_eq_lit(off, slen, "false"): return 58 as! i32
+	if pool_eq_lit(off, slen, "export"): return 60 as! i32
+	if pool_eq_lit(off, slen, "extern"): return 61 as! i32
+	3 as! i32
+tokenize(src u64, slen i32):
+	g_nt = 0 as! i32
+	g_pool_len = 0 as! i32
+	ind_stk i32[32] ~= []
+	ind_stk[0] = 0 as! i32
+	ind_top i32 ~= 0 as! i32
+	pdepth i32 ~= 0 as! i32
+	bol i32 ~= 1 as! i32
+	i i32 ~= 0 as! i32
+	while i < slen && g_nt < (4080 as! i32):
+		if bol != (0 as! i32) && pdepth == (0 as! i32):
+			ind i32 ~= 0 as! i32
+			while i < slen:
+				ch u8 := ld1(src + (i as! u64))
+				if ch == (32 as! u8): ind = ind + (1 as! i32); i = i + (1 as! i32)
+				else if ch == (9 as! u8): ind = ind + (4 as! i32); i = i + (1 as! i32)
+				else if ch == (13 as! u8): i = i + (1 as! i32)
+				else: break
+			if i >= slen: break
+			c0 u8 := ld1(src + (i as! u64))
+			if c0 == (10 as! u8):
+				i = i + (1 as! i32)
+				continue
+			if c0 == (35 as! u8):
+				while i < slen && ld1(src + (i as! u64)) != (10 as! u8): i = i + (1 as! i32)
+				if i < slen: i = i + (1 as! i32)
+				continue
+			if c0 == (47 as! u8) && (i + (1 as! i32)) < slen && ld1(src + ((i + (1 as! i32)) as! u64)) == (47 as! u8):
+				while i < slen && ld1(src + (i as! u64)) != (10 as! u8): i = i + (1 as! i32)
+				if i < slen: i = i + (1 as! i32)
+				continue
+			cur_ind i32 := ind_stk[ind_top as! int]
+			if ind > cur_ind:
+				if ind_top < (31 as! i32):
+					ind_top = ind_top + (1 as! i32)
+					ind_stk[ind_top as! int] = ind
+					push_tok(5 as! i32, ind, 0 as! i64)
+			else:
+				while ind_top > (0 as! i32) && ind < ind_stk[ind_top as! int]:
+					ind_top = ind_top - (1 as! i32)
+					push_tok(6 as! i32, ind, 0 as! i64)
+			bol = 0 as! i32
+		c u8 := ld1(src + (i as! u64))
+		if c == (32 as! u8) || c == (9 as! u8) || c == (13 as! u8):
+			i = i + (1 as! i32)
+			continue
+		if c == (10 as! u8):
+			if pdepth == (0 as! i32):
+				if g_nt > (0 as! i32):
+					pt i32 := tok_ty(g_nt - (1 as! i32))
+					if pt != (4 as! i32) && pt != (5 as! i32) && pt != (6 as! i32):
+						push_tok(4 as! i32, 0 as! i32, 0 as! i64)
+				bol = 1 as! i32
+			i = i + (1 as! i32)
+			continue
+		if c == (35 as! u8):
+			while i < slen && ld1(src + (i as! u64)) != (10 as! u8): i = i + (1 as! i32)
+			continue
+		if c == (47 as! u8) && (i + (1 as! i32)) < slen && ld1(src + ((i + (1 as! i32)) as! u64)) == (47 as! u8):
+			while i < slen && ld1(src + (i as! u64)) != (10 as! u8): i = i + (1 as! i32)
+			continue
+		if is_dig(c):
+			v i64 ~= 0 as! i64
+			if c == (48 as! u8) && (i + (1 as! i32)) < slen && (ld1(src + ((i + (1 as! i32)) as! u64)) == (120 as! u8) || ld1(src + ((i + (1 as! i32)) as! u64)) == (88 as! u8)):
+				i = i + (2 as! i32)
+				while i < slen:
+					hc u8 := ld1(src + (i as! u64))
+					if hc == (95 as! u8): i = i + (1 as! i32); continue
+					if !is_hex(hc): break
+					v = (v << (4 as! i64)) | hex_val(hc)
+					i = i + (1 as! i32)
+			else:
+				while i < slen:
+					dc u8 := ld1(src + (i as! u64))
+					if dc == (95 as! u8): i = i + (1 as! i32); continue
+					if !is_dig(dc): break
+					v = (v * (10 as! i64)) + ((dc - (48 as! u8)) as! i64)
+					i = i + (1 as! i32)
+			push_tok(1 as! i32, 0 as! i32, v)
+			continue
+		if c == (34 as! u8):
+			i = i + (1 as! i32)
+			soff i32 := g_pool_len
+			cnt i32 ~= 0 as! i32
+			while i < slen:
+				sc u8 := ld1(src + (i as! u64))
+				if sc == (34 as! u8): i = i + (1 as! i32); break
+				if sc == (92 as! u8) && (i + (1 as! i32)) < slen:
+					i = i + (1 as! i32)
+					ec u8 := ld1(src + (i as! u64))
+					if ec == (110 as! u8): pool_put(10 as! u8)
+					else if ec == (114 as! u8): pool_put(13 as! u8)
+					else if ec == (116 as! u8): pool_put(9 as! u8)
+					else if ec == (48 as! u8): pool_put(0 as! u8)
+					else: pool_put(ec)
+					cnt = cnt + (1 as! i32)
+					i = i + (1 as! i32)
+				else:
+					pool_put(sc)
+					cnt = cnt + (1 as! i32)
+					i = i + (1 as! i32)
+			push_tok(2 as! i32, cnt, soff as! i64)
+			continue
+		if is_alp(c):
+			soff i32 := g_pool_len
+			cnt i32 ~= 0 as! i32
+			while i < slen && is_alnum(ld1(src + (i as! u64))):
+				pool_put(ld1(src + (i as! u64)))
+				cnt = cnt + (1 as! i32)
+				i = i + (1 as! i32)
+			if pool_eq_lit(soff, cnt, "as") && i < slen && ld1(src + (i as! u64)) == (33 as! u8):
+				i = i + (1 as! i32)
+				push_tok(59 as! i32, 0 as! i32, 0 as! i64)
+			else:
+				kw i32 := classify_kw(soff, cnt)
+				push_tok(kw, cnt, soff as! i64)
+			continue
+		nxt u8 ~= 0 as! u8
+		if (i + (1 as! i32)) < slen: nxt = ld1(src + ((i + (1 as! i32)) as! u64))
+		if c == (58 as! u8) && nxt == (61 as! u8): push_tok(17 as! i32, 0 as! i32, 0 as! i64); i = i + (2 as! i32); continue
+		if c == (126 as! u8) && nxt == (61 as! u8): push_tok(18 as! i32, 0 as! i32, 0 as! i64); i = i + (2 as! i32); continue
+		if c == (43 as! u8) && nxt == (61 as! u8): push_tok(20 as! i32, 0 as! i32, 0 as! i64); i = i + (2 as! i32); continue
+		if c == (45 as! u8) && nxt == (61 as! u8): push_tok(21 as! i32, 0 as! i32, 0 as! i64); i = i + (2 as! i32); continue
+		if c == (42 as! u8) && nxt == (61 as! u8): push_tok(22 as! i32, 0 as! i32, 0 as! i64); i = i + (2 as! i32); continue
+		if c == (124 as! u8) && nxt == (124 as! u8): push_tok(23 as! i32, 0 as! i32, 0 as! i64); i = i + (2 as! i32); continue
+		if c == (38 as! u8) && nxt == (38 as! u8): push_tok(24 as! i32, 0 as! i32, 0 as! i64); i = i + (2 as! i32); continue
+		if c == (61 as! u8) && nxt == (61 as! u8): push_tok(28 as! i32, 0 as! i32, 0 as! i64); i = i + (2 as! i32); continue
+		if c == (33 as! u8) && nxt == (61 as! u8): push_tok(29 as! i32, 0 as! i32, 0 as! i64); i = i + (2 as! i32); continue
+		if c == (60 as! u8) && nxt == (61 as! u8): push_tok(31 as! i32, 0 as! i32, 0 as! i64); i = i + (2 as! i32); continue
+		if c == (62 as! u8) && nxt == (61 as! u8): push_tok(33 as! i32, 0 as! i32, 0 as! i64); i = i + (2 as! i32); continue
+		if c == (60 as! u8) && nxt == (60 as! u8): push_tok(34 as! i32, 0 as! i32, 0 as! i64); i = i + (2 as! i32); continue
+		if c == (62 as! u8) && nxt == (62 as! u8): push_tok(35 as! i32, 0 as! i32, 0 as! i64); i = i + (2 as! i32); continue
+		if c == (46 as! u8) && nxt == (46 as! u8): push_tok(16 as! i32, 0 as! i32, 0 as! i64); i = i + (2 as! i32); continue
+		if c == (40 as! u8): push_tok(7 as! i32, 0 as! i32, 0 as! i64); pdepth = pdepth + (1 as! i32); i = i + (1 as! i32); continue
+		if c == (41 as! u8): push_tok(8 as! i32, 0 as! i32, 0 as! i64); if pdepth > (0 as! i32): pdepth = pdepth - (1 as! i32); i = i + (1 as! i32); continue
+		if c == (91 as! u8): push_tok(9 as! i32, 0 as! i32, 0 as! i64); pdepth = pdepth + (1 as! i32); i = i + (1 as! i32); continue
+		if c == (93 as! u8): push_tok(10 as! i32, 0 as! i32, 0 as! i64); if pdepth > (0 as! i32): pdepth = pdepth - (1 as! i32); i = i + (1 as! i32); continue
+		if c == (123 as! u8): push_tok(11 as! i32, 0 as! i32, 0 as! i64); i = i + (1 as! i32); continue
+		if c == (125 as! u8): push_tok(12 as! i32, 0 as! i32, 0 as! i64); i = i + (1 as! i32); continue
+		if c == (58 as! u8): push_tok(13 as! i32, 0 as! i32, 0 as! i64); i = i + (1 as! i32); continue
+		if c == (59 as! u8): push_tok(14 as! i32, 0 as! i32, 0 as! i64); i = i + (1 as! i32); continue
+		if c == (44 as! u8): push_tok(15 as! i32, 0 as! i32, 0 as! i64); i = i + (1 as! i32); continue
+		if c == (61 as! u8): push_tok(19 as! i32, 0 as! i32, 0 as! i64); i = i + (1 as! i32); continue
+		if c == (124 as! u8): push_tok(25 as! i32, 0 as! i32, 0 as! i64); i = i + (1 as! i32); continue
+		if c == (94 as! u8): push_tok(26 as! i32, 0 as! i32, 0 as! i64); i = i + (1 as! i32); continue
+		if c == (38 as! u8): push_tok(27 as! i32, 0 as! i32, 0 as! i64); i = i + (1 as! i32); continue
+		if c == (60 as! u8): push_tok(30 as! i32, 0 as! i32, 0 as! i64); i = i + (1 as! i32); continue
+		if c == (62 as! u8): push_tok(32 as! i32, 0 as! i32, 0 as! i64); i = i + (1 as! i32); continue
+		if c == (43 as! u8): push_tok(36 as! i32, 0 as! i32, 0 as! i64); i = i + (1 as! i32); continue
+		if c == (45 as! u8): push_tok(37 as! i32, 0 as! i32, 0 as! i64); i = i + (1 as! i32); continue
+		if c == (42 as! u8): push_tok(38 as! i32, 0 as! i32, 0 as! i64); i = i + (1 as! i32); continue
+		if c == (47 as! u8): push_tok(39 as! i32, 0 as! i32, 0 as! i64); i = i + (1 as! i32); continue
+		if c == (37 as! u8): push_tok(40 as! i32, 0 as! i32, 0 as! i64); i = i + (1 as! i32); continue
+		if c == (33 as! u8): push_tok(41 as! i32, 0 as! i32, 0 as! i64); i = i + (1 as! i32); continue
+		if c == (126 as! u8): push_tok(42 as! i32, 0 as! i32, 0 as! i64); i = i + (1 as! i32); continue
+		set_err(1 as! i32, "unexpected character")
+		return
+	if g_nt > (0 as! i32) && tok_ty(g_nt - (1 as! i32)) != (4 as! i32) && tok_ty(g_nt - (1 as! i32)) != (6 as! i32):
+		push_tok(4 as! i32, 0 as! i32, 0 as! i64)
+	while ind_top > (0 as! i32):
+		ind_top = ind_top - (1 as! i32)
+		push_tok(6 as! i32, 0 as! i32, 0 as! i64)
+	push_tok(0 as! i32, 0 as! i32, 0 as! i64)
+var_ptr(idx i32) u64:
+	bptr(g_vars[..]) + ((idx as! u64) * (32 as! u64))
+fbase_get(d i32) i32:
+	ld4(bptr(g_fbase[..]) + ((d as! u64) * (4 as! u64))) as! i32
+fbase_set(d i32, v i32):
+	st4(bptr(g_fbase[..]) + ((d as! u64) * (4 as! u64)), v as! u32)
+var_find_local(noff i32, nlen i32) i32:
+	fb i32 := fbase_get(g_depth)
+	i i32 ~= g_nvars - (1 as! i32)
+	while i >= fb:
+		p u64 := var_ptr(i)
+		if pool_eq_pool(ld4(p) as! i32, ld4(p + (4 as! u64)) as! i32, noff, nlen): return i
+		i = i - (1 as! i32)
+	-1 as! i32
+var_find(noff i32, nlen i32) i32:
+	loc i32 := var_find_local(noff, nlen)
+	if loc >= (0 as! i32): return loc
+	if g_depth > (0 as! i32):
+		i i32 ~= g_global_end - (1 as! i32)
+		while i >= (0 as! i32):
+			p u64 := var_ptr(i)
+			if pool_eq_pool(ld4(p) as! i32, ld4(p + (4 as! u64)) as! i32, noff, nlen): return i
+			i = i - (1 as! i32)
+	-1 as! i32
+var_decl(noff i32, nlen i32, ty i32, is_mut i32, val i64):
+	loc i32 := var_find_local(noff, nlen)
+	if loc >= (0 as! i32):
+		p u64 := var_ptr(loc)
+		st4(p + (8 as! u64), ty as! u32)
+		st4(p + (12 as! u64), is_mut as! u32)
+		st8(p + (16 as! u64), val as! u64)
+		return
+	if g_nvars >= (512 as! i32):
+		set_err(2 as! i32, "too many variables")
+		return
+	p u64 := var_ptr(g_nvars)
+	st4(p, noff as! u32)
+	st4(p + (4 as! u64), nlen as! u32)
+	st4(p + (8 as! u64), ty as! u32)
+	st4(p + (12 as! u64), is_mut as! u32)
+	st8(p + (16 as! u64), val as! u64)
+	g_nvars = g_nvars + (1 as! i32)
+var_assign(noff i32, nlen i32, ty i32, val i64):
+	idx i32 := var_find(noff, nlen)
+	if idx < (0 as! i32):
+		var_decl(noff, nlen, ty, 1 as! i32, val)
+		return
+	p u64 := var_ptr(idx)
+	if (ld4(p + (12 as! u64)) as! i32) == (0 as! i32):
+		set_err(3 as! i32, "cannot assign to immutable variable")
+		return
+	st4(p + (8 as! u64), ty as! u32)
+	st8(p + (16 as! u64), val as! u64)
+arr_len_get(aid i32) i32:
+	if aid < (0 as! i32) || aid >= g_narr: return 0 as! i32
+	ld4(bptr(g_arr_len[..]) + ((aid as! u64) * (4 as! u64))) as! i32
+arr_len_set(aid i32, n i32):
+	st4(bptr(g_arr_len[..]) + ((aid as! u64) * (4 as! u64)), n as! u32)
+arr_elem_ptr(aid i32, idx i32) u64:
+	bptr(g_arr_data[..]) + (((aid as! u64) * (256 as! u64) + (idx as! u64)) * (8 as! u64))
+arr_alloc() i32:
+	if g_narr >= (64 as! i32):
+		set_err(4 as! i32, "too many arrays")
+		return -1 as! i32
+	id i32 := g_narr
+	g_narr = g_narr + (1 as! i32)
+	arr_len_set(id, 0 as! i32)
+	id
+func_ptr(idx i32) u64:
+	bptr(g_funcs[..]) + ((idx as! u64) * (128 as! u64))
+func_find(noff i32, nlen i32) i32:
+	i i32 ~= 0 as! i32
+	while i < g_nfuncs:
+		p u64 := func_ptr(i)
+		if pool_eq_pool(ld4(p) as! i32, ld4(p + (4 as! u64)) as! i32, noff, nlen): return i
+		i = i + (1 as! i32)
+	-1 as! i32
+func_at_tok(tidx i32) i32:
+	i i32 ~= 0 as! i32
+	while i < g_nfuncs:
+		p u64 := func_ptr(i)
+		if (ld4(p + (16 as! u64)) as! i32) == tidx: return i
+		i = i + (1 as! i32)
+	-1 as! i32
+clamp255(v i64) u32:
+	if v < (0 as! i64): return 0 as! u32
+	if v > (255 as! i64): return 255 as! u32
+	v as! u32
+cv_rgb(r i64, g i64, b i64) u32:
+	clamp255(b) | (clamp255(g) << (8 as! u32)) | (clamp255(r) << (16 as! u32)) | ((255 as! u32) << (24 as! u32))
+cv_px(x i64, y i64, cl u32):
+	if g_cv_fb == (0 as! u64): return
+	if x < (0 as! i64) || y < (0 as! i64): return
+	if x >= (g_cv_w as! i64) || y >= (g_cv_h as! i64): return
+	st4(g_cv_fb + ((((y * (g_cv_stride as! i64)) + x) * (4 as! i64)) as! u64), cl)
+cv_rect(x i64, y i64, w i64, h i64, cl u32):
+	if g_cv_fb == (0 as! u64) || w <= (0 as! i64) || h <= (0 as! i64): return
+	x0 i64 ~= x
+	y0 i64 ~= y
+	x1 i64 ~= x + w
+	y1 i64 ~= y + h
+	if x0 < (0 as! i64): x0 = 0 as! i64
+	if y0 < (0 as! i64): y0 = 0 as! i64
+	if x1 > (g_cv_w as! i64): x1 = g_cv_w as! i64
+	if y1 > (g_cv_h as! i64): y1 = g_cv_h as! i64
+	py i64 ~= y0
+	while py < y1:
+		row u64 := g_cv_fb + (((py * (g_cv_stride as! i64)) * (4 as! i64)) as! u64)
+		px i64 ~= x0
+		while px < x1:
+			st4(row + ((px * (4 as! i64)) as! u64), cl)
+			px = px + (1 as! i64)
+		py = py + (1 as! i64)
+cv_round(x i64, y i64, w i64, h i64, rad_in i64, cl u32):
+	if g_cv_fb == (0 as! u64) || w <= (0 as! i64) || h <= (0 as! i64): return
+	rad i64 ~= rad_in
+	if rad < (0 as! i64): rad = 0 as! i64
+	if (rad * (2 as! i64)) > w: rad = w / (2 as! i64)
+	if (rad * (2 as! i64)) > h: rad = h / (2 as! i64)
+	r2 i64 := rad * rad
+	dy i64 ~= 0 as! i64
+	while dy < h:
+		py i64 := y + dy
+		if py >= (0 as! i64) && py < (g_cv_h as! i64):
+			dx i64 ~= 0 as! i64
+			while dx < w:
+				px i64 := x + dx
+				if px >= (0 as! i64) && px < (g_cv_w as! i64):
+					ok i32 ~= 1 as! i32
+					if dy < rad && dx < rad:
+						cx i64 := (rad - (1 as! i64)) - dx
+						cy i64 := (rad - (1 as! i64)) - dy
+						if ((cx * cx) + (cy * cy)) > r2: ok = 0 as! i32
+					else if dy < rad && dx >= (w - rad):
+						cx i64 := dx - (w - rad)
+						cy i64 := (rad - (1 as! i64)) - dy
+						if ((cx * cx) + (cy * cy)) > r2: ok = 0 as! i32
+					else if dy >= (h - rad) && dx < rad:
+						cx i64 := (rad - (1 as! i64)) - dx
+						cy i64 := dy - (h - rad)
+						if ((cx * cx) + (cy * cy)) > r2: ok = 0 as! i32
+					else if dy >= (h - rad) && dx >= (w - rad):
+						cx i64 := dx - (w - rad)
+						cy i64 := dy - (h - rad)
+						if ((cx * cx) + (cy * cy)) > r2: ok = 0 as! i32
+					if ok != (0 as! i32): cv_px(px, py, cl)
+				dx = dx + (1 as! i64)
+		dy = dy + (1 as! i64)
+cv_circle(cx i64, cy i64, rad i64, cl u32):
+	if g_cv_fb == (0 as! u64) || rad <= (0 as! i64): return
+	r2 i64 := rad * rad
+	dy i64 ~= -rad
+	while dy <= rad:
+		py i64 := cy + dy
+		if py >= (0 as! i64) && py < (g_cv_h as! i64):
+			dx i64 ~= -rad
+			while dx <= rad:
+				if ((dx * dx) + (dy * dy)) <= r2:
+					cv_px(cx + dx, py, cl)
+				dx = dx + (1 as! i64)
+		dy = dy + (1 as! i64)
+cv_line(x0_in i64, y0_in i64, x1 i64, y1 i64, cl u32):
+	if g_cv_fb == (0 as! u64): return
+	x0 i64 ~= x0_in
+	y0 i64 ~= y0_in
+	dx i64 ~= x1 - x0
+	sx i64 ~= 1 as! i64
+	if dx < (0 as! i64): dx = -dx; sx = -1 as! i64
+	dy i64 ~= y1 - y0
+	sy i64 ~= 1 as! i64
+	if dy < (0 as! i64): dy = -dy; sy = -1 as! i64
+	err i64 ~= dx - dy
+	lim i32 ~= 0 as! i32
+	while lim < (16384 as! i32):
+		cv_px(x0, y0, cl)
+		if x0 == x1 && y0 == y1: break
+		e2 i64 := err * (2 as! i64)
+		if e2 > -dy: err = err - dy; x0 = x0 + sx
+		if e2 < dx: err = err + dx; y0 = y0 + sy
+		lim = lim + (1 as! i32)
+cv_grad(x i64, y i64, w i64, h i64, r1 i64, g1 i64, b1 i64, r2 i64, g2 i64, b2 i64):
+	if g_cv_fb == (0 as! u64) || w <= (0 as! i64) || h <= (0 as! i64): return
+	den i64 ~= h - (1 as! i64)
+	if den < (1 as! i64): den = 1 as! i64
+	dy i64 ~= 0 as! i64
+	while dy < h:
+		py i64 := y + dy
+		if py >= (0 as! i64) && py < (g_cv_h as! i64):
+			cr i64 := r1 + (((r2 - r1) * dy) / den)
+			cg i64 := g1 + (((g2 - g1) * dy) / den)
+			cb i64 := b1 + (((b2 - b1) * dy) / den)
+			cv_rect(x, py, w, 1 as! i64, cv_rgb(cr, cg, cb))
+		dy = dy + (1 as! i64)
+sin_q(d i32) i64:
+	tbl i32[91] := [
+		0,17,35,52,70,87,105,122,139,156,174,191,208,225,242,259,276,292,309,326,
+		342,358,375,391,407,423,438,454,469,485,500,515,530,545,559,574,588,602,616,629,
+		643,656,669,682,695,707,719,731,743,755,766,777,788,799,809,819,829,839,848,857,
+		866,875,883,891,899,906,914,921,927,934,940,946,951,956,961,966,970,974,978,982,
+		985,988,990,993,995,996,998,999,999,1000,1000
+	]
+	tbl[d as! int] as! i64
+bi_sin1000(deg i64) i64:
+	d i64 ~= deg % (360 as! i64)
+	if d < (0 as! i64): d = d + (360 as! i64)
+	if d <= (90 as! i64): return sin_q(d as! i32)
+	if d <= (180 as! i64): return sin_q(((180 as! i64) - d) as! i32)
+	if d <= (270 as! i64): return -sin_q((d - (180 as! i64)) as! i32)
+	-sin_q(((360 as! i64) - d) as! i32)
+bi_sqrt(v i64) i64:
+	if v <= (0 as! i64): return 0 as! i64
+	x i64 ~= v
+	y i64 ~= (x + (1 as! i64)) / (2 as! i64)
+	while y < x:
+		x = y
+		y = (x + (v / x)) / (2 as! i64)
+	x
+gf_norm(x i64) i64:
+	r i64 ~= x % (17 as! i64)
+	if r < (0 as! i64): r = r + (17 as! i64)
+	r
+gf_inv_val(a i64) i64:
+	x i64 := gf_norm(a)
+	inv i32[17] := [0,1,9,6,13,7,3,5,15,2,12,14,10,4,11,8,16]
+	inv[x as! int] as! i64
+fmt_base_str(n i64, base u64, prefix_hex i32) i64:
+	digs := "0123456789ABCDEFG"
+	dp u64 := fptr(digs)
+	soff i32 := g_pool_len
+	cnt i32 ~= 0 as! i32
+	if n == (0 as! i64):
+		if prefix_hex != (0 as! i32):
+			pool_put(48 as! u8); pool_put(120 as! u8); cnt = 2 as! i32
+		pool_put(48 as! u8); cnt = cnt + (1 as! i32)
+		return pack_str(soff, cnt)
+	u u64 ~= n as! u64
+	if n < (0 as! i64):
+		pool_put(45 as! u8)
+		cnt = cnt + (1 as! i32)
+		u = (0 as! u64) - (n as! u64)
+	if prefix_hex != (0 as! i32):
+		pool_put(48 as! u8); pool_put(120 as! u8); cnt = cnt + (2 as! i32)
+	tmp byte[64] ~= []
+	k i32 ~= 0 as! i32
+	while u > (0 as! u64) && k < (64 as! i32):
+		d u64 := u % base
+		tmp[k as! int] = ld1(dp + d) as! byte
+		u = u / base
+		k = k + (1 as! i32)
+	while k > (0 as! i32):
+		k = k - (1 as! i32)
+		pool_put(tmp[k as! int] as! u8)
+		cnt = cnt + (1 as! i32)
+	pack_str(soff, cnt)
+val_to_str(ty i32, v i64) i64:
+	if ty == (1 as! i32): return v
+	if ty == (2 as! i32):
+		soff i32 := g_pool_len
+		s := if v != (0 as! i64): "true" else: "false"
+		sp u64 := fptr(s); n i32 := len(s) as! i32
+		i i32 ~= 0 as! i32
+		while i < n: pool_put(ld1(sp + (i as! u64))); i = i + (1 as! i32)
+		return pack_str(soff, n)
+	fmt_base_str(v, 10 as! u64, 0 as! i32)
+str_concat(t1 i32, v1 i64, t2 i32, v2 i64) i64:
+	s1 i64 := val_to_str(t1, v1)
+	s2 i64 := val_to_str(t2, v2)
+	o1 i32 := str_off(s1); l1 i32 := str_len(s1)
+	o2 i32 := str_off(s2); l2 i32 := str_len(s2)
+	soff i32 := g_pool_len
+	pb u64 := pool_base()
+	i i32 ~= 0 as! i32
+	while i < l1: pool_put(ld1(pb + ((o1 + i) as! u64))); i = i + (1 as! i32)
+	i = 0 as! i32
+	while i < l2: pool_put(ld1(pb + ((o2 + i) as! u64))); i = i + (1 as! i32)
+	pack_str(soff, l1 + l2)
+emit_val(ty i32, v i64):
+	if ty == (1 as! i32):
+		emit_pool_str(str_off(v), str_len(v))
+		return
+	if ty == (2 as! i32):
+		if v != (0 as! i64): emit_lit("true")
+		else: emit_lit("false")
+		return
+	if ty == (3 as! i32):
+		aid i32 := v as! i32
+		n i32 := arr_len_get(aid)
+		emit_ch(91 as! u8)
+		i i32 ~= 0 as! i32
+		while i < n:
+			if i > (0 as! i32): emit_lit(", ")
+			emit_i64(ld8(arr_elem_ptr(aid, i)) as! i64)
+			i = i + (1 as! i32)
+		emit_ch(93 as! u8)
+		return
+	emit_i64(v)
+is_truthy(ty i32, v i64) bool:
+	if ty == (1 as! i32): return str_len(v) > (0 as! i32)
+	if ty == (3 as! i32): return arr_len_get(v as! i32) > (0 as! i32)
+	v != (0 as! i64)
+skip_type_annot():
+	while g_pos < g_nt:
+		t i32 := tok_ty(g_pos)
+		if t == (3 as! i32):
+			g_pos = g_pos + (1 as! i32)
+			if tok_ty(g_pos) == (9 as! i32):
+				d i32 ~= 1 as! i32
+				g_pos = g_pos + (1 as! i32)
+				while g_pos < g_nt && d > (0 as! i32):
+					ct i32 := tok_ty(g_pos)
+					if ct == (9 as! i32): d = d + (1 as! i32)
+					else if ct == (10 as! i32): d = d - (1 as! i32)
+					g_pos = g_pos + (1 as! i32)
+		else:
+			break
+skip_block_tokens(p_in i32) i32:
+	p i32 ~= p_in
+	if tok_ty(p) == (13 as! i32): p = p + (1 as! i32)
+	if tok_ty(p) == (11 as! i32):
+		d i32 ~= 1 as! i32
+		p = p + (1 as! i32)
+		while p < g_nt && d > (0 as! i32):
+			ct i32 := tok_ty(p)
+			if ct == (11 as! i32): d = d + (1 as! i32)
+			else if ct == (12 as! i32): d = d - (1 as! i32)
+			p = p + (1 as! i32)
+		return p
+	if tok_ty(p) == (4 as! i32):
+		p = p + (1 as! i32)
+		if tok_ty(p) == (5 as! i32):
+			d i32 ~= 1 as! i32
+			p = p + (1 as! i32)
+			while p < g_nt && d > (0 as! i32):
+				ct i32 := tok_ty(p)
+				if ct == (5 as! i32): d = d + (1 as! i32)
+				else if ct == (6 as! i32): d = d - (1 as! i32)
+				p = p + (1 as! i32)
+			return p
+		return p
+	while p < g_nt:
+		ct i32 := tok_ty(p)
+		if ct == (4 as! i32) || ct == (6 as! i32) || ct == (12 as! i32) || ct == (0 as! i32): break
+		p = p + (1 as! i32)
+	if tok_ty(p) == (4 as! i32): p = p + (1 as! i32)
+	p
+scan_top_funcs():
+	g_nfuncs = 0 as! i32
+	p i32 ~= 0 as! i32
+	bdepth i32 ~= 0 as! i32
+	idepth i32 ~= 0 as! i32
+	while p < g_nt:
+		t i32 := tok_ty(p)
+		if t == (0 as! i32): break
+		if t == (5 as! i32): idepth = idepth + (1 as! i32); p = p + (1 as! i32); continue
+		if t == (6 as! i32): idepth = idepth - (1 as! i32); p = p + (1 as! i32); continue
+		if t == (11 as! i32): bdepth = bdepth + (1 as! i32); p = p + (1 as! i32); continue
+		if t == (12 as! i32): bdepth = bdepth - (1 as! i32); p = p + (1 as! i32); continue
+		if idepth == (0 as! i32) && bdepth == (0 as! i32):
+			start_p i32 := p
+			q i32 ~= p
+			if tok_ty(q) == (60 as! i32):
+				q = q + (1 as! i32)
+				if tok_ty(q) == (2 as! i32): q = q + (1 as! i32)
+			if tok_ty(q) == (3 as! i32) && tok_ty(q + (1 as! i32)) == (7 as! i32):
+				name_tok i32 := q
+				q = q + (2 as! i32)
+				p_off i32[12] ~= []
+				p_len i32[12] ~= []
+				np i32 ~= 0 as! i32
+				ok i32 ~= 1 as! i32
+				while q < g_nt && tok_ty(q) != (8 as! i32):
+					if tok_ty(q) != (3 as! i32): ok = 0 as! i32; break
+					if np < (12 as! i32):
+						p_off[np as! int] = tok_val(q) as! i32
+						p_len[np as! int] = tok_aux(q)
+						np = np + (1 as! i32)
+					q = q + (1 as! i32)
+					while q < g_nt && tok_ty(q) != (15 as! i32) && tok_ty(q) != (8 as! i32):
+						if tok_ty(q) == (9 as! i32):
+							bd i32 ~= 1 as! i32
+							q = q + (1 as! i32)
+							while q < g_nt && bd > (0 as! i32):
+								if tok_ty(q) == (9 as! i32): bd = bd + (1 as! i32)
+								else if tok_ty(q) == (10 as! i32): bd = bd - (1 as! i32)
+								q = q + (1 as! i32)
+						else:
+							q = q + (1 as! i32)
+					if tok_ty(q) == (15 as! i32): q = q + (1 as! i32)
+				if ok != (0 as! i32) && tok_ty(q) == (8 as! i32):
+					q = q + (1 as! i32)
+					while q < g_nt && tok_ty(q) == (3 as! i32):
+						q = q + (1 as! i32)
+						if tok_ty(q) == (9 as! i32):
+							bd i32 ~= 1 as! i32
+							q = q + (1 as! i32)
+							while q < g_nt && bd > (0 as! i32):
+								if tok_ty(q) == (9 as! i32): bd = bd + (1 as! i32)
+								else if tok_ty(q) == (10 as! i32): bd = bd - (1 as! i32)
+								q = q + (1 as! i32)
+					if tok_ty(q) == (13 as! i32) || tok_ty(q) == (11 as! i32):
+						end_p i32 := skip_block_tokens(q)
+						if g_nfuncs < (64 as! i32):
+							fp u64 := func_ptr(g_nfuncs)
+							st4(fp, (tok_val(name_tok) as! i32) as! u32)
+							st4(fp + (4 as! u64), tok_aux(name_tok) as! u32)
+							st4(fp + (8 as! u64), np as! u32)
+							st4(fp + (12 as! u64), q as! u32)
+							st4(fp + (16 as! u64), start_p as! u32)
+							st4(fp + (20 as! u64), end_p as! u32)
+							k i32 ~= 0 as! i32
+							while k < np:
+								st4(fp + (24 as! u64) + ((k as! u64) * (8 as! u64)), p_off[k as! int] as! u32)
+								st4(fp + (28 as! u64) + ((k as! u64) * (8 as! u64)), p_len[k as! int] as! u32)
+								k = k + (1 as! i32)
+							g_nfuncs = g_nfuncs + (1 as! i32)
+						p = end_p
+						continue
+		p = p + (1 as! i32)
+recursive call_builtin(noff i32, nlen i32, argc i32, av u64, at u64) i32:
+	if pool_eq_lit(noff, nlen, "print") || pool_eq_lit(noff, nlen, "println"):
+		i i32 ~= 0 as! i32
+		while i < argc:
+			if i > (0 as! i32): emit_ch(32 as! u8)
+			emit_val(ld4(at + ((i as! u64) * (4 as! u64))) as! i32, ld8(av + ((i as! u64) * (8 as! u64))) as! i64)
+			i = i + (1 as! i32)
+		if pool_eq_lit(noff, nlen, "println"): emit_ch(10 as! u8)
+		g_ret_ty = 0 as! i32
+		g_ret_val = 0 as! i64
+		return 1 as! i32
+	a0 i64 ~= 0 as! i64; t0 i32 ~= 0 as! i32
+	a1 i64 ~= 0 as! i64; a2 i64 ~= 0 as! i64; a3 i64 ~= 0 as! i64; a4 i64 ~= 0 as! i64
+	a5 i64 ~= 0 as! i64; a6 i64 ~= 0 as! i64; a7 i64 ~= 0 as! i64; a8 i64 ~= 0 as! i64; a9 i64 ~= 0 as! i64
+	if argc > (0 as! i32): a0 = ld8(av) as! i64; t0 = ld4(at) as! i32
+	if argc > (1 as! i32): a1 = ld8(av + (8 as! u64)) as! i64
+	if argc > (2 as! i32): a2 = ld8(av + (16 as! u64)) as! i64
+	if argc > (3 as! i32): a3 = ld8(av + (24 as! u64)) as! i64
+	if argc > (4 as! i32): a4 = ld8(av + (32 as! u64)) as! i64
+	if argc > (5 as! i32): a5 = ld8(av + (40 as! u64)) as! i64
+	if argc > (6 as! i32): a6 = ld8(av + (48 as! u64)) as! i64
+	if argc > (7 as! i32): a7 = ld8(av + (56 as! u64)) as! i64
+	if argc > (8 as! i32): a8 = ld8(av + (64 as! u64)) as! i64
+	if argc > (9 as! i32): a9 = ld8(av + (72 as! u64)) as! i64
+	if pool_eq_lit(noff, nlen, "hex"):
+		g_ret_ty = 1 as! i32
+		g_ret_val = fmt_base_str(a0, 16 as! u64, 1 as! i32)
+		return 1 as! i32
+	if pool_eq_lit(noff, nlen, "b17"):
+		g_ret_ty = 1 as! i32
+		g_ret_val = fmt_base_str(a0, 17 as! u64, 0 as! i32)
+		return 1 as! i32
+	if pool_eq_lit(noff, nlen, "abs"):
+		g_ret_ty = 0 as! i32
+		r i64 ~= a0
+		if r < (0 as! i64): r = -r
+		g_ret_val = r
+		return 1 as! i32
+	if pool_eq_lit(noff, nlen, "min"):
+		g_ret_ty = 0 as! i32
+		r i64 ~= a0
+		if a1 < r: r = a1
+		g_ret_val = r
+		return 1 as! i32
+	if pool_eq_lit(noff, nlen, "max"):
+		g_ret_ty = 0 as! i32
+		r i64 ~= a0
+		if a1 > r: r = a1
+		g_ret_val = r
+		return 1 as! i32
+	if pool_eq_lit(noff, nlen, "sqrt"):
+		g_ret_ty = 0 as! i32
+		g_ret_val = bi_sqrt(a0)
+		return 1 as! i32
+	if pool_eq_lit(noff, nlen, "sin1000"):
+		g_ret_ty = 0 as! i32
+		g_ret_val = bi_sin1000(a0)
+		return 1 as! i32
+	if pool_eq_lit(noff, nlen, "cos1000"):
+		g_ret_ty = 0 as! i32
+		g_ret_val = bi_sin1000(a0 + (90 as! i64))
+		return 1 as! i32
+	if pool_eq_lit(noff, nlen, "len"):
+		g_ret_ty = 0 as! i32
+		if t0 == (1 as! i32): g_ret_val = str_len(a0) as! i64
+		else if t0 == (3 as! i32): g_ret_val = arr_len_get(a0 as! i32) as! i64
+		else: g_ret_val = 0 as! i64
+		return 1 as! i32
+	if pool_eq_lit(noff, nlen, "chr"):
+		soff i32 := g_pool_len
+		pool_put((a0 & (255 as! i64)) as! u8)
+		g_ret_ty = 1 as! i32
+		g_ret_val = pack_str(soff, 1 as! i32)
+		return 1 as! i32
+	if pool_eq_lit(noff, nlen, "ord"):
+		g_ret_ty = 0 as! i32
+		if t0 == (1 as! i32) && str_len(a0) > (0 as! i32):
+			g_ret_val = ld1(pool_base() + (str_off(a0) as! u64)) as! i64
+		else:
+			g_ret_val = 0 as! i64
+		return 1 as! i32
+	if pool_eq_lit(noff, nlen, "gf_add"):
+		g_ret_ty = 0 as! i32
+		g_ret_val = gf_norm(gf_norm(a0) + gf_norm(a1))
+		return 1 as! i32
+	if pool_eq_lit(noff, nlen, "gf_sub"):
+		g_ret_ty = 0 as! i32
+		g_ret_val = gf_norm(gf_norm(a0) - gf_norm(a1))
+		return 1 as! i32
+	if pool_eq_lit(noff, nlen, "gf_mul"):
+		g_ret_ty = 0 as! i32
+		g_ret_val = gf_norm(gf_norm(a0) * gf_norm(a1))
+		return 1 as! i32
+	if pool_eq_lit(noff, nlen, "gf_inv"):
+		g_ret_ty = 0 as! i32
+		g_ret_val = gf_inv_val(a0)
+		return 1 as! i32
+	if pool_eq_lit(noff, nlen, "gfx_clear"):
+		cv_rect(0 as! i64, 0 as! i64, g_cv_w as! i64, g_cv_h as! i64, cv_rgb(a0, a1, a2))
+		g_ret_ty = 0 as! i32; g_ret_val = 0 as! i64
+		return 1 as! i32
+	if pool_eq_lit(noff, nlen, "gfx_rect"):
+		cv_rect(a0, a1, a2, a3, cv_rgb(a4, a5, a6))
+		g_ret_ty = 0 as! i32; g_ret_val = 0 as! i64
+		return 1 as! i32
+	if pool_eq_lit(noff, nlen, "gfx_round"):
+		cv_round(a0, a1, a2, a3, a4, cv_rgb(a5, a6, a7))
+		g_ret_ty = 0 as! i32; g_ret_val = 0 as! i64
+		return 1 as! i32
+	if pool_eq_lit(noff, nlen, "gfx_circle"):
+		cv_circle(a0, a1, a2, cv_rgb(a3, a4, a5))
+		g_ret_ty = 0 as! i32; g_ret_val = 0 as! i64
+		return 1 as! i32
+	if pool_eq_lit(noff, nlen, "gfx_line"):
+		cv_line(a0, a1, a2, a3, cv_rgb(a4, a5, a6))
+		g_ret_ty = 0 as! i32; g_ret_val = 0 as! i64
+		return 1 as! i32
+	if pool_eq_lit(noff, nlen, "gfx_grad"):
+		cv_grad(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9)
+		g_ret_ty = 0 as! i32; g_ret_val = 0 as! i64
+		return 1 as! i32
+	if pool_eq_lit(noff, nlen, "gfx_px"):
+		cv_px(a0, a1, cv_rgb(a2, a3, a4))
+		g_ret_ty = 0 as! i32; g_ret_val = 0 as! i64
+		return 1 as! i32
+	if pool_eq_lit(noff, nlen, "gfx_w"):
+		g_ret_ty = 0 as! i32; g_ret_val = g_cv_w as! i64
+		return 1 as! i32
+	if pool_eq_lit(noff, nlen, "gfx_h"):
+		g_ret_ty = 0 as! i32; g_ret_val = g_cv_h as! i64
+		return 1 as! i32
+	0 as! i32
+recursive call_user_func(fidx i32, argc i32, av u64, at u64) i64:
+	if g_depth >= (32 as! i32):
+		set_err(5 as! i32, "recursion depth limit exceeded")
+		g_rty = 0 as! i32
+		return 0 as! i64
+	fp u64 := func_ptr(fidx)
+	if pool_eq_lit(ld4(fp) as! i32, ld4(fp + (4 as! u64)) as! i32, "main"):
+		g_main_called = 1 as! i32
+	saved_pos i32 := g_pos
+	saved_flow i32 := g_flow
+	saved_lval i64 := g_last_val
+	saved_lty i32 := g_last_ty
+	if g_depth == (0 as! i32): g_global_end = g_nvars
+	g_depth = g_depth + (1 as! i32)
+	fbase_set(g_depth, g_nvars)
+	nparams i32 := ld4(fp + (8 as! u64)) as! i32
+	i i32 ~= 0 as! i32
+	while i < nparams:
+		poff i32 := ld4(fp + (24 as! u64) + ((i as! u64) * (8 as! u64))) as! i32
+		plen i32 := ld4(fp + (28 as! u64) + ((i as! u64) * (8 as! u64))) as! i32
+		pval i64 ~= 0 as! i64
+		pty i32 ~= 0 as! i32
+		if i < argc:
+			pval = ld8(av + ((i as! u64) * (8 as! u64))) as! i64
+			pty = ld4(at + ((i as! u64) * (4 as! u64))) as! i32
+		var_decl(poff, plen, pty, 1 as! i32, pval)
+		i = i + (1 as! i32)
+	g_pos = ld4(fp + (12 as! u64)) as! i32
+	g_flow = 0 as! i32
+	g_last_val = 0 as! i64
+	g_last_ty = 0 as! i32
+	exec_block()
+	rval i64 ~= g_last_val
+	rty i32 ~= g_last_ty
+	if g_flow == (3 as! i32):
+		rval = g_ret_val
+		rty = g_ret_ty
+	g_nvars = fbase_get(g_depth)
+	g_depth = g_depth - (1 as! i32)
+	g_pos = saved_pos
+	g_flow = saved_flow
+	g_last_val = saved_lval
+	g_last_ty = saved_lty
+	g_rty = rty
+	rval
+recursive eval_primary() i64:
+	t i32 := tok_ty(g_pos)
+	if t == (1 as! i32):
+		v i64 := tok_val(g_pos)
+		g_pos = g_pos + (1 as! i32)
+		g_rty = 0 as! i32
+		return v
+	if t == (2 as! i32):
+		v i64 := pack_str(tok_val(g_pos) as! i32, tok_aux(g_pos))
+		g_pos = g_pos + (1 as! i32)
+		g_rty = 1 as! i32
+		return v
+	if t == (57 as! i32):
+		g_pos = g_pos + (1 as! i32)
+		g_rty = 2 as! i32
+		return 1 as! i64
+	if t == (58 as! i32):
+		g_pos = g_pos + (1 as! i32)
+		g_rty = 2 as! i32
+		return 0 as! i64
+	if t == (7 as! i32):
+		g_pos = g_pos + (1 as! i32)
+		v i64 := eval_expr()
+		if tok_ty(g_pos) == (8 as! i32): g_pos = g_pos + (1 as! i32)
+		else: set_err(6 as! i32, "expected )")
+		return v
+	if t == (9 as! i32):
+		g_pos = g_pos + (1 as! i32)
+		aid i32 ~= -1 as! i32
+		if g_exec != (0 as! i32): aid = arr_alloc()
+		cnt i32 ~= 0 as! i32
+		while g_err == (0 as! i32) && tok_ty(g_pos) != (10 as! i32) && tok_ty(g_pos) != (0 as! i32):
+			ev i64 := eval_expr()
+			if g_exec != (0 as! i32) && aid >= (0 as! i32) && cnt < (256 as! i32):
+				st8(arr_elem_ptr(aid, cnt), ev as! u64)
+				cnt = cnt + (1 as! i32)
+			if tok_ty(g_pos) == (15 as! i32): g_pos = g_pos + (1 as! i32)
+			else: break
+		if tok_ty(g_pos) == (10 as! i32): g_pos = g_pos + (1 as! i32)
+		else: set_err(6 as! i32, "expected ]")
+		if g_exec != (0 as! i32) && aid >= (0 as! i32): arr_len_set(aid, cnt)
+		g_rty = 3 as! i32
+		return aid as! i64
+	if t == (3 as! i32):
+		noff i32 := tok_val(g_pos) as! i32
+		nlen i32 := tok_aux(g_pos)
+		g_pos = g_pos + (1 as! i32)
+		if tok_ty(g_pos) == (7 as! i32):
+			g_pos = g_pos + (1 as! i32)
+			av_buf byte[96] ~= []
+			at_buf byte[48] ~= []
+			avp u64 := bptr(av_buf[..])
+			atp u64 := bptr(at_buf[..])
+			argc i32 ~= 0 as! i32
+			while g_err == (0 as! i32) && tok_ty(g_pos) != (8 as! i32) && tok_ty(g_pos) != (0 as! i32):
+				ev i64 := eval_expr()
+				ety i32 := g_rty
+				if argc < (12 as! i32):
+					st8(avp + ((argc as! u64) * (8 as! u64)), ev as! u64)
+					st4(atp + ((argc as! u64) * (4 as! u64)), ety as! u32)
+					argc = argc + (1 as! i32)
+				if tok_ty(g_pos) == (15 as! i32): g_pos = g_pos + (1 as! i32)
+				else: break
+			if tok_ty(g_pos) == (8 as! i32): g_pos = g_pos + (1 as! i32)
+			else: set_err(6 as! i32, "expected )")
+			if g_exec == (0 as! i32) || g_err != (0 as! i32):
+				g_rty = 0 as! i32
+				return 0 as! i64
+			step_tick()
+			if g_err != (0 as! i32): g_rty = 0 as! i32; return 0 as! i64
+			if call_builtin(noff, nlen, argc, avp, atp) != (0 as! i32):
+				g_rty = g_ret_ty
+				return g_ret_val
+			fidx i32 := func_find(noff, nlen)
+			if fidx >= (0 as! i32):
+				return call_user_func(fidx, argc, avp, atp)
+			set_err(7 as! i32, "unknown function")
+			g_rty = 0 as! i32
+			return 0 as! i64
+		if g_exec == (0 as! i32):
+			g_rty = 0 as! i32
+			return 0 as! i64
+		vidx i32 := var_find(noff, nlen)
+		if vidx < (0 as! i32):
+			set_err(8 as! i32, "undefined variable")
+			g_rty = 0 as! i32
+			return 0 as! i64
+		vp u64 := var_ptr(vidx)
+		g_rty = ld4(vp + (8 as! u64)) as! i32
+		return ld8(vp + (16 as! u64)) as! i64
+	if g_exec != (0 as! i32): set_err(6 as! i32, "unexpected token in expression")
+	if t != (0 as! i32): g_pos = g_pos + (1 as! i32)
+	g_rty = 0 as! i32
+	0 as! i64
+recursive eval_postfix() i64:
+	v i64 ~= eval_primary()
+	vt i32 ~= g_rty
+	while g_err == (0 as! i32):
+		t i32 := tok_ty(g_pos)
+		if t == (9 as! i32):
+			g_pos = g_pos + (1 as! i32)
+			idx i64 := eval_expr()
+			if tok_ty(g_pos) == (10 as! i32): g_pos = g_pos + (1 as! i32)
+			else: set_err(6 as! i32, "expected ]")
+			if g_exec != (0 as! i32) && g_err == (0 as! i32):
+				if vt == (3 as! i32):
+					aid i32 := v as! i32
+					n i32 := arr_len_get(aid)
+					if idx >= (0 as! i64) && idx < (n as! i64):
+						v = ld8(arr_elem_ptr(aid, idx as! i32)) as! i64
+					else:
+						v = 0 as! i64
+					vt = 0 as! i32
+				else if vt == (1 as! i32):
+					sl i32 := str_len(v)
+					if idx >= (0 as! i64) && idx < (sl as! i64):
+						v = ld1(pool_base() + ((str_off(v) + (idx as! i32)) as! u64)) as! i64
+					else:
+						v = 0 as! i64
+					vt = 0 as! i32
+				else:
+					v = 0 as! i64
+					vt = 0 as! i32
+		else if t == (59 as! i32):
+			g_pos = g_pos + (1 as! i32)
+			skip_type_annot()
+		else:
+			break
+	g_rty = vt
+	v
+recursive eval_unary() i64:
+	t i32 := tok_ty(g_pos)
+	if t == (37 as! i32):
+		g_pos = g_pos + (1 as! i32)
+		v i64 := eval_unary()
+		g_rty = 0 as! i32
+		return -v
+	if t == (36 as! i32):
+		g_pos = g_pos + (1 as! i32)
+		v i64 := eval_unary()
+		g_rty = 0 as! i32
+		return v
+	if t == (41 as! i32):
+		g_pos = g_pos + (1 as! i32)
+		v i64 := eval_unary()
+		vt i32 := g_rty
+		g_rty = 2 as! i32
+		if is_truthy(vt, v): return 0 as! i64
+		return 1 as! i64
+	if t == (42 as! i32):
+		g_pos = g_pos + (1 as! i32)
+		v i64 := eval_unary()
+		g_rty = 0 as! i32
+		return (~(v as! u64)) as! i64
+	eval_postfix()
+recursive eval_mul() i64:
+	v i64 ~= eval_unary()
+	vt i32 ~= g_rty
+	while g_err == (0 as! i32):
+		t i32 := tok_ty(g_pos)
+		if t == (38 as! i32):
+			g_pos = g_pos + (1 as! i32)
+			r i64 := eval_unary()
+			v = v * r
+			vt = 0 as! i32
+		else if t == (39 as! i32):
+			g_pos = g_pos + (1 as! i32)
+			r i64 := eval_unary()
+			if g_exec != (0 as! i32):
+				if r == (0 as! i64): set_err(10 as! i32, "division by zero"); v = 0 as! i64
+				else: v = v / r
+			vt = 0 as! i32
+		else if t == (40 as! i32):
+			g_pos = g_pos + (1 as! i32)
+			r i64 := eval_unary()
+			if g_exec != (0 as! i32):
+				if r == (0 as! i64): set_err(10 as! i32, "modulo by zero"); v = 0 as! i64
+				else: v = v % r
+			vt = 0 as! i32
+		else:
+			break
+	g_rty = vt
+	v
+recursive eval_add() i64:
+	v i64 ~= eval_mul()
+	vt i32 ~= g_rty
+	while g_err == (0 as! i32):
+		t i32 := tok_ty(g_pos)
+		if t == (36 as! i32):
+			g_pos = g_pos + (1 as! i32)
+			r i64 := eval_mul()
+			rt i32 := g_rty
+			if g_exec != (0 as! i32):
+				if vt == (1 as! i32) || rt == (1 as! i32):
+					v = str_concat(vt, v, rt, r)
+					vt = 1 as! i32
+				else:
+					v = v + r
+					vt = 0 as! i32
+		else if t == (37 as! i32):
+			g_pos = g_pos + (1 as! i32)
+			r i64 := eval_mul()
+			v = v - r
+			vt = 0 as! i32
+		else:
+			break
+	g_rty = vt
+	v
+recursive eval_shift() i64:
+	v i64 ~= eval_add()
+	vt i32 ~= g_rty
+	while g_err == (0 as! i32):
+		t i32 := tok_ty(g_pos)
+		if t == (34 as! i32):
+			g_pos = g_pos + (1 as! i32)
+			r i64 := eval_add()
+			v = ((v as! u64) << ((r & (63 as! i64)) as! u64)) as! i64
+			vt = 0 as! i32
+		else if t == (35 as! i32):
+			g_pos = g_pos + (1 as! i32)
+			r i64 := eval_add()
+			v = v >> (r & (63 as! i64))
+			vt = 0 as! i32
+		else:
+			break
+	g_rty = vt
+	v
+recursive eval_rel() i64:
+	v i64 ~= eval_shift()
+	vt i32 ~= g_rty
+	while g_err == (0 as! i32):
+		t i32 := tok_ty(g_pos)
+		if t == (30 as! i32) || t == (31 as! i32) || t == (32 as! i32) || t == (33 as! i32):
+			g_pos = g_pos + (1 as! i32)
+			r i64 := eval_shift()
+			res i64 ~= 0 as! i64
+			if t == (30 as! i32) && v < r: res = 1 as! i64
+			else if t == (31 as! i32) && v <= r: res = 1 as! i64
+			else if t == (32 as! i32) && v > r: res = 1 as! i64
+			else if t == (33 as! i32) && v >= r: res = 1 as! i64
+			v = res
+			vt = 2 as! i32
+		else:
+			break
+	g_rty = vt
+	v
+recursive eval_eq() i64:
+	v i64 ~= eval_rel()
+	vt i32 ~= g_rty
+	while g_err == (0 as! i32):
+		t i32 := tok_ty(g_pos)
+		if t == (28 as! i32) || t == (29 as! i32):
+			g_pos = g_pos + (1 as! i32)
+			r i64 := eval_rel()
+			rt i32 := g_rty
+			eqv bool ~= false
+			if vt == (1 as! i32) && rt == (1 as! i32):
+				eqv = pool_eq_pool(str_off(v), str_len(v), str_off(r), str_len(r))
+			else:
+				eqv = v == r
+			res i64 ~= 0 as! i64
+			if t == (28 as! i32) && eqv: res = 1 as! i64
+			else if t == (29 as! i32) && !eqv: res = 1 as! i64
+			v = res
+			vt = 2 as! i32
+		else:
+			break
+	g_rty = vt
+	v
+recursive eval_band() i64:
+	v i64 ~= eval_eq()
+	vt i32 ~= g_rty
+	while g_err == (0 as! i32) && tok_ty(g_pos) == (27 as! i32):
+		g_pos = g_pos + (1 as! i32)
+		r i64 := eval_eq()
+		v = v & r
+		vt = 0 as! i32
+	g_rty = vt
+	v
+recursive eval_bxor() i64:
+	v i64 ~= eval_band()
+	vt i32 ~= g_rty
+	while g_err == (0 as! i32) && tok_ty(g_pos) == (26 as! i32):
+		g_pos = g_pos + (1 as! i32)
+		r i64 := eval_band()
+		v = v ^ r
+		vt = 0 as! i32
+	g_rty = vt
+	v
+recursive eval_bor() i64:
+	v i64 ~= eval_bxor()
+	vt i32 ~= g_rty
+	while g_err == (0 as! i32) && tok_ty(g_pos) == (25 as! i32):
+		g_pos = g_pos + (1 as! i32)
+		r i64 := eval_bxor()
+		v = v | r
+		vt = 0 as! i32
+	g_rty = vt
+	v
+recursive eval_and() i64:
+	v i64 ~= eval_bor()
+	vt i32 ~= g_rty
+	while g_err == (0 as! i32) && tok_ty(g_pos) == (24 as! i32):
+		g_pos = g_pos + (1 as! i32)
+		prev_ex i32 := g_exec
+		truth bool := is_truthy(vt, v)
+		if !truth: g_exec = 0 as! i32
+		r i64 := eval_bor()
+		rt i32 := g_rty
+		g_exec = prev_ex
+		if truth && is_truthy(rt, r): v = 1 as! i64
+		else: v = 0 as! i64
+		vt = 2 as! i32
+	g_rty = vt
+	v
+recursive eval_or() i64:
+	v i64 ~= eval_and()
+	vt i32 ~= g_rty
+	while g_err == (0 as! i32) && tok_ty(g_pos) == (23 as! i32):
+		g_pos = g_pos + (1 as! i32)
+		prev_ex i32 := g_exec
+		truth bool := is_truthy(vt, v)
+		if truth: g_exec = 0 as! i32
+		r i64 := eval_and()
+		rt i32 := g_rty
+		g_exec = prev_ex
+		if truth || is_truthy(rt, r): v = 1 as! i64
+		else: v = 0 as! i64
+		vt = 2 as! i32
+	g_rty = vt
+	v
+recursive eval_expr() i64:
+	if tok_ty(g_pos) == (50 as! i32):
+		g_pos = g_pos + (1 as! i32)
+		cv i64 := eval_or()
+		ct i32 := g_rty
+		truth bool := is_truthy(ct, cv)
+		braced i32 ~= 0 as! i32
+		if tok_ty(g_pos) == (13 as! i32): g_pos = g_pos + (1 as! i32)
+		else if tok_ty(g_pos) == (11 as! i32): g_pos = g_pos + (1 as! i32); braced = 1 as! i32
+		prev_ex i32 := g_exec
+		if !truth: g_exec = 0 as! i32
+		tv i64 := eval_expr()
+		tt i32 := g_rty
+		if braced != (0 as! i32) && tok_ty(g_pos) == (12 as! i32): g_pos = g_pos + (1 as! i32)
+		g_exec = prev_ex
+		if tok_ty(g_pos) == (51 as! i32):
+			g_pos = g_pos + (1 as! i32)
+			br2 i32 ~= 0 as! i32
+			if tok_ty(g_pos) == (13 as! i32): g_pos = g_pos + (1 as! i32)
+			else if tok_ty(g_pos) == (11 as! i32): g_pos = g_pos + (1 as! i32); br2 = 1 as! i32
+			if truth: g_exec = 0 as! i32
+			fv i64 := eval_expr()
+			ft i32 := g_rty
+			if br2 != (0 as! i32) && tok_ty(g_pos) == (12 as! i32): g_pos = g_pos + (1 as! i32)
+			g_exec = prev_ex
+			if truth: g_rty = tt; return tv
+			g_rty = ft
+			return fv
+		if truth: g_rty = tt; return tv
+		g_rty = 0 as! i32
+		return 0 as! i64
+	eval_or()
+skip_seps():
+	while g_pos < g_nt && (tok_ty(g_pos) == (4 as! i32) || tok_ty(g_pos) == (14 as! i32)):
+		g_pos = g_pos + (1 as! i32)
+lookahead_decl(p_in i32) i32:
+	p i32 ~= p_in
+	if tok_ty(p) != (3 as! i32): return -1 as! i32
+	p = p + (1 as! i32)
+	while p < g_nt && tok_ty(p) == (3 as! i32):
+		p = p + (1 as! i32)
+		if tok_ty(p) == (9 as! i32):
+			d i32 ~= 1 as! i32
+			p = p + (1 as! i32)
+			while p < g_nt && d > (0 as! i32):
+				if tok_ty(p) == (9 as! i32): d = d + (1 as! i32)
+				else if tok_ty(p) == (10 as! i32): d = d - (1 as! i32)
+				p = p + (1 as! i32)
+	t i32 := tok_ty(p)
+	if t == (17 as! i32) || t == (18 as! i32): return p
+	-1 as! i32
+lookahead_arr_assign(p_in i32) i32:
+	p i32 ~= p_in
+	if tok_ty(p) != (3 as! i32) || tok_ty(p + (1 as! i32)) != (9 as! i32): return -1 as! i32
+	p = p + (2 as! i32)
+	d i32 ~= 1 as! i32
+	while p < g_nt && d > (0 as! i32):
+		if tok_ty(p) == (9 as! i32): d = d + (1 as! i32)
+		else if tok_ty(p) == (10 as! i32): d = d - (1 as! i32)
+		p = p + (1 as! i32)
+	t i32 := tok_ty(p)
+	if t == (19 as! i32) || t == (20 as! i32) || t == (21 as! i32) || t == (22 as! i32): return p
+	-1 as! i32
+recursive exec_block():
+	if tok_ty(g_pos) == (13 as! i32): g_pos = g_pos + (1 as! i32)
+	if tok_ty(g_pos) == (11 as! i32):
+		g_pos = g_pos + (1 as! i32)
+		while g_err == (0 as! i32) && g_flow == (0 as! i32) && g_pos < g_nt:
+			skip_seps()
+			t i32 := tok_ty(g_pos)
+			if t == (5 as! i32) || t == (6 as! i32): g_pos = g_pos + (1 as! i32); continue
+			if t == (12 as! i32) || t == (0 as! i32): break
+			exec_stmt()
+		if g_flow != (0 as! i32) && g_err == (0 as! i32):
+			d i32 ~= 1 as! i32
+			while g_pos < g_nt && d > (0 as! i32):
+				ct i32 := tok_ty(g_pos)
+				if ct == (11 as! i32): d = d + (1 as! i32)
+				else if ct == (12 as! i32): d = d - (1 as! i32)
+				g_pos = g_pos + (1 as! i32)
+			return
+		if tok_ty(g_pos) == (12 as! i32): g_pos = g_pos + (1 as! i32)
+		return
+	if tok_ty(g_pos) == (4 as! i32):
+		g_pos = g_pos + (1 as! i32)
+		if tok_ty(g_pos) != (5 as! i32): return
+		g_pos = g_pos + (1 as! i32)
+		while g_err == (0 as! i32) && g_flow == (0 as! i32) && g_pos < g_nt:
+			skip_seps()
+			t i32 := tok_ty(g_pos)
+			if t == (6 as! i32) || t == (0 as! i32): break
+			exec_stmt()
+		if g_flow != (0 as! i32) && g_err == (0 as! i32):
+			d i32 ~= 1 as! i32
+			while g_pos < g_nt && d > (0 as! i32):
+				ct i32 := tok_ty(g_pos)
+				if ct == (5 as! i32): d = d + (1 as! i32)
+				else if ct == (6 as! i32): d = d - (1 as! i32)
+				g_pos = g_pos + (1 as! i32)
+			return
+		if tok_ty(g_pos) == (6 as! i32): g_pos = g_pos + (1 as! i32)
+		return
+	while g_err == (0 as! i32) && g_flow == (0 as! i32) && g_pos < g_nt:
+		t i32 := tok_ty(g_pos)
+		if t == (4 as! i32) || t == (6 as! i32) || t == (12 as! i32) || t == (51 as! i32) || t == (0 as! i32): break
+		if t == (14 as! i32): g_pos = g_pos + (1 as! i32); continue
+		exec_stmt()
+	if g_flow != (0 as! i32) && g_err == (0 as! i32):
+		while g_pos < g_nt:
+			ct i32 := tok_ty(g_pos)
+			if ct == (4 as! i32) || ct == (6 as! i32) || ct == (12 as! i32) || ct == (51 as! i32) || ct == (0 as! i32): break
+			g_pos = g_pos + (1 as! i32)
+recursive skip_inline_or_block():
+	if tok_ty(g_pos) == (13 as! i32): g_pos = g_pos + (1 as! i32)
+	if tok_ty(g_pos) == (11 as! i32) || tok_ty(g_pos) == (4 as! i32):
+		g_pos = skip_block_tokens(g_pos)
+		return
+	while g_pos < g_nt:
+		ct i32 := tok_ty(g_pos)
+		if ct == (4 as! i32) || ct == (6 as! i32) || ct == (12 as! i32) || ct == (51 as! i32) || ct == (0 as! i32): break
+		g_pos = g_pos + (1 as! i32)
+recursive exec_if():
+	matched i32 ~= 0 as! i32
+	done i32 ~= 0 as! i32
+	while done == (0 as! i32) && g_err == (0 as! i32):
+		g_pos = g_pos + (1 as! i32)
+		prev_ex i32 := g_exec
+		if matched != (0 as! i32): g_exec = 0 as! i32
+		cv i64 := eval_or()
+		ct i32 := g_rty
+		g_exec = prev_ex
+		if matched == (0 as! i32) && is_truthy(ct, cv):
+			matched = 1 as! i32
+			exec_block()
+		else:
+			skip_inline_or_block()
+		if g_flow != (0 as! i32) || g_err != (0 as! i32): return
+		save_p i32 := g_pos
+		while tok_ty(g_pos) == (4 as! i32): g_pos = g_pos + (1 as! i32)
+		if tok_ty(g_pos) == (51 as! i32):
+			g_pos = g_pos + (1 as! i32)
+			if tok_ty(g_pos) == (50 as! i32):
+				continue
+			if matched == (0 as! i32):
+				exec_block()
+			else:
+				skip_inline_or_block()
+			done = 1 as! i32
+		else:
+			g_pos = save_p
+			done = 1 as! i32
+recursive exec_while():
+	g_pos = g_pos + (1 as! i32)
+	cond_pos i32 := g_pos
+	body_pos i32 ~= -1 as! i32
+	while g_err == (0 as! i32):
+		step_tick()
+		if g_err != (0 as! i32): return
+		g_pos = cond_pos
+		cv i64 := eval_or()
+		ct i32 := g_rty
+		body_pos = g_pos
+		if !is_truthy(ct, cv):
+			skip_inline_or_block()
+			return
+		exec_block()
+		if g_err != (0 as! i32): return
+		if g_flow == (3 as! i32): return
+		if g_flow == (1 as! i32):
+			g_flow = 0 as! i32
+			g_pos = body_pos
+			skip_inline_or_block()
+			return
+		if g_flow == (2 as! i32):
+			g_flow = 0 as! i32
+recursive exec_for():
+	g_pos = g_pos + (1 as! i32)
+	if tok_ty(g_pos) != (3 as! i32):
+		set_err(6 as! i32, "expected loop variable")
+		return
+	noff i32 := tok_val(g_pos) as! i32
+	nlen i32 := tok_aux(g_pos)
+	g_pos = g_pos + (1 as! i32)
+	e1 i64 := eval_expr()
+	start i64 ~= 0 as! i64
+	stop i64 ~= e1
+	if tok_ty(g_pos) == (16 as! i32):
+		g_pos = g_pos + (1 as! i32)
+		start = e1
+		stop = eval_expr()
+	body_pos i32 := g_pos
+	if start >= stop:
+		skip_inline_or_block()
+		return
+	v i64 ~= start
+	while v < stop && g_err == (0 as! i32):
+		step_tick()
+		if g_err != (0 as! i32): return
+		var_decl(noff, nlen, 0 as! i32, 1 as! i32, v)
+		g_pos = body_pos
+		exec_block()
+		if g_err != (0 as! i32): return
+		if g_flow == (3 as! i32): return
+		if g_flow == (1 as! i32):
+			g_flow = 0 as! i32
+			g_pos = body_pos
+			skip_inline_or_block()
+			return
+		if g_flow == (2 as! i32):
+			g_flow = 0 as! i32
+		v = v + (1 as! i64)
+	g_pos = body_pos
+	skip_inline_or_block()
+recursive exec_stmt():
+	step_tick()
+	if g_err != (0 as! i32): return
+	if g_depth == (0 as! i32):
+		fidx i32 := func_at_tok(g_pos)
+		if fidx >= (0 as! i32):
+			g_pos = ld4(func_ptr(fidx) + (20 as! u64)) as! i32
+			return
+	t i32 := tok_ty(g_pos)
+	if t == (0 as! i32) || t == (4 as! i32) || t == (14 as! i32):
+		if t != (0 as! i32): g_pos = g_pos + (1 as! i32)
+		return
+	if t == (61 as! i32):
+		while g_pos < g_nt && tok_ty(g_pos) != (4 as! i32) && tok_ty(g_pos) != (0 as! i32):
+			g_pos = g_pos + (1 as! i32)
+		return
+	if t == (50 as! i32): exec_if(); return
+	if t == (52 as! i32): exec_while(); return
+	if t == (53 as! i32): exec_for(); return
+	if t == (54 as! i32): g_pos = g_pos + (1 as! i32); g_flow = 1 as! i32; return
+	if t == (55 as! i32): g_pos = g_pos + (1 as! i32); g_flow = 2 as! i32; return
+	if t == (56 as! i32):
+		g_pos = g_pos + (1 as! i32)
+		nt i32 := tok_ty(g_pos)
+		if nt == (4 as! i32) || nt == (14 as! i32) || nt == (6 as! i32) || nt == (12 as! i32) || nt == (0 as! i32):
+			g_ret_val = 0 as! i64
+			g_ret_ty = 0 as! i32
+		else:
+			g_ret_val = eval_expr()
+			g_ret_ty = g_rty
+		g_last_val = g_ret_val
+		g_last_ty = g_ret_ty
+		g_flow = 3 as! i32
+		return
+	if t == (3 as! i32):
+		dpos i32 := lookahead_decl(g_pos)
+		if dpos >= (0 as! i32):
+			noff i32 := tok_val(g_pos) as! i32
+			nlen i32 := tok_aux(g_pos)
+			op i32 := tok_ty(dpos)
+			g_pos = dpos + (1 as! i32)
+			v i64 := eval_expr()
+			vt i32 := g_rty
+			is_mut i32 ~= 0 as! i32
+			if op == (18 as! i32): is_mut = 1 as! i32
+			var_decl(noff, nlen, vt, is_mut, v)
+			g_last_val = v
+			g_last_ty = vt
+			return
+		nt i32 := tok_ty(g_pos + (1 as! i32))
+		if nt == (19 as! i32) || nt == (20 as! i32) || nt == (21 as! i32) || nt == (22 as! i32):
+			noff i32 := tok_val(g_pos) as! i32
+			nlen i32 := tok_aux(g_pos)
+			g_pos = g_pos + (2 as! i32)
+			rhs i64 := eval_expr()
+			rty i32 := g_rty
+			if nt == (19 as! i32):
+				var_assign(noff, nlen, rty, rhs)
+				g_last_val = rhs
+				g_last_ty = rty
+			else:
+				vidx i32 := var_find(noff, nlen)
+				if vidx < (0 as! i32): set_err(8 as! i32, "undefined variable"); return
+				vp u64 := var_ptr(vidx)
+				cur i64 := ld8(vp + (16 as! u64)) as! i64
+				cty i32 := ld4(vp + (8 as! u64)) as! i32
+				nv i64 ~= cur
+				nty i32 ~= 0 as! i32
+				if nt == (20 as! i32):
+					if cty == (1 as! i32) || rty == (1 as! i32): nv = str_concat(cty, cur, rty, rhs); nty = 1 as! i32
+					else: nv = cur + rhs
+				else if nt == (21 as! i32): nv = cur - rhs
+				else: nv = cur * rhs
+				var_assign(noff, nlen, nty, nv)
+				g_last_val = nv
+				g_last_ty = nty
+			return
+		apos i32 := lookahead_arr_assign(g_pos)
+		if apos >= (0 as! i32):
+			noff i32 := tok_val(g_pos) as! i32
+			nlen i32 := tok_aux(g_pos)
+			vidx i32 := var_find(noff, nlen)
+			g_pos = g_pos + (2 as! i32)
+			idx i64 := eval_expr()
+			if tok_ty(g_pos) == (10 as! i32): g_pos = g_pos + (1 as! i32)
+			op i32 := tok_ty(g_pos)
+			g_pos = g_pos + (1 as! i32)
+			rhs i64 := eval_expr()
+			if vidx < (0 as! i32): set_err(8 as! i32, "undefined array"); return
+			vp u64 := var_ptr(vidx)
+			if (ld4(vp + (8 as! u64)) as! i32) != (3 as! i32): set_err(11 as! i32, "not an array"); return
+			aid i32 := (ld8(vp + (16 as! u64)) as! i64) as! i32
+			al i32 := arr_len_get(aid)
+			if idx < (0 as! i64) || idx >= (al as! i64): set_err(12 as! i32, "array index out of bounds"); return
+			ep u64 := arr_elem_ptr(aid, idx as! i32)
+			cur i64 := ld8(ep) as! i64
+			nv i64 ~= rhs
+			if op == (20 as! i32): nv = cur + rhs
+			else if op == (21 as! i32): nv = cur - rhs
+			else if op == (22 as! i32): nv = cur * rhs
+			st8(ep, nv as! u64)
+			g_last_val = nv
+			g_last_ty = 0 as! i32
+			return
+	v i64 := eval_expr()
+	g_last_val = v
+	g_last_ty = g_rty
+he_exec_internal(src u64, slen i32, out u64, ocap i32) i32:
+	g_nt = 0 as! i32
+	g_pool_len = 0 as! i32
+	g_nvars = 0 as! i32
+	g_global_end = 0 as! i32
+	g_depth = 0 as! i32
+	fbase_set(0 as! i32, 0 as! i32)
+	g_nfuncs = 0 as! i32
+	g_narr = 0 as! i32
+	g_out_ptr = out
+	g_out_cap = ocap
+	g_out_pos = 0 as! i32
+	g_pos = 0 as! i32
+	g_err = 0 as! i32
+	g_steps = 0 as! i32
+	g_exec = 1 as! i32
+	g_flow = 0 as! i32
+	g_rty = 0 as! i32
+	g_last_val = 0 as! i64
+	g_last_ty = 0 as! i32
+	g_ret_val = 0 as! i64
+	g_ret_ty = 0 as! i32
+	g_main_called = 0 as! i32
+	if out != (0 as! u64) && ocap > (0 as! i32): st1(out, 0 as! u8)
+	if src == (0 as! u64) || slen <= (0 as! i32): return 0 as! i32
+	tokenize(src, slen)
+	if g_err != (0 as! i32): return -g_err
+	scan_top_funcs()
+	g_pos = 0 as! i32
+	while g_err == (0 as! i32) && g_flow == (0 as! i32) && g_pos < g_nt:
+		skip_seps()
+		if tok_ty(g_pos) == (0 as! i32): break
+		exec_stmt()
+	if g_err == (0 as! i32) && g_flow == (0 as! i32) && g_main_called == (0 as! i32):
+		i i32 ~= 0 as! i32
+		while i < g_nfuncs:
+			fp u64 := func_ptr(i)
+			if pool_eq_lit(ld4(fp) as! i32, ld4(fp + (4 as! u64)) as! i32, "main"):
+				av0 byte[8] ~= []
+				at0 byte[4] ~= []
+				mv i64 := call_user_func(i, 0 as! i32, bptr(av0[..]), bptr(at0[..]))
+				g_last_val = mv
+				g_last_ty = g_rty
+				break
+			i = i + (1 as! i32)
+	if g_err != (0 as! i32): return -g_err
+	g_out_pos
+export "amni_he_set_canvas" he_set_canvas(fb u64, w i32, h i32, stride i32):
+	g_cv_fb = fb
+	g_cv_w = w
+	g_cv_h = h
+	g_cv_stride = stride
+export "amni_he_run" he_run(src u64, slen i32, out u64, ocap i32) i32:
+	he_exec_internal(src, slen, out, ocap)
+export "amni_he_eval_i64" he_eval_i64(src u64, slen i32) i64:
+	rc i32 := he_exec_internal(src, slen, 0 as! u64, 0 as! i32)
+	if rc < (0 as! i32): return 0 as! i64
+	g_last_val
+main(): return

@@ -1,0 +1,215 @@
+extern ld1(p u64) u8 = "hr_ld1"
+extern st1(p u64, v u8) = "hr_st1"
+extern ld4(p u64) u32 = "hr_ld4"
+extern st4(p u64, v u32) = "hr_st4"
+extern hzero(d u64, n u64) = "hr_zero"
+export "amni_ease_apply" ease_apply(ease u32, t i32, duration i32) i32:
+	fp := 65536
+	if duration <= (0 as! i32): return fp as! i32
+	if t <= (0 as! i32): return 0 as! i32
+	if t >= duration: return fp as! i32
+	d := duration as! int; tt := t as! int
+	e := ease as! int
+	if e == 0: return (tt * fp / d) as! i32
+	if e == 1: return (tt * tt * fp / (d * d)) as! i32
+	if e == 2:
+		inv := d - tt
+		return (fp - inv * inv * fp / (d * d)) as! i32
+	if e == 3:
+		half := d / 2
+		if half == 0: return fp as! i32
+		if tt < half: return (tt * tt * fp / (half * half) / 2) as! i32
+		inv := d - tt
+		return (fp - inv * inv * fp / (half * half) / 2) as! i32
+	if e == 4: return (tt * tt / d * tt / d * fp / d) as! i32
+	if e == 5:
+		inv := d - tt
+		return (fp - inv * inv / d * inv / d * fp / d) as! i32
+	if e == 6:
+		half := d / 2
+		if half == 0: return fp as! i32
+		if tt < half: return (tt * tt / half * tt / half * fp / half / 2) as! i32
+		inv := d - tt
+		return (fp - inv * inv / half * inv / half * fp / half / 2) as! i32
+	if e == 7:
+		peak := d * 7 / 10
+		if peak == 0: return fp as! i32
+		over := fp + fp / 8
+		if tt < peak: return (tt * over / peak) as! i32
+		rem := d - peak
+		if rem == 0: return fp as! i32
+		return (over - (tt - peak) * (over - fp) / rem) as! i32
+	if e == 8:
+		b1 := d * 4 / 11; b2 := d * 8 / 11; b3 := d * 9 / 10
+		if b1 == 0: return fp as! i32
+		if tt < b1: return (121 * tt * tt / (16 * d) * fp / d) as! i32
+		if tt < b2:
+			mid := (b1 + b2) / 2; off := tt - mid; sp := (b2 - b1) / 2
+			if sp == 0: return fp as! i32
+			base := fp * 3 / 4
+			return (base + (fp - base) - off * off * (fp - base) / (sp * sp)) as! i32
+		if tt < b3:
+			mid := (b2 + b3) / 2; off := tt - mid; sp := (b3 - b2) / 2
+			if sp == 0: return fp as! i32
+			base := fp * 15 / 16
+			return (base + (fp - base) - off * off * (fp - base) / (sp * sp)) as! i32
+		mid := (b3 + d) / 2; off := tt - mid; sp := (d - b3) / 2
+		if sp == 0: return fp as! i32
+		base := fp * 63 / 64
+		return (base + (fp - base) - off * off * (fp - base) / (sp * sp)) as! i32
+	(tt * fp / d) as! i32
+export "amni_anim_init" anim_init(ctx u64):
+	hzero(ctx, 3764 as! u64)
+	st4(ctx + (2564 as! u64), 1 as! u32)
+	st4(ctx + (3756 as! u64), 1 as! u32)
+export "amni_anim_tween" anim_tween(ctx u64, start i32, end_v i32, dur u32, delay u32, ease u32, lp u8) u32:
+	for i 64:
+		tw u64 := ctx + ((i * 40) as! u64)
+		st u32 := ld4(tw + (4 as! u64))
+		if st == (0 as! u32) || st == (2 as! u32):
+			nid u32 := ld4(ctx + (2564 as! u64))
+			nnid u32 := nid + (1 as! u32)
+			st4(ctx + (2564 as! u64), nnid)
+			st4(tw, nid); st4(tw + (4 as! u64), 1 as! u32)
+			st4(tw + (8 as! u64), start as! u32); st4(tw + (12 as! u64), end_v as! u32); st4(tw + (16 as! u64), start as! u32)
+			st4(tw + (20 as! u64), dur); st4(tw + (24 as! u64), 0 as! u32); st4(tw + (28 as! u64), delay)
+			st4(tw + (32 as! u64), ease); st1(tw + (36 as! u64), lp)
+			tc u32 := ld4(ctx + (2560 as! u64))
+			iu u32 := i as! u32
+			if iu >= tc:
+				ntc u32 := iu + (1 as! u32)
+				st4(ctx + (2560 as! u64), ntc)
+			return nid
+	0 as! u32
+export "amni_anim_done" anim_done(ctx u64, id u32) i32:
+	tc u32 := ld4(ctx + (2560 as! u64))
+	i u32 ~= 0 as! u32
+	while i < tc:
+		tw u64 := ctx + ((i * (40 as! u32)) as! u64)
+		if ld4(tw) == id:
+			if ld4(tw + (4 as! u64)) == (2 as! u32): return 1 as! i32
+			return 0 as! i32
+		i += 1 as! u32
+	1 as! i32
+export "amni_anim_tick" anim_tick(ctx u64):
+	active u32 ~= 0 as! u32
+	tc u32 := ld4(ctx + (2560 as! u64))
+	i u32 ~= 0 as! u32
+	while i < tc:
+		tw u64 := ctx + ((i * (40 as! u32)) as! u64)
+		if ld4(tw + (4 as! u64)) == (1 as! u32):
+			dl u32 := ld4(tw + (28 as! u64))
+			if dl > (0 as! u32):
+				ndl u32 := dl - (1 as! u32)
+				st4(tw + (28 as! u64), ndl); active += 1 as! u32
+			else:
+				el u32 := ld4(tw + (24 as! u64)) + (1 as! u32)
+				st4(tw + (24 as! u64), el)
+				dur u32 := ld4(tw + (20 as! u64))
+				if el >= dur:
+					if ld1(tw + (36 as! u64)) != (0 as! u8):
+						st4(tw + (24 as! u64), 0 as! u32)
+						st4(tw + (16 as! u64), ld4(tw + (8 as! u64)))
+						active += 1 as! u32
+					else:
+						st4(tw + (4 as! u64), 2 as! u32)
+						st4(tw + (16 as! u64), ld4(tw + (12 as! u64)))
+				else:
+					tfp i32 := ease_apply(ld4(tw + (32 as! u64)), el as! i32, dur as! i32)
+					sv := (ld4(tw + (8 as! u64)) as! i32) as! int
+					ev := (ld4(tw + (12 as! u64)) as! i32) as! int
+					cur i32 := (sv + (((ev - sv) * (tfp as! int)) >> 16)) as! i32
+					st4(tw + (16 as! u64), cur as! u32)
+					active += 1 as! u32
+		i += 1 as! u32
+	st4(ctx + (3760 as! u64), active)
+	tlc u32 := ld4(ctx + (3752 as! u64))
+	i = 0 as! u32
+	while i < tlc:
+		tl u64 := ctx + (2568 as! u64) + ((i * (148 as! u32)) as! u64)
+		if ld1(tl + (144 as! u64)) != (0 as! u8) && ld1(tl + (145 as! u64)) == (0 as! u8):
+			wf u32 := ld4(tl + (140 as! u64))
+			if wf > (0 as! u32):
+				nwf u32 := wf - (1 as! u32)
+				st4(tl + (140 as! u64), nwf)
+			else:
+				cs u32 := ld4(tl + (136 as! u64))
+				sc u32 := ld4(tl + (132 as! u64))
+				if cs < sc:
+					tid u32 := ld4(tl + (4 as! u64) + ((cs * (8 as! u32)) as! u64))
+					if anim_done(ctx, tid) != (0 as! i32):
+						ncs u32 := cs + (1 as! u32)
+						st4(tl + (136 as! u64), ncs)
+						if ncs < sc:
+							st4(tl + (140 as! u64), ld4(tl + (4 as! u64) + ((ncs * (8 as! u32)) as! u64) + (4 as! u64)))
+						else:
+							st1(tl + (145 as! u64), 1 as! u8); st1(tl + (144 as! u64), 0 as! u8)
+				else:
+					st1(tl + (145 as! u64), 1 as! u8); st1(tl + (144 as! u64), 0 as! u8)
+		i += 1 as! u32
+export "amni_anim_get" anim_get(ctx u64, id u32) i32:
+	tc u32 := ld4(ctx + (2560 as! u64))
+	i u32 ~= 0 as! u32
+	while i < tc:
+		tw u64 := ctx + ((i * (40 as! u32)) as! u64)
+		if ld4(tw) == id: return ld4(tw + (16 as! u64)) as! i32
+		i += 1 as! u32
+	0 as! i32
+export "amni_anim_cancel" anim_cancel(ctx u64, id u32) i32:
+	tc u32 := ld4(ctx + (2560 as! u64))
+	i u32 ~= 0 as! u32
+	while i < tc:
+		tw u64 := ctx + ((i * (40 as! u32)) as! u64)
+		if ld4(tw) == id: st4(tw + (4 as! u64), 2 as! u32); return 1 as! i32
+		i += 1 as! u32
+	0 as! i32
+export "amni_timeline_create" timeline_create(ctx u64) u32:
+	tlc u32 := ld4(ctx + (3752 as! u64))
+	if tlc >= (8 as! u32): return 0 as! u32
+	tl u64 := ctx + (2568 as! u64) + ((tlc * (148 as! u32)) as! u64)
+	hzero(tl, 148 as! u64)
+	nid u32 := ld4(ctx + (3756 as! u64))
+	nnid u32 := nid + (1 as! u32)
+	st4(ctx + (3756 as! u64), nnid)
+	st4(tl, nid)
+	ntlc u32 := tlc + (1 as! u32)
+	st4(ctx + (3752 as! u64), ntlc)
+	nid
+export "amni_timeline_add_step" timeline_add_step(ctx u64, tl_id u32, tween_id u32, delay u32) i32:
+	tlc u32 := ld4(ctx + (3752 as! u64))
+	i u32 ~= 0 as! u32
+	while i < tlc:
+		tl u64 := ctx + (2568 as! u64) + ((i * (148 as! u32)) as! u64)
+		if ld4(tl) == tl_id:
+			sc u32 := ld4(tl + (132 as! u64))
+			if sc >= (16 as! u32): return 0 as! i32
+			sp u64 := tl + (4 as! u64) + ((sc * (8 as! u32)) as! u64)
+			st4(sp, tween_id); st4(sp + (4 as! u64), delay)
+			nsc u32 := sc + (1 as! u32)
+			st4(tl + (132 as! u64), nsc)
+			return 1 as! i32
+		i += 1 as! u32
+	0 as! i32
+export "amni_timeline_start" timeline_start(ctx u64, tl_id u32) i32:
+	tlc u32 := ld4(ctx + (3752 as! u64))
+	i u32 ~= 0 as! u32
+	while i < tlc:
+		tl u64 := ctx + (2568 as! u64) + ((i * (148 as! u32)) as! u64)
+		if ld4(tl) == tl_id:
+			st1(tl + (144 as! u64), 1 as! u8); st1(tl + (145 as! u64), 0 as! u8)
+			st4(tl + (136 as! u64), 0 as! u32)
+			if ld4(tl + (132 as! u64)) > (0 as! u32): st4(tl + (140 as! u64), ld4(tl + (8 as! u64)))
+			return 1 as! i32
+		i += 1 as! u32
+	0 as! i32
+export "amni_timeline_done" timeline_done(ctx u64, tl_id u32) i32:
+	tlc u32 := ld4(ctx + (3752 as! u64))
+	i u32 ~= 0 as! u32
+	while i < tlc:
+		tl u64 := ctx + (2568 as! u64) + ((i * (148 as! u32)) as! u64)
+		if ld4(tl) == tl_id:
+			if ld1(tl + (145 as! u64)) != (0 as! u8): return 1 as! i32
+			return 0 as! i32
+		i += 1 as! u32
+	1 as! i32
+main(): return

@@ -1,0 +1,9 @@
+# wasm_host
+
+Kernel host bindings, 64 MiB bump arena, WASI preview1 shims, and CoreEngine display-list renderer for the full WebAssembly interpreter (`wasm_engine`) on Amni-Core.
+
+Provides freestanding math primitives (`wsqrtd`, `wsqrtf`, `wtruncd`, `wtruncf`, `wfloord`, `wfloorf`, `wceild`, `wceilf`, `wnearestd`, `wnearestf`, `wfabsd`, `wfabsf`, `wisnand`, `wisnanf`) backed by SSE2 hardware `sqrt` and pure IEEE-754 logic.
+
+`amni_wasm2_test()` resets the 64 MiB bump arena, parses and instantiates the embedded `hello.wasm` module, binds `amni.host_log`, invokes `amni_main`, and returns its result (`17`).
+
+`amni_engine_run(wasm, len, html_in, hlen_in, vw, vh)` runs `coreengine.wasm` with a 60M-step budget, binding `amni` drawing/link/fetch imports (`host_fill_rect`, `host_text`, `host_image`, `host_link`, `host_fetch`) and `wasi_snapshot_preview1` imports (`random_get`, `environ_get`, `environ_sizes_get`, `clock_time_get`, `fd_write`, `proc_exit`, `sched_yield`), recording up to 8,192 draw commands, 8 MiB of decoded RGBA images, and 512 link hit-rects. `amni_engine_replay`, `amni_engine_ncmds`, `amni_engine_height`, and `amni_engine_link_at` render and query the recorded display list.

@@ -40,15 +40,8 @@ CORE_SRCS = \
 	$(KERNEL_DIR)/signal.c \
 	$(KERNEL_DIR)/dynlink.c \
 	$(KERNEL_DIR)/syscall_handlers.c \
-	$(KERNEL_DIR)/loader.c \
-	$(KERNEL_DIR)/loader_pe.c \
-	$(KERNEL_DIR)/loader_elf.c \
-	$(KERNEL_DIR)/loader_macho.c \
-	$(KERNEL_DIR)/compat_win32.c \
 	$(KERNEL_DIR)/compat_posix.c \
 	$(KERNEL_DIR)/compat_darwin.c \
-	$(KERNEL_DIR)/crypto.c \
-	$(KERNEL_DIR)/x25519.c \
 	$(KERNEL_DIR)/vulkan_icd.c \
 	$(KERNEL_DIR)/dxvk.c \
 	$(KERNEL_DIR)/render3d.c \
@@ -64,8 +57,6 @@ CORE_SRCS = \
 	$(KERNEL_DIR)/sdma.c \
 	$(KERNEL_DIR)/gpu_draw.c \
 	$(KERNEL_DIR)/scanout.c \
-	$(KERNEL_DIR)/chacha20poly1305.c \
-	$(NET_DIR)/tls.c \
 	$(NET_DIR)/udp.c \
 	$(NET_DIR)/icmp.c \
 	$(KERNEL_DIR)/clock.c \
@@ -83,12 +74,6 @@ CORE_SRCS = \
 	$(DRIVERS_DIR)/nvme.c \
 	$(FS_DIR)/gpufs.c \
 	$(FS_DIR)/gpufs_journal.c \
-	$(NET_DIR)/netstack.c \
-	$(NET_DIR)/ip.c \
-	$(NET_DIR)/tcp.c \
-	$(NET_DIR)/arp.c \
-	$(NET_DIR)/dns.c \
-	$(NET_DIR)/http.c \
 	$(DRIVERS_DIR)/audio_mixer.c \
 	$(DRIVERS_DIR)/hda.c \
 	$(KERNEL_DIR)/desktop.c \
@@ -97,14 +82,6 @@ CORE_SRCS = \
 	$(KERNEL_DIR)/secure_boot.c \
 	$(KERNEL_DIR)/aslr.c \
 	$(KERNEL_DIR)/package.c \
-	$(KERNEL_DIR)/anim.c \
-	$(KERNEL_DIR)/effects.c \
-	$(KERNEL_DIR)/particles.c \
-	$(KERNEL_DIR)/wallpaper.c \
-	$(KERNEL_DIR)/compositor.c \
-	$(KERNEL_DIR)/keccak.c \
-	$(KERNEL_DIR)/reffelt.c \
-	$(KERNEL_DIR)/qcrypto.c \
 	$(KERNEL_DIR)/heap.c \
 	$(KERNEL_DIR)/entropy.c \
 	$(KERNEL_DIR)/smp.c \
@@ -149,13 +126,6 @@ CORE_SRCS = \
 	$(KERNEL_DIR)/parttab.c \
 	$(KERNEL_DIR)/ntp.c \
 	$(KERNEL_DIR)/firewall.c \
-	$(KERNEL_DIR)/x509.c \
-	$(KERNEL_DIR)/aesgcm.c \
-	$(KERNEL_DIR)/rsa.c \
-	$(KERNEL_DIR)/ec_p256.c \
-	$(KERNEL_DIR)/ec_p384.c \
-	$(KERNEL_DIR)/sha512.c \
-	$(KERNEL_DIR)/certverify.c \
 	$(KERNEL_DIR)/syslog.c \
 	$(KERNEL_DIR)/inotify.c \
 	$(KERNEL_DIR)/screenshot.c \
@@ -605,9 +575,56 @@ phase1_host: $(PHASE1_SRCS)
 	$(CC) $(CFLAGS) -o $(BUILD_DIR)/phase1_amd_bootstrap $(PHASE1_SRCS)
 phase1_display: phase1_host
 	./$(BUILD_DIR)/phase1_amd_bootstrap
-test: prep $(TEST_SRCS)
-	$(CC) $(CFLAGS) -o $(BUILD_DIR)/test_kernel $(TEST_SRCS)
+HC ?= $(shell [ -x /home/anmire/ai/amni-lang/he-web-mips/build/hc ] && echo /home/anmire/ai/amni-lang/he-web-mips/build/hc || ([ -x /home/anmire/ai/amni-lang/helium/build/hc ] && echo /home/anmire/ai/amni-lang/helium/build/hc || command -v hc))
+HE_MODS = gf17 loader sha512 amniscript chacha20poly1305 x25519 aesgcm rsa keccak ec_p256 ec_p384 crypto reffelt qcrypto certverify x509 arp ip dns netstack tcp http tls tls_selftest anim effects particles wallpaper compositor compat_win32 loader_macho loader_elf loader_pe
+HE_HOST_OBJS = $(patsubst %,$(BUILD_DIR)/he_%_host.o,$(HE_MODS))
+HE_TLS_DEPS = $(BUILD_DIR)/he_tls_host.o $(BUILD_DIR)/he_crypto_host.o $(BUILD_DIR)/he_x25519_host.o $(BUILD_DIR)/he_aesgcm_host.o $(BUILD_DIR)/he_chacha20poly1305_host.o
+$(BUILD_DIR)/he_%_host.o: helium/%.he include/helium_efi/hrt.h | prep
+	$(HC) build $< -o $(BUILD_DIR)/he_$*.c
+	$(CC) -O2 -Iinclude/helium_efi -w -c $(BUILD_DIR)/he_$*.c -o $@
+test: prep $(HE_HOST_OBJS) $(TEST_SRCS)
+	$(CC) $(CFLAGS) -o $(BUILD_DIR)/test_kernel $(TEST_SRCS) $(HE_HOST_OBJS)
 	./$(BUILD_DIR)/test_kernel
+	$(CC) $(CFLAGS) -o $(BUILD_DIR)/test_gf17 $(TESTS_DIR)/test_gf17.c $(BUILD_DIR)/he_gf17_host.o $(BUILD_DIR)/he_amniscript_host.o
+	./$(BUILD_DIR)/test_gf17
+	$(CC) $(CFLAGS) -o $(BUILD_DIR)/test_sha384 $(TESTS_DIR)/test_sha384.c $(BUILD_DIR)/he_sha512_host.o
+	./$(BUILD_DIR)/test_sha384
+	$(CC) $(CFLAGS) -o $(BUILD_DIR)/test_amniscript $(TESTS_DIR)/test_amniscript.c $(BUILD_DIR)/he_amniscript_host.o $(BUILD_DIR)/he_gf17_host.o
+	./$(BUILD_DIR)/test_amniscript
+	$(CC) $(CFLAGS) -o $(BUILD_DIR)/test_chacha $(TESTS_DIR)/test_chacha20poly1305.c $(BUILD_DIR)/he_chacha20poly1305_host.o
+	./$(BUILD_DIR)/test_chacha
+	$(CC) $(CFLAGS) -o $(BUILD_DIR)/test_x25519 $(TESTS_DIR)/test_x25519.c $(BUILD_DIR)/he_x25519_host.o
+	./$(BUILD_DIR)/test_x25519
+	$(CC) $(CFLAGS) -o $(BUILD_DIR)/test_aesgcm $(TESTS_DIR)/test_aesgcm.c $(BUILD_DIR)/he_aesgcm_host.o
+	./$(BUILD_DIR)/test_aesgcm
+	$(CC) $(CFLAGS) -o $(BUILD_DIR)/test_rsa $(TESTS_DIR)/test_rsa.c $(BUILD_DIR)/he_rsa_host.o
+	./$(BUILD_DIR)/test_rsa
+	$(CC) $(CFLAGS) -o $(BUILD_DIR)/test_ecdsa $(TESTS_DIR)/test_ecdsa.c $(BUILD_DIR)/he_ec_p256_host.o
+	./$(BUILD_DIR)/test_ecdsa
+	$(CC) $(CFLAGS) -o $(BUILD_DIR)/test_ecdsa384 $(TESTS_DIR)/test_ecdsa384.c $(BUILD_DIR)/he_ec_p384_host.o
+	./$(BUILD_DIR)/test_ecdsa384
+	$(CC) $(CFLAGS) -o $(BUILD_DIR)/test_x509 $(TESTS_DIR)/test_x509.c $(BUILD_DIR)/he_x509_host.o
+	./$(BUILD_DIR)/test_x509
+	$(CC) $(CFLAGS) -o $(BUILD_DIR)/test_certlink $(TESTS_DIR)/test_certlink.c $(BUILD_DIR)/he_x509_host.o $(BUILD_DIR)/he_rsa_host.o $(BUILD_DIR)/he_crypto_host.o
+	./$(BUILD_DIR)/test_certlink
+	$(CC) $(CFLAGS) -o $(BUILD_DIR)/test_eccertlink $(TESTS_DIR)/test_eccertlink.c $(BUILD_DIR)/he_x509_host.o $(BUILD_DIR)/he_ec_p256_host.o $(BUILD_DIR)/he_crypto_host.o
+	./$(BUILD_DIR)/test_eccertlink
+	$(CC) $(CFLAGS) -o $(BUILD_DIR)/test_chain $(TESTS_DIR)/test_chain.c $(BUILD_DIR)/he_x509_host.o $(BUILD_DIR)/he_certverify_host.o $(BUILD_DIR)/he_rsa_host.o $(BUILD_DIR)/he_ec_p256_host.o $(BUILD_DIR)/he_ec_p384_host.o $(BUILD_DIR)/he_crypto_host.o $(BUILD_DIR)/he_sha512_host.o
+	./$(BUILD_DIR)/test_chain
+	$(CC) $(CFLAGS) -o $(BUILD_DIR)/test_tls_aead $(TESTS_DIR)/test_tls_aead.c $(HE_TLS_DEPS)
+	./$(BUILD_DIR)/test_tls_aead
+	$(CC) $(CFLAGS) -o $(BUILD_DIR)/test_tls_keysched $(TESTS_DIR)/test_tls_keysched.c $(HE_TLS_DEPS)
+	./$(BUILD_DIR)/test_tls_keysched
+	$(CC) $(CFLAGS) -o $(BUILD_DIR)/test_tls_transcript $(TESTS_DIR)/test_tls_transcript.c $(HE_TLS_DEPS)
+	./$(BUILD_DIR)/test_tls_transcript
+	$(CC) $(CFLAGS) -o $(BUILD_DIR)/test_tls_appsecrets $(TESTS_DIR)/test_tls_appsecrets.c $(HE_TLS_DEPS)
+	./$(BUILD_DIR)/test_tls_appsecrets
+	$(CC) $(CFLAGS) -o $(BUILD_DIR)/test_tls_record $(TESTS_DIR)/test_tls_record.c $(HE_TLS_DEPS)
+	./$(BUILD_DIR)/test_tls_record
+	$(CC) $(CFLAGS) -o $(BUILD_DIR)/test_tls_handshake $(TESTS_DIR)/test_tls_handshake.c $(HE_TLS_DEPS)
+	./$(BUILD_DIR)/test_tls_handshake
+	$(CC) $(CFLAGS) -o $(BUILD_DIR)/test_tls_selftest $(TESTS_DIR)/test_tls_selftest.c $(BUILD_DIR)/he_tls_selftest_host.o $(HE_TLS_DEPS)
+	./$(BUILD_DIR)/test_tls_selftest
 clean:
 	rm -rf $(BUILD_DIR)/*
 .PHONY: all clean prep phase1_host phase1_display test

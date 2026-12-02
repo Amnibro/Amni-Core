@@ -1,0 +1,183 @@
+extern st1(p u64, v u8) = "hr_st1"
+extern st2(p u64, v u16) = "hr_st2"
+extern ld4(p u64) u32 = "hr_ld4"
+extern st4(p u64, v u32) = "hr_st4"
+extern ld8(p u64) u64 = "hr_ld8"
+extern st8(p u64, v u64) = "hr_st8"
+extern hcopy(d u64, s u64, n u64) = "hr_copy"
+extern hzero(d u64, n u64) = "hr_zero"
+extern fptr(s const byte[:]) u64 = "hr_ffi_ptr"
+px_r(p u32) int: ((p >> (16 as! u32)) & (0xFF as! u32)) as! int
+px_g(p u32) int: ((p >> (8 as! u32)) & (0xFF as! u32)) as! int
+px_b(p u32) int: (p & (0xFF as! u32)) as! int
+px_pack(r int, g int, b int) u32:
+	(0xFF000000 as! u32) | (((r & 255) as! u32) << (16 as! u32)) | (((g & 255) as! u32) << (8 as! u32)) | ((b & 255) as! u32)
+clmp(v int, lo int, hi int) int:
+	if v < lo: return lo
+	if v > hi: return hi
+	v
+export "amni_fx_init" fx_init(ctx u64):
+	hzero(ctx, 40 as! u64)
+	st1(ctx, 2 as! u8); st1(ctx + (3 as! u64), 80 as! u8)
+	st2(ctx + (4 as! u64), 0 as! u16)
+	st1(ctx + (6 as! u64), 128 as! u8); st1(ctx + (7 as! u64), 128 as! u8)
+export "amni_fx_set_temp" fx_set_temp(ctx u64, buf u64, w u32, h u32):
+	st8(ctx + (8 as! u64), buf); st4(ctx + (16 as! u64), w); st4(ctx + (20 as! u64), h)
+export "amni_fx_blur" fx_blur(ctx u64, buf u64, w u32, h u32, x i32, y i32, rw i32, rh i32, passes u8):
+	wi := w as! int; hi := h as! int
+	x0 := clmp(x as! int, 0, wi); y0 := clmp(y as! int, 0, hi)
+	x1 := clmp((x as! int) + (rw as! int), 0, wi); y1 := clmp((y as! int) + (rh as! int), 0, hi)
+	rgw := x1 - x0; rgh := y1 - y0
+	if rgw <= 0 || rgh <= 0: return
+	tb u64 := ld8(ctx + (8 as! u64))
+	tw := ld4(ctx + (16 as! u64)) as! int; th := ld4(ctx + (20 as! u64)) as! int
+	scr u64 ~= 0 as! u64
+	if tb != (0 as! u64) && tw >= rgw && th >= rgh: scr = tb
+	pn := passes as! int
+	for p pn:
+		row ~= y0
+		while row < y1:
+			line u64 := buf + ((row * wi * 4) as! u64)
+			if scr != (0 as! u64):
+				hcopy(scr, line + ((x0 * 4) as! u64), (rgw * 4) as! u64)
+				col ~= x0
+				while col < x1:
+					li := clmp(col - 1, x0, x1 - 1); ri := clmp(col + 1, x0, x1 - 1)
+					lp u32 := ld4(scr + (((li - x0) * 4) as! u64))
+					cp u32 := ld4(scr + (((col - x0) * 4) as! u64))
+					rp u32 := ld4(scr + (((ri - x0) * 4) as! u64))
+					st4(line + ((col * 4) as! u64), px_pack((px_r(lp) + px_r(cp) + px_r(rp)) / 3, (px_g(lp) + px_g(cp) + px_g(rp)) / 3, (px_b(lp) + px_b(cp) + px_b(rp)) / 3))
+					col += 1
+			else:
+				col ~= x0
+				while col < x1:
+					li := clmp(col - 1, x0, x1 - 1); ri := clmp(col + 1, x0, x1 - 1)
+					lp u32 := ld4(line + ((li * 4) as! u64))
+					cp u32 := ld4(line + ((col * 4) as! u64))
+					rp u32 := ld4(line + ((ri * 4) as! u64))
+					st4(line + ((col * 4) as! u64), px_pack((px_r(lp) + px_r(cp) + px_r(rp)) / 3, (px_g(lp) + px_g(cp) + px_g(rp)) / 3, (px_b(lp) + px_b(cp) + px_b(rp)) / 3))
+					col += 1
+			row += 1
+		col ~= x0
+		while col < x1:
+			if scr != (0 as! u64):
+				r2 ~= y0
+				while r2 < y1:
+					st4(scr + (((r2 - y0) * 4) as! u64), ld4(buf + (((r2 * wi + col) * 4) as! u64)))
+					r2 += 1
+				r2 = y0
+				while r2 < y1:
+					ti := clmp(r2 - 1, y0, y1 - 1); bi := clmp(r2 + 1, y0, y1 - 1)
+					tp u32 := ld4(scr + (((ti - y0) * 4) as! u64))
+					cp u32 := ld4(scr + (((r2 - y0) * 4) as! u64))
+					bp u32 := ld4(scr + (((bi - y0) * 4) as! u64))
+					st4(buf + (((r2 * wi + col) * 4) as! u64), px_pack((px_r(tp) + px_r(cp) + px_r(bp)) / 3, (px_g(tp) + px_g(cp) + px_g(bp)) / 3, (px_b(tp) + px_b(cp) + px_b(bp)) / 3))
+					r2 += 1
+			else:
+				r2 ~= y0
+				while r2 < y1:
+					ti := clmp(r2 - 1, y0, y1 - 1); bi := clmp(r2 + 1, y0, y1 - 1)
+					tp u32 := ld4(buf + (((ti * wi + col) * 4) as! u64))
+					cp u32 := ld4(buf + (((r2 * wi + col) * 4) as! u64))
+					bp u32 := ld4(buf + (((bi * wi + col) * 4) as! u64))
+					st4(buf + (((r2 * wi + col) * 4) as! u64), px_pack((px_r(tp) + px_r(cp) + px_r(bp)) / 3, (px_g(tp) + px_g(cp) + px_g(bp)) / 3, (px_b(tp) + px_b(cp) + px_b(bp)) / 3))
+					r2 += 1
+			col += 1
+	bc u32 := ld4(ctx + (24 as! u64)) + (1 as! u32)
+	st4(ctx + (24 as! u64), bc)
+export "amni_fx_bloom" fx_bloom(ctx u64, buf u64, w u32, h u32, thresh u8, inten u8):
+	tb u64 := ld8(ctx + (8 as! u64))
+	if tb == (0 as! u64) || ld4(ctx + (16 as! u64)) < w || ld4(ctx + (20 as! u64)) < h: return
+	tot := (w as! int) * (h as! int)
+	th := thresh as! int; it := inten as! int
+	for i tot:
+		p u32 := ld4(buf + ((i * 4) as! u64))
+		r := px_r(p); g := px_g(p); b := px_b(p)
+		mx ~= r
+		if g > mx: mx = g
+		if b > mx: mx = b
+		if mx > th: st4(tb + ((i * 4) as! u64), p)
+		else: st4(tb + ((i * 4) as! u64), 0xFF000000 as! u32)
+	bctx byte[40] ~= []
+	hzero(fptr(bctx[..]), 40 as! u64)
+	fx_blur(fptr(bctx[..]), tb, w, h, 0 as! i32, 0 as! i32, w as! i32, h as! i32, 2 as! u8)
+	for i tot:
+		bp u32 := ld4(buf + ((i * 4) as! u64)); tp u32 := ld4(tb + ((i * 4) as! u64))
+		r := clmp(px_r(bp) + px_r(tp) * it / 255, 0, 255)
+		g := clmp(px_g(bp) + px_g(tp) * it / 255, 0, 255)
+		b := clmp(px_b(bp) + px_b(tp) * it / 255, 0, 255)
+		st4(buf + ((i * 4) as! u64), px_pack(r, g, b))
+	bc u32 := ld4(ctx + (28 as! u64)) + (1 as! u32)
+	st4(ctx + (28 as! u64), bc)
+export "amni_fx_glow" fx_glow(buf u64, w u32, h u32, cx i32, cy i32, rad i32, color u32, inten u8):
+	ri := rad as! int
+	if ri <= 0: return
+	wi := w as! int; hi := h as! int; cxi := cx as! int; cyi := cy as! int
+	bx0 := clmp(cxi - ri, 0, wi); by0 := clmp(cyi - ri, 0, hi)
+	bx1 := clmp(cxi + ri, 0, wi); by1 := clmp(cyi + ri, 0, hi)
+	cr := px_r(color); cg := px_g(color); cb := px_b(color); it := inten as! int
+	row ~= by0
+	while row < by1:
+		col ~= bx0
+		while col < bx1:
+			dx := col - cxi; dy := row - cyi
+			adx := if dx < 0: -dx else: dx
+			ady := if dy < 0: -dy else: dy
+			d := if adx > ady: adx + ady / 2 else: ady + adx / 2
+			if d < ri:
+				fo := (ri - d) * it / ri
+				addr u64 := buf + (((row * wi + col) * 4) as! u64)
+				p u32 := ld4(addr)
+				r := clmp(px_r(p) + cr * fo / 255, 0, 255)
+				g := clmp(px_g(p) + cg * fo / 255, 0, 255)
+				b := clmp(px_b(p) + cb * fo / 255, 0, 255)
+				st4(addr, px_pack(r, g, b))
+			col += 1
+		row += 1
+export "amni_fx_vignette" fx_vignette(buf u64, w u32, h u32, strength u8):
+	wi := w as! int; hi := h as! int; cx := wi / 2; cy := hi / 2
+	md := if cx > cy: cx + cy / 2 else: cy + cx / 2
+	if md == 0: return
+	st := strength as! int
+	for row hi:
+		for col wi:
+			dx := col - cx; dy := row - cy
+			adx := if dx < 0: -dx else: dx
+			ady := if dy < 0: -dy else: dy
+			dist := if adx > ady: adx + ady / 2 else: ady + adx / 2
+			dk := clmp(dist * st * 2 / md, 0, 255)
+			addr u64 := buf + (((row * wi + col) * 4) as! u64)
+			p u32 := ld4(addr)
+			st4(addr, px_pack(px_r(p) * (255 - dk) / 255, px_g(p) * (255 - dk) / 255, px_b(p) * (255 - dk) / 255))
+export "amni_fx_frosted_glass" fx_frosted_glass(ctx u64, buf u64, w u32, h u32, x i32, y i32, rw i32, rh i32, tcol u32, talpha u8):
+	fx_blur(ctx, buf, w, h, x, y, rw, rh, 3 as! u8)
+	wi := w as! int; hi := h as! int
+	x0 := clmp(x as! int, 0, wi); y0 := clmp(y as! int, 0, hi)
+	x1 := clmp((x as! int) + (rw as! int), 0, wi); y1 := clmp((y as! int) + (rh as! int), 0, hi)
+	tr := px_r(tcol); tg := px_g(tcol); tb := px_b(tcol)
+	a := talpha as! int; inv := 255 - a
+	row ~= y0
+	while row < y1:
+		col ~= x0
+		while col < x1:
+			addr u64 := buf + (((row * wi + col) * 4) as! u64)
+			p u32 := ld4(addr)
+			st4(addr, px_pack((px_r(p) * inv + tr * a) / 255, (px_g(p) * inv + tg * a) / 255, (px_b(p) * inv + tb * a) / 255))
+			col += 1
+		row += 1
+export "amni_fx_color_grade" fx_color_grade(buf u64, w u32, h u32, bright i16, contrast u8, sat u8):
+	tot := (w as! int) * (h as! int)
+	br := bright as! int; co := contrast as! int; sa := sat as! int
+	for i tot:
+		addr u64 := buf + ((i * 4) as! u64)
+		p u32 := ld4(addr)
+		r := clmp(px_r(p) + br, 0, 255); g := clmp(px_g(p) + br, 0, 255); b := clmp(px_b(p) + br, 0, 255)
+		r2 := clmp(((r - 128) * co / 128) + 128, 0, 255)
+		g2 := clmp(((g - 128) * co / 128) + 128, 0, 255)
+		b2 := clmp(((b - 128) * co / 128) + 128, 0, 255)
+		gr := (r2 + g2 + b2) / 3
+		r3 := clmp(gr + ((r2 - gr) * sa / 128), 0, 255)
+		g3 := clmp(gr + ((g2 - gr) * sa / 128), 0, 255)
+		b3 := clmp(gr + ((b2 - gr) * sa / 128), 0, 255)
+		st4(addr, px_pack(r3, g3, b3))
+main(): return

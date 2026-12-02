@@ -1,0 +1,19 @@
+# amni_comms
+
+Portable freestanding Helium communication suite protocol engine for Amni-Core across x86-64 and AArch64. Builds all native communication protocols directly on Amni-Core freestanding cryptography (`amni_x25519`, `amni_x25519_base`, `amni_aead_chacha20poly1305_seal`, `amni_aead_chacha20poly1305_open`, `amni_sha256`, `amni_gf17_sbox`) and networking (`amni_net_udp_new`, `amni_net_udp_sendto`, `amni_net_udp_recvfrom`, `amni_net_udp_close`, `amni_net_sock_new`, `amni_net_sock_connect`, `amni_net_sock_send`, `amni_net_sock_recv`, `amni_net_sock_close`, `amni_net_https_req`, `amni_conn_cell_dial`, `amni_conn_cell_hangup`, `amni_conn_cell_sms_send`) with zero heap allocation and zero external runtime dependencies.
+
+Identity and lifecycle management is exported through `amni_comms_init`, `amni_comms_tick`, and `amni_comms_my_fp`. Initialization derives a self-sovereign 32-byte X25519 device keypair, establishes derived ChaCha20-Poly1305 session keys, computes a Base-17 GF(17) S-box fingerprint formatted as `AMNI-XXXX-XXXX-XXXX`, and seeds initial encrypted welcome data so every communication view is live immediately.
+
+Amni-Chat (`amni_chat_send`, `amni_chat_count`, `amni_chat_get`) stores up to 32 end-to-end encrypted messages in a ring buffer. Every message is sealed with ChaCha20-Poly1305 AEAD using a unique 12-byte nonce, associated data binding conversation index and sequence number, and a 16-byte authentication tag, then authenticated and decrypted on every retrieval. When a relay host is configured and the network interface is up, outbound ciphertext is also dispatched over HTTPS.
+
+Symphony and Haven (`amni_symphony_set_host`, `amni_symphony_host_kind`, `amni_symphony_post`, `amni_symphony_count`, `amni_symphony_get`, `amni_haven_linkguard`) implement a five-backend `HostProvider` supporting `HAVEN_SERVER`, `RELAY`, `PHONE`, `NOSTR`, and `MESH` modes across four channel spaces (`#general`, `#dev`, `#family`, `#mesh`). LinkGuard classifies URLs as safe (`0`), warning (`1` for plaintext HTTP or raw IP literals), or blocked (`2` for `javascript:`, `data:`, `vbscript:`, `file:`, punycode `xn--`, authority credential spoofing with `@`, or high-risk phishing domain bait such as `.tk`, `.ru`, and `.xyz` login lures).
+
+Amni-Share (`amni_share_beacon`, `amni_share_peer_count`, `amni_share_peer_info`, `amni_share_pair`, `amni_share_send_file`) constructs KDE Connect and Amni-Share UDP port 1716 JSON identity beacon packets, broadcasts over UDP when networking is active, tracks up to 12 nearby peers with Base-17 visual pairing codes, handles pairing confirmation, and queues outbound file transfers.
+
+Amni-Connect (`amni_connect_host_toggle`, `amni_connect_join`, `amni_connect_status`) manages encrypted remote desktop Host and Viewer sessions, generating room codes and tracking active mode (`OFF`, `HOST`, `VIEWER`), peer count, frame progression, and ChaCha20 tile-stream counters.
+
+Amni-Mail (`amni_mail_count`, `amni_mail_get`, `amni_mail_send`) maintains a 16-message ChaCha20-Poly1305 encrypted inbox and outbox with From, Subject, and Body fields plus TLS-ready HTTPS relay dispatch.
+
+Amni-Phone (`amni_phone_dial`, `amni_phone_hangup`, `amni_phone_state`) bridges to cellular modem AT dialing and hangup with SIP-over-TLS fallback, T9 contact matching, and live call state transitions (`IDLE`, `DIALING`, `ACTIVE`).
+
+Unified terminal control is provided by `amni_comms_exec_cmd`, dispatching `chat`, `haven`, `symphony host`, `linkguard`, `share`, `share pair`, `share send`, `connect host`, `mail`, `phone`, `sms`, `hangup`, and `fp` commands into formatted text output.

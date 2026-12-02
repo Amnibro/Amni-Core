@@ -1,0 +1,3168 @@
+extern ld1(p u64) u8 = "hr_ld1"
+extern st1(p u64, v u8) = "hr_st1"
+extern ld2(p u64) u16 = "hr_ld2"
+extern st2(p u64, v u16) = "hr_st2"
+extern ld4(p u64) u32 = "hr_ld4"
+extern st4(p u64, v u32) = "hr_st4"
+extern ld8(p u64) u64 = "hr_ld8"
+extern st8(p u64, v u64) = "hr_st8"
+extern vld1(p u64) u8 = "hr_vld1"
+extern vst1(p u64, v u8) = "hr_vst1"
+extern vld2(p u64) u16 = "hr_vld2"
+extern vst2(p u64, v u16) = "hr_vst2"
+extern vld4(p u64) u32 = "hr_vld4"
+extern vst4(p u64, v u32) = "hr_vst4"
+extern vld8(p u64) u64 = "hr_vld8"
+extern vst8(p u64, v u64) = "hr_vst8"
+extern hcopy(d u64, s u64, n u64) = "hr_copy"
+extern hzero(d u64, n u64) = "hr_zero"
+extern fptr(s str) u64 = "hr_ffi_ptr"
+extern bptr(b const byte[:]) u64 = "hr_ffi_ptr"
+extern inb(p u16) u8 = "hr_inb"
+extern outb(p u16, v u8) = "hr_outb"
+extern inl(p u16) u32 = "hr_inl"
+extern outl(p u16, v u32) = "hr_outl"
+extern rdtsc() u64 = "hr_rdtsc"
+extern rdcs() u64 = "hr_rdcs"
+extern rdmsr(c u32) u64 = "hr_rdmsr"
+extern rdflags() u64 = "hr_rdflags"
+extern wrflags(f u64) = "hr_wrflags"
+extern int80() = "hr_int80"
+extern hcli() = "hr_cli"
+extern hsti() = "hr_sti"
+extern hsidt(p u64) = "hr_sidt"
+extern mfence() = "hr_mfence"
+extern lfence() = "hr_lfence"
+extern os_state() u64 = "hr_os_state"
+extern msym(k i32) u64 = "hr_main_sym"
+extern misr(k i32) u64 = "hr_main_isr"
+extern gsym(k i32) u64 = "hr_gfx_sym"
+extern esym(k i32) u64 = "hr_esys_sym"
+extern lxsym(k i32) u64 = "hr_lx_sym"
+extern sub_idt() u64 = "hr_ptr_sub_idt"
+extern make_idt_gate(e u64, h u64, sel u16, tp u8) = "amni_sub_make_idt_gate"
+extern font8x8() u64 = "gfx_font8x8_ptr"
+extern bs_ap(ty i32, mt i32, pg u64, out u64) u64 = "esys_bs_ap"
+extern sha256(d u64, l u32, o u64) = "amni_sha256"
+extern sha384(d u64, l u32, o u64) = "amni_sha384"
+extern rsa_vfy(n u64, nl u32, e u64, el u32, sig u64, sl u32, h u64) i32 = "amni_rsa_pkcs1_sha256_verify"
+extern ec256_vfy(qx u64, qy u64, h u64, r u64, s u64) i32 = "amni_ecdsa_p256_verify"
+extern ec384_vfy(qx u64, qy u64, h u64, r u64, s u64) i32 = "amni_ecdsa_p384_verify"
+extern tls_init(ctx u64) = "amni_tls_init"
+extern tls_set_crnd(ctx u64, r u64) i32 = "amni_tls_set_client_random"
+extern tls_set_priv(ctx u64, p u64) i32 = "amni_tls_set_x25519_priv"
+extern tls_hs(ctx u64, sni u64, io u64, sfn u64, rfn u64) i32 = "amni_tls_client_handshake"
+extern tls_wrap(ctx u64, ct u8, pl u64, plen u32, out u64, cap u32, olen u64) i32 = "amni_tls_wrap"
+extern tls_unwrap(ctx u64, inp u64, ilen u32, out u64, cap u32, olen u64, oct u64) i32 = "amni_tls_unwrap"
+extern x509_ctx_init(ctx u64) = "amni_x509_ctx_init"
+extern x509_parse(ctx u64, der u64, len u32, out u64) i32 = "amni_x509_parse"
+extern x509_host_matches(cert u64, host u64) i32 = "amni_x509_host_matches"
+extern x509_tbs(der u64, len u32, tbs_o u64, tbl_o u64) i32 = "amni_x509_tbs"
+extern x509_sig(der u64, len u32, sig_o u64, sgl_o u64) i32 = "amni_x509_signature"
+extern x509_alg(der u64, len u32) i32 = "amni_x509_sigalg"
+extern x509_rsa(der u64, len u32, n_o u64, nl_o u64, e_o u64, el_o u64) i32 = "amni_x509_rsa_pubkey"
+extern x509_ec(der u64, len u32, x u64, y u64, cl_o u64) i32 = "amni_x509_ec_pubkey"
+extern x509_esig(sig u64, sl u32, r u64, s u64, cl i32) i32 = "amni_x509_ecdsa_sig"
+g_cv_xc byte[40] ~= []
+g_cv_cc byte[704] ~= []
+g_ser_to i32 ~= 0 as! i32
+g_kb_buf byte[128] ~= []
+g_kb_head i32 ~= 0 as! i32
+g_kb_tail i32 ~= 0 as! i32
+g_kb_shift u8 ~= 0 as! u8
+g_kb_e0 u8 ~= 0 as! u8
+g_kb_cfg_orig u8 ~= 0 as! u8
+g_ps2_enabled i32 ~= 0 as! i32
+g_ps2_cycle i32 ~= 0 as! i32
+g_ps2_pkt byte[3] ~= []
+g_ps2_x i32 ~= 0 as! i32
+g_ps2_y i32 ~= 0 as! i32
+g_ps2_btn u8 ~= 0 as! u8
+g_abs_btn_latch u8 ~= 0 as! u8
+g_vmm_pci u64 ~= 0 as! u64
+g_vmm_bar u8 ~= 0 as! u8
+g_vmm_req u64 ~= 0 as! u64
+g_vmm_phys u32 ~= 0 as! u32
+g_vmm_abs i32 ~= 1 as! i32
+g_vmm_log u32 ~= 0 as! u32
+g_ip_id u16 ~= 1 as! u16
+g_dhcp_xid u32 ~= 0x416D6E69 as! u32
+g_dns_id u16 ~= 0x4001 as! u16
+g_conn_seq u16 ~= 0 as! u16
+g_arp_cache byte[96] ~= []
+g_tx_pkt byte[1536] ~= []
+g_rx_tmp byte[1600] ~= []
+g_fetch_rbuf byte[2048] ~= []
+g_socks byte[65920] ~= []
+g_udps byte[96] ~= []
+g_fetch_ip byte[4] ~= []
+g_fetch_mac byte[6] ~= []
+g_fetch_sp u16 ~= 49234 as! u16
+g_fetch_dport u16 ~= 443 as! u16
+g_fetch_host byte[80] ~= []
+g_fetch_path byte[160] ~= []
+g_https_seq u32 ~= 0 as! u32
+g_https_ack u32 ~= 0 as! u32
+g_https_rx byte[16384] ~= []
+g_https_rxh u32 ~= 0 as! u32
+g_https_rxt u32 ~= 0 as! u32
+g_https_tls byte[12984] ~= []
+g_https_fullrec byte[18000] ~= []
+g_https_pt byte[18000] ~= []
+g_https_req byte[800] ~= []
+g_https_rec byte[1024] ~= []
+g_x509_ctx byte[40] ~= []
+g_x509_cert byte[704] ~= []
+g_dl_buf byte[262144] ~= []
+g_browse_txt byte[16384] ~= []
+g_host_fetched i32 ~= 0 as! i32
+g_roots_der byte[9061] ~= []
+g_roots_tbl byte[176] ~= []
+g_roots_ready i32 ~= 0 as! i32
+g_vgpu_bus u32 ~= 0xFF as! u32
+g_vgpu_dev u32 ~= 0xFF as! u32
+g_vgpu_bar0 u32 ~= 0 as! u32
+g_vgpu_bar4 u32 ~= 0 as! u32
+g_vgpu_mmio u64 ~= 0 as! u64
+g_vgpu_common_off u32 ~= 0 as! u32
+g_vgpu_notify_off u32 ~= 0 as! u32
+g_vgpu_isr_off u32 ~= 0 as! u32
+g_vgpu_device_off u32 ~= 0 as! u32
+g_vgpu_notify_mult u32 ~= 0 as! u32
+g_vgpu_ringphys u64 ~= 0 as! u64
+g_vgpu_qsize u16 ~= 0 as! u16
+g_vgpu_avail_p u64 ~= 0 as! u64
+g_vgpu_used_p u64 ~= 0 as! u64
+g_vgpu_last_used u16 ~= 0 as! u16
+g_vgpu_pio u64 ~= 0 as! u64
+g_vgpu_mr u64 ~= 0 as! u64
+g_vgpu_mw u64 ~= 0 as! u64
+g_vgpu_cmdpage u64 ~= 0 as! u64
+g_vgpu_scanout_bb u64 ~= 0 as! u64
+g_vgpu_active u32 ~= 0 as! u32
+g_vgpu_sw u32 ~= 0 as! u32
+g_vgpu_sh u32 ~= 0 as! u32
+g_pre_rsp byte[24] ~= []
+g_pre_cur i32 ~= 0 as! i32
+g_pre_done i32 ~= 0 as! i32
+g_pre_ticks i32 ~= 0 as! i32
+export "efi_ser_init" efi_ser_init():
+	outb(0x3FB as! u16, 0x80 as! u8)
+	outb(0x3F8 as! u16, 0x01 as! u8)
+	outb(0x3F9 as! u16, 0x00 as! u8)
+	outb(0x3FB as! u16, 0x03 as! u8)
+	outb(0x3FC as! u16, 0x00 as! u8)
+	outb(0x3F9 as! u16, 0x00 as! u8)
+export "efi_ser_putc" efi_ser_putc(c u8):
+	if g_ser_to < (100 as! i32):
+		g := 0
+		while (inb(0x3FD as! u16) & (0x20 as! u8)) == (0 as! u8):
+			g = g + 1
+			if g > 30000:
+				g_ser_to = g_ser_to + (1 as! i32)
+				outb(0x3F8 as! u16, c)
+				return
+		g_ser_to = 0 as! i32
+	outb(0x3F8 as! u16, c)
+export "efi_ser_puts" efi_ser_puts(s u64):
+	if s == (0 as! u64):
+		return
+	p u64 ~= s
+	while ld1(p) != (0 as! u8):
+		efi_ser_putc(ld1(p))
+		p = p + (1 as! u64)
+ser_lit(s str):
+	efi_ser_puts(fptr(s))
+export "efi_ser_hex8" efi_ser_hex8(v u8):
+	h u64 := fptr("0123456789ABCDEF")
+	hi u64 := ((v >> (4 as! u8)) & (0xF as! u8)) as! u64
+	lo u64 := (v & (0xF as! u8)) as! u64
+	efi_ser_putc(ld1(h + hi))
+	efi_ser_putc(ld1(h + lo))
+ser_hex16(v u16):
+	efi_ser_hex8((v >> (8 as! u16)) as! u8)
+	efi_ser_hex8((v & (0xFF as! u16)) as! u8)
+export "efi_ser_hex32" efi_ser_hex32(v u32):
+	ser_hex16((v >> (16 as! u32)) as! u16)
+	ser_hex16((v & (0xFFFF as! u32)) as! u16)
+export "efi_ser_hex64" efi_ser_hex64(v u64):
+	efi_ser_hex32((v >> (32 as! u64)) as! u32)
+	efi_ser_hex32((v & (0xFFFFFFFF as! u64)) as! u32)
+export "efi_ser_dec" efi_ser_dec(v u64):
+	if v == (0 as! u64):
+		efi_ser_putc(48 as! u8)
+		return
+	t byte[24] ~= []
+	hzero(bptr(t), 24 as! u64)
+	n := 0
+	x u64 ~= v
+	while x != (0 as! u64) && n < 22:
+		d u8 := (x % (10 as! u64)) as! u8
+		st1(bptr(t) + (n as! u64), (48 as! u8) + d)
+		x = x / (10 as! u64)
+		n = n + 1
+	while n > 0:
+		n = n - 1
+		efi_ser_putc(ld1(bptr(t) + (n as! u64)))
+stall_ms(ms u64):
+	bs u64 := ld8(os_state() + (32 as! u64))
+	if bs == (0 as! u64):
+		return
+	f u64 := ld8(bs + (248 as! u64))
+	if f != (0 as! u64):
+		_ := c_call<u64>(f, ms * (1000 as! u64))
+bs_free_pool(p u64):
+	if p == (0 as! u64):
+		return
+	bs u64 := ld8(os_state() + (32 as! u64))
+	if bs == (0 as! u64):
+		return
+	f u64 := ld8(bs + (72 as! u64))
+	if f != (0 as! u64):
+		_ := c_call<u64>(f, p)
+bs_check_event(ev u64):
+	if ev == (0 as! u64):
+		return
+	bs u64 := ld8(os_state() + (32 as! u64))
+	if bs == (0 as! u64):
+		return
+	f u64 := ld8(bs + (120 as! u64))
+	if f != (0 as! u64):
+		_ := c_call<u64>(f, ev)
+bs_locate_proto(g0 u32, g1 u16, g2 u16, b0 u8, b1 u8, b2 u8, b3 u8, b4 u8, b5 u8, b6 u8, b7 u8) u64:
+	bs u64 := ld8(os_state() + (32 as! u64))
+	if bs == (0 as! u64):
+		return 0 as! u64
+	guid byte[16] ~= []
+	gp u64 := bptr(guid)
+	st4(gp, g0)
+	st2(gp + (4 as! u64), g1)
+	st2(gp + (6 as! u64), g2)
+	st1(gp + (8 as! u64), b0)
+	st1(gp + (9 as! u64), b1)
+	st1(gp + (10 as! u64), b2)
+	st1(gp + (11 as! u64), b3)
+	st1(gp + (12 as! u64), b4)
+	st1(gp + (13 as! u64), b5)
+	st1(gp + (14 as! u64), b6)
+	st1(gp + (15 as! u64), b7)
+	out_p byte[8] ~= []
+	st8(bptr(out_p), 0 as! u64)
+	flp u64 := ld8(bs + (320 as! u64))
+	if flp == (0 as! u64):
+		return 0 as! u64
+	rc u64 := c_call<u64>(flp, gp, 0 as! u64, bptr(out_p))
+	if rc != (0 as! u64):
+		return 0 as! u64
+	return ld8(bptr(out_p))
+bs_locate_handles(gp u64, out_cnt u64, out_h u64) u64:
+	bs u64 := ld8(os_state() + (32 as! u64))
+	if bs == (0 as! u64):
+		return 1 as! u64
+	flhb u64 := ld8(bs + (312 as! u64))
+	if flhb == (0 as! u64):
+		return 1 as! u64
+	return c_call<u64>(flhb, 2 as! u32, gp, 0 as! u64, out_cnt, out_h)
+bs_handle_proto(h u64, gp u64, out_p u64) u64:
+	bs u64 := ld8(os_state() + (32 as! u64))
+	if bs == (0 as! u64):
+		return 1 as! u64
+	fhp u64 := ld8(bs + (152 as! u64))
+	if fhp == (0 as! u64):
+		return 1 as! u64
+	return c_call<u64>(fhp, h, gp, out_p)
+fill_pci_guid(gp u64):
+	st4(gp, 0x4CF5B200 as! u32)
+	st2(gp + (4 as! u64), 0x68B8 as! u16)
+	st2(gp + (6 as! u64), 0x4CA5 as! u16)
+	st1(gp + (8 as! u64), 0x9E as! u8)
+	st1(gp + (9 as! u64), 0xEC as! u8)
+	st1(gp + (10 as! u64), 0xB2 as! u8)
+	st1(gp + (11 as! u64), 0x3E as! u8)
+	st1(gp + (12 as! u64), 0x3F as! u8)
+	st1(gp + (13 as! u64), 0x50 as! u8)
+	st1(gp + (14 as! u64), 0x02 as! u8)
+	st1(gp + (15 as! u64), 0x9A as! u8)
+memeq(a u64, b u64, n int) int:
+	i := 0
+	while i < n:
+		if ld1(a + (i as! u64)) != ld1(b + (i as! u64)):
+			return 0
+		i = i + 1
+	return 1
+cstrlen(s u64) int:
+	if s == (0 as! u64):
+		return 0
+	n := 0
+	while ld1(s + (n as! u64)) != (0 as! u8):
+		n = n + 1
+	return n
+ps2_wait_w():
+	i := 0
+	while i < 100000:
+		if (inb(0x64 as! u16) & (2 as! u8)) == (0 as! u8):
+			return
+		i = i + 1
+ps2_wait_r():
+	i := 0
+	while i < 100000:
+		if (inb(0x64 as! u16) & (1 as! u8)) != (0 as! u8):
+			return
+		i = i + 1
+ps2_flush():
+	g := 0
+	while (inb(0x64 as! u16) & (1 as! u8)) != (0 as! u8) && g < 256:
+		_ := inb(0x60 as! u16)
+		g = g + 1
+ps2_cmd_aux(cmd u8) u8:
+	ps2_wait_w()
+	outb(0x64 as! u16, 0xD4 as! u8)
+	ps2_wait_w()
+	outb(0x60 as! u16, cmd)
+	ps2_wait_r()
+	return inb(0x60 as! u16)
+kb_push(scn u16, uc u16):
+	nxt i32 := (g_kb_head + (1 as! i32)) & (31 as! i32)
+	if nxt != g_kb_tail:
+		off u64 := (g_kb_head * (4 as! i32)) as! u64
+		st2(bptr(g_kb_buf) + off, scn)
+		st2(bptr(g_kb_buf) + off + (2 as! u64), uc)
+		g_kb_head = nxt
+kb_map_letter(code u8, up int) u8:
+	base u8 ~= 0 as! u8
+	if code == (0x1E as! u8): base = 97 as! u8
+	elif code == (0x30 as! u8): base = 98 as! u8
+	elif code == (0x2E as! u8): base = 99 as! u8
+	elif code == (0x20 as! u8): base = 100 as! u8
+	elif code == (0x12 as! u8): base = 101 as! u8
+	elif code == (0x21 as! u8): base = 102 as! u8
+	elif code == (0x22 as! u8): base = 103 as! u8
+	elif code == (0x23 as! u8): base = 104 as! u8
+	elif code == (0x17 as! u8): base = 105 as! u8
+	elif code == (0x24 as! u8): base = 106 as! u8
+	elif code == (0x25 as! u8): base = 107 as! u8
+	elif code == (0x26 as! u8): base = 108 as! u8
+	elif code == (0x32 as! u8): base = 109 as! u8
+	elif code == (0x31 as! u8): base = 110 as! u8
+	elif code == (0x18 as! u8): base = 111 as! u8
+	elif code == (0x19 as! u8): base = 112 as! u8
+	elif code == (0x10 as! u8): base = 113 as! u8
+	elif code == (0x13 as! u8): base = 114 as! u8
+	elif code == (0x1F as! u8): base = 115 as! u8
+	elif code == (0x14 as! u8): base = 116 as! u8
+	elif code == (0x16 as! u8): base = 117 as! u8
+	elif code == (0x2F as! u8): base = 118 as! u8
+	elif code == (0x11 as! u8): base = 119 as! u8
+	elif code == (0x2D as! u8): base = 120 as! u8
+	elif code == (0x15 as! u8): base = 121 as! u8
+	elif code == (0x2C as! u8): base = 122 as! u8
+	if base != (0 as! u8) && up != 0:
+		return base - (32 as! u8)
+	return base
+kb_map_sym(code u8, sh int) u8:
+	if code == (0x02 as! u8):
+		r u8 := if sh != 0: 33 as! u8 else: 49 as! u8
+		return r
+	if code == (0x03 as! u8):
+		r u8 := if sh != 0: 64 as! u8 else: 50 as! u8
+		return r
+	if code == (0x04 as! u8):
+		r u8 := if sh != 0: 35 as! u8 else: 51 as! u8
+		return r
+	if code == (0x05 as! u8):
+		r u8 := if sh != 0: 36 as! u8 else: 52 as! u8
+		return r
+	if code == (0x06 as! u8):
+		r u8 := if sh != 0: 37 as! u8 else: 53 as! u8
+		return r
+	if code == (0x07 as! u8):
+		r u8 := if sh != 0: 94 as! u8 else: 54 as! u8
+		return r
+	if code == (0x08 as! u8):
+		r u8 := if sh != 0: 38 as! u8 else: 55 as! u8
+		return r
+	if code == (0x09 as! u8):
+		r u8 := if sh != 0: 42 as! u8 else: 56 as! u8
+		return r
+	if code == (0x0A as! u8):
+		r u8 := if sh != 0: 40 as! u8 else: 57 as! u8
+		return r
+	if code == (0x0B as! u8):
+		r u8 := if sh != 0: 41 as! u8 else: 48 as! u8
+		return r
+	if code == (0x0C as! u8):
+		r u8 := if sh != 0: 95 as! u8 else: 45 as! u8
+		return r
+	if code == (0x0D as! u8):
+		r u8 := if sh != 0: 43 as! u8 else: 61 as! u8
+		return r
+	if code == (0x1A as! u8):
+		r u8 := if sh != 0: 123 as! u8 else: 91 as! u8
+		return r
+	if code == (0x1B as! u8):
+		r u8 := if sh != 0: 125 as! u8 else: 93 as! u8
+		return r
+	if code == (0x27 as! u8):
+		r u8 := if sh != 0: 58 as! u8 else: 59 as! u8
+		return r
+	if code == (0x28 as! u8):
+		r u8 := if sh != 0: 34 as! u8 else: 39 as! u8
+		return r
+	if code == (0x29 as! u8):
+		r u8 := if sh != 0: 126 as! u8 else: 96 as! u8
+		return r
+	if code == (0x2B as! u8):
+		r u8 := if sh != 0: 124 as! u8 else: 92 as! u8
+		return r
+	if code == (0x33 as! u8):
+		r u8 := if sh != 0: 60 as! u8 else: 44 as! u8
+		return r
+	if code == (0x34 as! u8):
+		r u8 := if sh != 0: 62 as! u8 else: 46 as! u8
+		return r
+	if code == (0x35 as! u8):
+		r u8 := if sh != 0: 63 as! u8 else: 47 as! u8
+		return r
+	if code == (0x39 as! u8): return 32 as! u8
+	if code == (0x1C as! u8): return 13 as! u8
+	if code == (0x0E as! u8): return 8 as! u8
+	if code == (0x52 as! u8): return 48 as! u8
+	if code == (0x4F as! u8): return 49 as! u8
+	if code == (0x50 as! u8): return 50 as! u8
+	if code == (0x51 as! u8): return 51 as! u8
+	if code == (0x4B as! u8): return 52 as! u8
+	if code == (0x4C as! u8): return 53 as! u8
+	if code == (0x4D as! u8): return 54 as! u8
+	if code == (0x47 as! u8): return 55 as! u8
+	if code == (0x48 as! u8): return 56 as! u8
+	if code == (0x49 as! u8): return 57 as! u8
+	if code == (0x53 as! u8): return 46 as! u8
+	if code == (0x4A as! u8): return 45 as! u8
+	if code == (0x4E as! u8): return 43 as! u8
+	if code == (0x37 as! u8): return 42 as! u8
+	return 0 as! u8
+kb_decode_byte(d u8):
+	if d == (0xE0 as! u8):
+		g_kb_e0 = 1 as! u8
+		return
+	code u8 := d & (0x7F as! u8)
+	if (d & (0x80 as! u8)) != (0 as! u8):
+		g_kb_e0 = 0 as! u8
+		if code == (0x2A as! u8) || code == (0x36 as! u8):
+			g_kb_shift = 0 as! u8
+		return
+	if code == (0x2A as! u8) || code == (0x36 as! u8):
+		g_kb_shift = 1 as! u8
+		g_kb_e0 = 0 as! u8
+		return
+	if code == (0x3A as! u8):
+		cp u64 := gsym(26 as! i32)
+		cv u8 := ld1(cp)
+		nv u8 := if cv != (0 as! u8): 0 as! u8 else: 1 as! u8
+		st1(cp, nv)
+		g_kb_e0 = 0 as! u8
+		return
+	uc u16 ~= 0 as! u16
+	scn u16 ~= 0 as! u16
+	if g_kb_e0 != (0 as! u8):
+		if code == (0x48 as! u8): scn = 0x01 as! u16
+		elif code == (0x50 as! u8): scn = 0x02 as! u16
+		elif code == (0x4D as! u8): scn = 0x03 as! u16
+		elif code == (0x4B as! u8): scn = 0x04 as! u16
+		elif code == (0x47 as! u8): scn = 0x05 as! u16
+		elif code == (0x4F as! u8): scn = 0x06 as! u16
+		elif code == (0x49 as! u8): scn = 0x09 as! u16
+		elif code == (0x51 as! u8): scn = 0x0A as! u16
+		elif code == (0x53 as! u8): scn = 0x08 as! u16
+		elif code == (0x35 as! u8): uc = 47 as! u16
+		elif code == (0x1C as! u8): uc = 13 as! u16
+		g_kb_e0 = 0 as! u8
+	else:
+		if code == (0x01 as! u8): scn = 0x17 as! u16
+		elif code == (0x0F as! u8):
+			scn = 0x05 as! u16
+			uc = 9 as! u16
+		elif code >= (0x3B as! u8) && code <= (0x44 as! u8):
+			scn = ((0x0B as! u16) + ((code - (0x3B as! u8)) as! u16))
+		elif code == (0x57 as! u8): scn = 0x15 as! u16
+		elif code == (0x58 as! u8): scn = 0x16 as! u16
+		else:
+			sh := if g_kb_shift != (0 as! u8): 1 else: 0
+			cl := if ld1(gsym(26 as! i32)) != (0 as! u8): 1 else: 0
+			up := sh ^ cl
+			ch u8 := kb_map_letter(code, up)
+			if ch == (0 as! u8):
+				ch = kb_map_sym(code, sh)
+			uc = ch as! u16
+	if scn != (0 as! u16) || uc != (0 as! u16):
+		kb_push(scn, uc)
+ser_rx_poll():
+	lim := 64
+	while lim > 0:
+		lsr u8 := inb(0x3FD as! u16)
+		if lsr == (0xFF as! u8) || (lsr & (1 as! u8)) == (0 as! u8):
+			break
+		b u8 := inb(0x3F8 as! u16)
+		uc u16 ~= 0 as! u16
+		scn u16 ~= 0 as! u16
+		if b == (0x0D as! u8): uc = 0x0D as! u16
+		elif b == (0x7F as! u8) || b == (0x08 as! u8): uc = 0x08 as! u16
+		elif b == (0x1B as! u8): scn = 0x17 as! u16
+		elif b == (9 as! u8):
+			scn = 0x05 as! u16
+			uc = 9 as! u16
+		elif b >= (0x20 as! u8) && b < (0x7F as! u8): uc = b as! u16
+		if scn != (0 as! u16) || uc != (0 as! u16):
+			kb_push(scn, uc)
+		lim = lim - 1
+uefi_kb_poll():
+	con_in u64 := ld8(os_state() + (24 as! u64))
+	if con_in == (0 as! u64):
+		return
+	rks u64 := ld8(con_in + (8 as! u64))
+	if rks == (0 as! u64):
+		return
+	k byte[4] ~= []
+	lim := 16
+	while lim > 0:
+		st4(bptr(k), 0 as! u32)
+		rc u64 := c_call<u64>(rks, con_in, bptr(k))
+		if rc != (0 as! u64):
+			break
+		scn u16 := ld2(bptr(k))
+		uc u16 := ld2(bptr(k) + (2 as! u64))
+		if scn != (0 as! u16) || uc != (0 as! u16):
+			kb_push(scn, uc)
+		lim = lim - 1
+export "efi_kb_init" efi_kb_init():
+	ps2_flush()
+	ps2_wait_w()
+	outb(0x64 as! u16, 0x20 as! u8)
+	ps2_wait_r()
+	cfg u8 := inb(0x60 as! u16)
+	g_kb_cfg_orig = cfg
+	ncfg u8 := cfg & (0xEF as! u8)
+	ps2_wait_w()
+	outb(0x64 as! u16, 0x60 as! u8)
+	ps2_wait_w()
+	outb(0x60 as! u16, ncfg)
+	ps2_wait_w()
+	outb(0x64 as! u16, 0xAE as! u8)
+	ps2_flush()
+	ser_lit("KB_INIT cfg_orig=")
+	efi_ser_hex8(g_kb_cfg_orig)
+	ser_lit(" new=")
+	efi_ser_hex8(ncfg)
+	ser_lit("\r\n")
+export "efi_kb_poll" efi_kb_poll():
+	lim := 32
+	while lim > 0:
+		st u8 := inb(0x64 as! u16)
+		if (st & (1 as! u8)) == (0 as! u8):
+			break
+		if (st & (0x20 as! u8)) != (0 as! u8):
+			break
+		d u8 := inb(0x60 as! u16)
+		kb_decode_byte(d)
+		lim = lim - 1
+	ser_rx_poll()
+	uefi_kb_poll()
+export "efi_kb_read" efi_kb_read(out_key u64) i32:
+	if g_kb_tail == g_kb_head:
+		return 0 as! i32
+	off u64 := (g_kb_tail * (4 as! i32)) as! u64
+	if out_key != (0 as! u64):
+		st2(out_key, ld2(bptr(g_kb_buf) + off))
+		st2(out_key + (2 as! u64), ld2(bptr(g_kb_buf) + off + (2 as! u64)))
+	g_kb_tail = (g_kb_tail + (1 as! i32)) & (31 as! i32)
+	return 1 as! i32
+vmmdev_send() int:
+	if g_vmm_pci == (0 as! u64):
+		return 0
+	io_wr u64 := ld8(g_vmm_pci + (40 as! u64))
+	if io_wr == (0 as! u64):
+		return 0
+	p32 byte[4] ~= []
+	st4(bptr(p32), g_vmm_phys)
+	mfence()
+	s u64 := c_call<u64>(io_wr, g_vmm_pci, 2 as! i32, g_vmm_bar, 0 as! u64, 1 as! u64, bptr(p32))
+	lfence()
+	r := if s == (0 as! u64): 1 else: 0
+	return r
+vmmdev_init() int:
+	guid byte[16] ~= []
+	fill_pci_guid(bptr(guid))
+	cnt_b byte[8] ~= []
+	h_b byte[8] ~= []
+	st8(bptr(cnt_b), 0 as! u64)
+	st8(bptr(h_b), 0 as! u64)
+	s u64 := bs_locate_handles(bptr(guid), bptr(cnt_b), bptr(h_b))
+	cnt u64 := ld8(bptr(cnt_b))
+	hp u64 := ld8(bptr(h_b))
+	if s != (0 as! u64) || cnt == (0 as! u64):
+		ser_lit("VMMDev: no PCI handles\r\n")
+		return 0
+	i u64 ~= 0 as! u64
+	while i < cnt:
+		pci_b byte[8] ~= []
+		st8(bptr(pci_b), 0 as! u64)
+		hnd u64 := ld8(hp + i * (8 as! u64))
+		if bs_handle_proto(hnd, bptr(guid), bptr(pci_b)) == (0 as! u64):
+			pci u64 := ld8(bptr(pci_b))
+			if pci != (0 as! u64):
+				prd u64 := ld8(pci + (48 as! u64))
+				vid_b byte[2] ~= []
+				did_b byte[2] ~= []
+				st2(bptr(vid_b), 0 as! u16)
+				st2(bptr(did_b), 0 as! u16)
+				_ := c_call<u64>(prd, pci, 1 as! i32, 0 as! u32, 1 as! u64, bptr(vid_b))
+				_ := c_call<u64>(prd, pci, 1 as! i32, 2 as! u32, 1 as! u64, bptr(did_b))
+				vid u16 := ld2(bptr(vid_b))
+				did u16 := ld2(bptr(did_b))
+				if vid == (0x80EE as! u16) && did == (0xCAFE as! u16):
+					g_vmm_pci = pci
+					rp_b byte[8] ~= []
+					st8(bptr(rp_b), 0xFFFFFFFF as! u64)
+					if bs_ap(1 as! i32, 2 as! i32, 1 as! u64, bptr(rp_b)) == (0 as! u64):
+						rp u64 := ld8(bptr(rp_b))
+						g_vmm_req = rp
+						g_vmm_phys = rp as! u32
+						bar0_b byte[4] ~= []
+						st4(bptr(bar0_b), 0 as! u32)
+						_ := c_call<u64>(prd, pci, 2 as! i32, 0x10 as! u32, 1 as! u64, bptr(bar0_b))
+						bar0 u32 := ld4(bptr(bar0_b))
+						g_vmm_bar = if (bar0 & (1 as! u32)) != (0 as! u32): 0 as! u8 else: 1 as! u8
+						ser_lit("VMMDev: found BAR")
+						efi_ser_dec(g_vmm_bar as! u64)
+						ser_lit("\r\n")
+					else:
+						g_vmm_pci = 0 as! u64
+					break
+		i = i + (1 as! u64)
+	bs_free_pool(hp)
+	if g_vmm_pci == (0 as! u64) || g_vmm_req == (0 as! u64):
+		return 0
+	st4(g_vmm_req, 32 as! u32)
+	st4(g_vmm_req + (4 as! u64), 0x10001 as! u32)
+	st4(g_vmm_req + (8 as! u64), 50 as! u32)
+	st4(g_vmm_req + (12 as! u64), 0xFFFFFFFF as! u32)
+	st4(g_vmm_req + (16 as! u64), 0 as! u32)
+	st4(g_vmm_req + (20 as! u64), 0 as! u32)
+	st4(g_vmm_req + (24 as! u64), 0x00010004 as! u32)
+	st4(g_vmm_req + (28 as! u64), 0x100 as! u32)
+	_ := vmmdev_send()
+	st4(g_vmm_req, 36 as! u32)
+	st4(g_vmm_req + (4 as! u64), 0x10001 as! u32)
+	st4(g_vmm_req + (8 as! u64), 2 as! u32)
+	st4(g_vmm_req + (12 as! u64), 0xFFFFFFFF as! u32)
+	st4(g_vmm_req + (16 as! u64), 0 as! u32)
+	st4(g_vmm_req + (20 as! u64), 0 as! u32)
+	fv u32 := if g_vmm_abs != (0 as! i32): 0x21 as! u32 else: 0 as! u32
+	st4(g_vmm_req + (24 as! u64), fv)
+	st4(g_vmm_req + (28 as! u64), 0 as! u32)
+	st4(g_vmm_req + (32 as! u64), 0 as! u32)
+	_ := vmmdev_send()
+	return 1
+vmmdev_get_mouse(ox u64, oy u64) int:
+	if g_vmm_pci == (0 as! u64) || g_vmm_req == (0 as! u64):
+		return 0
+	st4(g_vmm_req, 36 as! u32)
+	st4(g_vmm_req + (4 as! u64), 0x10001 as! u32)
+	st4(g_vmm_req + (8 as! u64), 1 as! u32)
+	st4(g_vmm_req + (12 as! u64), 0xFFFFFFFF as! u32)
+	st4(g_vmm_req + (16 as! u64), 0 as! u32)
+	st4(g_vmm_req + (20 as! u64), 0 as! u32)
+	st4(g_vmm_req + (24 as! u64), 0 as! u32)
+	st4(g_vmm_req + (28 as! u64), 0 as! u32)
+	st4(g_vmm_req + (32 as! u64), 0 as! u32)
+	if vmmdev_send() == 0:
+		return 0
+	if ld4(g_vmm_req + (12 as! u64)) == (0 as! u32):
+		st4(ox, ld4(g_vmm_req + (28 as! u64)))
+		st4(oy, ld4(g_vmm_req + (32 as! u64)))
+		g_vmm_log = g_vmm_log + (1 as! u32)
+		return 1
+	return 0
+export "efi_mouse_init" efi_mouse_init():
+	ps2_wait_w()
+	outb(0x64 as! u16, 0xA8 as! u8)
+	stall_ms(50 as! u64)
+	ps2_flush()
+	_ := ps2_cmd_aux(0xF4 as! u8)
+	ps2_flush()
+	g_ps2_enabled = 1 as! i32
+	_ := vmmdev_init()
+	absp u64 := ld8(os_state() + (48 as! u64))
+	if absp == (0 as! u64):
+		absp = bs_locate_proto(0x8D59D32B as! u32, 0xC655 as! u16, 0x4AE9 as! u16, 0x9B as! u8, 0x15 as! u8, 0xF2 as! u8, 0x59 as! u8, 0x04 as! u8, 0x99 as! u8, 0x2A as! u8, 0x43 as! u8)
+		st8(os_state() + (48 as! u64), absp)
+ps2_poll(c u64):
+	lim := 100
+	w i32 := ld4(c + (24 as! u64)) as! i32
+	h i32 := ld4(c + (28 as! u64)) as! i32
+	while lim > 0:
+		st u8 := inb(0x64 as! u16)
+		if (st & (1 as! u8)) == (0 as! u8):
+			break
+		d u8 := inb(0x60 as! u16)
+		if (st & (0x20 as! u8)) != (0 as! u8):
+			if g_ps2_cycle == (0 as! i32) && (d == (0xFA as! u8) || d == (0xAA as! u8) || (d & (0x08 as! u8)) == (0 as! u8)):
+				lim = lim - 1
+				continue
+			st1(bptr(g_ps2_pkt) + (g_ps2_cycle as! u64), d)
+			g_ps2_cycle = g_ps2_cycle + (1 as! i32)
+			if g_ps2_cycle == (3 as! i32):
+				g_ps2_cycle = 0 as! i32
+				dx i32 := (ld1(bptr(g_ps2_pkt) + (1 as! u64)) as! i8) as! i32
+				dy i32 := (ld1(bptr(g_ps2_pkt) + (2 as! u64)) as! i8) as! i32
+				g_ps2_btn = ld1(bptr(g_ps2_pkt)) & (0x07 as! u8)
+				g_ps2_x = g_ps2_x + dx
+				g_ps2_y = g_ps2_y - dy
+				if g_ps2_x < (0 as! i32): g_ps2_x = 0 as! i32
+				if g_ps2_y < (0 as! i32): g_ps2_y = 0 as! i32
+				if w > (0 as! i32) && g_ps2_x >= w: g_ps2_x = w - (1 as! i32)
+				if h > (0 as! i32) && g_ps2_y >= h: g_ps2_y = h - (1 as! i32)
+				st4(c + (40 as! u64), g_ps2_x as! u32)
+				st4(c + (44 as! u64), g_ps2_y as! u32)
+				mlv u8 := if (g_ps2_btn & (1 as! u8)) != (0 as! u8): 1 as! u8 else: 0 as! u8
+				mrv u8 := if (g_ps2_btn & (2 as! u8)) != (0 as! u8): 1 as! u8 else: 0 as! u8
+				st1(c + (48 as! u64), mlv)
+				st1(c + (49 as! u64), mrv)
+				st4(msym(14 as! i32), 4 as! u32)
+		else:
+			kb_decode_byte(d)
+		lim = lim - 1
+export "efi_mouse_poll" efi_mouse_poll(c u64):
+	if c == (0 as! u64):
+		return
+	ps2_poll(c)
+	st1(c + (50 as! u64), ld1(c + (48 as! u64)))
+	st1(c + (51 as! u64), ld1(c + (49 as! u64)))
+	w u64 := ld4(c + (24 as! u64)) as! u64
+	h u64 := ld4(c + (28 as! u64)) as! u64
+	if g_vmm_pci != (0 as! u64) && g_vmm_abs != (0 as! i32):
+		vx_b byte[4] ~= []
+		vy_b byte[4] ~= []
+		if vmmdev_get_mouse(bptr(vx_b), bptr(vy_b)) != 0:
+			vx i64 := (ld4(bptr(vx_b)) as! i32) as! i64
+			vy i64 := (ld4(bptr(vy_b)) as! i32) as! i64
+			if w > (1 as! u64) && h > (1 as! u64):
+				nx i32 := ((vx * ((w - (1 as! u64)) as! i64)) / (65535 as! i64)) as! i32
+				ny i32 := ((vy * ((h - (1 as! u64)) as! i64)) / (65535 as! i64)) as! i32
+				st4(c + (40 as! u64), nx as! u32)
+				st4(c + (44 as! u64), ny as! u32)
+				st4(msym(14 as! i32), 4 as! u32)
+	absp u64 := ld8(os_state() + (48 as! u64))
+	if absp != (0 as! u64):
+		ev u64 := ld8(absp + (16 as! u64))
+		bs_check_event(ev)
+		ast byte[32] ~= []
+		hzero(bptr(ast), 32 as! u64)
+		fgs u64 := ld8(absp + (8 as! u64))
+		if fgs != (0 as! u64):
+			rc u64 := c_call<u64>(fgs, absp, bptr(ast))
+			if rc == (0 as! u64):
+				cx u64 := ld8(bptr(ast))
+				cy u64 := ld8(bptr(ast) + (8 as! u64))
+				ab u32 := ld4(bptr(ast) + (24 as! u64))
+				mp u64 := ld8(absp + (24 as! u64))
+				mx u64 ~= 32767 as! u64
+				my u64 ~= 32767 as! u64
+				if mp != (0 as! u64):
+					tmx u64 := ld8(mp + (24 as! u64))
+					tmy u64 := ld8(mp + (32 as! u64))
+					if tmx != (0 as! u64): mx = tmx
+					if tmy != (0 as! u64): my = tmy
+				if w > (1 as! u64) && h > (1 as! u64):
+					ax i32 := ((cx * (w - (1 as! u64))) / mx) as! i32
+					ay i32 := ((cy * (h - (1 as! u64))) / my) as! i32
+					st4(c + (40 as! u64), ax as! u32)
+					st4(c + (44 as! u64), ay as! u32)
+				b1 u8 := if (ab & (1 as! u32)) != (0 as! u32): 1 as! u8 else: 0 as! u8
+				b2 u8 := if (ab & (2 as! u32)) != (0 as! u32): 2 as! u8 else: 0 as! u8
+				g_abs_btn_latch = b1 | b2
+				st4(msym(14 as! i32), 2 as! u32)
+	ml u8 := if ((g_ps2_btn & (1 as! u8)) != (0 as! u8)) || ((g_abs_btn_latch & (1 as! u8)) != (0 as! u8)): 1 as! u8 else: 0 as! u8
+	mr u8 := if ((g_ps2_btn & (2 as! u8)) != (0 as! u8)) || ((g_abs_btn_latch & (2 as! u8)) != (0 as! u8)): 1 as! u8 else: 0 as! u8
+	st1(c + (48 as! u64), ml)
+	st1(c + (49 as! u64), mr)
+	ptr u64 := ld8(c + (1632 as! u64))
+	if ml == (0 as! u8) && mr == (0 as! u8) && ptr != (0 as! u64):
+		pev u64 := ld8(ptr + (16 as! u64))
+		bs_check_event(pev)
+		pst byte[16] ~= []
+		hzero(bptr(pst), 16 as! u64)
+		pgs u64 := ld8(ptr + (8 as! u64))
+		if pgs != (0 as! u64):
+			prc u64 := c_call<u64>(pgs, ptr, bptr(pst))
+			if prc == (0 as! u64):
+				dx i32 ~= ld4(bptr(pst)) as! i32
+				dy i32 ~= ld4(bptr(pst) + (4 as! u64)) as! i32
+				if dx > (24 as! i32): dx = 24 as! i32
+				elif dx < (-24 as! i32): dx = -24 as! i32
+				if dy > (24 as! i32): dy = 24 as! i32
+				elif dy < (-24 as! i32): dy = -24 as! i32
+				nx i32 ~= (ld4(c + (40 as! u64)) as! i32) + dx
+				ny i32 ~= (ld4(c + (44 as! u64)) as! i32) + dy
+				wi i32 := w as! i32
+				hi i32 := h as! i32
+				if nx < (0 as! i32): nx = 0 as! i32
+				if ny < (0 as! i32): ny = 0 as! i32
+				if wi > (0 as! i32) && nx >= wi: nx = wi - (1 as! i32)
+				if hi > (0 as! i32) && ny >= hi: ny = hi - (1 as! i32)
+				st4(c + (40 as! u64), nx as! u32)
+				st4(c + (44 as! u64), ny as! u32)
+				st1(c + (48 as! u64), ld1(c + (48 as! u64)) | ld1(bptr(pst) + (12 as! u64)))
+				st1(c + (49 as! u64), ld1(c + (49 as! u64)) | ld1(bptr(pst) + (13 as! u64)))
+				st4(msym(14 as! i32), 3 as! u32)
+net_up() int:
+	v u8 := ld1(gsym(27 as! i32))
+	r := if v != (0 as! u8): 1 else: 0
+	return r
+net_snp() u64:
+	return ld8(os_state() + (56 as! u64))
+my_ip_p() u64:
+	return os_state() + (128 as! u64)
+gw_ip_p() u64:
+	return os_state() + (132 as! u64)
+subnet_p() u64:
+	return os_state() + (136 as! u64)
+dns_ip_p() u64:
+	return os_state() + (140 as! u64)
+my_mac_p() u64:
+	return os_state() + (144 as! u64)
+net_cksum(p u64, n int) u16:
+	sum u32 ~= 0 as! u32
+	i := 0
+	while i + 1 < n:
+		w u32 := ((ld1(p + (i as! u64)) as! u32) << (8 as! u32)) | (ld1(p + ((i + 1) as! u64)) as! u32)
+		sum = sum + w
+		i = i + 2
+	if (n & 1) != 0:
+		sum = sum + ((ld1(p + ((n - 1) as! u64)) as! u32) << (8 as! u32))
+	while (sum >> (16 as! u32)) != (0 as! u32):
+		sum = (sum & (0xFFFF as! u32)) + (sum >> (16 as! u32))
+	return ((sum ^ (0xFFFF as! u32)) & (0xFFFF as! u32)) as! u16
+tcp_cksum(sip u64, dip u64, tcp u64, tcplen int) u16:
+	sum u32 ~= 0 as! u32
+	sum = sum + (((ld1(sip) as! u32) << (8 as! u32)) | (ld1(sip + (1 as! u64)) as! u32))
+	sum = sum + (((ld1(sip + (2 as! u64)) as! u32) << (8 as! u32)) | (ld1(sip + (3 as! u64)) as! u32))
+	sum = sum + (((ld1(dip) as! u32) << (8 as! u32)) | (ld1(dip + (1 as! u64)) as! u32))
+	sum = sum + (((ld1(dip + (2 as! u64)) as! u32) << (8 as! u32)) | (ld1(dip + (3 as! u64)) as! u32))
+	sum = sum + (6 as! u32) + (tcplen as! u32)
+	i := 0
+	while i + 1 < tcplen:
+		sum = sum + (((ld1(tcp + (i as! u64)) as! u32) << (8 as! u32)) | (ld1(tcp + ((i + 1) as! u64)) as! u32))
+		i = i + 2
+	if (tcplen & 1) != 0:
+		sum = sum + ((ld1(tcp + ((tcplen - 1) as! u64)) as! u32) << (8 as! u32))
+	while (sum >> (16 as! u32)) != (0 as! u32):
+		sum = (sum & (0xFFFF as! u32)) + (sum >> (16 as! u32))
+	return ((sum ^ (0xFFFF as! u32)) & (0xFFFF as! u32)) as! u16
+next_sport() u16:
+	s u16 := (49152 as! u16) + (g_conn_seq & (0x3FFF as! u16))
+	g_conn_seq = g_conn_seq + (1 as! u16)
+	return s
+net_tx_reclaim():
+	snp u64 := net_snp()
+	if snp == (0 as! u64):
+		return
+	fgs u64 := ld8(snp + (88 as! u64))
+	if fgs == (0 as! u64):
+		return
+	ints byte[4] ~= []
+	tx byte[8] ~= []
+	i := 0
+	while i < 64:
+		st4(bptr(ints), 0 as! u32)
+		st8(bptr(tx), 0 as! u64)
+		if c_call<u64>(fgs, snp, bptr(ints), bptr(tx)) != (0 as! u64):
+			break
+		if ld8(bptr(tx)) == (0 as! u64):
+			break
+		i = i + 1
+net_send(pkt u64, len u32) int:
+	snp u64 := net_snp()
+	if net_up() == 0 || snp == (0 as! u64):
+		return 0
+	ftx u64 := ld8(snp + (96 as! u64))
+	if ftx == (0 as! u64):
+		return 0
+	net_tx_reclaim()
+	s u64 := c_call<u64>(ftx, snp, 0 as! u64, len as! u64, pkt, 0 as! u64, 0 as! u64, 0 as! u64)
+	if s != (0 as! u64):
+		fgs u64 := ld8(snp + (88 as! u64))
+		ints byte[4] ~= []
+		tx byte[8] ~= []
+		r := 0
+		while r < 512:
+			st4(bptr(ints), 0 as! u32)
+			st8(bptr(tx), 0 as! u64)
+			if fgs != (0 as! u64):
+				_ := c_call<u64>(fgs, snp, bptr(ints), bptr(tx))
+			r = r + 1
+		s = c_call<u64>(ftx, snp, 0 as! u64, len as! u64, pkt, 0 as! u64, 0 as! u64, 0 as! u64)
+	res := if s == (0 as! u64): 1 else: 0
+	return res
+net_recv(buf u64, bufsz u32, out_len u64) int:
+	snp u64 := net_snp()
+	if net_up() == 0 || snp == (0 as! u64):
+		return 0
+	frx u64 := ld8(snp + (104 as! u64))
+	if frx == (0 as! u64):
+		return 0
+	hsz byte[8] ~= []
+	bsz byte[8] ~= []
+	st8(bptr(hsz), 0 as! u64)
+	st8(bptr(bsz), bufsz as! u64)
+	s u64 := c_call<u64>(frx, snp, bptr(hsz), bptr(bsz), buf, 0 as! u64, 0 as! u64, 0 as! u64)
+	if s == (0 as! u64):
+		st4(out_len, ld8(bptr(bsz)) as! u32)
+		return 1
+	return 0
+net_drain_rx():
+	rl byte[4] ~= []
+	i := 0
+	while i < 128:
+		if net_recv(bptr(g_rx_tmp), 1600 as! u32, bptr(rl)) == 0:
+			break
+		i = i + 1
+arp_cache_put(ip u64, mac u64):
+	base u64 := bptr(g_arp_cache)
+	i := 0
+	while i < 8:
+		e u64 := base + ((i * 12) as! u64)
+		if ld1(e + (10 as! u64)) != (0 as! u8) && memeq(e, ip, 4) != 0:
+			hcopy(e + (4 as! u64), mac, 6 as! u64)
+			return
+		i = i + 1
+	i = 0
+	while i < 8:
+		e u64 := base + ((i * 12) as! u64)
+		if ld1(e + (10 as! u64)) == (0 as! u8):
+			hcopy(e, ip, 4 as! u64)
+			hcopy(e + (4 as! u64), mac, 6 as! u64)
+			st1(e + (10 as! u64), 1 as! u8)
+			return
+		i = i + 1
+	i = 0
+	while i < 7:
+		hcopy(base + ((i * 12) as! u64), base + (((i + 1) * 12) as! u64), 12 as! u64)
+		i = i + 1
+	last u64 := base + (84 as! u64)
+	hcopy(last, ip, 4 as! u64)
+	hcopy(last + (4 as! u64), mac, 6 as! u64)
+	st1(last + (10 as! u64), 1 as! u8)
+arp_cache_get(ip u64, mac u64) int:
+	base u64 := bptr(g_arp_cache)
+	i := 0
+	while i < 8:
+		e u64 := base + ((i * 12) as! u64)
+		if ld1(e + (10 as! u64)) != (0 as! u8) && memeq(e, ip, 4) != 0:
+			hcopy(mac, e + (4 as! u64), 6 as! u64)
+			return 1
+		i = i + 1
+	return 0
+net_send_arp(tip u64) int:
+	if net_up() == 0:
+		return 0
+	pkt u64 := bptr(g_tx_pkt)
+	hzero(pkt, 64 as! u64)
+	i := 0
+	while i < 6:
+		st1(pkt + (i as! u64), 0xFF as! u8)
+		i = i + 1
+	hcopy(pkt + (6 as! u64), my_mac_p(), 6 as! u64)
+	st1(pkt + (12 as! u64), 0x08 as! u8)
+	st1(pkt + (13 as! u64), 0x06 as! u8)
+	st1(pkt + (15 as! u64), 1 as! u8)
+	st1(pkt + (16 as! u64), 0x08 as! u8)
+	st1(pkt + (18 as! u64), 6 as! u8)
+	st1(pkt + (19 as! u64), 4 as! u8)
+	st1(pkt + (21 as! u64), 1 as! u8)
+	hcopy(pkt + (22 as! u64), my_mac_p(), 6 as! u64)
+	hcopy(pkt + (28 as! u64), my_ip_p(), 4 as! u64)
+	hcopy(pkt + (38 as! u64), tip, 4 as! u64)
+	return net_send(pkt, 42 as! u32)
+net_check_arp_reply(tip u64, omac u64) int:
+	rb u64 := bptr(g_rx_tmp)
+	rl_b byte[4] ~= []
+	while net_recv(rb, 1536 as! u32, bptr(rl_b)) != 0:
+		rl u32 := ld4(bptr(rl_b))
+		if rl >= (42 as! u32) && ld1(rb + (12 as! u64)) == (0x08 as! u8) && ld1(rb + (13 as! u64)) == (0x06 as! u8) && ld1(rb + (20 as! u64)) == (0 as! u8) && ld1(rb + (21 as! u64)) == (2 as! u8):
+			if memeq(rb + (28 as! u64), tip, 4) != 0:
+				hcopy(omac, rb + (22 as! u64), 6 as! u64)
+				arp_cache_put(tip, omac)
+				return 1
+	return 0
+net_resolve_mac(tip u64, omac u64) int:
+	if arp_cache_get(tip, omac) != 0:
+		return 1
+	i := 0
+	while i < 80:
+		if net_check_arp_reply(tip, omac) != 0:
+			return 1
+		_ := net_send_arp(tip)
+		stall_ms(20 as! u64)
+		if net_check_arp_reply(tip, omac) != 0:
+			return 1
+		i = i + 1
+	return 0
+net_send_icmp_echo(dip u64, dmac u64, seq u16) int:
+	if net_up() == 0:
+		return 0
+	pkt u64 := bptr(g_tx_pkt)
+	hzero(pkt, 98 as! u64)
+	hcopy(pkt, dmac, 6 as! u64)
+	hcopy(pkt + (6 as! u64), my_mac_p(), 6 as! u64)
+	st1(pkt + (12 as! u64), 0x08 as! u8)
+	ip u64 := pkt + (14 as! u64)
+	st1(ip, 0x45 as! u8)
+	st1(ip + (2 as! u64), 0 as! u8)
+	st1(ip + (3 as! u64), 84 as! u8)
+	st1(ip + (4 as! u64), (g_ip_id >> (8 as! u16)) as! u8)
+	st1(ip + (5 as! u64), (g_ip_id & (0xFF as! u16)) as! u8)
+	g_ip_id = g_ip_id + (1 as! u16)
+	st1(ip + (6 as! u64), 0x40 as! u8)
+	st1(ip + (8 as! u64), 64 as! u8)
+	st1(ip + (9 as! u64), 1 as! u8)
+	hcopy(ip + (12 as! u64), my_ip_p(), 4 as! u64)
+	hcopy(ip + (16 as! u64), dip, 4 as! u64)
+	ipc u16 := net_cksum(ip, 20)
+	st1(ip + (10 as! u64), (ipc >> (8 as! u16)) as! u8)
+	st1(ip + (11 as! u64), (ipc & (0xFF as! u16)) as! u8)
+	ic u64 := pkt + (34 as! u64)
+	st1(ic, 8 as! u8)
+	st1(ic + (5 as! u64), 1 as! u8)
+	st1(ic + (6 as! u64), (seq >> (8 as! u16)) as! u8)
+	st1(ic + (7 as! u64), (seq & (0xFF as! u16)) as! u8)
+	k := 8
+	while k < 64:
+		st1(ic + (k as! u64), (k & 0xFF) as! u8)
+		k = k + 1
+	icc u16 := net_cksum(ic, 64)
+	st1(ic + (2 as! u64), (icc >> (8 as! u16)) as! u8)
+	st1(ic + (3 as! u64), (icc & (0xFF as! u16)) as! u8)
+	return net_send(pkt, 98 as! u32)
+net_check_icmp_reply(sip u64) int:
+	rb u64 := bptr(g_rx_tmp)
+	rl_b byte[4] ~= []
+	while net_recv(rb, 1536 as! u32, bptr(rl_b)) != 0:
+		rl u32 := ld4(bptr(rl_b))
+		if rl >= (42 as! u32) && ld1(rb + (12 as! u64)) == (0x08 as! u8) && ld1(rb + (13 as! u64)) == (0 as! u8) && ld1(rb + (23 as! u64)) == (1 as! u8) && ld1(rb + (34 as! u64)) == (0 as! u8):
+			if memeq(rb + (26 as! u64), sip, 4) != 0:
+				return 1
+	return 0
+net_send_dhcp_pkt(is_req int, srv_ip u64, off_ip u64) int:
+	if net_up() == 0:
+		return 0
+	pkt u64 := bptr(g_tx_pkt)
+	hzero(pkt, 342 as! u64)
+	i := 0
+	while i < 6:
+		st1(pkt + (i as! u64), 0xFF as! u8)
+		i = i + 1
+	hcopy(pkt + (6 as! u64), my_mac_p(), 6 as! u64)
+	st1(pkt + (12 as! u64), 0x08 as! u8)
+	ip u64 := pkt + (14 as! u64)
+	st1(ip, 0x45 as! u8)
+	st1(ip + (2 as! u64), ((328 as! u16) >> (8 as! u16)) as! u8)
+	st1(ip + (3 as! u64), (328 & 0xFF) as! u8)
+	st1(ip + (8 as! u64), 64 as! u8)
+	st1(ip + (9 as! u64), 17 as! u8)
+	i = 0
+	while i < 4:
+		st1(ip + (16 as! u64) + (i as! u64), 0xFF as! u8)
+		i = i + 1
+	ipc u16 := net_cksum(ip, 20)
+	st1(ip + (10 as! u64), (ipc >> (8 as! u16)) as! u8)
+	st1(ip + (11 as! u64), (ipc & (0xFF as! u16)) as! u8)
+	udp u64 := pkt + (34 as! u64)
+	st1(udp + (1 as! u64), 68 as! u8)
+	st1(udp + (3 as! u64), 67 as! u8)
+	st1(udp + (4 as! u64), ((308 as! u16) >> (8 as! u16)) as! u8)
+	st1(udp + (5 as! u64), (308 & 0xFF) as! u8)
+	dh u64 := pkt + (42 as! u64)
+	st1(dh, 1 as! u8)
+	st1(dh + (1 as! u64), 1 as! u8)
+	st1(dh + (2 as! u64), 6 as! u8)
+	st1(dh + (4 as! u64), (g_dhcp_xid >> (24 as! u32)) as! u8)
+	st1(dh + (5 as! u64), (g_dhcp_xid >> (16 as! u32)) as! u8)
+	st1(dh + (6 as! u64), (g_dhcp_xid >> (8 as! u32)) as! u8)
+	st1(dh + (7 as! u64), (g_dhcp_xid & (0xFF as! u32)) as! u8)
+	hcopy(dh + (28 as! u64), my_mac_p(), 6 as! u64)
+	st1(dh + (236 as! u64), 99 as! u8)
+	st1(dh + (237 as! u64), 130 as! u8)
+	st1(dh + (238 as! u64), 83 as! u8)
+	st1(dh + (239 as! u64), 99 as! u8)
+	st1(dh + (240 as! u64), 53 as! u8)
+	st1(dh + (241 as! u64), 1 as! u8)
+	if is_req == 0:
+		st1(dh + (242 as! u64), 1 as! u8)
+		st1(dh + (243 as! u64), 55 as! u8)
+		st1(dh + (244 as! u64), 3 as! u8)
+		st1(dh + (245 as! u64), 1 as! u8)
+		st1(dh + (246 as! u64), 3 as! u8)
+		st1(dh + (247 as! u64), 6 as! u8)
+		st1(dh + (248 as! u64), 255 as! u8)
+	else:
+		st1(dh + (242 as! u64), 3 as! u8)
+		st1(dh + (243 as! u64), 50 as! u8)
+		st1(dh + (244 as! u64), 4 as! u8)
+		hcopy(dh + (245 as! u64), off_ip, 4 as! u64)
+		st1(dh + (249 as! u64), 54 as! u8)
+		st1(dh + (250 as! u64), 4 as! u8)
+		hcopy(dh + (251 as! u64), srv_ip, 4 as! u64)
+		st1(dh + (255 as! u64), 255 as! u8)
+	return net_send(pkt, 342 as! u32)
+net_check_dhcp(oip u64, ogw u64, omask u64, osrv u64, odns u64, omt u64) int:
+	rb u64 := bptr(g_rx_tmp)
+	rl_b byte[4] ~= []
+	while net_recv(rb, 1536 as! u32, bptr(rl_b)) != 0:
+		rl u32 := ld4(bptr(rl_b))
+		if rl < (282 as! u32): continue
+		if ld1(rb + (12 as! u64)) != (0x08 as! u8) || ld1(rb + (13 as! u64)) != (0 as! u8): continue
+		if ld1(rb + (23 as! u64)) != (17 as! u8): continue
+		udp u64 := rb + (34 as! u64)
+		if ld1(udp) != (0 as! u8) || ld1(udp + (1 as! u64)) != (67 as! u8) || ld1(udp + (2 as! u64)) != (0 as! u8) || ld1(udp + (3 as! u64)) != (68 as! u8): continue
+		dh u64 := rb + (42 as! u64)
+		if ld1(dh) != (2 as! u8): continue
+		xid u32 := ((ld1(dh + (4 as! u64)) as! u32) << (24 as! u32)) | ((ld1(dh + (5 as! u64)) as! u32) << (16 as! u32)) | ((ld1(dh + (6 as! u64)) as! u32) << (8 as! u32)) | (ld1(dh + (7 as! u64)) as! u32)
+		if xid != g_dhcp_xid: continue
+		if ld1(dh + (236 as! u64)) != (99 as! u8) || ld1(dh + (237 as! u64)) != (130 as! u8) || ld1(dh + (238 as! u64)) != (83 as! u8) || ld1(dh + (239 as! u64)) != (99 as! u8): continue
+		hcopy(oip, dh + (16 as! u64), 4 as! u64)
+		off := 240
+		dlen := (rl as! int) - 42
+		mt := 0
+		while off + 2 <= dlen && ld1(dh + (off as! u64)) != (255 as! u8):
+			opt u8 := ld1(dh + (off as! u64))
+			olen := ld1(dh + ((off + 1) as! u64)) as! int
+			if off + 2 + olen > dlen:
+				break
+			if opt == (53 as! u8) && olen >= 1: mt = ld1(dh + ((off + 2) as! u64)) as! int
+			elif opt == (1 as! u8) && olen >= 4: hcopy(omask, dh + ((off + 2) as! u64), 4 as! u64)
+			elif opt == (3 as! u8) && olen >= 4: hcopy(ogw, dh + ((off + 2) as! u64), 4 as! u64)
+			elif opt == (6 as! u8) && olen >= 4: hcopy(odns, dh + ((off + 2) as! u64), 4 as! u64)
+			elif opt == (54 as! u8) && olen >= 4: hcopy(osrv, dh + ((off + 2) as! u64), 4 as! u64)
+			off = off + 2 + olen
+		if mt > 0:
+			st4(omt, mt as! u32)
+			return 1
+	return 0
+net_send_udp(dip u64, dmac u64, sport u16, dport u16, pl u64, plen u16) int:
+	if net_up() == 0 || net_snp() == (0 as! u64):
+		return 0
+	tot u32 := (42 as! u32) + (plen as! u32)
+	if tot > (1500 as! u32):
+		return 0
+	pkt u64 := bptr(g_tx_pkt)
+	hzero(pkt, tot as! u64)
+	hcopy(pkt, dmac, 6 as! u64)
+	hcopy(pkt + (6 as! u64), my_mac_p(), 6 as! u64)
+	st1(pkt + (12 as! u64), 0x08 as! u8)
+	ip u64 := pkt + (14 as! u64)
+	st1(ip, 0x45 as! u8)
+	ipl u16 := (28 as! u16) + plen
+	st1(ip + (2 as! u64), (ipl >> (8 as! u16)) as! u8)
+	st1(ip + (3 as! u64), (ipl & (0xFF as! u16)) as! u8)
+	st1(ip + (4 as! u64), (g_ip_id >> (8 as! u16)) as! u8)
+	st1(ip + (5 as! u64), (g_ip_id & (0xFF as! u16)) as! u8)
+	g_ip_id = g_ip_id + (1 as! u16)
+	st1(ip + (8 as! u64), 64 as! u8)
+	st1(ip + (9 as! u64), 17 as! u8)
+	hcopy(ip + (12 as! u64), my_ip_p(), 4 as! u64)
+	hcopy(ip + (16 as! u64), dip, 4 as! u64)
+	ipc u16 := net_cksum(ip, 20)
+	st1(ip + (10 as! u64), (ipc >> (8 as! u16)) as! u8)
+	st1(ip + (11 as! u64), (ipc & (0xFF as! u16)) as! u8)
+	udp u64 := pkt + (34 as! u64)
+	st1(udp, (sport >> (8 as! u16)) as! u8)
+	st1(udp + (1 as! u64), (sport & (0xFF as! u16)) as! u8)
+	st1(udp + (2 as! u64), (dport >> (8 as! u16)) as! u8)
+	st1(udp + (3 as! u64), (dport & (0xFF as! u16)) as! u8)
+	ul u16 := (8 as! u16) + plen
+	st1(udp + (4 as! u64), (ul >> (8 as! u16)) as! u8)
+	st1(udp + (5 as! u64), (ul & (0xFF as! u16)) as! u8)
+	if plen > (0 as! u16) && pl != (0 as! u64):
+		hcopy(udp + (8 as! u64), pl, plen as! u64)
+	return net_send(pkt, tot)
+net_send_tcp(dip u64, dmac u64, sport u16, dport u16, seq u32, ack u32, flags u8, pl u64, plen u16) int:
+	if net_up() == 0 || net_snp() == (0 as! u64):
+		return 0
+	tcplen u16 := (20 as! u16) + plen
+	tot u32 := (34 as! u32) + (tcplen as! u32)
+	if tot > (1500 as! u32):
+		return 0
+	pkt u64 := bptr(g_tx_pkt)
+	hzero(pkt, tot as! u64)
+	hcopy(pkt, dmac, 6 as! u64)
+	hcopy(pkt + (6 as! u64), my_mac_p(), 6 as! u64)
+	st1(pkt + (12 as! u64), 0x08 as! u8)
+	ip u64 := pkt + (14 as! u64)
+	st1(ip, 0x45 as! u8)
+	ipl u16 := (20 as! u16) + tcplen
+	st1(ip + (2 as! u64), (ipl >> (8 as! u16)) as! u8)
+	st1(ip + (3 as! u64), (ipl & (0xFF as! u16)) as! u8)
+	st1(ip + (4 as! u64), (g_ip_id >> (8 as! u16)) as! u8)
+	st1(ip + (5 as! u64), (g_ip_id & (0xFF as! u16)) as! u8)
+	g_ip_id = g_ip_id + (1 as! u16)
+	st1(ip + (8 as! u64), 64 as! u8)
+	st1(ip + (9 as! u64), 6 as! u8)
+	hcopy(ip + (12 as! u64), my_ip_p(), 4 as! u64)
+	hcopy(ip + (16 as! u64), dip, 4 as! u64)
+	ipc u16 := net_cksum(ip, 20)
+	st1(ip + (10 as! u64), (ipc >> (8 as! u16)) as! u8)
+	st1(ip + (11 as! u64), (ipc & (0xFF as! u16)) as! u8)
+	tcp u64 := pkt + (34 as! u64)
+	st1(tcp, (sport >> (8 as! u16)) as! u8)
+	st1(tcp + (1 as! u64), (sport & (0xFF as! u16)) as! u8)
+	st1(tcp + (2 as! u64), (dport >> (8 as! u16)) as! u8)
+	st1(tcp + (3 as! u64), (dport & (0xFF as! u16)) as! u8)
+	st1(tcp + (4 as! u64), (seq >> (24 as! u32)) as! u8)
+	st1(tcp + (5 as! u64), (seq >> (16 as! u32)) as! u8)
+	st1(tcp + (6 as! u64), (seq >> (8 as! u32)) as! u8)
+	st1(tcp + (7 as! u64), (seq & (0xFF as! u32)) as! u8)
+	st1(tcp + (8 as! u64), (ack >> (24 as! u32)) as! u8)
+	st1(tcp + (9 as! u64), (ack >> (16 as! u32)) as! u8)
+	st1(tcp + (10 as! u64), (ack >> (8 as! u32)) as! u8)
+	st1(tcp + (11 as! u64), (ack & (0xFF as! u32)) as! u8)
+	st1(tcp + (12 as! u64), 0x50 as! u8)
+	st1(tcp + (13 as! u64), flags)
+	st1(tcp + (14 as! u64), 0xFF as! u8)
+	st1(tcp + (15 as! u64), 0xFF as! u8)
+	if plen > (0 as! u16) && pl != (0 as! u64):
+		hcopy(tcp + (20 as! u64), pl, plen as! u64)
+	tc u16 := tcp_cksum(my_ip_p(), dip, tcp, tcplen as! int)
+	st1(tcp + (16 as! u64), (tc >> (8 as! u16)) as! u8)
+	st1(tcp + (17 as! u64), (tc & (0xFF as! u16)) as! u8)
+	return net_send(pkt, tot)
+net_check_tcp(pip u64, pport u16, oport u16, ofl u64, oseq u64, oack u64, opl u64, opll u64, rb u64, bsz u32) int:
+	rl_b byte[4] ~= []
+	while net_recv(rb, bsz, bptr(rl_b)) != 0:
+		rl u32 := ld4(bptr(rl_b))
+		if rl < (54 as! u32): continue
+		if ld1(rb + (12 as! u64)) != (0x08 as! u8) || ld1(rb + (13 as! u64)) != (0 as! u8): continue
+		ip u64 := rb + (14 as! u64)
+		if ld1(ip + (9 as! u64)) != (6 as! u8): continue
+		if memeq(ip + (12 as! u64), pip, 4) == 0: continue
+		ihl := ((ld1(ip) & (0x0F as! u8)) as! int) * 4
+		tcp u64 := ip + (ihl as! u64)
+		sp u16 := (((ld1(tcp) as! u32) << (8 as! u32)) | (ld1(tcp + (1 as! u64)) as! u32)) as! u16
+		dp u16 := (((ld1(tcp + (2 as! u64)) as! u32) << (8 as! u32)) | (ld1(tcp + (3 as! u64)) as! u32)) as! u16
+		if sp != pport || dp != oport: continue
+		iptot := (((ld1(ip + (2 as! u64)) as! u32) << (8 as! u32)) | (ld1(ip + (3 as! u64)) as! u32)) as! int
+		doff := ((ld1(tcp + (12 as! u64)) >> (4 as! u8)) as! int) * 4
+		st1(ofl, ld1(tcp + (13 as! u64)))
+		sq u32 := ((ld1(tcp + (4 as! u64)) as! u32) << (24 as! u32)) | ((ld1(tcp + (5 as! u64)) as! u32) << (16 as! u32)) | ((ld1(tcp + (6 as! u64)) as! u32) << (8 as! u32)) | (ld1(tcp + (7 as! u64)) as! u32)
+		ak u32 := ((ld1(tcp + (8 as! u64)) as! u32) << (24 as! u32)) | ((ld1(tcp + (9 as! u64)) as! u32) << (16 as! u32)) | ((ld1(tcp + (10 as! u64)) as! u32) << (8 as! u32)) | (ld1(tcp + (11 as! u64)) as! u32)
+		st4(oseq, sq)
+		st4(oack, ak)
+		st8(opl, tcp + (doff as! u64))
+		pll := iptot - ihl - doff
+		if pll < 0: pll = 0
+		pavail := (rl as! int) - 14 - ihl - doff
+		if pavail < 0: pavail = 0
+		if pll > pavail: pll = pavail
+		st4(opll, pll as! u32)
+		return 1
+	return 0
+dns_build_query(name u64, buf u64, bsz int) int:
+	if bsz < 64:
+		return 0
+	off := 0
+	st1(buf + (off as! u64), (g_dns_id >> (8 as! u16)) as! u8)
+	off = off + 1
+	st1(buf + (off as! u64), (g_dns_id & (0xFF as! u16)) as! u8)
+	off = off + 1
+	st1(buf + (off as! u64), 1 as! u8)
+	off = off + 1
+	st1(buf + (off as! u64), 0 as! u8)
+	off = off + 1
+	st1(buf + (off as! u64), 0 as! u8)
+	off = off + 1
+	st1(buf + (off as! u64), 1 as! u8)
+	off = off + 1
+	z := 0
+	while z < 6:
+		st1(buf + (off as! u64), 0 as! u8)
+		off = off + 1
+		z = z + 1
+	nl := cstrlen(name)
+	ni := 0
+	while ni < nl:
+		dot := ni
+		while dot < nl && ld1(name + (dot as! u64)) != (46 as! u8):
+			dot = dot + 1
+		ll := dot - ni
+		if ll < 1 || ll > 63 || off + ll + 1 >= bsz:
+			return 0
+		st1(buf + (off as! u64), ll as! u8)
+		off = off + 1
+		j := 0
+		while j < ll:
+			st1(buf + (off as! u64), ld1(name + ((ni + j) as! u64)))
+			off = off + 1
+			j = j + 1
+		ni = dot + 1
+		if dot >= nl:
+			break
+	if off + 5 > bsz:
+		return 0
+	st1(buf + (off as! u64), 0 as! u8)
+	off = off + 1
+	st1(buf + (off as! u64), 0 as! u8)
+	off = off + 1
+	st1(buf + (off as! u64), 1 as! u8)
+	off = off + 1
+	st1(buf + (off as! u64), 0 as! u8)
+	off = off + 1
+	st1(buf + (off as! u64), 1 as! u8)
+	off = off + 1
+	return off
+net_check_dns(oip u64) int:
+	rb u64 := bptr(g_rx_tmp)
+	rl_b byte[4] ~= []
+	while net_recv(rb, 1536 as! u32, bptr(rl_b)) != 0:
+		rl u32 := ld4(bptr(rl_b))
+		if rl < (60 as! u32): continue
+		if ld1(rb + (12 as! u64)) != (0x08 as! u8) || ld1(rb + (13 as! u64)) != (0 as! u8): continue
+		if ld1(rb + (23 as! u64)) != (17 as! u8): continue
+		udp u64 := rb + (34 as! u64)
+		sp u16 := (((ld1(udp) as! u32) << (8 as! u32)) | (ld1(udp + (1 as! u64)) as! u32)) as! u16
+		if sp != (53 as! u16): continue
+		dns u64 := udp + (8 as! u64)
+		rid u16 := (((ld1(dns) as! u32) << (8 as! u32)) | (ld1(dns + (1 as! u64)) as! u32)) as! u16
+		if rid != g_dns_id: continue
+		fl u16 := (((ld1(dns + (2 as! u64)) as! u32) << (8 as! u32)) | (ld1(dns + (3 as! u64)) as! u32)) as! u16
+		if (fl & (0x8000 as! u16)) == (0 as! u16): continue
+		anc := (((ld1(dns + (6 as! u64)) as! u32) << (8 as! u32)) | (ld1(dns + (7 as! u64)) as! u32)) as! int
+		if anc == 0: continue
+		dlen := (rl as! int) - 42
+		off := 12
+		qdc := (((ld1(dns + (4 as! u64)) as! u32) << (8 as! u32)) | (ld1(dns + (5 as! u64)) as! u32)) as! int
+		q := 0
+		while q < qdc:
+			ptr_hit := 0
+			while off < dlen && ld1(dns + (off as! u64)) != (0 as! u8):
+				if (ld1(dns + (off as! u64)) & (0xC0 as! u8)) == (0xC0 as! u8):
+					off = off + 2
+					ptr_hit = 1
+					break
+				off = off + 1 + (ld1(dns + (off as! u64)) as! int)
+			if ptr_hit == 0:
+				off = off + 1
+			off = off + 4
+			q = q + 1
+		a := 0
+		while a < anc && off + 12 <= dlen:
+			if (ld1(dns + (off as! u64)) & (0xC0 as! u8)) == (0xC0 as! u8):
+				off = off + 2
+			else:
+				while off < dlen && ld1(dns + (off as! u64)) != (0 as! u8):
+					off = off + 1 + (ld1(dns + (off as! u64)) as! int)
+				off = off + 1
+			if off < 0 || off + 14 > dlen:
+				break
+			at u16 := (((ld1(dns + (off as! u64)) as! u32) << (8 as! u32)) | (ld1(dns + ((off + 1) as! u64)) as! u32)) as! u16
+			rdl := (((ld1(dns + ((off + 8) as! u64)) as! u32) << (8 as! u32)) | (ld1(dns + ((off + 9) as! u64)) as! u32)) as! int
+			if at == (1 as! u16) && rdl == 4:
+				hcopy(oip, dns + ((off + 10) as! u64), 4 as! u64)
+				return 1
+			off = off + 10 + rdl
+			a = a + 1
+	return 0
+export "efi_net_init" efi_net_init():
+	st u64 := os_state()
+	st1(st + (128 as! u64), 10 as! u8)
+	st1(st + (129 as! u64), 0 as! u8)
+	st1(st + (130 as! u64), 2 as! u8)
+	st1(st + (131 as! u64), 15 as! u8)
+	st1(st + (132 as! u64), 10 as! u8)
+	st1(st + (133 as! u64), 0 as! u8)
+	st1(st + (134 as! u64), 2 as! u8)
+	st1(st + (135 as! u64), 2 as! u8)
+	st1(st + (136 as! u64), 255 as! u8)
+	st1(st + (137 as! u64), 255 as! u8)
+	st1(st + (138 as! u64), 255 as! u8)
+	st1(st + (139 as! u64), 0 as! u8)
+	st1(st + (140 as! u64), 8 as! u8)
+	st1(st + (141 as! u64), 8 as! u8)
+	st1(st + (142 as! u64), 8 as! u8)
+	st1(st + (143 as! u64), 8 as! u8)
+	hcopy(st + (152 as! u64), fptr("amni-core"), 10 as! u64)
+	snp u64 := bs_locate_proto(0xA19832B9 as! u32, 0xAC25 as! u16, 0x11D3 as! u16, 0x9A as! u8, 0x2D as! u8, 0x00 as! u8, 0x90 as! u8, 0x27 as! u8, 0x3F as! u8, 0xC1 as! u8, 0x4D as! u8)
+	if snp == (0 as! u64):
+		ser_lit("SNP: not found\r\n")
+		return
+	mp u64 := ld8(snp + (120 as! u64))
+	if mp == (0 as! u64):
+		return
+	ser_lit("SNP: found, state=")
+	efi_ser_dec(ld4(mp) as! u64)
+	ser_lit("\r\n")
+	if ld4(mp) == (0 as! u32):
+		fst u64 := ld8(snp + (8 as! u64))
+		if fst != (0 as! u64):
+			ns u64 := c_call<u64>(fst, snp)
+			ser_lit("SNP start: ")
+			efi_ser_hex8((ns & (0xFF as! u64)) as! u8)
+			ser_lit("\r\n")
+	if ld4(mp) == (1 as! u32):
+		fini u64 := ld8(snp + (24 as! u64))
+		if fini != (0 as! u64):
+			ns u64 := c_call<u64>(fini, snp, 0 as! u64, 0 as! u64)
+			ser_lit("SNP init: ")
+			efi_ser_hex8((ns & (0xFF as! u64)) as! u8)
+			ser_lit("\r\n")
+	if ld4(mp) == (2 as! u32):
+		frf u64 := ld8(snp + (48 as! u64))
+		if frf != (0 as! u64):
+			_ := c_call<u64>(frf, snp, 5 as! u32, 0 as! u32, 0 as! u8, 0 as! u64, 0 as! u64)
+		hcopy(my_mac_p(), mp + (552 as! u64), 6 as! u64)
+		st8(st + (56 as! u64), snp)
+		st1(gsym(27 as! i32), 1 as! u8)
+		ser_lit("SNP: UP mac=")
+		i := 0
+		while i < 6:
+			efi_ser_hex8(ld1(my_mac_p() + (i as! u64)))
+			if i < 5:
+				efi_ser_putc(58 as! u8)
+			i = i + 1
+		ser_lit("\r\n")
+export "efi_net_dhcp" efi_net_dhcp() i32:
+	if net_up() == 0:
+		return -1 as! i32
+	net_drain_rx()
+	oip byte[4] ~= []
+	ogw byte[4] ~= []
+	omask byte[4] ~= []
+	osrv byte[4] ~= []
+	odns byte[4] ~= []
+	omt byte[4] ~= []
+	hzero(bptr(oip), 4 as! u64)
+	hzero(bptr(ogw), 4 as! u64)
+	hzero(bptr(omask), 4 as! u64)
+	hzero(bptr(osrv), 4 as! u64)
+	hzero(bptr(odns), 4 as! u64)
+	_ := net_send_dhcp_pkt(0, 0 as! u64, 0 as! u64)
+	got_off := 0
+	i := 0
+	while i < 180 && got_off == 0:
+		if net_check_dhcp(bptr(oip), bptr(ogw), bptr(omask), bptr(osrv), bptr(odns), bptr(omt)) != 0 && ld4(bptr(omt)) == (2 as! u32):
+			got_off = 1
+			break
+		stall_ms(15 as! u64)
+		i = i + 1
+	if got_off == 0:
+		return -2 as! i32
+	aip byte[4] ~= []
+	agw byte[4] ~= []
+	amask byte[4] ~= []
+	asrv byte[4] ~= []
+	adns byte[4] ~= []
+	hzero(bptr(aip), 4 as! u64)
+	hzero(bptr(agw), 4 as! u64)
+	hzero(bptr(amask), 4 as! u64)
+	hzero(bptr(asrv), 4 as! u64)
+	hzero(bptr(adns), 4 as! u64)
+	_ := net_send_dhcp_pkt(1, bptr(osrv), bptr(oip))
+	got_ack := 0
+	i = 0
+	while i < 180 && got_ack == 0:
+		if net_check_dhcp(bptr(aip), bptr(agw), bptr(amask), bptr(asrv), bptr(adns), bptr(omt)) != 0 && ld4(bptr(omt)) == (5 as! u32):
+			got_ack = 1
+			break
+		stall_ms(15 as! u64)
+		i = i + 1
+	if got_ack == 0:
+		return -3 as! i32
+	hcopy(my_ip_p(), bptr(aip), 4 as! u64)
+	if ld4(bptr(agw)) != (0 as! u32):
+		hcopy(gw_ip_p(), bptr(agw), 4 as! u64)
+	elif ld4(bptr(ogw)) != (0 as! u32):
+		hcopy(gw_ip_p(), bptr(ogw), 4 as! u64)
+	if ld4(bptr(amask)) != (0 as! u32):
+		hcopy(subnet_p(), bptr(amask), 4 as! u64)
+	elif ld4(bptr(omask)) != (0 as! u32):
+		hcopy(subnet_p(), bptr(omask), 4 as! u64)
+	if ld4(bptr(adns)) != (0 as! u32):
+		hcopy(dns_ip_p(), bptr(adns), 4 as! u64)
+	elif ld4(bptr(odns)) != (0 as! u32):
+		hcopy(dns_ip_p(), bptr(odns), 4 as! u64)
+	return 1 as! i32
+export "efi_net_ping" efi_net_ping(ip4 u64) i32:
+	if net_up() == 0 || ip4 == (0 as! u64):
+		return -1 as! i32
+	same := 1
+	k := 0
+	while k < 4:
+		m u8 := ld1(subnet_p() + (k as! u64))
+		if (ld1(ip4 + (k as! u64)) & m) != (ld1(my_ip_p() + (k as! u64)) & m):
+			same = 0
+		k = k + 1
+	arp_ip u64 := if same != 0: ip4 else: gw_ip_p()
+	mac byte[6] ~= []
+	if net_resolve_mac(arp_ip, bptr(mac)) == 0:
+		return -2 as! i32
+	got := 0
+	seq := 1
+	while seq <= 4:
+		_ := net_send_icmp_echo(ip4, bptr(mac), seq as! u16)
+		w := 0
+		while w < 90:
+			if net_check_icmp_reply(ip4) != 0:
+				got = got + 1
+				break
+			stall_ms(15 as! u64)
+			w = w + 1
+		seq = seq + 1
+	return got as! i32
+export "amni_net_tcp_fetch" amni_net_tcp_fetch(ip u64, port u16, req u64, rlen u32, out u64, ocap u32) i32:
+	if net_up() == 0:
+		return -1 as! i32
+	net_drain_rx()
+	mac byte[6] ~= []
+	if net_resolve_mac(gw_ip_p(), bptr(mac)) == 0:
+		return -2 as! i32
+	sport u16 := next_sport()
+	seq u32 ~= (0x51A0 as! u32) + (g_ip_id as! u32) * (7 as! u32)
+	ack u32 ~= 0 as! u32
+	_ := net_send_tcp(ip, bptr(mac), sport, port, seq, 0 as! u32, 0x02 as! u8, 0 as! u64, 0 as! u16)
+	fl_b byte[1] ~= []
+	sq_b byte[4] ~= []
+	ak_b byte[4] ~= []
+	pl_b byte[8] ~= []
+	pll_b byte[4] ~= []
+	est := 0
+	i := 0
+	while i < 400 && est == 0:
+		if net_check_tcp(ip, port, sport, bptr(fl_b), bptr(sq_b), bptr(ak_b), bptr(pl_b), bptr(pll_b), bptr(g_fetch_rbuf), 1600 as! u32) != 0:
+			if (ld1(bptr(fl_b)) & (0x12 as! u8)) == (0x12 as! u8):
+				ack = ld4(bptr(sq_b)) + (1 as! u32)
+				seq = seq + (1 as! u32)
+				_ := net_send_tcp(ip, bptr(mac), sport, port, seq, ack, 0x10 as! u8, 0 as! u64, 0 as! u16)
+				est = 1
+		else:
+			stall_ms(10 as! u64)
+		i = i + 1
+	if est == 0:
+		return -3 as! i32
+	_ := net_send_tcp(ip, bptr(mac), sport, port, seq, ack, 0x18 as! u8, req, rlen as! u16)
+	seq = seq + rlen
+	tot u32 ~= 0 as! u32
+	i = 0
+	while i < 800:
+		any := 0
+		while net_check_tcp(ip, port, sport, bptr(fl_b), bptr(sq_b), bptr(ak_b), bptr(pl_b), bptr(pll_b), bptr(g_fetch_rbuf), 1600 as! u32) != 0:
+			any = 1
+			pll u32 := ld4(bptr(pll_b))
+			sq u32 := ld4(bptr(sq_b))
+			if pll > (0 as! u32) && sq == ack:
+				n u32 ~= pll
+				if tot + n > ocap:
+					n = ocap - tot
+				if n > (0 as! u32):
+					hcopy(out + (tot as! u64), ld8(bptr(pl_b)), n as! u64)
+					tot = tot + n
+				ack = ack + pll
+				_ := net_send_tcp(ip, bptr(mac), sport, port, seq, ack, 0x10 as! u8, 0 as! u64, 0 as! u16)
+			if (ld1(bptr(fl_b)) & (0x01 as! u8)) != (0 as! u8):
+				ack = ack + (1 as! u32)
+				_ := net_send_tcp(ip, bptr(mac), sport, port, seq, ack, 0x10 as! u8, 0 as! u64, 0 as! u16)
+				return tot as! i32
+			if tot >= ocap:
+				return tot as! i32
+		if any == 0:
+			stall_ms(10 as! u64)
+		i = i + 1
+	return tot as! i32
+sock_ptr(sid i32) u64:
+	return bptr(g_socks) + ((sid as! u64) * (8240 as! u64))
+net_sock_demux(budget int):
+	rb u64 := bptr(g_rx_tmp)
+	rl_b byte[4] ~= []
+	it := 0
+	while it < budget:
+		if net_recv(rb, 1600 as! u32, bptr(rl_b)) == 0:
+			break
+		rl u32 := ld4(bptr(rl_b))
+		if rl < (54 as! u32):
+			it = it + 1
+			continue
+		if ld1(rb + (12 as! u64)) != (0x08 as! u8) || ld1(rb + (13 as! u64)) != (0 as! u8):
+			it = it + 1
+			continue
+		ip u64 := rb + (14 as! u64)
+		if ld1(ip + (9 as! u64)) != (6 as! u8):
+			it = it + 1
+			continue
+		ihl := ((ld1(ip) & (0x0F as! u8)) as! int) * 4
+		tcp u64 := ip + (ihl as! u64)
+		sp u16 := (((ld1(tcp) as! u32) << (8 as! u32)) | (ld1(tcp + (1 as! u64)) as! u32)) as! u16
+		dp u16 := (((ld1(tcp + (2 as! u64)) as! u32) << (8 as! u32)) | (ld1(tcp + (3 as! u64)) as! u32)) as! u16
+		iptot := (((ld1(ip + (2 as! u64)) as! u32) << (8 as! u32)) | (ld1(ip + (3 as! u64)) as! u32)) as! int
+		doff := ((ld1(tcp + (12 as! u64)) >> (4 as! u8)) as! int) * 4
+		fl u8 := ld1(tcp + (13 as! u64))
+		sq u32 := ((ld1(tcp + (4 as! u64)) as! u32) << (24 as! u32)) | ((ld1(tcp + (5 as! u64)) as! u32) << (16 as! u32)) | ((ld1(tcp + (6 as! u64)) as! u32) << (8 as! u32)) | (ld1(tcp + (7 as! u64)) as! u32)
+		pl u64 := tcp + (doff as! u64)
+		pll := iptot - ihl - doff
+		if pll < 0: pll = 0
+		pavail := (rl as! int) - 14 - ihl - doff
+		if pavail < 0: pavail = 0
+		if pll > pavail: pll = pavail
+		sid i32 ~= -1 as! i32
+		s := 0
+		while s < 8:
+			sk u64 := sock_ptr(s as! i32)
+			if ld4(sk) != (0 as! u32) && memeq(sk + (12 as! u64), ip + (12 as! u64), 4) != 0 && ld2(sk + (24 as! u64)) == sp && ld2(sk + (22 as! u64)) == dp:
+				sid = s as! i32
+				break
+			s = s + 1
+		if sid >= (0 as! i32):
+			sk u64 := sock_ptr(sid)
+			ack u32 ~= ld4(sk + (32 as! u64))
+			if pll > 0 && sq == ack:
+				rxoff u32 ~= ld4(sk + (40 as! u64))
+				rxlen u32 ~= ld4(sk + (36 as! u64))
+				if rxoff > (0 as! u32):
+					rem u32 := rxlen - rxoff
+					k u32 ~= 0 as! u32
+					while k < rem:
+						st1(sk + (48 as! u64) + (k as! u64), ld1(sk + (48 as! u64) + ((rxoff + k) as! u64)))
+						k = k + (1 as! u32)
+					rxlen = rem
+					rxoff = 0 as! u32
+				room u32 := (8192 as! u32) - rxlen
+				n u32 ~= pll as! u32
+				if n > room: n = room
+				if n > (0 as! u32):
+					hcopy(sk + (48 as! u64) + (rxlen as! u64), pl, n as! u64)
+					rxlen = rxlen + n
+				ack = ack + (pll as! u32)
+				st4(sk + (36 as! u64), rxlen)
+				st4(sk + (40 as! u64), rxoff)
+				st4(sk + (32 as! u64), ack)
+				_ := net_send_tcp(sk + (12 as! u64), sk + (16 as! u64), ld2(sk + (22 as! u64)), ld2(sk + (24 as! u64)), ld4(sk + (28 as! u64)), ack, 0x10 as! u8, 0 as! u64, 0 as! u16)
+			if (fl & (0x01 as! u8)) != (0 as! u8):
+				ack = ld4(sk + (32 as! u64)) + (1 as! u32)
+				st4(sk + (32 as! u64), ack)
+				_ := net_send_tcp(sk + (12 as! u64), sk + (16 as! u64), ld2(sk + (22 as! u64)), ld2(sk + (24 as! u64)), ld4(sk + (28 as! u64)), ack, 0x10 as! u8, 0 as! u64, 0 as! u16)
+				st4(sk + (8 as! u64), 1 as! u32)
+		it = it + 1
+export "amni_net_sock_new" amni_net_sock_new(nb i32) i32:
+	i := 0
+	while i < 8:
+		sk u64 := sock_ptr(i as! i32)
+		if ld4(sk) == (0 as! u32):
+			hzero(sk, 8240 as! u64)
+			st4(sk, 1 as! u32)
+			nbv u32 := if nb != (0 as! i32): 1 as! u32 else: 0 as! u32
+			st4(sk + (4 as! u64), nbv)
+			return i as! i32
+		i = i + 1
+	return -24 as! i32
+export "amni_net_sock_setnb" amni_net_sock_setnb(sid i32, nb i32):
+	if sid < (0 as! i32) || sid >= (8 as! i32):
+		return
+	sk u64 := sock_ptr(sid)
+	if ld4(sk) != (0 as! u32):
+		nbv u32 := if nb != (0 as! i32): 1 as! u32 else: 0 as! u32
+		st4(sk + (4 as! u64), nbv)
+export "amni_net_sock_connect" amni_net_sock_connect(sid i32, ip u64, port u16) i32:
+	if sid < (0 as! i32) || sid >= (8 as! i32):
+		return -9 as! i32
+	sk u64 := sock_ptr(sid)
+	if ld4(sk) == (0 as! u32):
+		return -9 as! i32
+	if net_up() == 0:
+		return -101 as! i32
+	net_drain_rx()
+	mac byte[6] ~= []
+	if net_resolve_mac(gw_ip_p(), bptr(mac)) == 0:
+		return -101 as! i32
+	sport u16 := next_sport()
+	seq u32 ~= (0x61B0 as! u32) + (g_ip_id as! u32) * (7 as! u32) + (sid as! u32) * (131 as! u32)
+	ack u32 ~= 0 as! u32
+	_ := net_send_tcp(ip, bptr(mac), sport, port, seq, 0 as! u32, 0x02 as! u8, 0 as! u64, 0 as! u16)
+	fl_b byte[1] ~= []
+	sq_b byte[4] ~= []
+	ak_b byte[4] ~= []
+	pl_b byte[8] ~= []
+	pll_b byte[4] ~= []
+	est := 0
+	i := 0
+	while i < 400 && est == 0:
+		if net_check_tcp(ip, port, sport, bptr(fl_b), bptr(sq_b), bptr(ak_b), bptr(pl_b), bptr(pll_b), bptr(g_fetch_rbuf), 1600 as! u32) != 0:
+			if (ld1(bptr(fl_b)) & (0x12 as! u8)) == (0x12 as! u8):
+				ack = ld4(bptr(sq_b)) + (1 as! u32)
+				seq = seq + (1 as! u32)
+				_ := net_send_tcp(ip, bptr(mac), sport, port, seq, ack, 0x10 as! u8, 0 as! u64, 0 as! u16)
+				est = 1
+		else:
+			stall_ms(10 as! u64)
+		i = i + 1
+	if est == 0:
+		return -111 as! i32
+	hcopy(sk + (12 as! u64), ip, 4 as! u64)
+	hcopy(sk + (16 as! u64), bptr(mac), 6 as! u64)
+	st2(sk + (22 as! u64), sport)
+	st2(sk + (24 as! u64), port)
+	st4(sk + (28 as! u64), seq)
+	st4(sk + (32 as! u64), ack)
+	st4(sk + (8 as! u64), 0 as! u32)
+	st4(sk + (36 as! u64), 0 as! u32)
+	st4(sk + (40 as! u64), 0 as! u32)
+	return 0 as! i32
+export "amni_net_sock_send" amni_net_sock_send(sid i32, buf u64, len u32) i32:
+	if sid < (0 as! i32) || sid >= (8 as! i32):
+		return -9 as! i32
+	sk u64 := sock_ptr(sid)
+	if ld4(sk) == (0 as! u32):
+		return -9 as! i32
+	off u32 ~= 0 as! u32
+	while off < len:
+		ch u32 ~= len - off
+		if ch > (1400 as! u32):
+			ch = 1400 as! u32
+		seq u32 := ld4(sk + (28 as! u64))
+		_ := net_send_tcp(sk + (12 as! u64), sk + (16 as! u64), ld2(sk + (22 as! u64)), ld2(sk + (24 as! u64)), seq, ld4(sk + (32 as! u64)), 0x18 as! u8, buf + (off as! u64), ch as! u16)
+		st4(sk + (28 as! u64), seq + ch)
+		off = off + ch
+	return len as! i32
+export "amni_net_sock_recv" amni_net_sock_recv(sid i32, buf u64, cap u32) i32:
+	if sid < (0 as! i32) || sid >= (8 as! i32):
+		return -9 as! i32
+	sk u64 := sock_ptr(sid)
+	if ld4(sk) == (0 as! u32):
+		return -9 as! i32
+	if cap == (0 as! u32):
+		return 0 as! i32
+	nb u32 := ld4(sk + (4 as! u64))
+	iters := if nb != (0 as! u32): 3 else: 200
+	i := 0
+	while i < iters && ld4(sk + (36 as! u64)) <= ld4(sk + (40 as! u64)) && ld4(sk + (8 as! u64)) == (0 as! u32):
+		net_sock_demux(8)
+		if ld4(sk + (36 as! u64)) <= ld4(sk + (40 as! u64)) && nb == (0 as! u32):
+			stall_ms(10 as! u64)
+		i = i + 1
+	rxlen u32 := ld4(sk + (36 as! u64))
+	rxoff u32 := ld4(sk + (40 as! u64))
+	av u32 := rxlen - rxoff
+	if av == (0 as! u32):
+		if ld4(sk + (8 as! u64)) != (0 as! u32):
+			return 0 as! i32
+		r i32 := if nb != (0 as! u32): -11 as! i32 else: 0 as! i32
+		return r
+	n u32 := if av < cap: av else: cap
+	hcopy(buf, sk + (48 as! u64) + (rxoff as! u64), n as! u64)
+	nroff u32 := rxoff + n
+	if nroff >= rxlen:
+		st4(sk + (40 as! u64), 0 as! u32)
+		st4(sk + (36 as! u64), 0 as! u32)
+	else:
+		st4(sk + (40 as! u64), nroff)
+	return n as! i32
+export "amni_net_sock_poll" amni_net_sock_poll(sid i32, want i32) i32:
+	if sid < (0 as! i32) || sid >= (8 as! i32):
+		return 0 as! i32
+	sk u64 := sock_ptr(sid)
+	if ld4(sk) == (0 as! u32):
+		return 0 as! i32
+	net_sock_demux(8)
+	if ld4(sk + (36 as! u64)) <= ld4(sk + (40 as! u64)) && ld4(sk + (8 as! u64)) == (0 as! u32):
+		stall_ms(2 as! u64)
+		net_sock_demux(8)
+	m i32 ~= 4 as! i32
+	if ld4(sk + (36 as! u64)) > ld4(sk + (40 as! u64)) || ld4(sk + (8 as! u64)) != (0 as! u32):
+		m = m | (1 as! i32)
+	return m
+export "amni_net_sock_close" amni_net_sock_close(sid i32):
+	if sid < (0 as! i32) || sid >= (8 as! i32):
+		return
+	sk u64 := sock_ptr(sid)
+	if ld4(sk) == (0 as! u32):
+		return
+	_ := net_send_tcp(sk + (12 as! u64), sk + (16 as! u64), ld2(sk + (22 as! u64)), ld2(sk + (24 as! u64)), ld4(sk + (28 as! u64)), ld4(sk + (32 as! u64)), 0x11 as! u8, 0 as! u64, 0 as! u16)
+	st4(sk, 0 as! u32)
+udp_ptr(sid i32) u64:
+	return bptr(g_udps) + ((sid as! u64) * (24 as! u64))
+export "amni_net_udp_new" amni_net_udp_new() i32:
+	i := 0
+	while i < 4:
+		u u64 := udp_ptr(i as! i32)
+		if ld4(u) == (0 as! u32):
+			hzero(u, 24 as! u64)
+			st4(u, 1 as! u32)
+			sp u16 := (49200 as! u16) + (g_conn_seq & (0x3FF as! u16))
+			g_conn_seq = g_conn_seq + (1 as! u16)
+			st2(u + (12 as! u64), sp)
+			return i as! i32
+		i = i + 1
+	return -24 as! i32
+export "amni_net_udp_sendto" amni_net_udp_sendto(sid i32, ip u32, port u16, buf u64, len u32) i32:
+	if sid < (0 as! i32) || sid >= (4 as! i32):
+		return -9 as! i32
+	u u64 := udp_ptr(sid)
+	if ld4(u) == (0 as! u32):
+		return -9 as! i32
+	if net_up() == 0:
+		return -101 as! i32
+	if ld4(u + (8 as! u64)) == (0 as! u32):
+		mac byte[6] ~= []
+		if net_resolve_mac(gw_ip_p(), bptr(mac)) == 0:
+			return -101 as! i32
+		hcopy(u + (14 as! u64), bptr(mac), 6 as! u64)
+		st4(u + (8 as! u64), 1 as! u32)
+	dip byte[4] ~= []
+	st1(bptr(dip), (ip >> (24 as! u32)) as! u8)
+	st1(bptr(dip) + (1 as! u64), (ip >> (16 as! u32)) as! u8)
+	st1(bptr(dip) + (2 as! u64), (ip >> (8 as! u32)) as! u8)
+	st1(bptr(dip) + (3 as! u64), (ip & (0xFF as! u32)) as! u8)
+	_ := net_send_udp(bptr(dip), u + (14 as! u64), ld2(u + (12 as! u64)), port, buf, len as! u16)
+	return len as! i32
+export "amni_net_udp_recvfrom" amni_net_udp_recvfrom(sid i32, buf u64, cap u32, oip u64, oport u64) i32:
+	if sid < (0 as! i32) || sid >= (4 as! i32):
+		return -9 as! i32
+	u u64 := udp_ptr(sid)
+	if ld4(u) == (0 as! u32):
+		return -9 as! i32
+	rb u64 := bptr(g_rx_tmp)
+	rl_b byte[4] ~= []
+	nb u32 := ld4(u + (4 as! u64))
+	iters := if nb != (0 as! u32): 3 else: 200
+	usport u16 := ld2(u + (12 as! u64))
+	it := 0
+	while it < iters:
+		any := 0
+		while net_recv(rb, 1536 as! u32, bptr(rl_b)) != 0:
+			any = 1
+			rl u32 := ld4(bptr(rl_b))
+			if rl < (42 as! u32) || ld1(rb + (12 as! u64)) != (0x08 as! u8) || ld1(rb + (13 as! u64)) != (0 as! u8): continue
+			ip u64 := rb + (14 as! u64)
+			if ld1(ip + (9 as! u64)) != (17 as! u8): continue
+			ihl := ((ld1(ip) & (0x0F as! u8)) as! int) * 4
+			udp u64 := ip + (ihl as! u64)
+			sp u16 := (((ld1(udp) as! u32) << (8 as! u32)) | (ld1(udp + (1 as! u64)) as! u32)) as! u16
+			dp u16 := (((ld1(udp + (2 as! u64)) as! u32) << (8 as! u32)) | (ld1(udp + (3 as! u64)) as! u32)) as! u16
+			if dp != usport: continue
+			ulen := (((ld1(udp + (4 as! u64)) as! u32) << (8 as! u32)) | (ld1(udp + (5 as! u64)) as! u32)) as! int
+			plen := ulen - 8
+			if plen < 0: plen = 0
+			uavail := (rl as! int) - 14 - ihl - 8
+			if uavail < 0: uavail = 0
+			if plen > uavail: plen = uavail
+			n u32 ~= plen as! u32
+			if n > cap: n = cap
+			if n > (0 as! u32):
+				hcopy(buf, udp + (8 as! u64), n as! u64)
+			if oip != (0 as! u64):
+				sip u32 := ((ld1(ip + (12 as! u64)) as! u32) << (24 as! u32)) | ((ld1(ip + (13 as! u64)) as! u32) << (16 as! u32)) | ((ld1(ip + (14 as! u64)) as! u32) << (8 as! u32)) | (ld1(ip + (15 as! u64)) as! u32)
+				st4(oip, sip)
+			if oport != (0 as! u64):
+				st2(oport, sp)
+			return n as! i32
+		if any == 0 && nb == (0 as! u32):
+			stall_ms(10 as! u64)
+		it = it + 1
+	r i32 := if nb != (0 as! u32): -11 as! i32 else: 0 as! i32
+	return r
+export "amni_net_udp_close" amni_net_udp_close(sid i32):
+	if sid < (0 as! i32) || sid >= (4 as! i32):
+		return
+	u u64 := udp_ptr(sid)
+	if ld4(u) != (0 as! u32):
+		st4(u, 0 as! u32)
+export "amni_net_dns_resolve" amni_net_dns_resolve(host u64, out_ip u64) i32:
+	if net_up() == 0:
+		return -1 as! i32
+	mac byte[6] ~= []
+	if net_resolve_mac(gw_ip_p(), bptr(mac)) == 0:
+		return -2 as! i32
+	qbuf byte[160] ~= []
+	g_dns_id = g_dns_id + (1 as! u16)
+	ql := dns_build_query(host, bptr(qbuf), 160)
+	if ql <= 0:
+		return -3 as! i32
+	att := 0
+	while att < 5:
+		_ := net_send_udp(dns_ip_p(), bptr(mac), 49321 as! u16, 53 as! u16, bptr(qbuf), ql as! u16)
+		i := 0
+		while i < 120:
+			rip byte[4] ~= []
+			if net_check_dns(bptr(rip)) != 0:
+				hcopy(out_ip, bptr(rip), 4 as! u64)
+				ser_lit("[dns] ")
+				efi_ser_puts(host)
+				ser_lit(" -> ")
+				k := 0
+				while k < 4:
+					efi_ser_dec(ld1(bptr(rip) + (k as! u64)) as! u64)
+					if k < 3:
+						efi_ser_putc(46 as! u8)
+					k = k + 1
+				ser_lit("\r\n")
+				return 0 as! i32
+			stall_ms(10 as! u64)
+			i = i + 1
+		att = att + 1
+	return -4 as! i32
+hx1(c u8) u8:
+	if c >= (48 as! u8) && c <= (57 as! u8):
+		return c - (48 as! u8)
+	if c >= (97 as! u8) && c <= (102 as! u8):
+		return c - (87 as! u8)
+	if c >= (65 as! u8) && c <= (70 as! u8):
+		return c - (55 as! u8)
+	return 0 as! u8
+hxdec(dst u64, off i32, s str) i32:
+	p u64 := fptr(s)
+	i := 0
+	o := off as! int
+	while ld1(p + (i as! u64)) != (0 as! u8) && ld1(p + ((i + 1) as! u64)) != (0 as! u8):
+		hi u8 := hx1(ld1(p + (i as! u64)))
+		lo u8 := hx1(ld1(p + ((i + 1) as! u64)))
+		st1(dst + (o as! u64), (hi << (4 as! u8)) | lo)
+		o = o + 1
+		i = i + 2
+	return o as! i32
+init_trust_roots():
+	if g_roots_ready != (0 as! i32):
+		return
+	der u64 := bptr(g_roots_der)
+	tbl u64 := bptr(g_roots_tbl)
+	o i32 ~= 0 as! i32
+	st8(tbl + (0 as! u64), der + (0 as! u64))
+	st4(tbl + (8 as! u64), 791 as! u32)
+	st4(tbl + (12 as! u64), 0 as! u32)
+	o = hxdec(der, o, "30820313308201fba00302010202140de40799bc8061de7e89ddb9081c1c42a013a3e1300d06092a864886f70d01010b050030193117301506035504030c0e416d6e69205465737420526f6f74301e170d3236303630393038303030385a170d3236303931373038303030385a30193117301506035504030c0e416d6e692054")
+	o = hxdec(der, o, "65737420526f6f7430820122300d06092a864886f70d01010105000382010f003082010a0282010100dc0831882b66067dbf7636535239a365d26c40f5daac73a39b1ebd381d521a413f26c327fc4646204ade7372a3ab3294f3dd39c2ca60399043875e4f1d6ed62bb7c1f37e536a059f9318d61c96d58490754cbbeb127684")
+	o = hxdec(der, o, "add5585fb08a0463ed684e0339407c7644a3050ab26a24d9a3d2507a0d1c75f61bd40c52a73aa144bafa62661e2b7a9661dc0e356719266f855e95189f16a2aacc1ca7ee19f254065e031bb7ffd5fa965d1842c565dd0a0afc1a5eb529774c13447c8ea78ac2db9ef6d54522881c52d7199884ec698c4042134548bf31a9277f")
+	o = hxdec(der, o, "dcf4ce817088ef3e7032b62e2745128cbfe3d7f7d0d5a5bc13c8b3dde49980d27fc7aea167699fb2b30203010001a3533051301d0603551d0e041604147507c12392450773d47d00c35e7c74d43a0895fa301f0603551d230418301680147507c12392450773d47d00c35e7c74d43a0895fa300f0603551d130101ff04053003")
+	o = hxdec(der, o, "0101ff300d06092a864886f70d01010b05000382010100725ad560eb265d2692cf171c781c530c16744e7050126007d5f939038464db3fc63a202431865a6535a25dd4b18d4a439375fcafe97d9926c932d84a9085cf90a180de93a2115b083fe860cc589025583c9d7b587631693371eaf48f8f83f2c7a06664cd6c6994c108")
+	o = hxdec(der, o, "04103e41bf7ef990cb16671f68ef8d8cd0f0f92e30e6164dc998fc76174aa13fe29a826fa2d798bc873e2f9eab8ac3b313195a5cf3e4c24913b3f2539e7c3f7d8045d7bd47c5ec28ec853c3e106079d3ecf43683d08160d0aeacd0db8b92ab346b5e49aa72c80ceca3fc5d4eca963f2bc8007d5e91b865dda475ebe17713c234")
+	o = hxdec(der, o, "e93e100c6047b3ad10d9ce167f7a2f2393a3b5ff2a92fb")
+	st8(tbl + (16 as! u64), der + (791 as! u64))
+	st4(tbl + (24 as! u64), 390 as! u32)
+	st4(tbl + (28 as! u64), 0 as! u32)
+	o = hxdec(der, o, "3082018230820129a00302010202144e74609d4cb0f5fda0aeafbe894a318105971b09300a06082a8648ce3d04030230173115301306035504030c0c416d6e6920454320526f6f74301e170d3236303630393038313834385a170d3236303931373038313834385a30173115301306035504030c0c416d6e6920454320526f6f")
+	o = hxdec(der, o, "743059301306072a8648ce3d020106082a8648ce3d030107034200046fff4997536d5de908d10cde95269c98dfa37dcdfe2dfa8ab9e30de5e29ef70cd6a3c8b055b8166e07d24fae0d14806568a85d3de0638b30ffebbd74462600fca3533051301d0603551d0e041604142f0aa5f95784f3ee781c520a9fa6813ef8c9aec130")
+	o = hxdec(der, o, "1f0603551d230418301680142f0aa5f95784f3ee781c520a9fa6813ef8c9aec1300f0603551d130101ff040530030101ff300a06082a8648ce3d040302034700304402207e564687d7bf0de0410dd4765610c218c10fa8c865dfee71d00cf18d827b2180022068a25e636c44bd479a8fd2db4c1bb90e64e804c1a498e4fad7e3")
+	o = hxdec(der, o, "742ef447f32d")
+	st8(tbl + (32 as! u64), der + (1181 as! u64))
+	st4(tbl + (40 as! u64), 1391 as! u32)
+	st4(tbl + (44 as! u64), 0 as! u32)
+	o = hxdec(der, o, "3082056b30820353a0030201020211008210cfb0d240e3594463e0bb63828b00300d06092a864886f70d01010b0500304f310b300906035504061302555331293027060355040a1320496e7465726e65742053656375726974792052657365617263682047726f7570311530130603550403130c4953524720526f6f74205831")
+	o = hxdec(der, o, "301e170d3135303630343131303433385a170d3335303630343131303433385a304f310b300906035504061302555331293027060355040a1320496e7465726e65742053656375726974792052657365617263682047726f7570311530130603550403130c4953524720526f6f7420583130820222300d06092a864886f70d01")
+	o = hxdec(der, o, "010105000382020f003082020a0282020100ade82473f41437f39b9e2b57281c87bedcb7df38908c6e3ce657a078f775c2a2fef56a6ef6004f28dbde68866c4493b6b163fd14126bbf1fd2ea319b217ed1333cba48f5dd79dfb3b8ff12f1219a4bc18a8671694a66666c8f7e3c70bfad292206f3e4c0e680aee24b8fb7997e94")
+	o = hxdec(der, o, "039fd347977c99482353e838ae4f0a6f832ed149578c8074b6da2fd0388d7b0370211b75f2303cfa8faeddda63abeb164fc28e114b7ecf0be8ffb5772ef4b27b4ae04c12250c708d0329a0e15324ec13d9ee19bf10b34a8c3f89a36151deac870794f46371ec2ee26f5b9881e1895c34796c76ef3b906279e6dba49a2f26c5d0")
+	o = hxdec(der, o, "10e10eded9108e16fbb7f7a8f7c7e50207988f360895e7e237960d36759efb0e72b11d9bbc03f94905d881dd05b42ad641e9ac0176950a0fd8dfd5bd121f352f28176cd298c1a80964776e4737baceac595e689d7f72d689c50641293e593edd26f524c911a75aa34c401f46a199b5a73a516e863b9e7d72a712057859ed3e51")
+	o = hxdec(der, o, "78150b038f8dd02f05b23e7b4a1c4b730512fcc6eae050137c439374b3ca74e78e1f0108d030d45b7136b407bac130305c48b7823b98a67d608aa2a32982ccbabd83041ba2830341a1d605f11bc2b6f0a87c863b46a8482a88dc769a76bf1f6aa53d198feb38f364dec82b0d0a28fff7dbe21542d422d0275de179fe18e77088")
+	o = hxdec(der, o, "ad4ee6d98b3ac6dd27516effbc64f533434f0203010001a3423040300e0603551d0f0101ff040403020106300f0603551d130101ff040530030101ff301d0603551d0e0416041479b459e67bb6e5e40173800888c81a58f6e99b6e300d06092a864886f70d01010b05000382020100551f58a9bcb2a850d00cb1d81a69202729")
+	o = hxdec(der, o, "08ac61755c8a6ef882e5692fd5f6564bb9b8731059d321977ee74c71fbb2d260ad39a80bea17215685f1500e59ebcee059e9bac915ef869d8f8480f6e4e99190dc179b621b45f06695d27c6fc2ea3bef1fcfcbd6ae27f1a9b0c8aefd7d7e9afa2204ebffd97fea912b22b1170e8ff28a345b58d8fc01c954b9b826cc8a883389")
+	o = hxdec(der, o, "4c2d843c82dfee965705ba2cbbf7c4b7c74e3b82be31c822737392d1c280a43939103323824c3c9f86b255981dbe29868c229b9ee26b3b573a82704ddc09c789cb0a074d6ce85d8ec9efceabc7bbb52b4e45d64ad026cce572ca086aa595e315a1f7a4edc92c5fa5fbffac28022ebed77bbbe3717b9016d3075e46537c370742")
+	o = hxdec(der, o, "8cd3c4969cd599b52ae0951a8048ae4c3907cecc47a452952bbab8fbadd233537de51d4d6dd5a1b1c7426fe64027355ca328b7078de78d3390e7239ffb509c796c46d5b415b3966e7e9b0c963ab8522d3fd65be1fb08c284fe24a8a389daac6ae1182ab1a843615bd31fdc3b8d76f22de88d75df17336c3d53fb7bcb415fffdc")
+	o = hxdec(der, o, "a2d06138e196b8ac5d8b37d775d533c09911ae9d41c1727584be0241425f67244894d19b27be073fb9b84f817451e17ab7ed9d23e2bee0d52804133c31039edd7a6c8fc60718c67fde478e3f289e0406cfa5543477bdec899be91743df5bdb5ffe8e1e57a2cd409d7e6222dade1827")
+	st8(tbl + (48 as! u64), der + (2572 as! u64))
+	st4(tbl + (56 as! u64), 889 as! u32)
+	st4(tbl + (60 as! u64), 0 as! u32)
+	o = hxdec(der, o, "308203753082025da003020102020b040000000001154b5ac394300d06092a864886f70d01010505003057310b300906035504061302424531193017060355040a1310476c6f62616c5369676e206e762d73613110300e060355040b1307526f6f74204341311b301906035504031312476c6f62616c5369676e20526f6f7420")
+	o = hxdec(der, o, "4341301e170d3938303930313132303030305a170d3238303132383132303030305a3057310b300906035504061302424531193017060355040a1310476c6f62616c5369676e206e762d73613110300e060355040b1307526f6f74204341311b301906035504031312476c6f62616c5369676e20526f6f742043413082012230")
+	o = hxdec(der, o, "0d06092a864886f70d01010105000382010f003082010a0282010100da0ee6998dcea3e34f8a7efbf18b83256bea481ff12ab0b9951104bdf063d1e26766cf1cddcf1b482bee8d898e9aaf298065abe9c72d12cbab1c4c7007a13d0a30cd158d4ff8ddd48c50151cef50eec42ef7fce952f2917de06dd535308e5e4373f241e9")
+	o = hxdec(der, o, "d56ae3b2893a5639386f063c88695b2a4dc5a754b86c89cc9bf93ccae5fd89f5123c927896d6dc746e934461d18dc746b2750e86e8198ad56d6cd5781695a2e9c80a38ebf224134f73549313853a1bbc1e34b58b058cb9778bb1db1f2091ab09536e90ce7b3774b97047912251631679aeb1ae412608c8192bd146aa48d6642a")
+	o = hxdec(der, o, "d78334ff2c2ac16c19434a0785e7d37cf62168efeaf2529f7f9390cf0203010001a3423040300e0603551d0f0101ff040403020106300f0603551d130101ff040530030101ff301d0603551d0e04160414607b661a450d97ca89502f7d04cd34a8fffcfd4b300d06092a864886f70d01010505000382010100d673e77c4f76d0")
+	o = hxdec(der, o, "8dbfecbaa2be34c52832b57cfc6c9c2c2bbd099e53bf6b5eaa1148b6e508a3b3ca3d614dd34609b33ec3a0e363551bf2baefad39e143b938a3e62f8a263befa05056f9c60afd38cdc40b705194979804dfc35f94d515c914419cc45d7564150dff5530ec868fff0def2cb96346f6aafcdfbc69fd2e1248649ae095f0a6ef298f")
+	o = hxdec(der, o, "01b115b50c1da5fe692c6924781eb3a71c7162eecac897ac175d8ac2f847866e2ac4563195d06789852bf96ca65d469d0caa82e49951dd70b7db563d61e46ae15cd6f6fe3dde41cc07ae6352bf5353f42be9c7fdb6f7825f85d24118db81b3041cc51fa4806f1520c9de0c880a1dd66655e2fc48c9292669e0")
+	st8(tbl + (64 as! u64), der + (3461 as! u64))
+	st4(tbl + (72 as! u64), 947 as! u32)
+	st4(tbl + (76 as! u64), 0 as! u32)
+	o = hxdec(der, o, "308203af30820297a0030201020210083be056904246b1a1756ac95991c74a300d06092a864886f70d01010505003061310b300906035504061302555331153013060355040a130c446967694365727420496e6331193017060355040b13107777772e64696769636572742e636f6d3120301e06035504031317446967694365")
+	o = hxdec(der, o, "727420476c6f62616c20526f6f74204341301e170d3036313131303030303030305a170d3331313131303030303030305a3061310b300906035504061302555331153013060355040a130c446967694365727420496e6331193017060355040b13107777772e64696769636572742e636f6d3120301e06035504031317446967")
+	o = hxdec(der, o, "694365727420476c6f62616c20526f6f7420434130820122300d06092a864886f70d01010105000382010f003082010a0282010100e23be11172dea8a4d3a357aa50a28f0b7790c9a2a5ee12ce965b010920cc0193a74e30b753f743c46900579de28d22dd870640008109cece1b83bfdfcd3b7146e2d666c705b37627168f7b")
+	o = hxdec(der, o, "9e1e957deeb748a308dad6af7a0c3906657f4a5d1fbc17f8abbeee28d7747f7a78995985686e5c23324bbf4ec0e85a6de370bf7710bffc01f685d9a844105832a97518d5d1a2be47e2276af49a33f84908608bd45fb43a84bfa1aa4a4c7d3ecf4f5f6c765ea04b37919edc22e66dce141a8e6acbfecdb3146417c75b299e32bf")
+	o = hxdec(der, o, "f2eefad30b42d4abb74132da0cd4eff881d5bb8d583fb51be84928a270da3104ddf7b216f24c0a4e07a8ed4a3d5eb57fa390c3af270203010001a3633061300e0603551d0f0101ff040403020186300f0603551d130101ff040530030101ff301d0603551d0e0416041403de503556d14cbb66f0a3e21b1bc397b23dd155301f")
+	o = hxdec(der, o, "0603551d2304183016801403de503556d14cbb66f0a3e21b1bc397b23dd155300d06092a864886f70d01010505000382010100cb9c37aa4813120afadd449c4f52b0f4dfae04f5797908a32418fc4b2b84c02db9d5c7fef4c11f58cbb86d9c7a74e79829ab11b5e370a0a1cd4c8899938c9170e2ab0f1cbe93a9ff63d5e40760")
+	o = hxdec(der, o, "d3a3bf9d5b09f1d58ee353f48e63fa3fa7dbb466df6266d6d16e418df22db5ea774a9f9d58e22b59c04023ed2d2882453e7954922698e08048a837eff0d6796016deace80ecd6eac4417382f49dae1453e2ab93653cf3a5006f72ee8c457496c612118d504ad783c2c3a806ba7ebaf1514e9d889c1b9386ce2916c8aff64b977")
+	o = hxdec(der, o, "255730c01b24a3e1dce9df477cb5b424080530ec2dbd0bbf45bf50b9a9f3eb980112adc888c698345f8d0a3cc6e9d595956dde")
+	st8(tbl + (80 as! u64), der + (4408 as! u64))
+	st4(tbl + (88 as! u64), 543 as! u32)
+	st4(tbl + (92 as! u64), 0 as! u32)
+	o = hxdec(der, o, "3082021b308201a1a003020102021041d29dd172eaeea780c12c6ce92f8752300a06082a8648ce3d040303304f310b300906035504061302555331293027060355040a1320496e7465726e65742053656375726974792052657365617263682047726f7570311530130603550403130c4953524720526f6f74205832301e170d")
+	o = hxdec(der, o, "3230303930343030303030305a170d3430303931373136303030305a304f310b300906035504061302555331293027060355040a1320496e7465726e65742053656375726974792052657365617263682047726f7570311530130603550403130c4953524720526f6f742058323076301006072a8648ce3d020106052b810400")
+	o = hxdec(der, o, "2203620004cd9bd59f80830aec094af3164a3e5ccf77acde67050d1d07b6dc16fb5a8b14dbe27160c4ba459511898eea06dff72a161ca4b9c5c532e003e01e8218388bd745d80a6a6ee60077fb02517d22d80a6e9a5b77dff0fa41ec39dc75ca68070c1feaa3423040300e0603551d0f0101ff040403020106300f0603551d13")
+	o = hxdec(der, o, "0101ff040530030101ff301d0603551d0e041604147c4296aede4b483bfa92f89e8ccf6d8ba9723795300a06082a8648ce3d040303036800306502307b794e465084c24487461b4570ff5899def4fda4d255a6202d74d634bc41a3505f012756b4be277506af122e75988dfc0231008bf5776cd4c865aae00b2cee149d2737a4")
+	o = hxdec(der, o, "f953a551e42983d7f890315b429f0af5feae0068e78c490fb66f5b5b15f2e7")
+	st8(tbl + (96 as! u64), der + (4951 as! u64))
+	st4(tbl + (104 as! u64), 525 as! u32)
+	st4(tbl + (108 as! u64), 0 as! u32)
+	o = hxdec(der, o, "308202093082018ea003020102020d0203e5c068ef631a9c72905052300a06082a8648ce3d0403033047310b300906035504061302555331223020060355040a1319476f6f676c65205472757374205365727669636573204c4c43311430120603550403130b47545320526f6f74205234301e170d3136303632323030303030")
+	o = hxdec(der, o, "305a170d3336303632323030303030305a3047310b300906035504061302555331223020060355040a1319476f6f676c65205472757374205365727669636573204c4c43311430120603550403130b47545320526f6f742052343076301006072a8648ce3d020106052b8104002203620004f37473a7688b60ae43b835c58130")
+	o = hxdec(der, o, "7b4b499dfbc161cee6de46bd6bd5611835ae40dd73f78991305aeb3cee857ca240763ba9c6b847d82ae792916a73e9b172399f299fa298d35f5e5886650fa1846506d1dc8bc9c773c88c6a2fe5c4abd11d8aa3423040300e0603551d0f0101ff040403020186300f0603551d130101ff040530030101ff301d0603551d0e0416")
+	o = hxdec(der, o, "0414804cd6eb74ff4936a3d5d8fcb53ec56af0941d8c300a06082a8648ce3d0403030369003066023100e840ff83de03f49fae1d7aa72eb9af4ff6831d0e2d85011dd1d96aec0fc2afc75e565e5cd51c5822280bf730b62fb17c023100f0613ca7f4a082e321d5841d73869c2dafca349bf19fb92336e2bc60039d80b39a56c8")
+	o = hxdec(der, o, "e1e2bb1479cacd21d494b54943")
+	st8(tbl + (112 as! u64), der + (5476 as! u64))
+	st4(tbl + (120 as! u64), 659 as! u32)
+	st4(tbl + (124 as! u64), 0 as! u32)
+	o = hxdec(der, o, "3082028f30820215a00302010202105c8b99c55a94c5d27156decd8980cc26300a06082a8648ce3d040303308188310b3009060355040613025553311330110603550408130a4e6577204a6572736579311430120603550407130b4a65727365792043697479311e301c060355040a131554686520555345525452555354204e")
+	o = hxdec(der, o, "6574776f726b312e302c06035504031325555345525472757374204543432043657274696669636174696f6e20417574686f72697479301e170d3130303230313030303030305a170d3338303131383233353935395a308188310b3009060355040613025553311330110603550408130a4e6577204a65727365793114301206")
+	o = hxdec(der, o, "03550407130b4a65727365792043697479311e301c060355040a131554686520555345525452555354204e6574776f726b312e302c06035504031325555345525472757374204543432043657274696669636174696f6e20417574686f726974793076301006072a8648ce3d020106052b81040022036200041aac545aa9f968")
+	o = hxdec(der, o, "23e77ad5246f53c65ad84babc6d5b6d1e67371aedd9cd60c61fddba08903b80514ec57ceee5d3fe221b3cef7d48a79e0a3837e2d97d061c4f199dc259163ab7f30a3b470e2c7a1339cf3bf2e5c53b15fb37d327f8a34e37979a3423040301d0603551d0e041604143ae10986d4cf19c29676744976dce035c663639a300e0603")
+	o = hxdec(der, o, "551d0f0101ff040403020106300f0603551d130101ff040530030101ff300a06082a8648ce3d040303036800306502303667a11608dce49700411d4ebee16301cf3baa421164a09d94390211795c7b1dfa64b9ee1642b3bf8ac209c4ece4b14d023100e92a61478c524a4b4e1870f6d644d66ef583ba6d58bd24d95648eaefc4")
+	o = hxdec(der, o, "a24681886a3a46d1a99b4dc961dad15d576a18")
+	st8(tbl + (128 as! u64), der + (6135 as! u64))
+	st4(tbl + (136 as! u64), 1078 as! u32)
+	st4(tbl + (140 as! u64), 0 as! u32)
+	o = hxdec(der, o, "308204323082031aa003020102020101300d06092a864886f70d0101050500307b310b3009060355040613024742311b301906035504080c1247726561746572204d616e636865737465723110300e06035504070c0753616c666f7264311a3018060355040a0c11436f6d6f646f204341204c696d697465643121301f060355")
+	o = hxdec(der, o, "04030c18414141204365727469666963617465205365727669636573301e170d3034303130313030303030305a170d3238313233313233353935395a307b310b3009060355040613024742311b301906035504080c1247726561746572204d616e636865737465723110300e06035504070c0753616c666f7264311a30180603")
+	o = hxdec(der, o, "55040a0c11436f6d6f646f204341204c696d697465643121301f06035504030c1841414120436572746966696361746520536572766963657330820122300d06092a864886f70d01010105000382010f003082010a0282010100be409df46ee1ea76871c4d45448ebe46c883069dc12afe181f8ee402faf3ab5d508a16310b9a")
+	o = hxdec(der, o, "06d0c57022cd492d5463ccb66e68460b53eacb4c24c0bc724eeaf115aef4549a120ac37ab23360e2da8955f32258f3dedccfef8386a28c944f9f68f29890468427c776bfe3cc352c8b5e07646582c048b0a891f9619f762050a891c766b5eb78620356f08a1a13ea31a31ea099fd38f6f62732586f07f56bb8fb142bafb7aacc")
+	o = hxdec(der, o, "d6635f738cda0599a838a8cb17783651ace99ef4783a8dcf0fd942e2980cab2f9f0e01deef9f9949f12ddfac744d1b98b547c5e529d1f99018c7629cbe83c7267b3e8a25c7c0dd9de6356810209d8fd8ded2c3849c0d5ee82fc90203010001a381c03081bd301d0603551d0e04160414a0110a233e96f107ece2af29ef82a57f")
+	o = hxdec(der, o, "d030a4b4300e0603551d0f0101ff040403020106300f0603551d130101ff040530030101ff307b0603551d1f047430723038a036a0348632687474703a2f2f63726c2e636f6d6f646f63612e636f6d2f414141436572746966696361746553657276696365732e63726c3036a034a0328630687474703a2f2f63726c2e636f6d")
+	o = hxdec(der, o, "6f646f2e6e65742f414141436572746966696361746553657276696365732e63726c300d06092a864886f70d010105050003820101000856fc02f09be8ffa4fad67bc64480ce4fc4c5f60058cca6b6bc1449680476e8e6ee5dec020f60d68d50184f264e01e3e6b0a5eebfbc745441bffdfc12b8c74f5af48960057f60b7054a")
+	o = hxdec(der, o, "f3f6f1c2bfc4b97486b62d7d6bccd2f346dd2fc6e06ac3c334032c7d96dd5ac20ea70a99c1058bab0c2ff35c3acf6c37550987de53406c58effcb6ab656e04f61bdc3ce05a15c69ed9f15948302165036cece92173ec9b03a1e037ada015188ffaba02cea72ca910132cd4e50826ab229760f8905e74d4a29a53bdf2a968e0a2")
+	o = hxdec(der, o, "6ec2d76cb1a30f9ebfeb68e756f2aef2e32b383a0981b56b85d7be2ded3f1ab7b263e2f5622c82d46a004150f139839f95e93696986e")
+	st8(tbl + (144 as! u64), der + (7213 as! u64))
+	st4(tbl + (152 as! u64), 837 as! u32)
+	st4(tbl + (156 as! u64), 0 as! u32)
+	o = hxdec(der, o, "3082034130820229a0030201020213066c9fcf99bf8c0a39e2f0788a43e696365bca300d06092a864886f70d01010b05003039310b3009060355040613025553310f300d060355040a1306416d617a6f6e3119301706035504031310416d617a6f6e20526f6f742043412031301e170d3135303532363030303030305a170d33")
+	o = hxdec(der, o, "38303131373030303030305a3039310b3009060355040613025553310f300d060355040a1306416d617a6f6e3119301706035504031310416d617a6f6e20526f6f74204341203130820122300d06092a864886f70d01010105000382010f003082010a0282010100b2788071ca78d5e371af478050747d6ed8d78876f49968f7")
+	o = hxdec(der, o, "582160f97484012fac022d86d3a0437a4eb2a4d036ba01be8ddb48c80717364cf4ee8823c73eeb37f5b519f84968b0ded7b976381d619ea4fe8236a5e54a56e445e1f9fdb416fa74da9c9b35392ffab02050066c7ad080b2a6f9afec47198f503807dca2873958f8bad5a9f948673096ee94785e6f89a351c0308666a14566ba")
+	o = hxdec(der, o, "54eba3c391f948dcffd1e8302d7d2d747035d78824f79ec4596ebb738717f2324628b843fab71daacab4f29f240e2d4bf7715c5e69ffea9502cb388aae50386fdbfb2d621bc5c71e54e177e067c80f9c8723d63f40207f2080c4804c3e3b24268e04ae6c9ac8aa0d0203010001a3423040300f0603551d130101ff0405300301")
+	o = hxdec(der, o, "01ff300e0603551d0f0101ff040403020186301d0603551d0e041604148418cc8534ecbc0c94942e08599cc7b2104e0a08300d06092a864886f70d01010b0500038201010098f2375a4190a11ac57651282036230eaee628bbaaf894ae48a4307f1bfc248d4bb4c8a197f6b6f17a70c85393cc0828e39825cf23a4f9de21d37c")
+	o = hxdec(der, o, "8509ad4e9a753ac20b6a897876444718656c8d418e3b7f9acbf4b5a750d7052c37e8034bade961a0026ef5f2f0c5b2ed5bb7dcfa945c779e13a57f52ad95f2f8933bde8b5c5bca5a525b60af14f74befa3fb9f40956d3154fc42d3c7461f23add90f48709ad9757871d1724334756e5759c2025c266029cf2319168e8843a5d4")
+	o = hxdec(der, o, "e4cb08fb231143e843297262a1a95d5e08d490aeb8d8ce14c2d055f286f6c49343776661c0b9e841d7977860036e4a72aea5d17dba109e866c1b8ab95933f8ebc490bef1b9")
+	st8(tbl + (160 as! u64), der + (8050 as! u64))
+	st4(tbl + (168 as! u64), 1011 as! u32)
+	st4(tbl + (172 as! u64), 0 as! u32)
+	o = hxdec(der, o, "308203ef308202d7a003020102020100300d06092a864886f70d01010b0500308198310b30090603550406130255533110300e060355040813074172697a6f6e61311330110603550407130a53636f74747364616c6531253023060355040a131c537461726669656c6420546563686e6f6c6f676965732c20496e632e313b30")
+	o = hxdec(der, o, "3906035504031332537461726669656c6420536572766963657320526f6f7420436572746966696361746520417574686f72697479202d204732301e170d3039303930313030303030305a170d3337313233313233353935395a308198310b30090603550406130255533110300e060355040813074172697a6f6e6131133011")
+	o = hxdec(der, o, "0603550407130a53636f74747364616c6531253023060355040a131c537461726669656c6420546563686e6f6c6f676965732c20496e632e313b303906035504031332537461726669656c6420536572766963657320526f6f7420436572746966696361746520417574686f72697479202d20473230820122300d06092a8648")
+	o = hxdec(der, o, "86f70d01010105000382010f003082010a0282010100d50c3ac42af94ee2f5be19975f8e8853b11f3fcbcf9f20136d293ac80f7d3cf76b763863d93660a89b5e5c0080b22f597ff687f9254386e7691b529a90e171e3d82d0d4e6ff6c849d9b6f31a56ae2bb67414ebcffb26e31aba1d962e6a3b5894894756ff25a093705383")
+	o = hxdec(der, o, "da847414c3679e04683adf8e405a1d4a4ecf43913be756d60070cb52ee7b7dae3ae7bc31f945f6c260cf1359022b80cc3447dfb9de90656d02cf2c91a6a6e7de8518497c664ea33a6da9b5ee342eba0d03b833df47ebb16b8d25d99bce81d1454632967087de020e494385b66c73bb64ea6141acc9d454df872fc722b226cc9f")
+	o = hxdec(der, o, "5954689ffcbe2a2fc4551c75406017850255398b7f050203010001a3423040300f0603551d130101ff040530030101ff300e0603551d0f0101ff040403020106301d0603551d0e041604149c5f00dfaa01d7302b3888a2b86d4a9cf2119183300d06092a864886f70d01010b050003820101004b36a6847769dd3b199f672308")
+	o = hxdec(der, o, "6f0e61c9fd84dc5fd83681cdd81b412d9f60ddc71a68d9d16e86e18823cf13de43cfe234b3049d1f29d5bff85ec8d5c1bdee926f3274f291822fbd82427aad2ab7207d4dbc7a5512c215eabdf76a952e6c749fcf1cb4f2c501a385d0723ead73ab0b9b750c6d45b78e94ac9637b5a0d08f15470ee3e883dd8ffdef410177cc27")
+	o = hxdec(der, o, "a9628533f23708ef71cf7706dec8191d8840cf7d461dff1ec7e1ceff23dbc6fa8d554ea902e74711463ef4fdbd7b2926bba961623728b62d2af6108664c970a7d2adb7297079ea3cda63259ffd68b730ec70fb758ab76d6067b21ec8b9e9d8a86f028b670d4d265771da20fcc14a508db128ba")
+	g_roots_ready = 1 as! i32
+https_seed(out u64):
+	t u64 := rdtsc()
+	inp byte[32] ~= []
+	p u64 := bptr(inp)
+	i := 0
+	while i < 8:
+		st1(p + (i as! u64), ((t >> ((i * 8) as! u64)) & (0xFF as! u64)) as! u8)
+		i = i + 1
+	st1(p + (8 as! u64), (g_ip_id & (0xFF as! u16)) as! u8)
+	st1(p + (9 as! u64), (g_ip_id >> (8 as! u16)) as! u8)
+	i = 0
+	while i < 4:
+		st1(p + (10 as! u64) + (i as! u64), ((g_https_seq >> ((i * 8) as! u32)) & (0xFF as! u32)) as! u8)
+		i = i + 1
+	st1(p + (14 as! u64), (g_fetch_sp & (0xFF as! u16)) as! u8)
+	st1(p + (15 as! u64), (g_fetch_sp >> (8 as! u16)) as! u8)
+	t2 u64 := rdtsc()
+	i = 0
+	while i < 8:
+		st1(p + (16 as! u64) + (i as! u64), ((t2 >> ((i * 8) as! u64)) & (0xFF as! u64)) as! u8)
+		i = i + 1
+	i = 24
+	while i < 32:
+		st1(p + (i as! u64), (((i * 7) as! u8) + ((t & (0xFF as! u64)) as! u8)))
+		i = i + 1
+	sha256(p, 32 as! u32, out)
+	st1(p, ld1(p) ^ (0xA5 as! u8))
+	sha256(p, 32 as! u32, out + (32 as! u64))
+https_send_cb(io u64, buf u64, len u32) i32:
+	off u32 ~= 0 as! u32
+	while off < len:
+		n u32 ~= len - off
+		if n > (1400 as! u32):
+			n = 1400 as! u32
+		if net_send_tcp(bptr(g_fetch_ip), bptr(g_fetch_mac), g_fetch_sp, g_fetch_dport, g_https_seq, g_https_ack, 0x18 as! u8, buf + (off as! u64), n as! u16) == 0:
+			return 0 as! i32
+		g_https_seq = g_https_seq + n
+		off = off + n
+	return 1 as! i32
+https_pump_once() int:
+	fl_b byte[1] ~= []
+	sq_b byte[4] ~= []
+	ak_b byte[4] ~= []
+	pl_b byte[8] ~= []
+	pll_b byte[4] ~= []
+	if net_check_tcp(bptr(g_fetch_ip), g_fetch_dport, g_fetch_sp, bptr(fl_b), bptr(sq_b), bptr(ak_b), bptr(pl_b), bptr(pll_b), bptr(g_fetch_rbuf), 2048 as! u32) == 0:
+		return 0
+	pll u32 := ld4(bptr(pll_b))
+	sq u32 := ld4(bptr(sq_b))
+	if pll > (0 as! u32) && sq == g_https_ack:
+		if g_https_rxt + pll > (16384 as! u32) && g_https_rxh > (0 as! u32):
+			rem u32 := g_https_rxt - g_https_rxh
+			i u32 ~= 0 as! u32
+			while i < rem:
+				st1(bptr(g_https_rx) + (i as! u64), ld1(bptr(g_https_rx) + ((g_https_rxh + i) as! u64)))
+				i = i + (1 as! u32)
+			g_https_rxt = rem
+			g_https_rxh = 0 as! u32
+		if g_https_rxt + pll <= (16384 as! u32):
+			hcopy(bptr(g_https_rx) + (g_https_rxt as! u64), ld8(bptr(pl_b)), pll as! u64)
+			g_https_rxt = g_https_rxt + pll
+		g_https_ack = g_https_ack + pll
+		_ := net_send_tcp(bptr(g_fetch_ip), bptr(g_fetch_mac), g_fetch_sp, g_fetch_dport, g_https_seq, g_https_ack, 0x10 as! u8, 0 as! u64, 0 as! u16)
+	if (ld1(bptr(fl_b)) & (0x01 as! u8)) != (0 as! u8):
+		g_https_ack = g_https_ack + (1 as! u32)
+		_ := net_send_tcp(bptr(g_fetch_ip), bptr(g_fetch_mac), g_fetch_sp, g_fetch_dport, g_https_seq, g_https_ack, 0x10 as! u8, 0 as! u64, 0 as! u16)
+		return -1
+	return 1
+https_recv_cb(io u64, buf u64, len u32) i32:
+	got u32 ~= 0 as! u32
+	idle u32 ~= 0 as! u32
+	closed := 0
+	while got < len:
+		avail u32 := g_https_rxt - g_https_rxh
+		if avail > (0 as! u32):
+			n u32 ~= len - got
+			if n > avail: n = avail
+			hcopy(buf + (got as! u64), bptr(g_https_rx) + (g_https_rxh as! u64), n as! u64)
+			g_https_rxh = g_https_rxh + n
+			got = got + n
+			if g_https_rxh == g_https_rxt:
+				g_https_rxh = 0 as! u32
+				g_https_rxt = 0 as! u32
+			idle = 0 as! u32
+			continue
+		if closed != 0:
+			return 0 as! i32
+		r := https_pump_once()
+		if r < 0:
+			closed = 1
+		elif r == 0:
+			idle = idle + (1 as! u32)
+			if idle > (5000 as! u32):
+				return 0 as! i32
+			stall_ms(1 as! u64)
+		else:
+			idle = 0 as! u32
+	return 1 as! i32
+hdr_has(h u64, k str) int:
+	if h == (0 as! u64):
+		return 0
+	kp u64 := fptr(k)
+	kl := cstrlen(kp)
+	i := 0
+	while ld1(h + (i as! u64)) != (0 as! u8):
+		j := 0
+		while j < kl && ld1(h + ((i + j) as! u64)) != (0 as! u8):
+			a u8 ~= ld1(h + ((i + j) as! u64))
+			b u8 ~= ld1(kp + (j as! u64))
+			if a >= (65 as! u8) && a <= (90 as! u8): a = a + (32 as! u8)
+			if b >= (65 as! u8) && b <= (90 as! u8): b = b + (32 as! u8)
+			if a != b:
+				break
+			j = j + 1
+		if j == kl:
+			return 1
+		i = i + 1
+	return 0
+buf_append(dst u64, pos int, cap int, src u64) int:
+	if src == (0 as! u64):
+		return pos
+	p := pos
+	i := 0
+	while ld1(src + (i as! u64)) != (0 as! u8) && p < cap:
+		st1(dst + (p as! u64), ld1(src + (i as! u64)))
+		p = p + 1
+		i = i + 1
+	return p
+buf_append_dec(dst u64, pos int, cap int, val u32) int:
+	if val == (0 as! u32):
+		if pos < cap:
+			st1(dst + (pos as! u64), 48 as! u8)
+			return pos + 1
+		return pos
+	tb byte[12] ~= []
+	ti := 0
+	v u32 ~= val
+	while v != (0 as! u32) && ti < 11:
+		st1(bptr(tb) + (ti as! u64), (48 as! u8) + ((v % (10 as! u32)) as! u8))
+		v = v / (10 as! u32)
+		ti = ti + 1
+	p := pos
+	while ti > 0 && p < cap:
+		ti = ti - 1
+		st1(dst + (p as! u64), ld1(bptr(tb) + (ti as! u64)))
+		p = p + 1
+	return p
+hw_epoch_ms(year u32, mo u32, da u32, hh u32, mi u32, se u32) u64:
+	md u32[12] := [31,28,31,30,31,30,31,31,30,31,30,31]
+	days u64 ~= 0 as! u64
+	y u32 ~= 1970 as! u32
+	while y < year:
+		leap := ((y % (4 as! u32)) == (0 as! u32) && (y % (100 as! u32)) != (0 as! u32)) || (y % (400 as! u32)) == (0 as! u32)
+		if leap: days = days + (366 as! u64)
+		else: days = days + (365 as! u64)
+		y = y + (1 as! u32)
+	m u32 ~= 1 as! u32
+	while m < mo:
+		d u32 ~= md[(m - (1 as! u32)) as! int]
+		if m == (2 as! u32):
+			if ((year % (4 as! u32)) == (0 as! u32) && (year % (100 as! u32)) != (0 as! u32)) || (year % (400 as! u32)) == (0 as! u32):
+				d = 29 as! u32
+		days = days + (d as! u64)
+		m = m + (1 as! u32)
+	days = days + ((da - (1 as! u32)) as! u64)
+	return (days * (86400 as! u64) + (hh as! u64) * (3600 as! u64) + (mi as! u64) * (60 as! u64) + (se as! u64)) * (1000 as! u64)
+hw_cert_signed_by(child u64, clen u32, issuer u64, ilen u32) i32:
+	tbs_p byte[8] ~= []
+	tbs_l byte[4] ~= []
+	sig_p byte[8] ~= []
+	sig_l byte[4] ~= []
+	if x509_tbs(child, clen, bptr(tbs_p), bptr(tbs_l)) == (0 as! i32): return 0 as! i32
+	if x509_sig(child, clen, bptr(sig_p), bptr(sig_l)) == (0 as! i32): return 0 as! i32
+	tbs u64 := ld8(bptr(tbs_p))
+	tbsl u32 := ld4(bptr(tbs_l))
+	sig u64 := ld8(bptr(sig_p))
+	sigl u32 := ld4(bptr(sig_l))
+	alg i32 := x509_alg(child, clen)
+	if alg == (1 as! i32):
+		hbuf byte[32] ~= []
+		n_p byte[8] ~= []
+		nl_b byte[4] ~= []
+		e_p byte[8] ~= []
+		el_b byte[4] ~= []
+		sha256(tbs, tbsl, bptr(hbuf))
+		if x509_rsa(issuer, ilen, bptr(n_p), bptr(nl_b), bptr(e_p), bptr(el_b)) == (0 as! i32): return 0 as! i32
+		return rsa_vfy(ld8(bptr(n_p)), ld4(bptr(nl_b)), ld8(bptr(e_p)), ld4(bptr(el_b)), sig, sigl, bptr(hbuf))
+	if alg == (2 as! i32) || alg == (3 as! i32):
+		qx byte[48] ~= []
+		qy byte[48] ~= []
+		rb byte[48] ~= []
+		sb byte[48] ~= []
+		cl_b byte[4] ~= []
+		if x509_ec(issuer, ilen, bptr(qx), bptr(qy), bptr(cl_b)) == (0 as! i32): return 0 as! i32
+		cl i32 := ld4(bptr(cl_b)) as! i32
+		if x509_esig(sig, sigl, bptr(rb), bptr(sb), cl) == (0 as! i32): return 0 as! i32
+		if alg == (3 as! i32) || cl == (48 as! i32):
+			h48 byte[48] ~= []
+			sha384(tbs, tbsl, bptr(h48))
+			return ec384_vfy(bptr(qx), bptr(qy), bptr(h48), bptr(rb), bptr(sb))
+		h32 byte[32] ~= []
+		sha256(tbs, tbsl, bptr(h32))
+		return ec256_vfy(bptr(qx), bptr(qy), bptr(h32), bptr(rb), bptr(sb))
+	return 0 as! i32
+hw_dates_ok(der u64, len u32, now_ms u64) i32:
+	if now_ms == (0 as! u64): return 1 as! i32
+	xcp u64 := bptr(g_cv_xc)
+	ccp u64 := bptr(g_cv_cc)
+	x509_ctx_init(xcp)
+	if x509_parse(xcp, der, len, ccp) == (0 as! i32): return 0 as! i32
+	nb u64 := ld8(ccp + (680 as! u64))
+	na u64 := ld8(ccp + (688 as! u64))
+	r i32 := if nb <= now_ms && now_ms <= na: 1 as! i32 else: 0 as! i32
+	return r
+hw_verify_chain(chain u64, cnt i32, host u64, now_ms u64, roots u64, nroots i32) i32:
+	if cnt < (1 as! i32) || chain == (0 as! u64): return 0 as! i32
+	xcp u64 := bptr(g_cv_xc)
+	lcp u64 := bptr(g_cv_cc)
+	x509_ctx_init(xcp)
+	if x509_parse(xcp, ld8(chain), ld4(chain + (8 as! u64)), lcp) == (0 as! i32): return 0 as! i32
+	if host != (0 as! u64) && ld1(host) != (0 as! u8):
+		if x509_host_matches(lcp, host) == (0 as! i32): return 0 as! i32
+	n := cnt as! int
+	i := 0
+	while i < n:
+		p u64 := chain + ((i * 16) as! u64)
+		if hw_dates_ok(ld8(p), ld4(p + (8 as! u64)), now_ms) == (0 as! i32): return 0 as! i32
+		i = i + 1
+	i = 0
+	while i < n - 1:
+		p0 u64 := chain + ((i * 16) as! u64)
+		p1 u64 := chain + (((i + 1) * 16) as! u64)
+		if hw_cert_signed_by(ld8(p0), ld4(p0 + (8 as! u64)), ld8(p1), ld4(p1 + (8 as! u64))) == (0 as! i32): return 0 as! i32
+		i = i + 1
+	last u64 := chain + (((n - 1) * 16) as! u64)
+	r := 0
+	nr := nroots as! int
+	while r < nr:
+		rp u64 := roots + ((r * 16) as! u64)
+		if hw_dates_ok(ld8(rp), ld4(rp + (8 as! u64)), now_ms) != (0 as! i32):
+			if hw_cert_signed_by(ld8(last), ld4(last + (8 as! u64)), ld8(rp), ld4(rp + (8 as! u64))) != (0 as! i32): return 1 as! i32
+		r = r + 1
+	return 0 as! i32
+https_run_to(meth u64, body u64, blen u32, xhdr u64, trust i32, out u64, ocap u32, olen_out u64) int:
+	init_trust_roots()
+	tlsp u64 := bptr(g_https_tls)
+	tls_init(tlsp)
+	seed byte[64] ~= []
+	https_seed(bptr(seed))
+	_ := tls_set_priv(tlsp, bptr(seed))
+	_ := tls_set_crnd(tlsp, bptr(seed) + (32 as! u64))
+	if tls_hs(tlsp, bptr(g_fetch_host), 0 as! u64, c_callback(https_send_cb), c_callback(https_recv_cb)) != (1 as! i32):
+		return -1
+	clen u32 := ld4(tlsp + (4752 as! u64))
+	if clen > (0 as! u32):
+		x509_ctx_init(bptr(g_x509_ctx))
+		if x509_parse(bptr(g_x509_ctx), tlsp + (656 as! u64), clen, bptr(g_x509_cert)) != (0 as! i32):
+			isname := 0
+			hi := 0
+			while ld1(bptr(g_fetch_host) + (hi as! u64)) != (0 as! u8):
+				ch u8 := ld1(bptr(g_fetch_host) + (hi as! u64))
+				if !((ch >= (48 as! u8) && ch <= (57 as! u8)) || ch == (46 as! u8)):
+					isname = 1
+				hi = hi + 1
+			hm i32 := x509_host_matches(bptr(g_x509_cert), bptr(g_fetch_host))
+			now_ms u64 ~= 0 as! u64
+			rt u64 := ld8(os_state() + (40 as! u64))
+			if rt != (0 as! u64):
+				fgt u64 := ld8(rt + (24 as! u64))
+				if fgt != (0 as! u64):
+					nt byte[16] ~= []
+					hzero(bptr(nt), 16 as! u64)
+					if c_call<u64>(fgt, bptr(nt), 0 as! u64) == (0 as! u64):
+						yr u32 := ld2(bptr(nt)) as! u32
+						if yr >= (2020 as! u32):
+							now_ms = hw_epoch_ms(yr, ld1(bptr(nt) + (2 as! u64)) as! u32, ld1(bptr(nt) + (3 as! u64)) as! u32, ld1(bptr(nt) + (4 as! u64)) as! u32, ld1(bptr(nt) + (5 as! u64)) as! u32, ld1(bptr(nt) + (6 as! u64)) as! u32)
+			nb u64 := ld8(bptr(g_x509_cert) + (680 as! u64))
+			na u64 := ld8(bptr(g_x509_cert) + (688 as! u64))
+			datev := 1
+			if now_ms != (0 as! u64):
+				if now_ms < nb || now_ms > na:
+					datev = 0
+			reject := 0
+			if (now_ms != (0 as! u64) && datev == 0) || (isname != 0 && hm == (0 as! i32)):
+				reject = 1
+			vcc u32 ~= ld4(tlsp + (12980 as! u64))
+			if vcc > (4 as! u32): vcc = 4 as! u32
+			vchain byte[64] ~= []
+			hzero(bptr(vchain), 64 as! u64)
+			ci u32 ~= 0 as! u32
+			while ci < vcc:
+				off u32 := ld4(tlsp + (12948 as! u64) + ((ci * (4 as! u32)) as! u64))
+				ln u32 := ld4(tlsp + (12964 as! u64) + ((ci * (4 as! u32)) as! u64))
+				st8(bptr(vchain) + ((ci * (16 as! u32)) as! u64), tlsp + (4756 as! u64) + (off as! u64))
+				st4(bptr(vchain) + ((ci * (16 as! u32) + (8 as! u32)) as! u64), ln)
+				ci = ci + (1 as! u32)
+			trusted i32 ~= 0 as! i32
+			if vcc > (0 as! u32):
+				harg u64 := if isname != 0: bptr(g_fetch_host) else: 0 as! u64
+				trusted = hw_verify_chain(bptr(vchain), vcc as! i32, harg, now_ms, bptr(g_roots_tbl), 11 as! i32)
+			if trust != (0 as! i32) && trusted == (0 as! i32):
+				reject = 1
+			if reject != 0:
+				return -1
+	rp u64 := bptr(g_https_req)
+	rl := 0
+	mp u64 := if meth != (0 as! u64) && ld1(meth) != (0 as! u8): meth else: fptr("GET")
+	rl = buf_append(rp, rl, 64, mp)
+	st1(rp + (rl as! u64), 32 as! u8)
+	rl = rl + 1
+	rl = buf_append(rp, rl, 300, bptr(g_fetch_path))
+	rl = buf_append(rp, rl, 340, fptr(" HTTP/1.0\r\nHost: "))
+	rl = buf_append(rp, rl, 420, bptr(g_fetch_host))
+	if body != (0 as! u64) && blen > (0 as! u32):
+		if hdr_has(xhdr, "content-type:") == 0:
+			rl = buf_append(rp, rl, 470, fptr("\r\nContent-Type: application/json"))
+		rl = buf_append(rp, rl, 500, fptr("\r\nContent-Length: "))
+		rl = buf_append_dec(rp, rl, 520, blen)
+	if xhdr != (0 as! u64) && ld1(xhdr) != (0 as! u8):
+		rl = buf_append(rp, rl, 524, fptr("\r\n"))
+		rl = buf_append(rp, rl, 640, xhdr)
+	rl = buf_append(rp, rl, 700, fptr("\r\nUser-Agent: Amni-Core/1.0\r\nConnection: close\r\n\r\n"))
+	if body != (0 as! u64) && blen > (0 as! u32):
+		bi u32 ~= 0 as! u32
+		while bi < blen && rl < 796:
+			st1(rp + (rl as! u64), ld1(body + (bi as! u64)))
+			rl = rl + 1
+			bi = bi + (1 as! u32)
+	reclen_b byte[4] ~= []
+	if tls_wrap(tlsp, 23 as! u8, rp, rl as! u32, bptr(g_https_rec), 1024 as! u32, bptr(reclen_b)) == (0 as! i32):
+		return -1
+	if https_send_cb(0 as! u64, bptr(g_https_rec), ld4(bptr(reclen_b))) == (0 as! i32):
+		return -1
+	ol u32 ~= 0 as! u32
+	printed := 0
+	it := 0
+	while it < 512:
+		hdr byte[5] ~= []
+		if https_recv_cb(0 as! u64, bptr(hdr), 5 as! u32) == (0 as! i32):
+			break
+		bl u32 := ((ld1(bptr(hdr) + (3 as! u64)) as! u32) << (8 as! u32)) | (ld1(bptr(hdr) + (4 as! u64)) as! u32)
+		if bl > (17995 as! u32):
+			break
+		hcopy(bptr(g_https_fullrec), bptr(hdr), 5 as! u64)
+		if bl > (0 as! u32) && https_recv_cb(0 as! u64, bptr(g_https_fullrec) + (5 as! u64), bl) == (0 as! i32):
+			break
+		pl_b byte[4] ~= []
+		ict_b byte[1] ~= []
+		if tls_unwrap(tlsp, bptr(g_https_fullrec), (5 as! u32) + bl, bptr(g_https_pt), 18000 as! u32, bptr(pl_b), bptr(ict_b)) == (0 as! i32):
+			break
+		ict u8 := ld1(bptr(ict_b))
+		if ict == (22 as! u8):
+			it = it + 1
+			continue
+		if ict == (21 as! u8):
+			break
+		if ict == (23 as! u8):
+			pl u32 := ld4(bptr(pl_b))
+			if out != (0 as! u64):
+				n u32 ~= pl
+				if ol + n > ocap:
+					n = ocap - ol
+				if n > (0 as! u32):
+					hcopy(out + (ol as! u64), bptr(g_https_pt), n as! u64)
+					ol = ol + n
+			printed = printed + (pl as! int)
+		it = it + 1
+	if olen_out != (0 as! u64):
+		st4(olen_out, ol)
+	res := if printed > 0: 1 else: 0
+	return res
+export "amni_net_https_req" amni_net_https_req(ip u64, port u16, host u64, path u64, meth u64, body u64, blen u32, xhdr u64, trust i32, out u64, ocap u32) i32:
+	if net_up() == 0:
+		return -1 as! i32
+	net_drain_rx()
+	mac byte[6] ~= []
+	if net_resolve_mac(gw_ip_p(), bptr(mac)) == 0:
+		return -2 as! i32
+	hcopy(bptr(g_fetch_ip), ip, 4 as! u64)
+	hcopy(bptr(g_fetch_mac), bptr(mac), 6 as! u64)
+	g_fetch_sp = next_sport()
+	g_fetch_dport = port
+	hi := 0
+	while ld1(host + (hi as! u64)) != (0 as! u8) && hi < 79:
+		st1(bptr(g_fetch_host) + (hi as! u64), ld1(host + (hi as! u64)))
+		hi = hi + 1
+	st1(bptr(g_fetch_host) + (hi as! u64), 0 as! u8)
+	pp := 0
+	while ld1(path + (pp as! u64)) != (0 as! u8) && pp < 159:
+		st1(bptr(g_fetch_path) + (pp as! u64), ld1(path + (pp as! u64)))
+		pp = pp + 1
+	st1(bptr(g_fetch_path) + (pp as! u64), 0 as! u8)
+	seq u32 := (0x71C0 as! u32) + (g_ip_id as! u32) * (7 as! u32)
+	_ := net_send_tcp(bptr(g_fetch_ip), bptr(g_fetch_mac), g_fetch_sp, g_fetch_dport, seq, 0 as! u32, 0x02 as! u8, 0 as! u64, 0 as! u16)
+	fl_b byte[1] ~= []
+	sq_b byte[4] ~= []
+	ak_b byte[4] ~= []
+	pl_b byte[8] ~= []
+	pll_b byte[4] ~= []
+	est := 0
+	i := 0
+	while i < 400 && est == 0:
+		if net_check_tcp(bptr(g_fetch_ip), g_fetch_dport, g_fetch_sp, bptr(fl_b), bptr(sq_b), bptr(ak_b), bptr(pl_b), bptr(pll_b), bptr(g_fetch_rbuf), 1600 as! u32) != 0:
+			if (ld1(bptr(fl_b)) & (0x12 as! u8)) == (0x12 as! u8):
+				g_https_ack = ld4(bptr(sq_b)) + (1 as! u32)
+				g_https_seq = seq + (1 as! u32)
+				_ := net_send_tcp(bptr(g_fetch_ip), bptr(g_fetch_mac), g_fetch_sp, g_fetch_dport, g_https_seq, g_https_ack, 0x10 as! u8, 0 as! u64, 0 as! u16)
+				est = 1
+		else:
+			stall_ms(10 as! u64)
+		i = i + 1
+	if est == 0:
+		return -3 as! i32
+	g_https_rxh = 0 as! u32
+	g_https_rxt = 0 as! u32
+	ol_b byte[4] ~= []
+	st4(bptr(ol_b), 0 as! u32)
+	hr := https_run_to(meth, body, blen, xhdr, trust, out, ocap, bptr(ol_b))
+	if hr < 0:
+		return -5 as! i32
+	return ld4(bptr(ol_b)) as! i32
+parse_url_parts(url u64, ulen int, host u64, path u64, oport u64, ohttps u64) int:
+	p u64 ~= url
+	rem := ulen
+	port := 443
+	https := 1
+	if rem > 7 && ld1(p) == (104 as! u8) && ld1(p + (1 as! u64)) == (116 as! u8) && ld1(p + (2 as! u64)) == (116 as! u8) && ld1(p + (3 as! u64)) == (112 as! u8):
+		if ld1(p + (4 as! u64)) == (115 as! u8) && ld1(p + (5 as! u64)) == (58 as! u8) && ld1(p + (6 as! u64)) == (47 as! u8) && ld1(p + (7 as! u64)) == (47 as! u8):
+			p = p + (8 as! u64)
+			rem = rem - 8
+		elif ld1(p + (4 as! u64)) == (58 as! u8) && ld1(p + (5 as! u64)) == (47 as! u8) && ld1(p + (6 as! u64)) == (47 as! u8):
+			p = p + (7 as! u64)
+			rem = rem - 7
+			port = 80
+			https = 0
+	hi := 0
+	while rem > 0 && ld1(p) != (47 as! u8) && ld1(p) != (58 as! u8) && ld1(p) != (32 as! u8) && hi < 127:
+		st1(host + (hi as! u64), ld1(p))
+		hi = hi + 1
+		p = p + (1 as! u64)
+		rem = rem - 1
+	st1(host + (hi as! u64), 0 as! u8)
+	if rem > 0 && ld1(p) == (58 as! u8):
+		p = p + (1 as! u64)
+		rem = rem - 1
+		pp := 0
+		while rem > 0 && ld1(p) >= (48 as! u8) && ld1(p) <= (57 as! u8):
+			pp = pp * 10 + ((ld1(p) - (48 as! u8)) as! int)
+			p = p + (1 as! u64)
+			rem = rem - 1
+		if pp > 0:
+			port = pp
+	pi := 0
+	if rem > 0 && ld1(p) == (47 as! u8):
+		while rem > 0 && ld1(p) != (32 as! u8) && pi < 255:
+			st1(path + (pi as! u64), ld1(p))
+			pi = pi + 1
+			p = p + (1 as! u64)
+			rem = rem - 1
+	else:
+		st1(path, 47 as! u8)
+		pi = 1
+	st1(path + (pi as! u64), 0 as! u8)
+	st4(oport, port as! u32)
+	st4(ohttps, https as! u32)
+	return hi
+find_http_body(buf u64, got int) int:
+	i := 0
+	while i + 3 < got:
+		if ld1(buf + (i as! u64)) == (13 as! u8) && ld1(buf + ((i + 1) as! u64)) == (10 as! u8) && ld1(buf + ((i + 2) as! u64)) == (13 as! u8) && ld1(buf + ((i + 3) as! u64)) == (10 as! u8):
+			return i + 4
+		i = i + 1
+	return 0
+export "amni_engine_fetch_url" amni_engine_fetch_url(url u64, out u64, outcap u32) i32:
+	if url == (0 as! u64) || out == (0 as! u64):
+		return -1 as! i32
+	host byte[128] ~= []
+	path byte[256] ~= []
+	port_b byte[4] ~= []
+	https_b byte[4] ~= []
+	hi := parse_url_parts(url, cstrlen(url), bptr(host), bptr(path), bptr(port_b), bptr(https_b))
+	if net_up() == 0 || hi == 0 || ld4(bptr(https_b)) == (0 as! u32):
+		return -1 as! i32
+	ip byte[4] ~= []
+	if amni_net_dns_resolve(bptr(host), bptr(ip)) != (0 as! i32):
+		return -2 as! i32
+	got i32 := amni_net_https_req(bptr(ip), ld4(bptr(port_b)) as! u16, bptr(host), bptr(path), fptr("GET"), 0 as! u64, 0 as! u32, 0 as! u64, 0 as! i32, bptr(g_dl_buf), 262143 as! u32)
+	if got <= (0 as! i32):
+		return -3 as! i32
+	bs := find_http_body(bptr(g_dl_buf), got as! int)
+	blen := (got as! int) - bs
+	if blen < 0: blen = 0
+	if (blen as! u32) > outcap: blen = outcap as! int
+	if blen > 0:
+		hcopy(out, bptr(g_dl_buf) + (bs as! u64), blen as! u64)
+	ser_lit("[img] fetched ")
+	efi_ser_puts(bptr(host))
+	efi_ser_puts(bptr(path))
+	ser_lit(" -> ")
+	efi_ser_dec(blen as! u64)
+	ser_lit(" bytes\r\n")
+	return blen as! i32
+strip_html_to_text(src u64, bs int, got int, dst u64, cap int):
+	o := 0
+	intag := 0
+	lastsp := 1
+	skip := 0
+	i := bs
+	while i < got && o < cap - 1:
+		ch u8 := ld1(src + (i as! u64))
+		if ch == (60 as! u8):
+			intag = 1
+			if i + 6 < got:
+				c1 u8 := ld1(src + ((i + 1) as! u64)) | (32 as! u8)
+				c2 u8 := ld1(src + ((i + 2) as! u64)) | (32 as! u8)
+				c3 u8 := ld1(src + ((i + 3) as! u64)) | (32 as! u8)
+				if c1 == (115 as! u8) && ((c2 == (99 as! u8) && c3 == (114 as! u8)) || (c2 == (116 as! u8) && c3 == (121 as! u8))):
+					skip = 1
+			if i + 1 < got && ld1(src + ((i + 1) as! u64)) == (47 as! u8):
+				skip = 0
+			i = i + 1
+			continue
+		if ch == (62 as! u8):
+			intag = 0
+			i = i + 1
+			continue
+		if intag != 0 || skip != 0:
+			i = i + 1
+			continue
+		if ch == (10 as! u8):
+			if lastsp == 0:
+				st1(dst + (o as! u64), 10 as! u8)
+				o = o + 1
+				lastsp = 1
+		elif ch == (13 as! u8) || ch == (9 as! u8) || ch == (32 as! u8):
+			if lastsp == 0:
+				st1(dst + (o as! u64), 32 as! u8)
+				o = o + 1
+				lastsp = 1
+		elif ch >= (32 as! u8):
+			st1(dst + (o as! u64), ch)
+			o = o + 1
+			lastsp = 0
+		i = i + 1
+	st1(dst + (o as! u64), 0 as! u8)
+export "amni_host_fetch" amni_host_fetch(url u64, url_len i32, out u64, out_max i32) i32:
+	if out == (0 as! u64) || out_max <= (0 as! i32):
+		return 0 as! i32
+	if g_host_fetched == (0 as! i32):
+		g_host_fetched = 1 as! i32
+		host byte[128] ~= []
+		path byte[256] ~= []
+		port_b byte[4] ~= []
+		https_b byte[4] ~= []
+		hi := parse_url_parts(url, url_len as! int, bptr(host), bptr(path), bptr(port_b), bptr(https_b))
+		if net_up() == 0:
+			o := buf_append(bptr(g_browse_txt), 0, 16000, fptr("Network not up (no NIC attached)."))
+			st1(bptr(g_browse_txt) + (o as! u64), 0 as! u8)
+		elif hi == 0:
+			o := buf_append(bptr(g_browse_txt), 0, 16000, fptr("Bad URL."))
+			st1(bptr(g_browse_txt) + (o as! u64), 0 as! u8)
+		else:
+			ip byte[4] ~= []
+			if amni_net_dns_resolve(bptr(host), bptr(ip)) != (0 as! i32):
+				o := buf_append(bptr(g_browse_txt), 0, 16000, fptr("DNS resolve failed for "))
+				o = buf_append(bptr(g_browse_txt), o, 16000, bptr(host))
+				st1(bptr(g_browse_txt) + (o as! u64), 0 as! u8)
+			else:
+				got i32 := amni_net_https_req(bptr(ip), ld4(bptr(port_b)) as! u16, bptr(host), bptr(path), fptr("GET"), 0 as! u64, 0 as! u32, 0 as! u64, 0 as! i32, bptr(g_dl_buf), 262143 as! u32)
+				if got <= (0 as! i32):
+					o := buf_append(bptr(g_browse_txt), 0, 16000, fptr("Fetch failed (no response)."))
+					st1(bptr(g_browse_txt) + (o as! u64), 0 as! u8)
+				else:
+					bs := find_http_body(bptr(g_dl_buf), got as! int)
+					strip_html_to_text(bptr(g_dl_buf), bs, got as! int, bptr(g_browse_txt), 16000)
+	n := 0
+	lim := (out_max as! int) - 1
+	while n < lim && ld1(bptr(g_browse_txt) + (n as! u64)) != (0 as! u8):
+		st1(out + (n as! u64), ld1(bptr(g_browse_txt) + (n as! u64)))
+		n = n + 1
+	st1(out + (n as! u64), 0 as! u8)
+	return n as! i32
+pci_cfg_addr(bus u8, dev u8, func u8, reg u8) u32:
+	return (0x80000000 as! u32) | ((bus as! u32) << (16 as! u32)) | ((dev as! u32) << (11 as! u32)) | ((func as! u32) << (8 as! u32)) | ((reg as! u32) & (0xFC as! u32))
+pci_cfg_read(bus u8, dev u8, func u8, reg u8) u32:
+	outl(0xCF8 as! u16, pci_cfg_addr(bus, dev, func, reg))
+	return inl(0xCFC as! u16)
+pci_cfg_write(bus u8, dev u8, func u8, reg u8, v u32):
+	outl(0xCF8 as! u16, pci_cfg_addr(bus, dev, func, reg))
+	outl(0xCFC as! u16, v)
+vgpu_cmd(pio u64, mr u64, mw u64, cmd_p u64, cmd_len u32, resp_p u64, resp_len u32) u32:
+	dq u64 := g_vgpu_ringphys
+	st8(dq, cmd_p)
+	st4(dq + (8 as! u64), cmd_len)
+	st2(dq + (12 as! u64), 1 as! u16)
+	st2(dq + (14 as! u64), 1 as! u16)
+	st8(dq + (16 as! u64), resp_p)
+	st4(dq + (24 as! u64), resp_len)
+	st2(dq + (28 as! u64), 2 as! u16)
+	st2(dq + (30 as! u64), 0 as! u16)
+	av u64 := g_vgpu_avail_p
+	aidx u16 := ld2(av + (2 as! u64))
+	slot u64 := ((aidx % g_vgpu_qsize) as! u64) * (2 as! u64)
+	st2(av + (4 as! u64) + slot, 0 as! u16)
+	mfence()
+	st2(av + (2 as! u64), aidx + (1 as! u16))
+	mfence()
+	co u64 := g_vgpu_common_off as! u64
+	qsel byte[2] ~= []
+	st2(bptr(qsel), 0 as! u16)
+	_ := c_call<u64>(mw, pio, 1 as! i32, 4 as! u8, co + (0x16 as! u64), 1 as! u64, bptr(qsel))
+	qno_b byte[2] ~= []
+	st2(bptr(qno_b), 0 as! u16)
+	_ := c_call<u64>(mr, pio, 1 as! i32, 4 as! u8, co + (0x1E as! u64), 1 as! u64, bptr(qno_b))
+	qno u64 := ld2(bptr(qno_b)) as! u64
+	na u64 := (g_vgpu_notify_off as! u64) + qno * (g_vgpu_notify_mult as! u64)
+	qidx byte[2] ~= []
+	st2(bptr(qidx), 0 as! u16)
+	_ := c_call<u64>(mw, pio, 1 as! i32, 4 as! u8, na, 1 as! u64, bptr(qidx))
+	us u64 := g_vgpu_used_p
+	target u16 := g_vgpu_last_used + (1 as! u16)
+	spins u32 ~= 0 as! u32
+	while spins < (30000000 as! u32):
+		if vld2(us + (2 as! u64)) == target:
+			break
+		spins = spins + (1 as! u32)
+	g_vgpu_last_used = target
+	return ld4(resp_p)
+vgpu_probe():
+	g_vgpu_bus = 0xFF as! u32
+	g_vgpu_dev = 0xFF as! u32
+	bus := 0
+	while bus < 16:
+		dev := 0
+		while dev < 32:
+			id u32 := pci_cfg_read(bus as! u8, dev as! u8, 0 as! u8, 0 as! u8)
+			ven u16 := (id & (0xFFFF as! u32)) as! u16
+			did u16 := (id >> (16 as! u32)) as! u16
+			if ven != (0xFFFF as! u16) && id != (0 as! u32):
+				if ven == (0x1AF4 as! u16):
+					ser_lit("VIRTIO: bus")
+					efi_ser_dec(bus as! u64)
+					ser_lit(" dev")
+					efi_ser_dec(dev as! u64)
+					ser_lit(" devid=0x")
+					ser_hex16(did)
+					if did == (0x1050 as! u16) || did == (0x1010 as! u16):
+						g_vgpu_bus = bus as! u32
+						g_vgpu_dev = dev as! u32
+						g_vgpu_bar0 = pci_cfg_read(bus as! u8, dev as! u8, 0 as! u8, 0x10 as! u8)
+						g_vgpu_bar4 = pci_cfg_read(bus as! u8, dev as! u8, 0 as! u8, 0x20 as! u8)
+						ser_lit(" => VIRTIO-GPU bar0=0x")
+						efi_ser_hex32(g_vgpu_bar0)
+						ser_lit(" bar4=0x")
+						efi_ser_hex32(g_vgpu_bar4)
+					ser_lit("\r\n")
+			dev = dev + 1
+		bus = bus + 1
+	if g_vgpu_dev != (0xFF as! u32):
+		b u8 := g_vgpu_bus as! u8
+		d u8 := g_vgpu_dev as! u8
+		bar5 u32 := pci_cfg_read(b, d, 0 as! u8, 0x24 as! u8)
+		g_vgpu_mmio = ((bar5 as! u64) << (32 as! u64)) | ((g_vgpu_bar4 & (0xFFFFFFF0 as! u32)) as! u64)
+		cmd u32 := pci_cfg_read(b, d, 0 as! u8, 0x04 as! u8)
+		pci_cfg_write(b, d, 0 as! u8, 0x04 as! u8, (cmd & (0xFFFF as! u32)) | (0x6 as! u32))
+		st16 u16 := (pci_cfg_read(b, d, 0 as! u8, 0x04 as! u8) >> (16 as! u32)) as! u16
+		if (st16 & (0x10 as! u16)) != (0 as! u16):
+			cap u8 ~= (pci_cfg_read(b, d, 0 as! u8, 0x34 as! u8) & (0xFF as! u32)) as! u8
+			grd := 0
+			while cap >= (0x40 as! u8) && grd < 48:
+				d0 u32 := pci_cfg_read(b, d, 0 as! u8, cap)
+				cid u8 := (d0 & (0xFF as! u32)) as! u8
+				nxt u8 := ((d0 >> (8 as! u32)) & (0xFF as! u32)) as! u8
+				ct u8 := ((d0 >> (24 as! u32)) & (0xFF as! u32)) as! u8
+				if cid == (0x09 as! u8):
+					off u32 := pci_cfg_read(b, d, 0 as! u8, cap + (8 as! u8))
+					if ct == (1 as! u8): g_vgpu_common_off = off
+					elif ct == (2 as! u8):
+						g_vgpu_notify_off = off
+						g_vgpu_notify_mult = pci_cfg_read(b, d, 0 as! u8, cap + (0x10 as! u8))
+					elif ct == (3 as! u8): g_vgpu_isr_off = off
+					elif ct == (4 as! u8): g_vgpu_device_off = off
+				cap = nxt
+				grd = grd + 1
+export "efi_vgpu_init" efi_vgpu_init():
+	vgpu_probe()
+	if g_vgpu_dev == (0xFF as! u32):
+		ser_lit("VIRTIO-GPU: not present\r\n")
+		return
+	guid byte[16] ~= []
+	fill_pci_guid(bptr(guid))
+	pcnt_b byte[8] ~= []
+	ph_b byte[8] ~= []
+	st8(bptr(pcnt_b), 0 as! u64)
+	st8(bptr(ph_b), 0 as! u64)
+	if bs_locate_handles(bptr(guid), bptr(pcnt_b), bptr(ph_b)) != (0 as! u64) || ld8(bptr(pcnt_b)) == (0 as! u64):
+		ser_lit("VIRTIO-GPU init: no PciIo handles\r\n")
+		return
+	pcnt u64 := ld8(bptr(pcnt_b))
+	ph u64 := ld8(bptr(ph_b))
+	pio u64 ~= 0 as! u64
+	i u64 ~= 0 as! u64
+	while i < pcnt:
+		p_b byte[8] ~= []
+		st8(bptr(p_b), 0 as! u64)
+		if bs_handle_proto(ld8(ph + i * (8 as! u64)), bptr(guid), bptr(p_b)) == (0 as! u64):
+			p u64 := ld8(bptr(p_b))
+			if p != (0 as! u64):
+				pr u64 := ld8(p + (48 as! u64))
+				id_b byte[4] ~= []
+				st4(bptr(id_b), 0 as! u32)
+				if c_call<u64>(pr, p, 2 as! i32, 0 as! u32, 1 as! u64, bptr(id_b)) == (0 as! u64):
+					id u32 := ld4(bptr(id_b))
+					if (id & (0xFFFF as! u32)) == (0x1AF4 as! u32) && ((id >> (16 as! u32)) & (0xFFFF as! u32)) == (0x1050 as! u32):
+						pio = p
+						break
+		i = i + (1 as! u64)
+	bs_free_pool(ph)
+	if pio == (0 as! u64):
+		ser_lit("VIRTIO-GPU init: PciIo handle not found\r\n")
+		return
+	mr u64 := ld8(pio + (16 as! u64))
+	mw u64 := ld8(pio + (24 as! u64))
+	co u64 := g_vgpu_common_off as! u64
+	b_b byte[1] ~= []
+	w_b byte[4] ~= []
+	flo_b byte[4] ~= []
+	fhi_b byte[4] ~= []
+	ds_b byte[1] ~= []
+	st1(bptr(b_b), 0 as! u8)
+	_ := c_call<u64>(mw, pio, 0 as! i32, 4 as! u8, co + (0x14 as! u64), 1 as! u64, bptr(b_b))
+	st1(bptr(b_b), 1 as! u8)
+	_ := c_call<u64>(mw, pio, 0 as! i32, 4 as! u8, co + (0x14 as! u64), 1 as! u64, bptr(b_b))
+	st1(bptr(b_b), 3 as! u8)
+	_ := c_call<u64>(mw, pio, 0 as! i32, 4 as! u8, co + (0x14 as! u64), 1 as! u64, bptr(b_b))
+	st4(bptr(w_b), 0 as! u32)
+	_ := c_call<u64>(mw, pio, 2 as! i32, 4 as! u8, co, 1 as! u64, bptr(w_b))
+	_ := c_call<u64>(mr, pio, 2 as! i32, 4 as! u8, co + (4 as! u64), 1 as! u64, bptr(flo_b))
+	st4(bptr(w_b), 1 as! u32)
+	_ := c_call<u64>(mw, pio, 2 as! i32, 4 as! u8, co, 1 as! u64, bptr(w_b))
+	_ := c_call<u64>(mr, pio, 2 as! i32, 4 as! u8, co + (4 as! u64), 1 as! u64, bptr(fhi_b))
+	st4(bptr(w_b), 0 as! u32)
+	_ := c_call<u64>(mw, pio, 2 as! i32, 4 as! u8, co + (8 as! u64), 1 as! u64, bptr(w_b))
+	_ := c_call<u64>(mw, pio, 2 as! i32, 4 as! u8, co + (12 as! u64), 1 as! u64, bptr(w_b))
+	st4(bptr(w_b), 1 as! u32)
+	_ := c_call<u64>(mw, pio, 2 as! i32, 4 as! u8, co + (8 as! u64), 1 as! u64, bptr(w_b))
+	st4(bptr(w_b), ld4(bptr(fhi_b)) & (1 as! u32))
+	_ := c_call<u64>(mw, pio, 2 as! i32, 4 as! u8, co + (12 as! u64), 1 as! u64, bptr(w_b))
+	st1(bptr(b_b), 11 as! u8)
+	_ := c_call<u64>(mw, pio, 0 as! i32, 4 as! u8, co + (0x14 as! u64), 1 as! u64, bptr(b_b))
+	st1(bptr(ds_b), 0 as! u8)
+	_ := c_call<u64>(mr, pio, 0 as! i32, 4 as! u8, co + (0x14 as! u64), 1 as! u64, bptr(ds_b))
+	if (ld1(bptr(ds_b)) & (8 as! u8)) == (0 as! u8):
+		ser_lit("VIRTIO-GPU init: FEATURES_REJECTED\r\n")
+		return
+	qsel byte[2] ~= []
+	qs0_b byte[2] ~= []
+	st2(bptr(qsel), 0 as! u16)
+	st2(bptr(qs0_b), 0 as! u16)
+	_ := c_call<u64>(mw, pio, 1 as! i32, 4 as! u8, co + (0x16 as! u64), 1 as! u64, bptr(qsel))
+	_ := c_call<u64>(mr, pio, 1 as! i32, 4 as! u8, co + (0x18 as! u64), 1 as! u64, bptr(qs0_b))
+	qs0 u16 := ld2(bptr(qs0_b))
+	if qs0 == (0 as! u16) || qs0 > (1024 as! u16):
+		return
+	rp_b byte[8] ~= []
+	st8(bptr(rp_b), 0 as! u64)
+	if bs_ap(0 as! i32, 2 as! i32, 4 as! u64, bptr(rp_b)) != (0 as! u64):
+		return
+	ringphys u64 := ld8(bptr(rp_b))
+	if ringphys == (0 as! u64):
+		return
+	hzero(ringphys, 16384 as! u64)
+	desc_p u64 := ringphys
+	avail_p u64 := ringphys + (qs0 as! u64) * (16 as! u64)
+	used_p u64 := (avail_p + (6 as! u64) + (qs0 as! u64) * (2 as! u64) + (3 as! u64)) & (0xFFFFFFFFFFFFFFFC as! u64)
+	lo_b byte[4] ~= []
+	hi_b byte[4] ~= []
+	st4(bptr(lo_b), desc_p as! u32)
+	st4(bptr(hi_b), (desc_p >> (32 as! u64)) as! u32)
+	_ := c_call<u64>(mw, pio, 2 as! i32, 4 as! u8, co + (0x20 as! u64), 1 as! u64, bptr(lo_b))
+	_ := c_call<u64>(mw, pio, 2 as! i32, 4 as! u8, co + (0x24 as! u64), 1 as! u64, bptr(hi_b))
+	st4(bptr(lo_b), avail_p as! u32)
+	st4(bptr(hi_b), (avail_p >> (32 as! u64)) as! u32)
+	_ := c_call<u64>(mw, pio, 2 as! i32, 4 as! u8, co + (0x28 as! u64), 1 as! u64, bptr(lo_b))
+	_ := c_call<u64>(mw, pio, 2 as! i32, 4 as! u8, co + (0x2C as! u64), 1 as! u64, bptr(hi_b))
+	st4(bptr(lo_b), used_p as! u32)
+	st4(bptr(hi_b), (used_p >> (32 as! u64)) as! u32)
+	_ := c_call<u64>(mw, pio, 2 as! i32, 4 as! u8, co + (0x30 as! u64), 1 as! u64, bptr(lo_b))
+	_ := c_call<u64>(mw, pio, 2 as! i32, 4 as! u8, co + (0x34 as! u64), 1 as! u64, bptr(hi_b))
+	en_b byte[2] ~= []
+	enrb_b byte[2] ~= []
+	st2(bptr(en_b), 1 as! u16)
+	st2(bptr(enrb_b), 0 as! u16)
+	_ := c_call<u64>(mw, pio, 1 as! i32, 4 as! u8, co + (0x1C as! u64), 1 as! u64, bptr(en_b))
+	_ := c_call<u64>(mr, pio, 1 as! i32, 4 as! u8, co + (0x1C as! u64), 1 as! u64, bptr(enrb_b))
+	g_vgpu_ringphys = ringphys
+	g_vgpu_qsize = qs0
+	g_vgpu_avail_p = avail_p
+	g_vgpu_used_p = used_p
+	if ld2(bptr(enrb_b)) != (1 as! u16):
+		return
+	cp_b byte[8] ~= []
+	st8(bptr(cp_b), 0 as! u64)
+	if bs_ap(0 as! i32, 2 as! i32, 1 as! u64, bptr(cp_b)) != (0 as! u64):
+		return
+	cmdphys u64 := ld8(bptr(cp_b))
+	if cmdphys == (0 as! u64):
+		return
+	hzero(cmdphys, 4096 as! u64)
+	resp_p u64 := cmdphys + (512 as! u64)
+	st4(cmdphys, 0x0100 as! u32)
+	_ := vgpu_cmd(pio, mr, mw, cmdphys, 24 as! u32, resp_p, 408 as! u32)
+	gg u64 := ld8(os_state() + (64 as! u64))
+	sw u32 ~= if gg != (0 as! u64): ld4(gg + (24 as! u64)) else: 1280 as! u32
+	sh u32 ~= if gg != (0 as! u64): ld4(gg + (28 as! u64)) else: 800 as! u32
+	if sw < (16 as! u32) || sw > (4096 as! u32): sw = 1280 as! u32
+	if sh < (16 as! u32) || sh > (4096 as! u32): sh = 800 as! u32
+	bbpages u64 := ((sw as! u64) * (sh as! u64) * (4 as! u64) + (4095 as! u64)) / (4096 as! u64)
+	bb_b byte[8] ~= []
+	st8(bptr(bb_b), 0 as! u64)
+	if bs_ap(0 as! i32, 2 as! i32, bbpages, bptr(bb_b)) != (0 as! u64):
+		return
+	bbphys u64 := ld8(bptr(bb_b))
+	if bbphys == (0 as! u64):
+		return
+	hzero(cmdphys, 256 as! u64)
+	st4(cmdphys, 0x0101 as! u32)
+	st4(cmdphys + (24 as! u64), 1 as! u32)
+	st4(cmdphys + (28 as! u64), 2 as! u32)
+	st4(cmdphys + (32 as! u64), sw)
+	st4(cmdphys + (36 as! u64), sh)
+	r1 u32 := vgpu_cmd(pio, mr, mw, cmdphys, 40 as! u32, resp_p, 24 as! u32)
+	hzero(cmdphys, 256 as! u64)
+	st4(cmdphys, 0x0106 as! u32)
+	st4(cmdphys + (24 as! u64), 1 as! u32)
+	st4(cmdphys + (28 as! u64), 1 as! u32)
+	st8(cmdphys + (32 as! u64), bbphys)
+	st4(cmdphys + (40 as! u64), sw * sh * (4 as! u32))
+	r2 u32 := vgpu_cmd(pio, mr, mw, cmdphys, 48 as! u32, resp_p, 24 as! u32)
+	hzero(cmdphys, 256 as! u64)
+	st4(cmdphys, 0x0103 as! u32)
+	st4(cmdphys + (32 as! u64), sw)
+	st4(cmdphys + (36 as! u64), sh)
+	st4(cmdphys + (40 as! u64), 0 as! u32)
+	st4(cmdphys + (44 as! u64), 1 as! u32)
+	r3 u32 := vgpu_cmd(pio, mr, mw, cmdphys, 48 as! u32, resp_p, 24 as! u32)
+	g_vgpu_pio = pio
+	g_vgpu_mr = mr
+	g_vgpu_mw = mw
+	g_vgpu_cmdpage = cmdphys
+	g_vgpu_scanout_bb = bbphys
+	g_vgpu_sw = sw
+	g_vgpu_sh = sh
+	if r1 == (0x1100 as! u32) && r2 == (0x1100 as! u32) && r3 == (0x1100 as! u32):
+		g_vgpu_active = 1 as! u32
+		st4(os_state() + (272 as! u64), 1 as! u32)
+		st4(os_state() + (276 as! u64), 1 as! u32)
+		st8(os_state() + (280 as! u64), bbphys)
+		ser_lit("VIRTIO-GPU: ACTIVE\r\n")
+export "efi_vgpu_present" efi_vgpu_present(bb u64, w i32, h i32, stride i32):
+	if g_vgpu_active == (0 as! u32) || g_vgpu_scanout_bb == (0 as! u64) || g_vgpu_pio == (0 as! u64) || bb == (0 as! u64):
+		return
+	cw u32 ~= g_vgpu_sw
+	ch u32 ~= g_vgpu_sh
+	if (w as! u32) < cw: cw = w as! u32
+	if (h as! u32) < ch: ch = h as! u32
+	y u32 ~= 0 as! u32
+	while y < ch:
+		sr u64 := bb + (y as! u64) * (stride as! u64) * (4 as! u64)
+		dr u64 := g_vgpu_scanout_bb + (y as! u64) * (g_vgpu_sw as! u64) * (4 as! u64)
+		hcopy(dr, sr, (cw as! u64) * (4 as! u64))
+		y = y + (1 as! u32)
+	cb u64 := g_vgpu_cmdpage
+	resp_p u64 := cb + (512 as! u64)
+	hzero(cb, 256 as! u64)
+	st4(cb, 0x0105 as! u32)
+	st4(cb + (32 as! u64), g_vgpu_sw)
+	st4(cb + (36 as! u64), g_vgpu_sh)
+	st8(cb + (40 as! u64), 0 as! u64)
+	st4(cb + (48 as! u64), 1 as! u32)
+	_ := vgpu_cmd(g_vgpu_pio, g_vgpu_mr, g_vgpu_mw, cb, 56 as! u32, resp_p, 24 as! u32)
+	hzero(cb, 256 as! u64)
+	st4(cb, 0x0104 as! u32)
+	st4(cb + (32 as! u64), g_vgpu_sw)
+	st4(cb + (36 as! u64), g_vgpu_sh)
+	st4(cb + (40 as! u64), 1 as! u32)
+	_ := vgpu_cmd(g_vgpu_pio, g_vgpu_mr, g_vgpu_mw, cb, 48 as! u32, resp_p, 24 as! u32)
+export "kgo_text" kgo_text(fb u64, stride u32, w u32, h u32, x0 i32, y0 i32, s u64, fg u32, scale i32):
+	if fb == (0 as! u64) || s == (0 as! u64) || scale <= (0 as! i32):
+		return
+	fp u64 := font8x8()
+	cx := x0 as! int
+	cy0 := y0 as! int
+	sc := scale as! int
+	wi := w as! int
+	hi := h as! int
+	st64 u64 := stride as! u64
+	p u64 ~= s
+	while ld1(p) != (0 as! u8):
+		ch := ld1(p) as! int
+		if ch >= 32 && ch <= 126:
+			g u64 := fp + (((ch - 32) * 8) as! u64)
+			row := 0
+			while row < 8:
+				bits u8 := ld1(g + (row as! u64))
+				col := 0
+				while col < 8:
+					if (bits & ((0x80 as! u8) >> (col as! u8))) != (0 as! u8):
+						sy := 0
+						while sy < sc:
+							py := cy0 + row * sc + sy
+							if py >= 0 && py < hi:
+								sx := 0
+								while sx < sc:
+									px := cx + col * sc + sx
+									if px >= 0 && px < wi:
+										st4(fb + ((py as! u64) * st64 + (px as! u64)) * (4 as! u64), fg)
+									sx = sx + 1
+							sy = sy + 1
+					col = col + 1
+				row = row + 1
+		cx = cx + 8 * sc
+		p = p + (1 as! u64)
+export "amni_sub_fault_log" amni_sub_fault_log(vec u64, rip u64, err u64, cr2 u64):
+	ser_lit("SUB-FAULT vec=")
+	efi_ser_dec(vec)
+	ser_lit(" rip=0x")
+	efi_ser_hex64(rip)
+	ser_lit(" err=0x")
+	efi_ser_hex32(err as! u32)
+	ser_lit(" cr2=0x")
+	efi_ser_hex64(cr2)
+	ser_lit("\r\n")
+	istk u64 := ld8(msym(0 as! i32))
+	if istk != (0 as! u64):
+		ser_lit("SUB-FAULT istack words:")
+		i := 0
+		while i < 12:
+			ser_lit(" 0x")
+			efi_ser_hex64(ld8(istk + ((i * 8) as! u64)))
+			i = i + 1
+		ser_lit("\r\n")
+export "amni_lx_timer_c" amni_lx_timer_c(fr u64):
+	outb(0x20 as! u16, 0x20 as! u8)
+	tp u64 := msym(2 as! i32)
+	ticks u64 := ld8(tp) + (1 as! u64)
+	st8(tp, ticks)
+	in_prog u32 := ld4(lxsym(14 as! i32))
+	if in_prog != (0 as! u32):
+		psafe u32 := ld4(esym(51 as! i32))
+		if psafe != (0 as! u32) && fr != (0 as! u64):
+			st8(msym(1 as! i32), ld8(fr))
+			ptp u64 := msym(3 as! i32)
+			st8(ptp, ld8(ptp) + (1 as! u64))
+		if (ticks & (0xFF as! u64)) == (0 as! u64):
+			ser_lit("[ptick safe=")
+			efi_ser_hex64(psafe as! u64)
+			ser_lit(" rip=")
+			efi_ser_hex64(ld8(msym(1 as! i32)))
+			ser_lit("]\r\n")
+export "bp_handler" bp_handler(rip u64, sp u64):
+	lo u64 := ld8(msym(4 as! i32))
+	hi u64 := ld8(msym(5 as! i32))
+	ser_lit("\r\nBP-WALK: rip dxgi RVA=0x")
+	efi_ser_hex32((rip - lo) as! u32)
+	ser_lit("\r\n")
+	if sp != (0 as! u64):
+		i := 0
+		while i < 96:
+			v u64 := ld8(sp + ((i * 8) as! u64))
+			if v >= lo && v < hi:
+				ser_lit("BP-WALK: stk[")
+				efi_ser_dec(i as! u64)
+				ser_lit("] dxgi RVA=0x")
+				efi_ser_hex32((v - lo) as! u32)
+				ser_lit("\r\n")
+			i = i + 1
+	ser_lit("BP-WALK: done (halt)\r\n")
+export "amni_pre_sched" amni_pre_sched(cur_rsp u64) u64:
+	st8(bptr(g_pre_rsp) + ((g_pre_cur * (8 as! i32)) as! u64), cur_rsp)
+	g_pre_ticks = g_pre_ticks + (1 as! i32)
+	if g_pre_ticks >= (40 as! i32):
+		g_pre_done = 1 as! i32
+		g_pre_cur = 0 as! i32
+	else:
+		g_pre_cur = if g_pre_cur == (1 as! i32): 2 as! i32 else: 1 as! i32
+	return ld8(bptr(g_pre_rsp) + ((g_pre_cur * (8 as! i32)) as! u64))
+write_idt_entry(e u64, h u64, sel u16):
+	vst2(e, (h & (0xFFFF as! u64)) as! u16)
+	vst2(e + (2 as! u64), sel)
+	vst1(e + (4 as! u64), 0 as! u8)
+	vst1(e + (5 as! u64), 0x8E as! u8)
+	vst2(e + (6 as! u64), ((h >> (16 as! u64)) & (0xFFFF as! u64)) as! u16)
+	vst4(e + (8 as! u64), (h >> (32 as! u64)) as! u32)
+	vst4(e + (12 as! u64), 0 as! u32)
+export "efi_hw_install_faults" efi_hw_install_faults():
+	idt u64 := sub_idt()
+	make_idt_gate(idt, misr(0 as! i32), 0x08 as! u16, 0x8E as! u8)
+	make_idt_gate(idt + (96 as! u64), misr(1 as! i32), 0x08 as! u16, 0x8E as! u8)
+	make_idt_gate(idt + (112 as! u64), misr(2 as! i32), 0x08 as! u16, 0x8E as! u8)
+	make_idt_gate(idt + (128 as! u64), misr(3 as! i32), 0x08 as! u16, 0x8E as! u8)
+	make_idt_gate(idt + (176 as! u64), misr(4 as! i32), 0x08 as! u16, 0x8E as! u8)
+	make_idt_gate(idt + (192 as! u64), misr(5 as! i32), 0x08 as! u16, 0x8E as! u8)
+	make_idt_gate(idt + (208 as! u64), misr(6 as! i32), 0x08 as! u16, 0x8E as! u8)
+	make_idt_gate(idt + (224 as! u64), misr(7 as! i32), 0x08 as! u16, 0x8E as! u8)
+	make_idt_gate(idt + (256 as! u64), misr(8 as! i32), 0x08 as! u16, 0x8E as! u8)
+	make_idt_gate(idt + (304 as! u64), misr(9 as! i32), 0x08 as! u16, 0x8E as! u8)
+	idtr byte[10] ~= []
+	hzero(bptr(idtr), 10 as! u64)
+	hsidt(bptr(idtr))
+	base u64 := ld8(bptr(idtr) + (2 as! u64))
+	if base != (0 as! u64):
+		cs u16 := rdcs() as! u16
+		make_idt_gate(base + (0x200 as! u64), misr(10 as! i32), cs, 0x8E as! u8)
+		outb(0x20 as! u16, 0x11 as! u8)
+		outb(0xA0 as! u16, 0x11 as! u8)
+		outb(0x21 as! u16, 0x20 as! u8)
+		outb(0xA1 as! u16, 0x28 as! u8)
+		outb(0x21 as! u16, 0x04 as! u8)
+		outb(0xA1 as! u16, 0x02 as! u8)
+		outb(0x21 as! u16, 0x01 as! u8)
+		outb(0xA1 as! u16, 0x01 as! u8)
+		outb(0xA1 as! u16, 0xFF as! u8)
+		outb(0x21 as! u16, 0xFE as! u8)
+		outb(0x43 as! u16, 0x36 as! u8)
+		outb(0x40 as! u16, 0x9C as! u8)
+		outb(0x40 as! u16, 0x2E as! u8)
+		ser_lit("WINE-TEST: timer armed (PIT 100Hz -> vec0x20)\r\n")
+preempt_seed():
+	idtr byte[10] ~= []
+	hzero(bptr(idtr), 10 as! u64)
+	hsidt(bptr(idtr))
+	lim u16 := ld2(bptr(idtr))
+	base u64 := ld8(bptr(idtr) + (2 as! u64))
+	ser_lit("PREEMPT-SEED: IDT base=0x")
+	efi_ser_hex64(base)
+	ser_lit(" limit=")
+	efi_ser_dec(lim as! u64)
+	ser_lit("\r\n")
+	if base == (0 as! u64) || lim < (0x80F as! u16):
+		ser_lit("PREEMPT-SEED: IDT null/too small, skip\r\n")
+		return
+	e u64 := base + (0x800 as! u64)
+	o0 u64 := vld8(e)
+	o1 u64 := vld8(e + (8 as! u64))
+	sel u16 := rdcs() as! u16
+	h u64 := misr(13 as! i32)
+	write_idt_entry(e, h, sel)
+	if vld2(e) == ((h & (0xFFFF as! u64)) as! u16) && vld1(e + (5 as! u64)) == (0x8E as! u8):
+		tp u64 := msym(6 as! i32)
+		vst8(tp, 0 as! u64)
+		int80()
+		int80()
+		int80()
+		vst8(e, o0)
+		vst8(e + (8 as! u64), o1)
+		tk u64 := vld8(tp)
+		ser_lit("PREEMPT-SEED: IDT hook fired 3x int 0x80, g_tick=")
+		efi_ser_dec(tk)
+		if tk == (3 as! u64):
+			ser_lit(" -- IDT HOOK WORKS\r\n")
+		else:
+			ser_lit(" -- MISMATCH\r\n")
+	else:
+		vst8(e, o0)
+		vst8(e + (8 as! u64), o1)
+		ser_lit("PREEMPT-SEED: IDT entry not writable -- skip\r\n")
+preempt_timer():
+	msr u64 := rdmsr(0x1B as! u32)
+	apic u64 := msr & (0xFFFFFFFFFFFFF000 as! u64)
+	if apic == (0 as! u64):
+		ser_lit("PREEMPT-TIMER: no APIC base\r\n")
+		return
+	st8(msym(7 as! i32), apic)
+	idtr byte[10] ~= []
+	hzero(bptr(idtr), 10 as! u64)
+	hsidt(bptr(idtr))
+	base u64 := ld8(bptr(idtr) + (2 as! u64))
+	if base == (0 as! u64):
+		return
+	e u64 := base + (0x400 as! u64)
+	o0 u64 := vld8(e)
+	o1 u64 := vld8(e + (8 as! u64))
+	sel u16 := rdcs() as! u16
+	write_idt_entry(e, misr(14 as! i32), sel)
+	svr u32 := vld4(apic + (0xF0 as! u64))
+	olvt u32 := vld4(apic + (0x320 as! u64))
+	odiv u32 := vld4(apic + (0x3E0 as! u64))
+	oic u32 := vld4(apic + (0x380 as! u64))
+	fl u64 := rdflags()
+	vst4(apic + (0xF0 as! u64), svr | (0x1FF as! u32))
+	vst4(apic + (0x3E0 as! u64), 0x3 as! u32)
+	vst4(apic + (0x320 as! u64), 0x20040 as! u32)
+	vst4(apic + (0x380 as! u64), 1000000 as! u32)
+	tp u64 := msym(6 as! i32)
+	vst8(tp, 0 as! u64)
+	hsti()
+	s u64 ~= 0 as! u64
+	while s < (300000000 as! u64):
+		if vld8(tp) >= (5 as! u64):
+			break
+		s = s + (1 as! u64)
+	hcli()
+	got u64 := vld8(tp)
+	vst4(apic + (0x320 as! u64), olvt | (0x10000 as! u32))
+	vst4(apic + (0x380 as! u64), oic)
+	vst4(apic + (0x3E0 as! u64), odiv)
+	vst4(apic + (0x320 as! u64), olvt)
+	vst4(apic + (0xF0 as! u64), svr)
+	vst8(e, o0)
+	vst8(e + (8 as! u64), o1)
+	wrflags(fl)
+	ser_lit("PREEMPT-TIMER: APIC=0x")
+	efi_ser_hex32(apic as! u32)
+	ser_lit(" async g_tick=")
+	efi_ser_dec(got)
+	if got > (0 as! u64):
+		ser_lit(" -- ASYNC PREEMPTIVE INTERRUPTS FIRE\r\n")
+	else:
+		ser_lit(" -- no async ticks\r\n")
+export "efi_hw_preempt_tests" efi_hw_preempt_tests():
+	preempt_seed()
+	preempt_timer()
+main(): return

@@ -1,0 +1,3 @@
+IPv4 packet construction, parsing, and RFC 1071 ones-complement header checksum for Amni-Core OS.
+Handles up to 1500-byte MTU packets with 20-byte minimum header and 1480-byte maximum payload.
+Exports C-ABI symbols amni_ip_checksum, amni_ip_build, and amni_ip_parse matching include/amni_core/ip.h.

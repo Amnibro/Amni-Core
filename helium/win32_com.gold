@@ -1,0 +1,7 @@
+# win32_com
+
+COM, OLE, and Windows Shell import shims for loaded PE binaries on Amni-Core.
+
+`win32_com_resolve(func)` resolves COM/OLE initialization, class factory creation, task-memory allocation, file-time comparison, and Shell32 folder/execute exports to Win64 callable function pointers, returning zero when unmatched.
+
+Interface-returning functions (`CoCreateInstance`, `CoGetClassObject`, `SHGetDesktopFolder`, `SHGetSpecialFolderLocation`) explicitly null their output pointer before returning a failure HRESULT (`REGDB_E_CLASSNOTREG` or `E_FAIL`) so callers never dereference uninitialized vtables. `CoTaskMemAlloc` carves 16-byte-aligned blocks from a 1 MiB module-level BSS arena. `CompareFileTime` compares two 64-bit little-endian filetimes, returning `-1`, `0`, or `1`.

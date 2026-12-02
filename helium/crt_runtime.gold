@@ -1,0 +1,9 @@
+# crt_runtime
+
+Win32 UCRT runtime, environment, wall clock, calendar, errno, thread, and termination thunks (`api-ms-win-crt-runtime`, `-time`, `-environment`, `-filesystem`) for Amni-Core's PE loader.
+
+`amni_crt_runtime_set_exit(fn)`, `amni_crt_runtime_set_filewrite(fn)`, and `amni_crt_runtime_set_fileremove(fn)` install host callbacks used by `abort`/`terminate`/`_purecall` and `remove`.
+
+`crt_runtime_resolve(func)` resolves `getenv`, `time`, `_time32`, `_time64`, `clock`, `localtime`, `_localtime32`, `_localtime64`, `remove`, `_errno`, `_set_errno`, `_beginthreadex`, `_endthreadex`, `abort`, `terminate`, and `_purecall` to Win64 callable function pointers, returning zero when unmatched.
+
+Wall time calibrates the CPU timestamp counter against PIT channel 2 on first access and seeds the Unix epoch from the CMOS RTC (`0x70`/`0x71`), advancing monotonically in nanoseconds. Calendar conversion unpacks UTC seconds into a static 36-byte `struct tm`. `_beginthreadex` sets `errno` to `EAGAIN` (`11`) and returns zero so callers take their single-threaded fallback path.

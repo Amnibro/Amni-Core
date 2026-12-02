@@ -1,0 +1,1248 @@
+extern ld1(p u64) u8 = "hr_ld1"
+extern st1(p u64, v u8) = "hr_st1"
+extern ld4(p u64) u32 = "hr_ld4"
+extern st4(p u64, v u32) = "hr_st4"
+extern ld8(p u64) u64 = "hr_ld8"
+extern st8(p u64, v u64) = "hr_st8"
+extern hzero(d u64, n u64) = "hr_zero"
+extern fptr(s str) u64 = "hr_ffi_ptr"
+extern bptr(b const byte[:]) u64 = "hr_ffi_ptr"
+extern gsym(k i32) u64 = "hr_gfx_sym"
+extern coop_cnt() i32 = "coop_active_count"
+extern font8x8_ptr() u64 = "gfx_font8x8_ptr"
+extern font8x16_ptr() u64 = "gfx_font8x16_ptr"
+extern fui_adv_ptr() u64 = "gfx_fui_adv_ptr"
+extern fui_gw_ptr() u64 = "gfx_fui_gw_ptr"
+extern fui_gh_ptr() u64 = "gfx_fui_gh_ptr"
+extern fui_xoff_ptr() u64 = "gfx_fui_xoff_ptr"
+extern fui_yoff_ptr() u64 = "gfx_fui_yoff_ptr"
+extern fui_data_ptr() u64 = "gfx_fui_data_ptr"
+extern fui_off(i i32) u32 = "gfx_fui_off"
+extern fmono_adv_ptr() u64 = "gfx_fmono_adv_ptr"
+extern fmono_gw_ptr() u64 = "gfx_fmono_gw_ptr"
+extern fmono_gh_ptr() u64 = "gfx_fmono_gh_ptr"
+extern fmono_xoff_ptr() u64 = "gfx_fmono_xoff_ptr"
+extern fmono_yoff_ptr() u64 = "gfx_fmono_yoff_ptr"
+extern fmono_data_ptr() u64 = "gfx_fmono_data_ptr"
+extern fmono_off(i i32) u32 = "gfx_fmono_off"
+g_tg_valid int ~= 0
+g_tg_w int ~= 0
+g_tg_mul int ~= -1
+gs(k int) u64: return gsym(k as! i32)
+cola(r int, g int, b int, a int) u32: return ((b & 255) as! u32) | (((g & 255) as! u32) << (8 as! u32)) | (((r & 255) as! u32) << (16 as! u32)) | (((a & 255) as! u32) << (24 as! u32))
+col(r int, g int, b int) u32: return cola(r, g, b, 255)
+cb(c u32) int: return (c & (255 as! u32)) as! int
+cg(c u32) int: return ((c >> (8 as! u32)) & (255 as! u32)) as! int
+cr(c u32) int: return ((c >> (16 as! u32)) & (255 as! u32)) as! int
+ca(c u32) int: return ((c >> (24 as! u32)) & (255 as! u32)) as! int
+ldi32(p u64) int: return (ld4(p) as! i32) as! int
+sti32(p u64, v int): st4(p, v as! u32)
+ldi8(p u64) int:
+  v := ld1(p) as! int
+  if v >= 128: return v - 256
+  return v
+isqrt(v int) int:
+  if v <= 0: return 0
+  x ~= v
+  y ~= (x + 1) / 2
+  while y < x:
+    x = y
+    y = (x + v / x) / 2
+  return x
+lerp_col(a u32, b u32, t int, mx int) u32: return col(cr(a) + (cr(b) - cr(a)) * t / mx, cg(a) + (cg(b) - cg(a)) * t / mx, cb(a) + (cb(b) - cb(a)) * t / mx)
+iblend(bg u32, fg u32, a int) u32: return col(cr(bg) + ((cr(fg) - cr(bg)) * a) / 255, cg(bg) + ((cg(fg) - cg(bg)) * a) / 255, cb(bg) + ((cb(fg) - cb(bg)) * a) / 255)
+export "gfx_blend" g_blend(bg u32, fg u32, alpha u8) u32: return iblend(bg, fg, alpha as! int)
+export "gfx_set_theme" g_set_theme(id_in i32):
+  id := id_in as! int
+  st1(gs(11), (id & 255) as! u8)
+  sti32(gs(13), 0)
+  if id == 1:
+    st4(gs(3), col(0, 120, 215)); st4(gs(4), col(28, 28, 34)); st4(gs(5), col(18, 18, 24)); st4(gs(6), col(32, 34, 40)); st4(gs(7), col(20, 20, 26)); st4(gs(8), col(70, 76, 90)); st4(gs(9), col(240, 240, 245))
+  else if id == 2:
+    st4(gs(3), col(203, 166, 247)); st4(gs(4), col(18, 18, 26)); st4(gs(5), col(12, 12, 18)); st4(gs(6), col(32, 33, 42)); st4(gs(7), col(20, 20, 30)); st4(gs(8), col(140, 115, 170)); st4(gs(9), col(205, 214, 244))
+  else:
+    st4(gs(3), col(112, 116, 126)); st4(gs(4), col(22, 20, 26)); st4(gs(5), col(15, 14, 18)); st4(gs(6), col(28, 25, 30)); st4(gs(7), col(15, 14, 18)); st4(gs(8), col(120, 134, 156)); st4(gs(9), col(255, 255, 255))
+glass_tint(p u32, tr int, tg int, tb int, ta int) u32:
+  ia := 255 - ta
+  return cola((cr(p) * ia + tr * ta) / 255, (cg(p) * ia + tg * ta) / 255, (cb(p) * ia + tb * ta) / 255, ca(p))
+ird(c u64, x int, y int) u32:
+  w := ld4(c + 24) as! int
+  h := ld4(c + 28) as! int
+  if x < 0 || y < 0 || x >= w || y >= h: return col(0, 0, 0)
+  st := ld4(c + 32) as! int
+  return ld4(ld8(c + 8) + (((y * st + x) * 4) as! u64))
+ipx(c u64, x int, y int, cl u32):
+  w := ld4(c + 24) as! int
+  h := ld4(c + 28) as! int
+  if x < 0 || y < 0 || x >= w || y >= h: return
+  st := ld4(c + 32) as! int
+  st4(ld8(c + 8) + (((y * st + x) * 4) as! u64), cl)
+export "gfx_px" g_px(c u64, x i32, y i32, cl u32): ipx(c, x as! int, y as! int, cl)
+ifill(c u64, x int, y int, w int, h int, cl u32):
+  cw := ld4(c + 24) as! int
+  ch := ld4(c + 28) as! int
+  st := ld4(c + 32) as! int
+  bb u64 := ld8(c + 8)
+  x0 := if x < 0: 0 else: x
+  y0 := if y < 0: 0 else: y
+  x1 := if x + w > cw: cw else: x + w
+  y1 := if y + h > ch: ch else: y + h
+  j ~= y0
+  while j < y1:
+    row := bb + (((j * st) * 4) as! u64)
+    i ~= x0
+    while i < x1:
+      st4(row + ((i * 4) as! u64), cl)
+      i = i + 1
+    j = j + 1
+export "gfx_fill" g_fill(c u64, x i32, y i32, w i32, h i32, cl u32): ifill(c, x as! int, y as! int, w as! int, h as! int, cl)
+irect(c u64, x int, y int, w int, h int, cl u32):
+  ifill(c, x, y, w, 1, cl); ifill(c, x, y + h - 1, w, 1, cl)
+  ifill(c, x, y, 1, h, cl); ifill(c, x + w - 1, y, 1, h, cl)
+export "gfx_rect" g_rect(c u64, x i32, y i32, w i32, h i32, cl u32): irect(c, x as! int, y as! int, w as! int, h as! int, cl)
+iblur(c u64, x int, y int, s int) u32:
+  w := ld4(c + 24) as! int
+  h := ld4(c + 28) as! int
+  st := ld4(c + 32) as! int
+  bb u64 := ld8(c + 8)
+  ar ~= 0; ag ~= 0; ab ~= 0; n ~= 0
+  dy ~= -1
+  while dy <= 1:
+    dx ~= -1
+    while dx <= 1:
+      sx := x + dx * s
+      sy := y + dy * s
+      if sx >= 0 && sy >= 0 && sx < w && sy < h:
+        v u32 := ld4(bb + (((sy * st + sx) * 4) as! u64))
+        ab = ab + cb(v); ag = ag + cg(v); ar = ar + cr(v); n = n + 1
+      dx = dx + 1
+    dy = dy + 1
+  if n == 0: n = 1
+  return col(ar / n, ag / n, ab / n)
+ifill_round(c u64, x int, y int, w int, h int, r_in int, cl u32, cm int):
+  r ~= r_in
+  if r < 1 || w < 2 || h < 2:
+    ifill(c, x, y, w, h, cl)
+    return
+  if r > w / 2: r = w / 2
+  if r > h / 2: r = h / 2
+  ifill(c, x + r, y, w - 2 * r, h, cl)
+  ifill(c, x, y + r, r, h - 2 * r, cl)
+  ifill(c, x + w - r, y + r, r, h - 2 * r, cl)
+  dy ~= 0
+  while dy < r:
+    dx ~= 0
+    while dx < r:
+      ddx := r - 1 - dx
+      ddy := r - 1 - dy
+      dd := isqrt((ddx * ddx + ddy * ddy) * 16)
+      cov ~= (r * 4 - dd + 2) * 64
+      if cov < 0: cov = 0
+      if cov > 255: cov = 255
+      k ~= 0
+      while k < 4:
+        px := if (k & 1) == 0: x + dx else: x + w - 1 - dx
+        py := if k < 2: y + dy else: y + h - 1 - dy
+        if (cm & (1 << k)) == 0:
+          ipx(c, px, py, cl)
+        else if cov > 0:
+          oc u32 := if cov >= 255: cl else: iblend(ird(c, px, py), cl, cov)
+          ipx(c, px, py, oc)
+        k = k + 1
+      dx = dx + 1
+    dy = dy + 1
+export "gfx_fill_round" g_fill_round(c u64, x i32, y i32, w i32, h i32, r i32, cl u32, cm u8): ifill_round(c, x as! int, y as! int, w as! int, h as! int, r as! int, cl, cm as! int)
+irect_round(c u64, x int, y int, w int, h int, r_in int, cl u32, cm int):
+  r ~= r_in
+  if r < 1:
+    irect(c, x, y, w, h, cl)
+    return
+  if r > w / 2: r = w / 2
+  if r > h / 2: r = h / 2
+  ifill(c, x + r, y, w - 2 * r, 1, cl); ifill(c, x + r, y + h - 1, w - 2 * r, 1, cl)
+  ifill(c, x, y + r, 1, h - 2 * r, cl); ifill(c, x + w - 1, y + r, 1, h - 2 * r, cl)
+  dy ~= 0
+  while dy < r:
+    dx ~= 0
+    while dx < r:
+      ddx := r - 1 - dx
+      ddy := r - 1 - dy
+      dd := isqrt((ddx * ddx + ddy * ddy) * 16)
+      diff ~= dd - (r - 1) * 4
+      if diff < 0: diff = -diff
+      cov ~= (5 - diff) * 72
+      if cov > 0:
+        if cov > 255: cov = 255
+        k ~= 0
+        while k < 4:
+          if (cm & (1 << k)) != 0:
+            px := if (k & 1) == 0: x + dx else: x + w - 1 - dx
+            py := if k < 2: y + dy else: y + h - 1 - dy
+            oc u32 := if cov >= 255: cl else: iblend(ird(c, px, py), cl, cov)
+            ipx(c, px, py, oc)
+          k = k + 1
+      dx = dx + 1
+    dy = dy + 1
+export "gfx_rect_round" g_rect_round(c u64, x i32, y i32, w i32, h i32, r i32, cl u32, cm u8): irect_round(c, x as! int, y as! int, w as! int, h as! int, r as! int, cl, cm as! int)
+iglass(c u64, x int, y int, w int, h int, r int, tint u32, ta int):
+  blur := ld1(c + 1616) as! int
+  sheenH := (h * 42 / 100) + 1
+  te ~= ta * ldi32(gs(2)) / 100
+  if te < 8: te = 8
+  if te > 250: te = 250
+  cw := ld4(c + 24) as! int
+  ch := ld4(c + 28) as! int
+  st := ld4(c + 32) as! int
+  bb u64 := ld8(c + 8)
+  wht u32 := col(255, 255, 255)
+  blk u32 := col(0, 0, 0)
+  j ~= y
+  while j < y + h:
+    i ~= x
+    while i < x + w:
+      if i >= 0 && j >= 0 && i < cw && j < ch:
+        lx := if i < x + r: x + r - i else: if i >= x + w - r: i - (x + w - 1 - r) else: 0
+        ly := if j < y + r: y + r - j else: if j >= y + h - r: j - (y + h - 1 - r) else: 0
+        cov ~= 255
+        skip ~= 0
+        if lx > 0 && ly > 0:
+          dd := isqrt((lx * lx + ly * ly) * 16)
+          cov = (r * 4 - dd + 2) * 64
+          if cov <= 0: skip = 1
+          if cov > 255: cov = 255
+        if skip == 0:
+          idx := ((j * st + i) * 4) as! u64
+          orig u32 := ld4(bb + idx)
+          p u32 ~= if blur != 0: iblur(c, i, j, 2) else: orig
+          p = glass_tint(p, cb(tint), cg(tint), cr(tint), te)
+          ft := j - y
+          if ft < sheenH: p = iblend(p, wht, 30 * (sheenH - ft) / sheenH)
+          outc u32 := if cov >= 255: p else: iblend(orig, p, cov)
+          st4(bb + idx, outc)
+      i = i + 1
+    j = j + 1
+  irect_round(c, x, y, w, h, r, iblend(tint, wht, 18), 15)
+  irect_round(c, x, y, w, h, r, iblend(tint, wht, 52), 3)
+  if r < w / 2 && r < h / 2:
+    ifill(c, x + r, y + 1, w - 2 * r, 1, iblend(tint, wht, 70))
+    ifill(c, x + r, y + h - 2, w - 2 * r, 1, iblend(tint, blk, 46))
+export "gfx_glass_panel" g_glass_panel(c u64, x i32, y i32, w i32, h i32, r i32, tint u32, ta u8): iglass(c, x as! int, y as! int, w as! int, h as! int, r as! int, tint, ta as! int)
+igrim(c u64, x int, y int, w int, h int, r int, hi u32):
+  rr := if r > 1: r else: 1
+  ifill(c, x + rr, y + 1, w - 2 * rr, 1, hi)
+  ifill(c, x + 1, y + rr, 1, h - 2 * rr, hi)
+export "gfx_glass_rim" g_glass_rim(c u64, x i32, y i32, w i32, h i32, r i32, hi u32): igrim(c, x as! int, y as! int, w as! int, h as! int, r as! int, hi)
+alloc_pool(bs u64, sz u64) u64:
+  slot byte[8] ~= []
+  sp u64 := bptr(slot[..])
+  st8(sp, 0 as! u64)
+  ap u64 := ld8(bs + 64)
+  _ := c_call<u64>(ap, 2 as! u32, sz, sp)
+  return ld8(sp)
+free_pool(bs u64, p u64):
+  fp u64 := ld8(bs + 72)
+  _ := c_call<u64>(fp, p)
+itex_new(out u64, c u64, w int, h int) u64:
+  bs u64 := ld8(c + 1640)
+  sz := ((w * h) * 4) as! u64
+  d u64 := alloc_pool(bs, sz)
+  if d != (0 as! u64): hzero(d, sz)
+  st8(out, d); sti32(out + 8, w); sti32(out + 12, h)
+  return out
+export "gfx_tex_new" g_tex_new(out u64, c u64, w i32, h i32) u64: return itex_new(out, c, w as! int, h as! int)
+itex_blit(c u64, t u64, x int, y int):
+  if t == (0 as! u64): return
+  td u64 := ld8(t)
+  if td == (0 as! u64): return
+  tw := ldi32(t + 8)
+  th := ldi32(t + 12)
+  cw := ld4(c + 24) as! int
+  ch := ld4(c + 28) as! int
+  st := ld4(c + 32) as! int
+  bb u64 := ld8(c + 8)
+  j ~= 0
+  while j < th:
+    dy := y + j
+    if dy >= 0 && dy < ch:
+      sx ~= 0; dx ~= x; clw ~= tw
+      if dx < 0:
+        sx = sx - dx; clw = clw + dx; dx = 0
+      if dx + clw > cw: clw = cw - dx
+      if clw > 0:
+        dst := bb + (((dy * st + dx) * 4) as! u64)
+        src := td + (((j * tw + sx) * 4) as! u64)
+        i ~= 0
+        while i < clw:
+          st4(dst + ((i * 4) as! u64), ld4(src + ((i * 4) as! u64)))
+          i = i + 1
+    j = j + 1
+export "gfx_tex_blit" g_tex_blit(c u64, t u64, x i32, y i32): itex_blit(c, t, x as! int, y as! int)
+export "gfx_tex_free" g_tex_free(c u64, t u64):
+  td u64 := ld8(t)
+  if td != (0 as! u64):
+    free_pool(ld8(c + 1640), td)
+    st8(t, 0 as! u64)
+  sti32(t + 8, 0); sti32(t + 12, 0)
+wp_hash(x int, y int) u32:
+  a := ((x as! u32) * (2654435761 as! u32)) ^ ((y as! u32) * (2246822519 as! u32))
+  h := ((a >> (16 as! u32)) ^ a) * (73244475 as! u32)
+  return (h >> (16 as! u32)) ^ h
+wp_vn(x int, seed int, cell int) int:
+  xi := x / cell
+  t := x % cell
+  h0 := (wp_hash(xi, seed) & (255 as! u32)) as! int
+  h1 := (wp_hash(xi + 1, seed) & (255 as! u32)) as! int
+  tt := t * t * (3 * cell - 2 * t) / (cell * cell)
+  return h0 + (h1 - h0) * tt / cell
+sky_y(k int) int:
+  if k == 0: return 0
+  if k == 1: return 360
+  if k == 2: return 580
+  if k == 3: return 760
+  if k == 4: return 910
+  return 1000
+sky_r(k int) int:
+  if k == 0: return 20
+  if k == 1: return 92
+  if k == 2: return 210
+  if k == 3: return 252
+  return 255
+sky_g(k int) int:
+  if k == 0: return 26
+  if k == 1: return 52
+  if k == 2: return 76
+  if k == 3: return 132
+  if k == 4: return 184
+  return 150
+sky_b(k int) int:
+  if k == 0: return 70
+  if k == 1: return 140
+  if k == 2: return 122
+  if k == 3: return 76
+  if k == 4: return 98
+  return 80
+export "gfx_gen_wallpaper" g_gen_wallpaper(c u64):
+  W := ld4(c + 24) as! int
+  H := (ld4(c + 28) as! int) - 50
+  _ := itex_new(c + 1560, c, W, H)
+  wd u64 := ld8(c + 1560)
+  if wd == (0 as! u64): return
+  sunx := W * 72 / 100
+  suny := H * 70 / 100
+  sw := W * 32 / 100
+  sunr := sw * sw
+  vcx := W / 2
+  vcy := H / 2
+  vmax := vcx * vcx + vcy * vcy + 1
+  hdiv := if H > 1: H - 1 else: 1
+  y ~= 0
+  while y < H:
+    fy := y * 1000 / hdiv
+    sk ~= 0; k ~= 0
+    while k < 4:
+      if fy >= sky_y(k + 1): sk = k + 1
+      k = k + 1
+    span := sky_y(sk + 1) - sky_y(sk)
+    tt := if span > 0: (fy - sky_y(sk)) * 255 / span else: 0
+    sr := sky_r(sk) + (sky_r(sk + 1) - sky_r(sk)) * tt / 255
+    sg := sky_g(sk) + (sky_g(sk + 1) - sky_g(sk)) * tt / 255
+    sb := sky_b(sk) + (sky_b(sk + 1) - sky_b(sk)) * tt / 255
+    x ~= 0
+    while x < W:
+      r ~= sr; g ~= sg; b ~= sb
+      dxs := x - sunx; dys := y - suny
+      ds := dxs * dxs + dys * dys
+      if ds < sunr:
+        f := sunr - ds
+        a := (f * f / sunr) * 200 / sunr
+        r = r + 255 * a / 255; g = g + 216 * a / 255; b = b + 150 * a / 255
+      wh := wp_hash(x, y)
+      if y < H * 55 / 100 && (wh % (380 as! u32)) < (2 as! u32):
+        r = r + 140 + (((wh >> (8 as! u32)) % (110 as! u32)) as! int)
+        g = g + 140 + (((wh >> (12 as! u32)) % (110 as! u32)) as! int)
+        b = b + 150 + (((wh >> (16 as! u32)) % (100 as! u32)) as! int)
+      L ~= 0
+      while L < 3:
+        mb := if L == 0: H * 77 / 100 else: if L == 1: H * 86 / 100 else: H * 95 / 100
+        ma := if L == 0: H * 9 / 100 else: if L == 1: H * 10 / 100 else: H * 11 / 100
+        mc := if L == 0: 210 else: if L == 1: 140 else: 96
+        ms := if L == 0: 11 else: if L == 1: 23 else: 37
+        rg := mb - ma * wp_vn(x, ms, mc) / 255
+        if y >= rg:
+          if y < rg + 2:
+            r = 255; g = 190 + L * 10; b = 150
+          else:
+            sh ~= 100 - (y - rg) * 26 / (H / 4 + 1)
+            if sh < 62: sh = 62
+            mr := if L == 0: 74 else: if L == 1: 48 else: 26
+            mg := if L == 0: 52 else: if L == 1: 34 else: 20
+            mbb := if L == 0: 104 else: if L == 1: 70 else: 44
+            r = mr * sh / 100; g = mg * sh / 100; b = mbb * sh / 100
+        L = L + 1
+      gn := ((wh & (7 as! u32)) as! int) - 3
+      r = r + gn; g = g + gn; b = b + gn
+      vd := (x - vcx) * (x - vcx) + (y - vcy) * (y - vcy)
+      vf := 100 - 30 * vd / vmax
+      r = r * vf / 100; g = g * vf / 100; b = b * vf / 100
+      if r < 0: r = 0
+      if r > 255: r = 255
+      if g < 0: g = 0
+      if g > 255: g = 255
+      if b < 0: b = 0
+      if b > 255: b = 255
+      st4(wd + (((y * W + x) * 4) as! u64), col(r, g, b))
+      x = x + 1
+    y = y + 1
+export "gfx_init" g_init(c u64, gop u64, ptr u64, bs u64, inp u64, rt u64):
+  st8(c + 1624, gop); st8(c + 1632, ptr); st8(c + 1640, bs); st8(c + 1648, inp); st8(c + 1656, rt)
+  mode u64 := ld8(gop + 24)
+  info u64 := ld8(mode + 8)
+  w u32 := ld4(info + 4); h u32 := ld4(info + 8); fmt u32 := ld4(info + 12); st u32 := ld4(info + 32)
+  st4(c + 24, w); st4(c + 28, h); st4(c + 32, st); st8(c + 0, ld8(mode + 24))
+  isb u8 := if fmt == (1 as! u32): 1 as! u8 else: 0 as! u8
+  st1(c + 36, isb)
+  sti32(c + 40, (w as! int) / 2); sti32(c + 44, (h as! int) / 2)
+  st1(c + 48, 0 as! u8); st1(c + 49, 0 as! u8); st1(c + 50, 0 as! u8); st1(c + 51, 0 as! u8)
+  sti32(c + 1224, 0); sti32(c + 1228, -1)
+  st1(c + 1232, 1 as! u8); st1(c + 1233, 0 as! u8); sti32(c + 1236, 0); sti32(c + 1240, 0)
+  st1(c + 1248, 255 as! u8); st4(c + 1384, 0 as! u32); st1(c + 1616, 1 as! u8)
+  st1(c + 1372, 255 as! u8); sti32(c + 1376, 0); sti32(c + 1380, 0)
+  i ~= 0
+  while i < 15:
+    sti32(c + 1252 + ((i * 4) as! u64), 40)
+    sti32(c + 1312 + ((i * 4) as! u64), 50 + i * 90)
+    i = i + 1
+  i = 0
+  while i < 16:
+    st1(c + 1208 + (i as! u64), i as! u8)
+    i = i + 1
+  st8(c + 1560, 0 as! u64); sti32(c + 1568, 0); sti32(c + 1572, 0)
+  bbsz := (st as! u64) * (h as! u64) * (4 as! u64)
+  bb u64 := alloc_pool(bs, bbsz)
+  st8(c + 8, bb)
+  if bb != (0 as! u64): hzero(bb, bbsz)
+  sh u64 := alloc_pool(bs, bbsz)
+  st8(c + 16, sh)
+  if sh != (0 as! u64):
+    np := (st as! u64) * (h as! u64)
+    k ~= 0 as! u64
+    while k < np:
+      st4(sh + k * (4 as! u64), 4294967295 as! u32)
+      k = k + (1 as! u64)
+  st8(gs(24), alloc_pool(bs, (w as! u64) * (200 as! u64)))
+  g_gen_wallpaper(c)
+igrad_v(c u64, x int, y int, w int, h int, top u32, bot u32):
+  dm := if h > 1: h - 1 else: 1
+  j ~= 0
+  while j < h:
+    ifill(c, x, y + j, w, 1, lerp_col(top, bot, j, dm))
+    j = j + 1
+export "gfx_grad_v" g_grad_v(c u64, x i32, y i32, w i32, h i32, top u32, bot u32): igrad_v(c, x as! int, y as! int, w as! int, h as! int, top, bot)
+iline(c u64, x0_in int, y0_in int, x1 int, y1 int, cl u32):
+  x0 ~= x0_in; y0 ~= y0_in
+  dx ~= x1 - x0; dy ~= y1 - y0
+  sx := if dx > 0: 1 else: -1
+  sy := if dy > 0: 1 else: -1
+  if dx < 0: dx = -dx
+  if dy < 0: dy = -dy
+  err ~= dx - dy
+  while true:
+    ipx(c, x0, y0, cl)
+    if x0 == x1 && y0 == y1: break
+    e2 := 2 * err
+    if e2 > -dy:
+      err = err - dy; x0 = x0 + sx
+    if e2 < dx:
+      err = err + dx; y0 = y0 + sy
+export "gfx_line" g_line(c u64, x0 i32, y0 i32, x1 i32, y1 i32, cl u32): iline(c, x0 as! int, y0 as! int, x1 as! int, y1 as! int, cl)
+gbt16(g u64, rr int, cc int) int:
+  if rr < 0 || rr >= 16 || cc < 0 || cc >= 8: return 0
+  if ((ld1(g + (rr as! u64)) as! int) & (128 >> cc)) != 0: return 1
+  return 0
+ichar(c u64, x int, y int, ch u8, fg u32, bg u32, scale int):
+  ci := (ch as! i8) as! int
+  idx ~= ci - 32
+  if idx < 0 || idx >= 95: idx = 0
+  use_bg := if ca(bg) > 0: 1 else: 0
+  if ld1(gs(0)) == (1 as! u8):
+    g := font8x16_ptr() + ((idx * 16) as! u64)
+    faa := ld1(gs(1)) as! int
+    row ~= 0
+    while row < 16:
+      col_ ~= 0
+      while col_ < 8:
+        if gbt16(g, row, col_) != 0:
+          ipx(c, x + col_, y + row, fg)
+        else:
+          if use_bg != 0: ipx(c, x + col_, y + row, bg)
+          if faa != 0 && scale == 1:
+            l := gbt16(g, row, col_ - 1); r := gbt16(g, row, col_ + 1)
+            u := gbt16(g, row - 1, col_); d := gbt16(g, row + 1, col_)
+            if (l != 0 && u != 0) || (r != 0 && u != 0) || (l != 0 && d != 0) || (r != 0 && d != 0):
+              under u32 := if use_bg != 0: bg else: ird(c, x + col_, y + row)
+              ipx(c, x + col_, y + row, iblend(under, fg, 120))
+        col_ = col_ + 1
+      row = row + 1
+  else:
+    g := font8x8_ptr() + ((idx * 8) as! u64)
+    row ~= 0
+    while row < 8:
+      rb := ld1(g + (row as! u64)) as! int
+      col_ ~= 0
+      while col_ < 8:
+        on := rb & (128 >> col_)
+        if on != 0 || use_bg != 0:
+          pc u32 := if on != 0: fg else: bg
+          sy ~= 0
+          while sy < scale:
+            sx ~= 0
+            while sx < scale:
+              ipx(c, x + col_ * scale + sx, y + row * scale + sy, pc)
+              sx = sx + 1
+            sy = sy + 1
+        col_ = col_ + 1
+      row = row + 1
+export "gfx_char" g_char(c u64, x i32, y i32, ch u8, fg u32, bg u32, scale i32): ichar(c, x as! int, y as! int, ch, fg, bg, scale as! int)
+export "gfx_font_h" g_font_h() i32:
+  if ld1(gs(0)) != (0 as! u8): return 16 as! i32
+  return 8 as! i32
+istr(c u64, x_in int, y_in int, s_in u64, fg u32, bg u32, scale int):
+  ox := x_in; x ~= x_in; y ~= y_in; s ~= s_in
+  fh := g_font_h() as! int
+  while ld1(s) != (0 as! u8):
+    ch u8 := ld1(s)
+    if ch == (10 as! u8):
+      y = y + fh * scale + 2; x = ox
+    else:
+      ichar(c, x, y, ch, fg, bg, scale); x = x + 8 * scale
+    s = s + (1 as! u64)
+export "gfx_str" g_str(c u64, x i32, y i32, s u64, fg u32, bg u32, scale i32): istr(c, x as! int, y as! int, s, fg, bg, scale as! int)
+istr_w(s u64, scale int) int:
+  n ~= 0
+  while ld1(s + (n as! u64)) != (0 as! u8): n = n + 1
+  return n * 8 * scale
+export "gfx_str_w" g_str_w(s u64, scale i32) i32: return istr_w(s, scale as! int) as! i32
+istr_ui_w(s_in u64) int:
+  adv := fui_adv_ptr()
+  w ~= 0; s ~= s_in
+  while ld1(s) != (0 as! u8):
+    idx ~= (ld1(s) as! int) - 32
+    if idx < 0 || idx >= 95: idx = 0
+    w = w + (ld1(adv + (idx as! u64)) as! int)
+    s = s + (1 as! u64)
+  return w
+export "gfx_str_ui_w" g_str_ui_w(s u64) i32: return istr_ui_w(s) as! i32
+export "gfx_ui_h" g_ui_h() i32: return 14 as! i32
+export "gfx_mono_w" g_mono_w() i32: return ld1(fmono_adv_ptr()) as! i32
+export "gfx_mono_lh" g_mono_lh() i32: return 16 as! i32
+export "gfx_char_mono" g_char_mono(c u64, x_in i32, y_in i32, ch u8, fg u32):
+  idx ~= (ch as! int) - 32
+  if idx < 0 || idx >= 95: idx = 0
+  gw := ld1(fmono_gw_ptr() + (idx as! u64)) as! int
+  gh := ld1(fmono_gh_ptr() + (idx as! u64)) as! int
+  d := fmono_data_ptr() + (fmono_off(idx as! i32) as! u64)
+  gx := (x_in as! int) + ldi8(fmono_xoff_ptr() + (idx as! u64))
+  gy := (y_in as! int) + (ld1(fmono_yoff_ptr() + (idx as! u64)) as! int)
+  row ~= 0
+  while row < gh:
+    col_ ~= 0
+    while col_ < gw:
+      cov := ld1(d + ((row * gw + col_) as! u64)) as! int
+      if cov >= 10:
+        px := gx + col_; py := gy + row
+        oc u32 := if cov >= 248: fg else: iblend(ird(c, px, py), fg, cov)
+        ipx(c, px, py, oc)
+      col_ = col_ + 1
+    row = row + 1
+istr_ui(c u64, x_in int, y int, s_in u64, fg u32):
+  advp := fui_adv_ptr(); gwp := fui_gw_ptr(); ghp := fui_gh_ptr()
+  xop := fui_xoff_ptr(); yop := fui_yoff_ptr(); datap := fui_data_ptr()
+  x ~= x_in; s ~= s_in
+  while ld1(s) != (0 as! u8):
+    idx ~= (ld1(s) as! int) - 32
+    if idx < 0 || idx >= 95: idx = 0
+    gw := ld1(gwp + (idx as! u64)) as! int
+    gh := ld1(ghp + (idx as! u64)) as! int
+    d := datap + (fui_off(idx as! i32) as! u64)
+    gx := x + ldi8(xop + (idx as! u64))
+    gy := y + (ld1(yop + (idx as! u64)) as! int)
+    row ~= 0
+    while row < gh:
+      col_ ~= 0
+      while col_ < gw:
+        cov := ld1(d + ((row * gw + col_) as! u64)) as! int
+        if cov >= 10:
+          px := gx + col_; py := gy + row
+          oc u32 := if cov >= 248: fg else: iblend(ird(c, px, py), fg, cov)
+          ipx(c, px, py, oc)
+        col_ = col_ + 1
+      row = row + 1
+    x = x + (ld1(advp + (idx as! u64)) as! int)
+    s = s + (1 as! u64)
+export "gfx_str_ui" g_str_ui(c u64, x i32, y i32, s u64, fg u32): istr_ui(c, x as! int, y as! int, s, fg)
+cur_row(r int) int:
+  if r == 0: return 32768
+  if r == 1: return 49152
+  if r == 2: return 57344
+  if r == 3: return 61440
+  if r == 4: return 63488
+  if r == 5: return 64512
+  if r == 6: return 65024
+  if r == 7: return 65280
+  if r == 8: return 65408
+  if r == 9: return 65472
+  if r == 10: return 65504
+  if r == 11: return 64256
+  if r == 12: return 58112
+  if r == 13: return 17280
+  if r == 14 || r == 15: return 384
+  return 0
+cur_bit(r int, cc int) int:
+  if r < 0 || r >= 16 || cc < 0 || cc >= 16: return 0
+  if (cur_row(r) & (32768 >> cc)) != 0: return 1
+  return 0
+export "gfx_cursor" g_cursor(c u64):
+  mx := ldi32(c + 40); my := ldi32(c + 44)
+  cs := ldi32(gs(19)); lnk := ldi32(gs(20)); acc u32 := ld4(gs(3))
+  wht u32 := col(255, 255, 255); blk u32 := col(0, 0, 0)
+  fill u32 ~= wht; outl u32 ~= blk
+  if cs == 2:
+    fill = iblend(blk, acc, 55); outl = acc
+  else if cs == 1:
+    fill = col(245, 245, 247); outl = col(28, 28, 32)
+  if lnk != 0:
+    fill = acc; outl = wht
+  if cs == 2:
+    ph := (ld4(c + 1384) % (50 as! u32)) as! int
+    tri := if ph < 25: ph else: 50 - ph
+    glow := 50 + tri * 6
+    r ~= 0
+    while r < 16:
+      cc ~= 0
+      while cc < 16:
+        if cur_bit(r, cc) != 0:
+          dr ~= -2
+          while dr <= 2:
+            dc ~= -2
+            while dc <= 2:
+              rr := r + dr; ccc := cc + dc
+              if cur_bit(rr, ccc) == 0:
+                ad := if dr < 0: -dr else: dr
+                ac := if dc < 0: -dc else: dc
+                fall := ad + ac
+                if fall <= 3: ipx(c, mx + ccc, my + rr, iblend(ird(c, mx + ccc, my + rr), acc, glow / (fall + 1)))
+              dc = dc + 1
+            dr = dr + 1
+        cc = cc + 1
+      r = r + 1
+  if cs == 1:
+    r ~= 0
+    while r < 16:
+      cc ~= 0
+      while cc < 16:
+        if cur_bit(r, cc) != 0: ipx(c, mx + cc + 1, my + r + 2, iblend(ird(c, mx + cc + 1, my + r + 2), blk, 95))
+        cc = cc + 1
+      r = r + 1
+  r ~= 0
+  while r < 16:
+    cc ~= 0
+    while cc < 16:
+      if cur_bit(r, cc) != 0:
+        ipx(c, mx + cc, my + r, fill)
+      else:
+        nb ~= 0; dr ~= -1
+        while dr <= 1 && nb == 0:
+          dc ~= -1
+          while dc <= 1:
+            if cur_bit(r + dr, cc + dc) != 0:
+              nb = 1; break
+            dc = dc + 1
+          dr = dr + 1
+        if nb != 0: ipx(c, mx + cc, my + r, outl)
+      cc = cc + 1
+    r = r + 1
+ishadow_layer(c u64, x int, y int, w int, h int, r_in int, a int, bx int, by int, bw int, bh int):
+  r ~= r_in
+  if r > w / 2: r = w / 2
+  if r > h / 2: r = h / 2
+  cw := ld4(c + 24) as! int; ch := ld4(c + 28) as! int; st := ld4(c + 32) as! int; bb u64 := ld8(c + 8)
+  blk u32 := col(0, 0, 0)
+  j ~= y
+  while j < y + h:
+    if j >= 0 && j < ch:
+      inby := j >= by && j < by + bh
+      i ~= x
+      while i < x + w:
+        if i >= 0 && i < cw:
+          if inby && i >= bx && i < bx + bw:
+            i = bx + bw - 1
+          else:
+            lx := if i < x + r: x + r - i else: if i >= x + w - r: i - (x + w - 1 - r) else: 0
+            ly := if j < y + r: y + r - j else: if j >= y + h - r: j - (y + h - 1 - r) else: 0
+            if !(lx > 0 && ly > 0 && lx * lx + ly * ly > r * r):
+              st4(bb + (((j * st + i) * 4) as! u64), iblend(ird(c, i, j), blk, a))
+        i = i + 1
+    j = j + 1
+ishadow(c u64, x int, y int, w int, h int):
+  ishadow_layer(c, x - 3, y + 1, w + 6, h + 8, 18, 14, x, y, w, h)
+  ishadow_layer(c, x - 1, y + 3, w + 2, h + 6, 15, 20, x, y, w, h)
+  ishadow_layer(c, x + 2, y + 4, w - 4, h + 2, 13, 26, x, y, w, h)
+export "gfx_shadow" g_shadow(c u64, x i32, y i32, w i32, h i32): ishadow(c, x as! int, y as! int, w as! int, h as! int)
+export "gfx_flip" g_flip(c u64):
+  fb u64 := ld8(c + 0); bb u64 := ld8(c + 8); sh u64 := ld8(c + 16)
+  w u32 := ld4(c + 24); h u32 := ld4(c + 28); st u32 := ld4(c + 32)
+  if ldi32(gs(25)) != 0:
+    n := (h as! u64) * (st as! u64)
+    i ~= 0 as! u64
+    while i < n:
+      st4(fb + i * (4 as! u64), ld4(bb + i * (4 as! u64)))
+      i = i + (1 as! u64)
+    return
+  gop u64 := ld8(c + 1624); blt u64 := ld8(gop + 16)
+  if sh == (0 as! u64):
+    _ := c_call<u64>(blt, gop, bb, 2 as! u32, 0 as! u64, 0 as! u64, 0 as! u64, 0 as! u64, w as! u64, h as! u64, (st as! u64) * (4 as! u64))
+    return
+  SH := 24; blit ~= 0; tot ~= 0; ff := ldi32(gs(23)); sti32(gs(23), 0)
+  ch := h as! int; y ~= 0
+  while y < ch:
+    hh := if y + SH <= ch: SH else: ch - y
+    off := (y as! u64) * (st as! u64)
+    cnt := (hh as! u64) * (st as! u64)
+    diff ~= if ff != 0: 1 else: 0
+    i ~= 0 as! u64
+    while i < cnt && diff == 0:
+      if ld4(bb + (off + i) * (4 as! u64)) != ld4(sh + (off + i) * (4 as! u64)): diff = 1
+      i = i + (1 as! u64)
+    tot = tot + 1
+    if diff != 0:
+      blit = blit + 1
+      yu := y as! u64
+      _ := c_call<u64>(blt, gop, bb, 2 as! u32, 0 as! u64, yu, 0 as! u64, yu, w as! u64, hh as! u64, (st as! u64) * (4 as! u64))
+      k ~= 0 as! u64
+      while k < cnt:
+        st4(sh + (off + k) * (4 as! u64), ld4(bb + (off + k) * (4 as! u64)))
+        k = k + (1 as! u64)
+    y = y + SH
+  st4(gs(21), blit as! u32); st4(gs(22), tot as! u32)
+app_name(id int) u64:
+  if id == 0: return fptr("Terminal")
+  if id == 1: return fptr("System")
+  if id == 2: return fptr("Files")
+  if id == 3: return fptr("Bench")
+  if id == 4: return fptr("Settings")
+  if id == 5: return fptr("Notepad")
+  if id == 6: return fptr("Calc")
+  if id == 7: return fptr("Tasks")
+  if id == 8: return fptr("Images")
+  if id == 9: return fptr("Devices")
+  if id == 10: return fptr("Paint")
+  if id == 11: return fptr("Claude")
+  if id == 12: return fptr("Web")
+  if id == 13: return fptr("Mail")
+  return fptr("Explore")
+app_col(id int) u32:
+  if id == 0: return col(46, 52, 64)
+  if id == 1: return col(40, 120, 220)
+  if id == 2: return col(240, 178, 58)
+  if id == 3: return col(38, 180, 168)
+  if id == 4: return col(150, 100, 230)
+  if id == 5: return col(120, 128, 140)
+  if id == 6: return col(58, 198, 210)
+  if id == 7: return col(244, 142, 58)
+  if id == 8: return col(220, 92, 180)
+  if id == 9: return col(70, 190, 112)
+  if id == 10: return col(240, 104, 80)
+  if id == 11: return col(255, 140, 40)
+  if id == 12: return col(64, 150, 240)
+  if id == 13: return col(80, 175, 120)
+  return col(150, 90, 200)
+idraw_icon(c u64, cx int, cy int, id int, cl u32):
+  trn u32 := cola(0, 0, 0, 0); wht u32 := col(255, 255, 255); lblu u32 := col(80, 140, 220)
+  yel u32 := col(220, 200, 60); purp u32 := col(140, 60, 200); lgry u32 := col(160, 160, 160)
+  cyan u32 := col(60, 200, 220); org u32 := col(220, 140, 40); grn u32 := col(60, 180, 80)
+  lgrn u32 := col(100, 220, 120); red u32 := col(200, 60, 60)
+  if id == 0:
+    ifill(c, cx - 14, cy - 12, 28, 24, col(20, 30, 20)); irect(c, cx - 14, cy - 12, 28, 24, cl); istr(c, cx - 8, cy - 4, fptr(">_"), cl, trn, 1)
+  else if id == 1:
+    ifill(c, cx - 12, cy - 12, 24, 24, col(20, 20, 40)); irect(c, cx - 12, cy - 12, 24, 24, lblu); istr(c, cx - 4, cy - 4, fptr("i"), lblu, trn, 1)
+  else if id == 2:
+    ifill(c, cx - 12, cy - 10, 24, 20, col(40, 35, 20)); ifill(c, cx - 12, cy - 12, 12, 4, col(50, 45, 25)); irect(c, cx - 12, cy - 10, 24, 20, yel)
+  else if id == 3:
+    i ~= 0
+    while i < 4:
+      bh := 8 + i * 5; ifill(c, cx - 12 + i * 7, cy + 12 - bh, 5, bh, cl); i = i + 1
+  else if id == 4:
+    ifill(c, cx - 12, cy - 12, 24, 24, col(30, 25, 40)); irect(c, cx - 12, cy - 12, 24, 24, purp)
+    ifill(c, cx - 4, cy - 4, 8, 8, purp); ifill(c, cx - 1, cy - 10, 2, 20, purp); ifill(c, cx - 10, cy - 1, 20, 2, purp)
+  else if id == 5:
+    ifill(c, cx - 12, cy - 12, 24, 24, col(42, 42, 38)); irect(c, cx - 12, cy - 12, 24, 24, wht)
+    ifill(c, cx - 7, cy - 7, 14, 2, lgry); ifill(c, cx - 7, cy - 2, 14, 2, lgry); ifill(c, cx - 7, cy + 3, 10, 2, lgry)
+  else if id == 6:
+    ifill(c, cx - 12, cy - 12, 24, 24, col(25, 30, 50)); irect(c, cx - 12, cy - 12, 24, 24, cyan)
+    istr(c, cx - 4, cy - 4, fptr("="), cyan, trn, 1); ifill(c, cx - 8, cy - 1, 16, 2, cyan); ifill(c, cx - 8, cy + 3, 16, 2, cyan)
+  else if id == 7:
+    ifill(c, cx - 12, cy - 12, 24, 24, col(35, 25, 25)); irect(c, cx - 12, cy - 12, 24, 24, org)
+    i ~= 0
+    while i < 4:
+      bh := 6 + i * 4
+      bc u32 := if i < 2: grn else: org
+      ifill(c, cx - 10 + i * 6, cy + 10 - bh, 4, bh, bc); i = i + 1
+  else if id == 8:
+    ifill(c, cx - 12, cy - 12, 24, 24, col(30, 20, 40)); irect(c, cx - 12, cy - 12, 24, 24, purp)
+    ifill(c, cx - 8, cy - 4, 6, 6, grn); ifill(c, cx - 2, cy - 6, 4, 8, lgrn); ifill(c, cx + 4, cy - 2, 4, 4, grn); iline(c, cx - 8, cy + 6, cx + 8, cy + 6, lgry)
+  else if id == 9:
+    ifill(c, cx - 12, cy - 12, 24, 24, col(25, 35, 25)); irect(c, cx - 12, cy - 12, 24, 24, grn)
+    ifill(c, cx - 6, cy - 8, 12, 4, grn); ifill(c, cx - 2, cy - 4, 4, 16, grn); ifill(c, cx - 8, cy + 2, 16, 4, grn)
+  else if id == 10:
+    ifill(c, cx - 12, cy - 12, 24, 24, col(40, 30, 25)); irect(c, cx - 12, cy - 12, 24, 24, org)
+    iline(c, cx - 8, cy + 8, cx + 4, cy - 6, wht); ifill(c, cx + 4, cy - 8, 4, 4, yel); ifill(c, cx - 8, cy + 6, 4, 4, red)
+  else if id == 11:
+    ifill_round(c, cx - 13, cy - 11, 26, 18, 6, col(255, 140, 40), 15); ifill(c, cx - 7, cy + 5, 7, 6, col(255, 140, 40))
+    ifill(c, cx - 7, cy - 3, 3, 3, col(40, 24, 10)); ifill(c, cx - 1, cy - 3, 3, 3, col(40, 24, 10)); ifill(c, cx + 5, cy - 3, 3, 3, col(40, 24, 10))
+  else if id == 13:
+    ifill(c, cx - 13, cy - 9, 26, 18, col(252, 252, 255)); irect(c, cx - 13, cy - 9, 26, 18, col(70, 90, 80))
+    iline(c, cx - 12, cy - 8, cx, cy + 1, col(70, 90, 80)); iline(c, cx + 12, cy - 8, cx, cy + 1, col(70, 90, 80))
+  else if id == 14:
+    ifill(c, cx - 11, cy - 10, 22, 20, col(150, 90, 200)); irect(c, cx - 11, cy - 10, 22, 20, col(220, 200, 240))
+    iline(c, cx - 11, cy - 1, cx + 11, cy - 1, col(220, 200, 240)); iline(c, cx, cy - 10, cx, cy + 10, col(220, 200, 240))
+export "gfx_draw_icon" g_draw_icon(c u64, cx i32, cy i32, id i32, cl u32): idraw_icon(c, cx as! int, cy as! int, id as! int, cl)
+export "gfx_desktop" g_desktop(c u64):
+  if ldi32(gs(12)) == 0:
+    if ld8(c + 1560) != (0 as! u64): itex_blit(c, c + 1560, 0, 0)
+    else: igrad_v(c, 0, 0, ld4(c + 24) as! int, (ld4(c + 28) as! int) - 50, col(10, 16, 44), col(3, 6, 18))
+  st1(c + 1248, 255 as! u8)
+  mx := ldi32(c + 40); my := ldi32(c + 44); idrag := ldi8(c + 1372)
+  glass u32 := ld4(gs(10)); wht u32 := col(255, 255, 255)
+  i ~= 0
+  while i < 15:
+    if idrag != i:
+      bx := ldi32(c + 1252 + ((i * 4) as! u64)); by := ldi32(c + 1312 + ((i * 4) as! u64))
+      if mx >= bx - 4 && mx < bx + 60 && my >= by - 4 && my < by + 72: st1(c + 1248, i as! u8)
+      hov := ldi8(c + 1248) == i
+      if hov: iglass(c, bx - 7, by - 7, 70, 82, 11, glass, 95)
+      ishadow(c, bx + 2, by + 3, 56, 56)
+      ac u32 := app_col(i)
+      aa := if hov: 188 else: 158
+      iglass(c, bx, by, 56, 56, 16, ac, aa)
+      igrim(c, bx, by, 56, 56, 16, iblend(ac, wht, 120))
+      idraw_icon(c, bx + 28, by + 28, i, wht)
+      nm u64 := app_name(i); tw := istr_ui_w(nm)
+      istr_ui(c, bx + 28 - tw / 2 + 1, by + 60, nm, col(4, 5, 8))
+      tc u32 := if hov: wht else: col(225, 232, 242)
+      istr_ui(c, bx + 28 - tw / 2, by + 59, nm, tc)
+    i = i + 1
+  if idrag >= 0 && idrag < 15:
+    bx := ldi32(c + 1252 + ((idrag * 4) as! u64)); by := ldi32(c + 1312 + ((idrag * 4) as! u64))
+    ifill(c, bx - 2, by - 2, 60, 74, col(35, 50, 95)); ifill(c, bx, by, 56, 56, col(25, 38, 75))
+    irect(c, bx, by, 56, 56, col(90, 135, 220)); idraw_icon(c, bx + 28, by + 28, idrag, wht)
+    nm u64 := app_name(idrag); tw := istr_w(nm, 1)
+    istr(c, bx + 28 - tw / 2, by + 59, nm, wht, cola(0, 0, 0, 0), 1)
+export "gfx_taskbar" g_taskbar(c u64, t u64):
+  cw := ld4(c + 24) as! int; ch := ld4(c + 28) as! int; st := ld4(c + 32) as! int; bb u64 := ld8(c + 8)
+  ty := ch - 50; tgc u64 := ld8(gs(24)); gmul := ldi32(gs(2)); fc u32 := ld4(c + 1384)
+  reblur := g_tg_valid == 0 || tgc == (0 as! u64) || g_tg_w != cw || g_tg_mul != gmul || (fc % (30 as! u32)) == (0 as! u32)
+  if reblur:
+    iglass(c, 0, ty, cw, 50, 6, ld4(gs(10)), 122)
+    if tgc != (0 as! u64):
+      j ~= 0
+      while j < 50:
+        so := ((ty + j) * st) as! u64; dp := tgc + (((j * cw) * 4) as! u64)
+        i ~= 0
+        while i < cw:
+          st4(dp + ((i * 4) as! u64), ld4(bb + ((so + (i as! u64)) * (4 as! u64))))
+          i = i + 1
+        j = j + 1
+      g_tg_valid = 1; g_tg_w = cw; g_tg_mul = gmul
+  else:
+    j ~= 0
+    while j < 50:
+      so := ((ty + j) * st) as! u64; sp := tgc + (((j * cw) * 4) as! u64)
+      i ~= 0
+      while i < cw:
+        st4(bb + ((so + (i as! u64)) * (4 as! u64)), ld4(sp + ((i * 4) as! u64)))
+        i = i + 1
+      j = j + 1
+  acc u32 := ld4(gs(3)); tba u32 := ld4(gs(4)); tfg u32 := ld4(gs(9))
+  wht u32 := col(255, 255, 255); blk u32 := col(0, 0, 0); trn u32 := cola(0, 0, 0, 0)
+  ifill(c, 0, ty, cw, 1, iblend(acc, wht, 30))
+  wcnt := ldi32(c + 1224); nw ~= 0; i ~= 0
+  while i < wcnt:
+    if ld1(c + 56 + ((i * 72) as! u64)) != (0 as! u8): nw = nw + 1
+    i = i + 1
+  stw := ldi32(gs(15)); wsp := ldi32(gs(17)); ww := ldi32(gs(18))
+  gw_ex := if nw > 0: 6 + (nw - 1) * wsp + ww else: 0
+  groupW := stw + gw_ex
+  startX ~= if ldi32(gs(13)) != 0: (cw - groupW) / 2 else: 4
+  if startX < 4: startX = 4
+  sti32(gs(14), startX); winX0 := startX + stw + 6; sti32(gs(16), winX0)
+  ab u32 := if ld1(c + 1233) == (1 as! u8): iblend(acc, blk, 50) else: acc
+  ifill_round(c, startX, ty + 4, stw, 42, 6, ab, 15)
+  amni_s u64 := fptr("Amni")
+  istr_ui(c, startX + (stw - istr_ui_w(amni_s)) / 2, ty + 12, amni_s, tfg)
+  fidx := ldi32(c + 1228); wx ~= winX0; i = 0
+  while i < wcnt:
+    wp := c + 56 + ((i * 72) as! u64)
+    if ld1(wp) != (0 as! u8):
+      ismin := ld1(wp + 3) != (0 as! u8)
+      bc u32 := if i == fidx: acc else: if ismin: iblend(tba, blk, 55) else: iblend(tba, acc, 70)
+      ifill_round(c, wx, ty + 4, ww, 42, 6, bc, 15)
+      if i == fidx: ifill_round(c, wx + 6, ty + 42, ww - 12, 2, 2, acc, 15)
+      istr_ui(c, wx + 10, ty + 12, ld8(wp + 56), tfg)
+      wx = wx + wsp
+    i = i + 1
+  hm byte[6] ~= []; dbuf byte[6] ~= []; sb2 byte[3] ~= []
+  hmp u64 := bptr(hm[..]); dbp u64 := bptr(dbuf[..]); sbp u64 := bptr(sb2[..])
+  st1(hmp, 0 as! u8); clockX ~= cw - 16; colW ~= 0
+  if t != (0 as! u64):
+    hr := ld1(t + 4) as! int; mn := ld1(t + 5) as! int; sc := ld1(t + 6) as! int
+    mo := ld1(t + 2) as! int; dy := ld1(t + 3) as! int
+    st1(hmp, (48 + hr / 10) as! u8); st1(hmp + 1, (48 + hr % 10) as! u8); st1(hmp + 2, 58 as! u8)
+    st1(hmp + 3, (48 + mn / 10) as! u8); st1(hmp + 4, (48 + mn % 10) as! u8); st1(hmp + 5, 0 as! u8)
+    clockX = cw - istr_w(hmp, 3) - 16
+    istr(c, clockX, ty + 13, hmp, wht, trn, 3)
+    st1(dbp, (48 + mo / 10) as! u8); st1(dbp + 1, (48 + mo % 10) as! u8); st1(dbp + 2, 47 as! u8)
+    st1(dbp + 3, (48 + dy / 10) as! u8); st1(dbp + 4, (48 + dy % 10) as! u8); st1(dbp + 5, 0 as! u8)
+    st1(sbp, (48 + sc / 10) as! u8); st1(sbp + 1, (48 + sc % 10) as! u8); st1(sbp + 2, 0 as! u8)
+    dw := istr_ui_w(dbp); sw := istr_ui_w(sbp)
+    colW = if dw > sw: dw else: sw
+  colX := clockX - 14 - colW
+  if t != (0 as! u64):
+    istr_ui(c, colX, ty + 9, dbp, tfg); istr_ui(c, colX, ty + 28, sbp, col(150, 156, 168))
+  tx ~= colX - 128
+  if tx < winX0 + wsp: tx = winX0 + wsp
+  ifill(c, tx - 10, ty + 8, 1, 34, col(60, 62, 72))
+  ifill(c, tx, ty + 9, 5, 5, col(55, 175, 75))
+  istr(c, tx + 8, ty + 7, fptr("FS"), col(120, 126, 138), trn, 1)
+  if ld1(gs(26)) != (0 as! u8):
+    ifill(c, tx, ty + 20, 5, 5, col(210, 190, 50)); istr(c, tx + 8, ty + 18, fptr("CAP"), col(210, 190, 50), trn, 1)
+  else:
+    ifill(c, tx, ty + 20, 5, 5, col(45, 45, 52)); istr(c, tx + 8, ty + 18, fptr("cap"), col(70, 70, 78), trn, 1)
+  wcs byte[2] ~= []; wcsp u64 := bptr(wcs[..])
+  st1(wcsp, (48 + nw) as! u8); st1(wcsp + 1, 0 as! u8)
+  wcc u32 := if nw != 0: col(75, 130, 210) else: col(45, 45, 52)
+  ifill(c, tx + 40, ty + 9, 5, 5, wcc)
+  istr(c, tx + 48, ty + 7, wcsp, col(120, 126, 138), trn, 1)
+  istr(c, tx + 56, ty + 7, fptr("win"), col(95, 95, 105), trn, 1)
+  nup := ld1(gs(27)) != (0 as! u8)
+  nc1 u32 := if nup: col(70, 190, 110) else: col(45, 45, 52)
+  nc2 u32 := if nup: col(70, 190, 110) else: col(70, 70, 78)
+  ns u64 := if nup: fptr("NET") else: fptr("net")
+  ifill(c, tx + 40, ty + 20, 5, 5, nc1); istr(c, tx + 48, ty + 18, ns, nc2, trn, 1)
+  bg := coop_cnt() as! int
+  if bg > 0:
+    bgs byte[3] ~= []; bgsp u64 := bptr(bgs[..])
+    st1(bgsp, (48 + bg) as! u8); st1(bgsp + 1, 106 as! u8); st1(bgsp + 2, 0 as! u8)
+    ifill(c, tx + 82, ty + 9, 5, 5, col(190, 150, 50)); istr(c, tx + 90, ty + 7, bgsp, col(190, 150, 50), trn, 1)
+export "gfx_topbar" g_topbar(c u64, t u64):
+  H := 26; W := ld4(c + 24) as! int
+  acc u32 := ld4(gs(3)); wht u32 := col(255, 255, 255); blk u32 := col(0, 0, 0)
+  iglass(c, 0, 0, W, H, 0, ld4(gs(10)), 128)
+  ifill(c, 0, H - 1, W, 1, iblend(acc, blk, 30))
+  ifill_round(c, 12, 8, 9, 9, 2, acc, 15)
+  istr_ui(c, 28, 6, fptr("Amni-Core"), wht)
+  istr_ui(c, 112, 6, fptr("File   Edit   View   Window   Help"), col(186, 192, 206))
+  rx ~= W - 12
+  if t != (0 as! u64):
+    ck byte[6] ~= []; ckp u64 := bptr(ck[..])
+    hr := ld1(t + 4) as! int; mn := ld1(t + 5) as! int
+    st1(ckp, (48 + hr / 10) as! u8); st1(ckp + 1, (48 + hr % 10) as! u8); st1(ckp + 2, 58 as! u8)
+    st1(ckp + 3, (48 + mn / 10) as! u8); st1(ckp + 4, (48 + mn % 10) as! u8); st1(ckp + 5, 0 as! u8)
+    rx = rx - istr_ui_w(ckp); istr_ui(c, rx, 6, ckp, wht); rx = rx - 16
+  ifill_round(c, rx - 11, 9, 11, 8, 2, col(120, 200, 140), 15); rx = rx - 18
+  ifill_round(c, rx - 12, 9, 12, 8, 2, iblend(acc, wht, 40), 15)
+start_item(id int) u64:
+  if id == 0: return fptr("Terminal")
+  if id == 1: return fptr("System Info")
+  if id == 2: return fptr("Files")
+  if id == 3: return fptr("Benchmark")
+  if id == 4: return fptr("Settings")
+  if id == 5: return fptr("Notepad")
+  if id == 6: return fptr("Calculator")
+  if id == 7: return fptr("Task Manager")
+  if id == 8: return fptr("Image Viewer")
+  if id == 9: return fptr("Device Manager")
+  if id == 10: return fptr("Paint")
+  if id == 11: return fptr("Claude")
+  if id == 12: return fptr("Web Browser")
+  if id == 13: return fptr("Mail")
+  return fptr("CoreExplore")
+start_dot(id int) u32:
+  if id == 0: return col(100, 180, 80)
+  if id == 1: return col(80, 140, 220)
+  if id == 2: return col(220, 200, 60)
+  if id == 3: return col(200, 100, 200)
+  if id == 4: return col(140, 60, 200)
+  if id == 5: return col(45, 180, 180)
+  if id == 6: return col(60, 200, 220)
+  if id == 7: return col(220, 140, 40)
+  if id == 8: return col(200, 80, 160)
+  if id == 9: return col(80, 160, 80)
+  if id == 10: return col(60, 100, 220)
+  if id == 11: return col(40, 140, 255)
+  if id == 12: return col(240, 150, 64)
+  if id == 13: return col(120, 175, 80)
+  return col(200, 90, 150)
+export "gfx_start_menu" g_start_menu(c u64):
+  if ld1(c + 1233) != (1 as! u8): return
+  cw := ld4(c + 24) as! int; ch := ld4(c + 28) as! int
+  cm_x := ldi32(c + 40); cm_y := ldi32(c + 44)
+  mh := 15 * 34 + 44
+  mx ~= if ldi32(gs(13)) != 0: ldi32(gs(14)) + ldi32(gs(15)) / 2 - 124 else: 6
+  if mx < 6: mx = 6
+  if mx + 248 > cw - 6: mx = cw - 254
+  my := ch - 50 - mh - 4
+  acc u32 := ld4(gs(3)); wbody u32 := ld4(gs(7)); wht u32 := col(255, 255, 255); blk u32 := col(0, 0, 0)
+  ishadow(c, mx, my, 248, mh)
+  iglass(c, mx, my, 248, mh, 10, ld4(gs(10)), 126)
+  ifill_round(c, mx, my, 248, 34, 10, iblend(acc, blk, 35), 3)
+  istr_ui(c, mx + 14, my + 10, fptr("Amni-Core"), wht)
+  i ~= 0
+  while i < 15:
+    iy := my + 38 + i * 34
+    hov := cm_x >= mx && cm_x < mx + 248 && cm_y >= iy && cm_y < iy + 34
+    if hov:
+      ifill_round(c, mx + 3, iy, 242, 34, 6, iblend(wbody, acc, 125), 15)
+      ifill_round(c, mx + 3, iy + 4, 2, 26, 1, acc, 15)
+    idraw_icon(c, mx + 18, iy + 17, i, start_dot(i))
+    tc u32 := if hov: wht else: col(195, 202, 218)
+    istr_ui(c, mx + 40, iy + 10, start_item(i), tc)
+    i = i + 1
+ctx_item(id int) u64:
+  if id == 0: return fptr("New Terminal")
+  if id == 1: return fptr("System Info")
+  if id == 2: return fptr("Files")
+  if id == 3: return fptr("Settings")
+  return fptr("Refresh")
+export "gfx_ctx_menu" g_ctx_menu(c u64):
+  if ld1(c + 1233) != (2 as! u8): return
+  cw := ld4(c + 24) as! int; ch := ld4(c + 28) as! int
+  cm_x := ldi32(c + 40); cm_y := ldi32(c + 44)
+  mh := 126; mx ~= ldi32(c + 1236); my ~= ldi32(c + 1240)
+  if mx + 180 > cw: mx = cw - 180
+  if my + mh > ch - 50: my = ch - 50 - mh
+  acc u32 := ld4(gs(3)); wbody u32 := ld4(gs(7)); wht u32 := col(255, 255, 255)
+  ishadow(c, mx, my, 180, mh); iglass(c, mx, my, 180, mh, 8, ld4(gs(10)), 126)
+  i ~= 0
+  while i < 5:
+    iy := my + 3 + i * 24
+    hov := cm_x >= mx && cm_x < mx + 180 && cm_y >= iy && cm_y < iy + 24
+    if hov: ifill_round(c, mx + 2, iy, 176, 24, 5, iblend(wbody, acc, 105), 15)
+    tc u32 := if hov: wht else: col(190, 196, 210)
+    istr_ui(c, mx + 10, iy + 5, ctx_item(i), tc)
+    i = i + 1
+wctx_item(id int) u64:
+  if id == 0: return fptr("Close")
+  if id == 1: return fptr("Minimize")
+  if id == 2: return fptr("Maximize")
+  if id == 3: return fptr("Snap Left")
+  return fptr("Snap Right")
+export "gfx_win_ctx_menu" g_win_ctx_menu(c u64):
+  if ld1(c + 1233) != (3 as! u8): return
+  cw := ld4(c + 24) as! int; ch := ld4(c + 28) as! int
+  cm_x := ldi32(c + 40); cm_y := ldi32(c + 44)
+  mh := 126; mx ~= ldi32(c + 1236); my ~= ldi32(c + 1240)
+  if mx + 180 > cw: mx = cw - 180
+  if my + mh > ch - 50: my = ch - 50 - mh
+  acc u32 := ld4(gs(3)); wbody u32 := ld4(gs(7)); wht u32 := col(255, 255, 255)
+  ishadow(c, mx, my, 180, mh); iglass(c, mx, my, 180, mh, 8, ld4(gs(10)), 126)
+  i ~= 0
+  while i < 5:
+    iy := my + 3 + i * 24
+    hov := cm_x >= mx && cm_x < mx + 180 && cm_y >= iy && cm_y < iy + 24
+    if hov: ifill_round(c, mx + 2, iy, 176, 24, 5, iblend(wbody, acc, 105), 15)
+    ic u32 := if i == 0: col(200, 60, 60) else: if i == 1: col(220, 200, 60) else: if i == 2: col(60, 180, 80) else: col(80, 140, 220)
+    ifill_round(c, mx + 6, iy + 9, 6, 6, 2, ic, 15)
+    tc u32 := if hov: wht else: col(190, 196, 210)
+    istr_ui(c, mx + 16, iy + 5, wctx_item(i), tc)
+    i = i + 1
+ibring_front(c u64, idx int):
+  wcnt := ldi32(c + 1224); pos ~= -1; i ~= 0
+  while i < wcnt:
+    if ldi8(c + 1208 + (i as! u64)) == idx:
+      pos = i; break
+    i = i + 1
+  if pos < 0 || pos >= wcnt - 1: return
+  i = pos
+  while i < wcnt - 1:
+    st1(c + 1208 + (i as! u64), ld1(c + 1208 + ((i + 1) as! u64)))
+    i = i + 1
+  st1(c + 1208 + ((wcnt - 1) as! u64), idx as! u8)
+export "gfx_bring_front" g_bring_front(c u64, idx i32): ibring_front(c, idx as! int)
+export "gfx_win_open" g_win_open(c u64, title u64, x i32, y i32, w i32, h i32, app_id u8, tbar u32) i32:
+  wcnt := ldi32(c + 1224)
+  idx ~= if wcnt < 16: wcnt else: -1
+  i ~= 0
+  while i < wcnt && idx < 0:
+    wp := c + 56 + ((i * 72) as! u64)
+    if ld1(wp) == (0 as! u8) && ld1(wp + 64) == app_id: idx = i
+    i = i + 1
+  i = 0
+  while i < wcnt && idx < 0:
+    wp := c + 56 + ((i * 72) as! u64)
+    if ld1(wp) == (0 as! u8): idx = i
+    i = i + 1
+  if idx < 0: return -1 as! i32
+  if idx == wcnt:
+    sti32(c + 1224, wcnt + 1)
+    st1(c + 1208 + (idx as! u64), idx as! u8)
+  wi := c + 56 + ((idx * 72) as! u64)
+  st1(wi + 0, 1 as! u8); st1(wi + 1, 1 as! u8); st1(wi + 2, 0 as! u8)
+  st1(wi + 3, 0 as! u8); st1(wi + 4, 0 as! u8); st1(wi + 5, 0 as! u8)
+  st4(wi + 8, x as! u32); st4(wi + 12, y as! u32); st4(wi + 16, w as! u32); st4(wi + 20, h as! u32)
+  st4(wi + 24, x as! u32); st4(wi + 28, y as! u32); st4(wi + 32, w as! u32); st4(wi + 36, h as! u32)
+  sti32(wi + 40, 0); sti32(wi + 44, 0)
+  st4(wi + 48, tbar); st8(wi + 56, title); st1(wi + 64, app_id)
+  ncnt := ldi32(c + 1224); i = 0
+  while i < ncnt:
+    if i != idx: st1(c + 56 + ((i * 72) as! u64) + 1, 0 as! u8)
+    i = i + 1
+  sti32(c + 1228, idx); ibring_front(c, idx)
+  return idx as! i32
+export "gfx_win_close" g_win_close(c u64, idx_in i32):
+  idx := idx_in as! int; wcnt := ldi32(c + 1224)
+  if idx < 0 || idx >= wcnt: return
+  wp := c + 56 + ((idx * 72) as! u64)
+  if ld1(wp) == (0 as! u8): return
+  st1(wp, 0 as! u8); sti32(c + 1228, -1)
+  zi ~= wcnt - 1
+  while zi >= 0:
+    i := ldi8(c + 1208 + (zi as! u64))
+    if i >= 0 && i < wcnt && ld1(c + 56 + ((i * 72) as! u64)) != (0 as! u8):
+      st1(c + 56 + ((i * 72) as! u64) + 1, 1 as! u8); sti32(c + 1228, i); break
+    zi = zi - 1
+  st1(c + 1232, 1 as! u8)
+iwin_draw(c u64, idx int):
+  wp := c + 56 + ((idx * 72) as! u64)
+  if ld1(wp) == (0 as! u8) || ld1(wp + 3) != (0 as! u8): return
+  wx := ldi32(wp + 8); wy := ldi32(wp + 12); ww := ldi32(wp + 16); wh := ldi32(wp + 20)
+  foc := ld1(wp + 1) != (0 as! u8); R := 14
+  if ld1(c + 1616) != (0 as! u8): ishadow(c, wx, wy, ww, wh)
+  iglass(c, wx, wy, ww, wh, R, col(51, 51, 51), 77)
+  iglass(c, wx, wy, ww, 28, R, cola(62, 62, 62, 0), 86)
+  igrim(c, wx, wy, ww, 28, R, col(255, 255, 255))
+  if foc: ifill(c, wx + 2, wy + 1, ww - 4, 2, col(150, 152, 158))
+  tt byte[48] ~= []; ttp u64 := bptr(tt[..]); ts u64 := ld8(wp + 56); tn ~= 0
+  while tn < 47 && ld1(ts + (tn as! u64)) != (0 as! u8):
+    st1(ttp + (tn as! u64), ld1(ts + (tn as! u64))); tn = tn + 1
+  st1(ttp + (tn as! u64), 0 as! u8)
+  tmax ~= ww - 82
+  if tmax < 6: tmax = 6
+  while tn > 0 && istr_ui_w(ttp) > tmax:
+    tn = tn - 1; st1(ttp + (tn as! u64), 0 as! u8)
+  istr_ui(c, wx + 12, wy + 6, ttp, col(255, 255, 255))
+  ds := 12; dty := wy + 8; cdx := wx + ww - 19; mdx := wx + ww - 43; ndx := wx + ww - 67
+  mx := ldi32(c + 40); my := ldi32(c + 44)
+  hc := mx >= cdx - 3 && mx < cdx + 15 && my >= dty - 3 && my < dty + 15
+  hm := mx >= mdx - 3 && mx < mdx + 15 && my >= dty - 3 && my < dty + 15
+  hn := mx >= ndx - 3 && mx < ndx + 15 && my >= dty - 3 && my < dty + 15
+  bbg u32 := col(58, 58, 64); bhi u32 := col(86, 86, 94); bsym u32 := col(208, 210, 216)
+  cn u32 := if hn: bhi else: bbg
+  cm u32 := if hm: bhi else: bbg
+  cc u32 := if hc: bhi else: bbg
+  ifill_round(c, ndx, dty, ds, ds, 3, cn, 15); ifill(c, ndx + 3, dty + 7, 6, 2, bsym)
+  ifill_round(c, mdx, dty, ds, ds, 3, cm, 15); irect(c, mdx + 3, dty + 3, 6, 6, bsym)
+  ifill_round(c, cdx, dty, ds, ds, 3, cc, 15); iline(c, cdx + 3, dty + 3, cdx + 8, dty + 8, bsym); iline(c, cdx + 8, dty + 3, cdx + 3, dty + 8, bsym)
+  wbody u32 := ld4(gs(7))
+  if foc:
+    irect_round(c, wx - 3, wy - 3, ww + 6, wh + 6, R + 3, iblend(wbody, col(110, 112, 120), 55), 15)
+    irect_round(c, wx - 1, wy - 1, ww + 2, wh + 2, R + 1, iblend(wbody, col(110, 112, 120), 130), 15)
+  bc u32 := if foc: col(82, 84, 92) else: col(45, 45, 52)
+  irect_round(c, wx, wy, ww, wh, R, bc, 15)
+  rx := wx + ww - 11; ry := wy + wh - 11; gc u32 := col(140, 140, 150)
+  iline(c, rx + 1, ry + 9, rx + 9, ry + 1, gc); iline(c, rx + 4, ry + 9, rx + 9, ry + 4, gc); iline(c, rx + 7, ry + 9, rx + 9, ry + 7, gc)
+export "gfx_win_draw" g_win_draw(c u64, idx i32): iwin_draw(c, idx as! int)
+export "gfx_win_draw_all" g_win_draw_all(c u64):
+  wcnt := ldi32(c + 1224); zi ~= 0
+  while zi < wcnt:
+    i := ldi8(c + 1208 + (zi as! u64))
+    if i >= 0 && i < wcnt:
+      wp := c + 56 + ((i * 72) as! u64)
+      if ld1(wp) != (0 as! u8) && ld1(wp + 3) == (0 as! u8): iwin_draw(c, i)
+    zi = zi + 1
+export "gfx_hit_test" g_hit_test(c u64, x_in i32, y_in i32) i32:
+  x := x_in as! int; y := y_in as! int; wcnt := ldi32(c + 1224); zi ~= wcnt - 1
+  while zi >= 0:
+    i := ldi8(c + 1208 + (zi as! u64))
+    if i >= 0 && i < wcnt:
+      wp := c + 56 + ((i * 72) as! u64)
+      if ld1(wp) != (0 as! u8) && ld1(wp + 3) == (0 as! u8):
+        wx := ldi32(wp + 8); wy := ldi32(wp + 12); ww := ldi32(wp + 16); wh := ldi32(wp + 20)
+        if x >= wx && x < wx + ww && y >= wy && y < wy + wh: return i as! i32
+    zi = zi - 1
+  return -1 as! i32
+export "gfx_hit_close" g_hit_close(w u64, x_in i32, y_in i32) i32:
+  x := x_in as! int; y := y_in as! int
+  cbx := ldi32(w + 8) + ldi32(w + 16) - 24; cby := ldi32(w + 12) + 5
+  if x >= cbx && x < cbx + 22 && y >= cby && y < cby + 18: return 1 as! i32
+  return 0 as! i32
+export "gfx_hit_max" g_hit_max(w u64, x_in i32, y_in i32) i32:
+  x := x_in as! int; y := y_in as! int
+  mbx := ldi32(w + 8) + ldi32(w + 16) - 48; mby := ldi32(w + 12) + 5
+  if x >= mbx && x < mbx + 22 && y >= mby && y < mby + 18: return 1 as! i32
+  return 0 as! i32
+export "gfx_hit_min" g_hit_min(w u64, x_in i32, y_in i32) i32:
+  x := x_in as! int; y := y_in as! int
+  nbx := ldi32(w + 8) + ldi32(w + 16) - 72; nby := ldi32(w + 12) + 5
+  if x >= nbx && x < nbx + 22 && y >= nby && y < nby + 18: return 1 as! i32
+  return 0 as! i32
+export "gfx_hit_resize" g_hit_resize(w u64, x_in i32, y_in i32) i32:
+  x := x_in as! int; y := y_in as! int
+  wx := ldi32(w + 8); wy := ldi32(w + 12); ww := ldi32(w + 16); wh := ldi32(w + 20)
+  if x >= wx + ww - 14 && x < wx + ww && y >= wy + wh - 14 && y < wy + wh: return 1 as! i32
+  return 0 as! i32
+export "gfx_hit_titlebar" g_hit_titlebar(w u64, x_in i32, y_in i32) i32:
+  x := x_in as! int; y := y_in as! int
+  wx := ldi32(w + 8); wy := ldi32(w + 12); ww := ldi32(w + 16)
+  if x >= wx && x < wx + ww - 70 && y >= wy && y < wy + 28: return 1 as! i32
+  return 0 as! i32
+export "gfx_button" g_button(c u64, x_in i32, y_in i32, w_in i32, h_in i32, label u64, bg u32, hov i32):
+  x := x_in as! int; y := y_in as! int; w := w_in as! int; h := h_in as! int
+  acc u32 := ld4(gs(3)); wht u32 := col(255, 255, 255)
+  hv := (hov as! int) != 0
+  fc u32 := if hv: acc else: iblend(bg, wht, 30)
+  r ~= h / 3
+  if r > 8: r = 8
+  bf u32 := if hv: iblend(bg, acc, 80) else: bg
+  ifill_round(c, x, y, w, h, r, bf, 15); irect_round(c, x, y, w, h, r, fc, 15)
+  tw := istr_ui_w(label); istr_ui(c, x + (w - tw) / 2, y + (h - 14) / 2, label, wht)
+export "gfx_hit_btn" g_hit_btn(bx i32, by i32, bw i32, bh i32, mx i32, my i32) i32:
+  if mx >= bx && mx < bx + bw && my >= by && my < by + bh: return 1 as! i32
+  return 0 as! i32
+export "gfx_scrollbar_v" g_scrollbar_v(c u64, x_in i32, y_in i32, h_in i32, total_in i32, vis_in i32):
+  x := x_in as! int; y := y_in as! int; h := h_in as! int
+  tot := if (total_in as! int) <= 0: 1 else: total_in as! int
+  vis := vis_in as! int
+  ifill(c, x, y, 12, h, col(30, 30, 36)); irect(c, x, y, 12, h, col(50, 50, 58))
+  th ~= if vis >= tot: h else: (h * vis) / tot
+  if th < 16: th = 16
+  ifill(c, x + 1, y + 1, 10, th - 2, col(80, 80, 95))
+export "gfx_textfield" g_textfield(c u64, x_in i32, y_in i32, w_in i32, text u64, cur_pos i32, focused i32):
+  x := x_in as! int; y := y_in as! int; w := w_in as! int
+  wht u32 := col(255, 255, 255); foc := (focused as! int) != 0
+  ifill(c, x, y, w, 20, col(24, 24, 30))
+  bc u32 := if foc: col(0, 120, 215) else: col(60, 60, 68)
+  irect(c, x, y, w, 20, bc)
+  istr(c, x + 4, y + 4, text, wht, cola(0, 0, 0, 0), 1)
+  if foc && ((ld4(c + 1384) / (15 as! u32)) % (2 as! u32)) == (0 as! u32):
+    ifill(c, x + 4 + (cur_pos as! int) * 8, y + 3, 2, 14, wht)
+export "gfx_checkbox" g_checkbox(c u64, x_in i32, y_in i32, label u64, checked i32, hov i32):
+  x := x_in as! int; y := y_in as! int; wht u32 := col(255, 255, 255)
+  chk := (checked as! int) != 0; hv := (hov as! int) != 0
+  bc u32 := if chk: col(0, 120, 215) else: col(30, 30, 38)
+  rc u32 := if hv: col(80, 140, 220) else: col(70, 70, 80)
+  ifill(c, x, y, 16, 16, bc); irect(c, x, y, 16, 16, rc)
+  if chk:
+    iline(c, x + 3, y + 8, x + 6, y + 12, wht); iline(c, x + 6, y + 12, x + 12, y + 4, wht)
+  istr(c, x + 22, y + 2, label, wht, cola(0, 0, 0, 0), 1)
+export "evt_push" g_evt_push(c u64, tp u8, data u8, t u64):
+  head := ldi32(c + 1552)
+  ep := c + 1392 + ((head * 5) as! u64)
+  st1(ep + 0, tp); st1(ep + 1, data)
+  hr u8 := if t != (0 as! u64): ld1(t + 4) else: 0 as! u8
+  mn u8 := if t != (0 as! u64): ld1(t + 5) else: 0 as! u8
+  sc u8 := if t != (0 as! u64): ld1(t + 6) else: 0 as! u8
+  st1(ep + 2, hr); st1(ep + 3, mn); st1(ep + 4, sc)
+  sti32(c + 1552, (head + 1) % 32)
+  cnt := ldi32(c + 1556)
+  if cnt < 32: sti32(c + 1556, cnt + 1)
+main(): return

@@ -1,0 +1,5 @@
+DER X.509 v3 certificate parser, hostname matcher, and key/signature extractor for Amni-Core OS.
+Parses outer certificate and TBSCertificate ASN.1 DER structures, extracting version, serial number, issuer and subject CNs, dNSName SANs, and UTCTime validity windows into epoch milliseconds.
+Performs case-insensitive exact and single-label wildcard hostname matching against SANs and subject CN.
+Extracts TBSCertificate slice, signature bytes, signature algorithm OID (RSA-SHA256, ECDSA-SHA256, ECDSA-SHA384), RSA modulus/exponent, uncompressed EC P-256/P-384 public key coordinates, and DER ECDSA (r, s) scalars.
+Exports all 10 C-ABI amni_x509_* symbols matching include/amni_core/x509.h.

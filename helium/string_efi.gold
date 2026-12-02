@@ -1,0 +1,19 @@
+use std
+into helium/string_efi.he
+lang he
+
+This module implements Amni-Core's bare-metal UEFI string and memory primitives in freestanding Helium, replacing string_efi.c for BOOTX64.EFI.
+
+`memset(s, c, n)` fills n bytes at s with the low byte of c and returns s.
+
+`memcpy(dest, src, n)` copies n bytes forward from src to dest and returns dest.
+
+`memmove(dest, src, n)` copies n bytes from src to dest safely even when regions overlap, copying forward when dest is below src and backward otherwise, returning dest.
+
+`memcmp(a, b, n)` compares n unsigned bytes returning the difference of the first mismatching pair or 0 when equal.
+
+`strlen(s)` returns the byte length before the first zero terminator.
+
+`strncpy(dest, src, n)` copies up to n bytes stopping at the first zero byte and pads any remaining bytes up to n with zeros, returning dest.
+
+`strcmp(a, b)` and `strncmp(a, b, n)` perform unsigned lexicographical C-string comparison returning the difference of the first differing bytes or 0.

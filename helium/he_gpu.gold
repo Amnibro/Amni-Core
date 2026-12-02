@@ -1,0 +1,9 @@
+# he_gpu
+
+Freestanding GPU-assisted direct-to-screen compositing, dirty-tile scanout, and GF(17) batch compute engine for Amni-Core OS.
+
+Unifies VirtIO-GPU hardware scanout state with a tiled 64-bit two-pixel software render pipeline and zero unresolved external symbols. Maintains a 256-entry command ring (`CMD_CLEAR`, `CMD_FILL`, `CMD_BLIT`, `CMD_BLUR`, `CMD_GRAD`, `CMD_COMPOSITE`, `CMD_GF17_VEC`, `CMD_PRESENT`) and a 32x32 pixel dirty-tile bitmask covering up to 2560x1600 resolution so only modified tiles are transferred from the backbuffer to the hardware framebuffer.
+
+Device setup and presentation entry points are `amni_hegpu_init(fb, bb, w, h, stride, has_vgpu)`, `amni_hegpu_mark_dirty(x, y, w, h)`, `amni_hegpu_mark_all()`, `amni_hegpu_submit(cmd, a0, a1, a2, a3, a4, a5)`, `amni_hegpu_flush()`, and `amni_hegpu_present_tiles()`. Rendering kernels execute 64-bit double-pixel fills and blits, O(W*H) separable frosted-glass box blurs, linear vertical RGB gradients, alpha-blended layer compositing, and 64-bit dirty-tile scanout.
+
+Finite-field GF(17) compute kernels provide byte-vector addition (`amni_hegpu_gf17_vadd`), elementwise multiplication (`amni_hegpu_gf17_vmul`), 4x-unrolled dot product (`amni_hegpu_gf17_dot`), and row-major matrix multiplication (`amni_hegpu_gf17_matmul`). Runtime telemetry is exposed via `amni_hegpu_stats(out_cmds, out_tiles, out_frames, out_hw)` and `amni_hegpu_tile_count()`.

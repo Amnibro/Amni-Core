@@ -1,0 +1,9 @@
+# efi_file
+
+UEFI Simple File System (`EFI_SIMPLE_FILE_SYSTEM_PROTOCOL` and `EFI_FILE_PROTOCOL`) file and directory I/O wrapper for Amni-Core.
+
+`amni_efi_file_init(ctx, bs, image_handle)` resolves the boot device's Simple File System protocol via `EFI_LOADED_IMAGE_PROTOCOL` (falling back to scanning all SFS handles via `LocateHandleBuffer`) and opens the root directory handle into `ctx`, returning `1` on success and `0` on failure.
+
+`amni_efi_file_read(ctx, path, out_data, out_size)` opens a UTF-16 file path (retrying up to 64 times to survive flaky large-directory opens), queries `EFI_FILE_INFO` to reject directories and zero-length files, allocates pool memory (`EfiLoaderData`), reads the entire file in up to 16 MiB chunks with reopen-and-seek retry if firmware returns zero bytes mid-read, and writes the buffer pointer and byte count to `out_data` and `out_size`.
+
+`amni_efi_file_free(ctx, data)` releases a buffer allocated by `amni_efi_file_read` via the boot services `FreePool` callback. `amni_efi_file_list(ctx, dir_path, entries, max_entries)` enumerates non-dot directory entries into `amni_efi_dir_entry_t` records (64-char UTF-16 name, byte size, directory flag). `amni_efi_file_write`, `amni_efi_file_create`, `amni_efi_dir_create`, and `amni_efi_file_delete` handle truncated overwrites, touch creation, directory creation, and deletion.

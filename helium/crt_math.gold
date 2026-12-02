@@ -1,0 +1,7 @@
+# crt_math
+
+Freestanding IEEE-754 double and single-precision math library (`api-ms-win-crt-math`) for loaded Windows PE images on Amni-Core.
+
+`crt_math_resolve(func)` matches both bare C99 names and MSVC leading-underscore aliases for all 32 double-precision and 32 single-precision math exports (`sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `atan2`, `exp`, `exp2`, `log`, `log2`, `log10`, `pow`, `sqrt`, `cbrt`, `floor`, `ceil`, `round`, `trunc`, `fmod`, `fabs`, `ldexp`, `frexp`, `modf`, `hypot`, `sinh`, `cosh`, `tanh`, `copysign`, `nan`, `fmin`, `fmax`, and their `f`-suffixed float variants), returning a Win64 callable function pointer or zero when unmatched.
+
+All routines are pure and freestanding with no external `libm` calls: `sqrt` and `sqrtf` use SSE2 hardware instructions via `hr_sqrtd`/`hr_sqrtf`, rounding and sign/scaling routines operate directly on IEEE-754 bit patterns, and transcendentals use range-reduced minimax/Taylor polynomials and Newton refinement with IEEE-754 NaN, infinity, and signed-zero handling.

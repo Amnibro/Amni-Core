@@ -1,0 +1,7 @@
+# exec
+
+Native ELF and Windows PE64 binary execution engine for Amni-Core.
+
+`amni_exec_elf(image, api)` constructs a SysV-callable kernel API table forwarding into the Win64 kernel callbacks (`sys_write`, `sys_read`, `sys_exit`, `sys_mmap`, `sys_munmap`, `sys_brk`), initializes a 16-byte-aligned SysV stack frame, arms `amni_setjmp`, and transfers control to the image `entry_addr` via `hr_jump_elf`. When the guest calls `sys_exit`, `amni_exec_exit` longjmps back and returns the exit code.
+
+`amni_exec_pe(image, ctx)` constructs 64-byte-aligned Windows x64 TEB, PEB, `RTL_USER_PROCESS_PARAMETERS` (populated with `amni_win32_cmdlineW()`), and PE TLS directory block plus TLS callbacks (from DataDirectory entry 9), sets `IA32_GS_BASE` (`0xC0000101`) to the TEB, invokes any PE TLS `DLL_PROCESS_ATTACH` callbacks, arms `amni_setjmp`, and jumps to the image `entry_addr` with `ctx` in `RCX` via `hr_jump_pe`.

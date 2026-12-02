@@ -1,0 +1,238 @@
+extern ld1(p u64) u8 = "hr_ld1"
+extern st1(p u64, v u8) = "hr_st1"
+extern ld2(p u64) u16 = "hr_ld2"
+extern st2(p u64, v u16) = "hr_st2"
+extern st8(p u64, v u64) = "hr_st8"
+extern hzero(d u64, n u64) = "hr_zero"
+extern fptr(s str) u64 = "hr_ffi_ptr"
+extern bptr(b const byte[:]) u64 = "hr_ffi_ptr"
+eq(p u64, s str) bool:
+	if p == (0 as! u64): return false
+	sp u64 := fptr(s); n := len(s)
+	for i n:
+		if ld1(p + (i as! u64)) != ld1(sp + (i as! u64)): return false
+	ld1(p + (n as! u64)) == (0 as! u8)
+is_sp(c i32) bool:
+	c == (32 as! i32) || (c >= (9 as! i32) && c <= (13 as! i32))
+dval(c i32) i32:
+	if c >= (48 as! i32) && c <= (57 as! i32): return c - (48 as! i32)
+	if c >= (97 as! i32) && c <= (122 as! i32): return c - (87 as! i32)
+	if c >= (65 as! i32) && c <= (90 as! i32): return c - (55 as! i32)
+	99 as! i32
+ci2(c u8, up u8) bool:
+	c == up || c == (up + (32 as! u8))
+parse_u(s u64, endp u64, base_in i32, out_st u64) u64:
+	p u64 ~= s; sign i32 ~= 0 as! i32; base i32 ~= base_in
+	while is_sp(ld1(p) as! i32): p = p + (1 as! u64)
+	c0 u8 := ld1(p)
+	if c0 == (43 as! u8) || c0 == (45 as! u8):
+		if c0 == (45 as! u8): sign = 1 as! i32
+		p = p + (1 as! u64)
+	if base == (0 as! i32):
+		if ld1(p) == (48 as! u8) && (ld1(p + (1 as! u64)) == (120 as! u8) || ld1(p + (1 as! u64)) == (88 as! u8)):
+			base = 16 as! i32; p = p + (2 as! u64)
+		else if ld1(p) == (48 as! u8):
+			base = 8 as! i32; p = p + (1 as! u64)
+		else: base = 10 as! i32
+	else if base == (16 as! i32) && ld1(p) == (48 as! u8) && (ld1(p + (1 as! u64)) == (120 as! u8) || ld1(p + (1 as! u64)) == (88 as! u8)):
+		p = p + (2 as! u64)
+	acc u64 ~= 0 as! u64; found i32 ~= 0 as! i32; over i32 ~= 0 as! i32
+	umax u64 := ~(0 as! u64); ub u64 := base as! u64
+	while true:
+		d i32 := dval(ld1(p) as! i32)
+		if d >= base: break
+		found = 1 as! i32
+		if acc > (umax - (d as! u64)) / ub: over = 1 as! i32
+		acc = (acc * ub) + (d as! u64)
+		p = p + (1 as! u64)
+	st1(out_st, sign as! u8); st1(out_st + (1 as! u64), found as! u8)
+	if endp != (0 as! u64):
+		ep u64 := if found != (0 as! i32): p else: s
+		st8(endp, ep)
+	if over != (0 as! i32): umax else: acc
+crts_strtol(s u64, endp u64, base i32) i32:
+	st byte[4] ~= []; sp u64 := bptr(st[..]); hzero(sp, 4 as! u64)
+	v u64 := parse_u(s, endp, base, sp)
+	if ld1(sp + (1 as! u64)) == (0 as! u8): return 0 as! i32
+	if ld1(sp) != (0 as! u8):
+		if v >= (2147483648 as! u64): return (0x80000000 as! u32) as! i32
+		return (0 as! i32) - (v as! i32)
+	if v > (2147483647 as! u64): return 2147483647 as! i32
+	v as! i32
+crts_strtoul(s u64, endp u64, base i32) u32:
+	st byte[4] ~= []; sp u64 := bptr(st[..]); hzero(sp, 4 as! u64)
+	v u64 := parse_u(s, endp, base, sp)
+	if ld1(sp + (1 as! u64)) == (0 as! u8): return 0 as! u32
+	r u32 := if v > (0xFFFFFFFF as! u64): 0xFFFFFFFF as! u32 else: v as! u32
+	if ld1(sp) != (0 as! u8): ((0 as! u32) - r) else: r
+crts_strtoll(s u64, endp u64, base i32) i64:
+	st byte[4] ~= []; sp u64 := bptr(st[..]); hzero(sp, 4 as! u64)
+	v u64 := parse_u(s, endp, base, sp)
+	if ld1(sp + (1 as! u64)) == (0 as! u8): return 0 as! i64
+	if ld1(sp) != (0 as! u8):
+		if v >= (0x8000000000000000 as! u64): return (0x8000000000000000 as! u64) as! i64
+		return ((0 as! u64) - v) as! i64
+	if v > (0x7FFFFFFFFFFFFFFF as! u64): return 0x7FFFFFFFFFFFFFFF as! i64
+	v as! i64
+crts_strtoull(s u64, endp u64, base i32) u64:
+	st byte[4] ~= []; sp u64 := bptr(st[..]); hzero(sp, 4 as! u64)
+	v u64 := parse_u(s, endp, base, sp)
+	if ld1(sp + (1 as! u64)) == (0 as! u8): return 0 as! u64
+	if ld1(sp) != (0 as! u8): (0 as! u64) - v else: v
+crts_strtod(s u64, endp u64) f64:
+	p u64 ~= s
+	while is_sp(ld1(p) as! i32): p = p + (1 as! u64)
+	sign i32 ~= 0 as! i32; c0 u8 := ld1(p)
+	if c0 == (43 as! u8) || c0 == (45 as! u8):
+		if c0 == (45 as! u8): sign = 1 as! i32
+		p = p + (1 as! u64)
+	if ci2(ld1(p), 73 as! u8) && ci2(ld1(p + (1 as! u64)), 78 as! u8) && ci2(ld1(p + (2 as! u64)), 70 as! u8):
+		inf f64 := 1.0e308 * 10.0; p = p + (3 as! u64)
+		if ci2(ld1(p), 73 as! u8) && ci2(ld1(p + (1 as! u64)), 78 as! u8) && ci2(ld1(p + (2 as! u64)), 73 as! u8) && ci2(ld1(p + (3 as! u64)), 84 as! u8) && ci2(ld1(p + (4 as! u64)), 89 as! u8):
+			p = p + (5 as! u64)
+		if endp != (0 as! u64): st8(endp, p)
+		return if sign != (0 as! i32): -inf else: inf
+	if ci2(ld1(p), 78 as! u8) && ci2(ld1(p + (1 as! u64)), 65 as! u8) && ci2(ld1(p + (2 as! u64)), 78 as! u8):
+		inf f64 := 1.0e308 * 10.0; nan f64 := inf - inf; p = p + (3 as! u64)
+		if endp != (0 as! u64): st8(endp, p)
+		return nan
+	mant f64 ~= 0.0; any i32 ~= 0 as! i32; expo int ~= 0
+	while ld1(p) >= (48 as! u8) && ld1(p) <= (57 as! u8):
+		mant = (mant * 10.0) + (((ld1(p) - (48 as! u8)) as! int) as! f64)
+		any = 1 as! i32; p = p + (1 as! u64)
+	if ld1(p) == (46 as! u8):
+		p = p + (1 as! u64)
+		while ld1(p) >= (48 as! u8) && ld1(p) <= (57 as! u8):
+			mant = (mant * 10.0) + (((ld1(p) - (48 as! u8)) as! int) as! f64)
+			expo -= 1; any = 1 as! i32; p = p + (1 as! u64)
+	if any == (0 as! i32):
+		if endp != (0 as! u64): st8(endp, s)
+		return 0.0
+	if ld1(p) == (101 as! u8) || ld1(p) == (69 as! u8):
+		q u64 ~= p + (1 as! u64); es i32 ~= 0 as! i32; cq u8 := ld1(q)
+		if cq == (43 as! u8) || cq == (45 as! u8):
+			if cq == (45 as! u8): es = 1 as! i32
+			q = q + (1 as! u64)
+		if ld1(q) >= (48 as! u8) && ld1(q) <= (57 as! u8):
+			ev ~= 0
+			while ld1(q) >= (48 as! u8) && ld1(q) <= (57 as! u8):
+				ev = ev * 10 + ((ld1(q) - (48 as! u8)) as! int); q = q + (1 as! u64)
+			expo += if es != (0 as! i32): -ev else: ev
+			p = q
+	r f64 ~= mant; e ~= expo
+	while e > 0:
+		r = r * 10.0; e -= 1
+	while e < 0:
+		r = r / 10.0; e += 1
+	if endp != (0 as! u64): st8(endp, p)
+	if sign != (0 as! i32): -r else: r
+w_to_a(s u64, buf u64):
+	i ~= 0
+	while i < 95:
+		w u16 := ld2(s + ((i as! u64) * (2 as! u64)))
+		if w == (0 as! u16): break
+		ch u8 := if w < (128 as! u16): w as! u8 else: 63 as! u8
+		st1(buf + (i as! u64), ch); i += 1
+	st1(buf + (i as! u64), 0 as! u8)
+crts_wcstol(s u64, endp u64, base i32) i32:
+	buf byte[96] ~= []; bp u64 := bptr(buf[..]); w_to_a(s, bp)
+	ce byte[8] ~= []; cep u64 := bptr(ce[..]); st8(cep, 0 as! u64)
+	r i32 := crts_strtol(bp, cep, base)
+	if endp != (0 as! u64):
+		ce_val u64 := ((ld1(cep) as! u64) | ((ld1(cep + (1 as! u64)) as! u64) << (8 as! u64)) | ((ld1(cep + (2 as! u64)) as! u64) << (16 as! u64)) | ((ld1(cep + (3 as! u64)) as! u64) << (24 as! u64)) | ((ld1(cep + (4 as! u64)) as! u64) << (32 as! u64)) | ((ld1(cep + (5 as! u64)) as! u64) << (40 as! u64)) | ((ld1(cep + (6 as! u64)) as! u64) << (48 as! u64)) | ((ld1(cep + (7 as! u64)) as! u64) << (56 as! u64)))
+		st8(endp, s + ((ce_val - bp) * (2 as! u64)))
+	r
+crts_wcstoul(s u64, endp u64, base i32) u32:
+	buf byte[96] ~= []; bp u64 := bptr(buf[..]); w_to_a(s, bp)
+	ce byte[8] ~= []; cep u64 := bptr(ce[..]); st8(cep, 0 as! u64)
+	r u32 := crts_strtoul(bp, cep, base)
+	if endp != (0 as! u64):
+		ce_val u64 := ((ld1(cep) as! u64) | ((ld1(cep + (1 as! u64)) as! u64) << (8 as! u64)) | ((ld1(cep + (2 as! u64)) as! u64) << (16 as! u64)) | ((ld1(cep + (3 as! u64)) as! u64) << (24 as! u64)) | ((ld1(cep + (4 as! u64)) as! u64) << (32 as! u64)) | ((ld1(cep + (5 as! u64)) as! u64) << (40 as! u64)) | ((ld1(cep + (6 as! u64)) as! u64) << (48 as! u64)) | ((ld1(cep + (7 as! u64)) as! u64) << (56 as! u64)))
+		st8(endp, s + ((ce_val - bp) * (2 as! u64)))
+	r
+crts_mbstowcs(dst u64, src u64, n u64) u64:
+	if src == (0 as! u64): return 0 as! u64
+	i u64 ~= 0 as! u64
+	if dst == (0 as! u64):
+		while ld1(src + i) != (0 as! u8): i = i + (1 as! u64)
+		return i
+	while i < n && ld1(src + i) != (0 as! u8):
+		st2(dst + (i * (2 as! u64)), ld1(src + i) as! u16)
+		i = i + (1 as! u64)
+	if i < n: st2(dst + (i * (2 as! u64)), 0 as! u16)
+	i
+crts_wcstombs(dst u64, src u64, n u64) u64:
+	if src == (0 as! u64): return 0 as! u64
+	i u64 ~= 0 as! u64
+	if dst == (0 as! u64):
+		while ld2(src + (i * (2 as! u64))) != (0 as! u16): i = i + (1 as! u64)
+		return i
+	while i < n && ld2(src + (i * (2 as! u64))) != (0 as! u16):
+		st1(dst + i, (ld2(src + (i * (2 as! u64))) & (255 as! u16)) as! u8)
+		i = i + (1 as! u64)
+	if i < n: st1(dst + i, 0 as! u8)
+	i
+uto_rev(tmp u64, v_in u64, radix u32) int:
+	dig u64 := fptr("0123456789abcdefghijklmnopqrstuvwxyz")
+	v u64 ~= v_in; r u64 := radix as! u64; n ~= 0
+	while true:
+		st1(tmp + (n as! u64), ld1(dig + (v % r)))
+		v = v / r; n += 1
+		if v == (0 as! u64) || n >= 64: break
+	n
+crts_ultow_s(val u32, buf u64, bufsz u64, radix i32) i32:
+	if buf == (0 as! u64) || bufsz == (0 as! u64) || radix < (2 as! i32) || radix > (36 as! i32): return 22 as! i32
+	tmp byte[64] ~= []; tp u64 := bptr(tmp[..])
+	n := uto_rev(tp, val as! u64, radix as! u32)
+	if ((n + 1) as! u64) > bufsz:
+		st2(buf, 0 as! u16); return 34 as! i32
+	for i n:
+		st2(buf + ((i as! u64) * (2 as! u64)), ld1(tp + ((n - 1 - i) as! u64)) as! u16)
+	st2(buf + ((n as! u64) * (2 as! u64)), 0 as! u16)
+	0 as! i32
+crts_itoa_s(val i32, buf u64, bufsz u64, radix i32) i32:
+	if buf == (0 as! u64) || bufsz == (0 as! u64) || radix < (2 as! i32) || radix > (36 as! i32): return 22 as! i32
+	neg := radix == (10 as! i32) && val < (0 as! i32)
+	uv u64 := if neg: ((0 as! i64) - (val as! i64)) as! u64 else: (val as! u32) as! u64
+	tmp byte[64] ~= []; tp u64 := bptr(tmp[..])
+	n := uto_rev(tp, uv, radix as! u32)
+	ex u64 := if neg: 2 as! u64 else: 1 as! u64
+	need u64 := (n as! u64) + ex
+	if need > bufsz:
+		st1(buf, 0 as! u8); return 34 as! i32
+	o ~= 0
+	if neg:
+		st1(buf, 45 as! u8); o += 1
+	for i n:
+		st1(buf + (o as! u64), ld1(tp + ((n - 1 - i) as! u64))); o += 1
+	st1(buf + (o as! u64), 0 as! u8)
+	0 as! i32
+crts_tolower(c i32) i32:
+	if c >= (65 as! i32) && c <= (90 as! i32): c + (32 as! i32) else: c
+crts_toupper(c i32) i32:
+	if c >= (97 as! i32) && c <= (122 as! i32): c - (32 as! i32) else: c
+crts_isalpha(c i32) i32:
+	if (c >= (65 as! i32) && c <= (90 as! i32)) || (c >= (97 as! i32) && c <= (122 as! i32)): 1 as! i32 else: 0 as! i32
+crts_isdigit(c i32) i32:
+	if c >= (48 as! i32) && c <= (57 as! i32): 1 as! i32 else: 0 as! i32
+crts_isspace_p(c i32) i32:
+	if is_sp(c): 1 as! i32 else: 0 as! i32
+export "crt_string_resolve" crt_string_resolve(func u64) u64:
+	if eq(func, "strtol"): return c_callback(crts_strtol)
+	if eq(func, "strtoul"): return c_callback(crts_strtoul)
+	if eq(func, "strtoll") || eq(func, "_strtoi64"): return c_callback(crts_strtoll)
+	if eq(func, "strtoull") || eq(func, "_strtoui64"): return c_callback(crts_strtoull)
+	if eq(func, "strtod"): return c_callback(crts_strtod)
+	if eq(func, "wcstol"): return c_callback(crts_wcstol)
+	if eq(func, "wcstoul"): return c_callback(crts_wcstoul)
+	if eq(func, "mbstowcs"): return c_callback(crts_mbstowcs)
+	if eq(func, "wcstombs"): return c_callback(crts_wcstombs)
+	if eq(func, "_ultow_s"): return c_callback(crts_ultow_s)
+	if eq(func, "_itoa_s"): return c_callback(crts_itoa_s)
+	if eq(func, "tolower"): return c_callback(crts_tolower)
+	if eq(func, "toupper"): return c_callback(crts_toupper)
+	if eq(func, "isalpha"): return c_callback(crts_isalpha)
+	if eq(func, "isdigit"): return c_callback(crts_isdigit)
+	if eq(func, "isspace"): return c_callback(crts_isspace_p)
+	0 as! u64
+main(): return

@@ -1,0 +1,7 @@
+# seg32
+
+32-bit compatibility-mode GDT descriptor builder, machine-code trampoline emitter, and far-jump probe for x86-64 long-mode Amni-Core.
+
+`seg32_make_desc(d, base, limit, access, flags)` encodes an 8-byte x86 segment descriptor. `seg32_encode_stub(b, sentinel, backptr_abs)` emits a 13-byte 32-bit stub that writes `sentinel` to `[edi]` and far-jumps back to 64-bit mode via `backptr_abs`.
+
+`seg32_read_cs()` reads the current CS selector and `seg32_read_gdtr(limit, base)` reads the current GDTR via `sgdt`. `seg32_emit_tramp(page, base32, sel32c, cs64)` lays out a 32-to-64-to-32 call trampoline invoking the Helium handler `tramp_handler(a, b)`. `seg32_probe` and `seg32_run_tramp_probe` temporarily load an augmented GDT, execute the 32-bit compatibility-mode code via `hr_seg32_probe_asm`, restore the original GDT, and return the 32-bit sentinel result.

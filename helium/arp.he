@@ -1,0 +1,61 @@
+extern ld1(p u64) u8 = "hr_ld1"
+extern st1(p u64, v u8) = "hr_st1"
+extern ld4(p u64) u32 = "hr_ld4"
+extern st4(p u64, v u32) = "hr_st4"
+extern ld8(p u64) u64 = "hr_ld8"
+extern st8(p u64, v u64) = "hr_st8"
+extern hcopy(d u64, s u64, n u64) = "hr_copy"
+extern hzero(d u64, n u64) = "hr_zero"
+export "amni_arp_init" arp_init(cache u64):
+	if cache != (0 as! u64): hzero(cache, 1032 as! u64)
+export "amni_arp_insert" arp_insert(cache u64, ip u32, mac u64, ts u64) i32:
+	if cache == (0 as! u64) || mac == (0 as! u64): return 0 as! i32
+	for i 32:
+		e u64 := cache + ((i * 32) as! u64)
+		if ld1(e + (24 as! u64)) != (0 as! u8) && ld4(e) == ip:
+			hcopy(e + (4 as! u64), mac, 6 as! u64)
+			st8(e + (16 as! u64), ts)
+			return 1 as! i32
+	cnt u32 := ld4(cache + (1024 as! u64))
+	if cnt >= (32 as! u32): return 0 as! i32
+	for i 32:
+		e u64 := cache + ((i * 32) as! u64)
+		if ld1(e + (24 as! u64)) == (0 as! u8):
+			st4(e, ip)
+			hcopy(e + (4 as! u64), mac, 6 as! u64)
+			st8(e + (16 as! u64), ts)
+			st1(e + (24 as! u64), 1 as! u8)
+			nc u32 := cnt + (1 as! u32)
+			st4(cache + (1024 as! u64), nc)
+			return 1 as! i32
+	0 as! i32
+export "amni_arp_lookup" arp_lookup(cache u64, ip u32, mac_out u64) i32:
+	if cache == (0 as! u64) || mac_out == (0 as! u64): return 0 as! i32
+	for i 32:
+		e u64 := cache + ((i * 32) as! u64)
+		if ld1(e + (24 as! u64)) != (0 as! u8) && ld4(e) == ip:
+			hcopy(mac_out, e + (4 as! u64), 6 as! u64)
+			return 1 as! i32
+	0 as! i32
+export "amni_arp_remove" arp_remove(cache u64, ip u32) i32:
+	if cache == (0 as! u64): return 0 as! i32
+	for i 32:
+		e u64 := cache + ((i * 32) as! u64)
+		if ld1(e + (24 as! u64)) != (0 as! u8) && ld4(e) == ip:
+			st1(e + (24 as! u64), 0 as! u8)
+			nc u32 := ld4(cache + (1024 as! u64)) - (1 as! u32)
+			st4(cache + (1024 as! u64), nc)
+			return 1 as! i32
+	0 as! i32
+export "amni_arp_expire" arp_expire(cache u64, now u64):
+	if cache == (0 as! u64): return
+	for i 32:
+		e u64 := cache + ((i * 32) as! u64)
+		if ld1(e + (24 as! u64)) != (0 as! u8) && (now - ld8(e + (16 as! u64))) > (300 as! u64):
+			st1(e + (24 as! u64), 0 as! u8)
+			nc u32 := ld4(cache + (1024 as! u64)) - (1 as! u32)
+			st4(cache + (1024 as! u64), nc)
+export "amni_arp_count" arp_count(cache u64) u32:
+	if cache != (0 as! u64): return ld4(cache + (1024 as! u64))
+	0 as! u32
+main(): return

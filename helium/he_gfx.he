@@ -1,0 +1,955 @@
+extern ld4(p u64) u32 = "hr_ld4"
+extern st4(p u64, v u32) = "hr_st4"
+extern ld8(p u64) u64 = "hr_ld8"
+extern st8(p u64, v u64) = "hr_st8"
+extern ldf4(p u64) f32 = "hr_ldf4"
+extern stf4(p u64, v f32) = "hr_stf4"
+extern sqrtf_hw(x f32) f32 = "hr_sqrtf"
+extern hcopy(d u64, s u64, n u64) = "hr_copy"
+extern hzero(d u64, n u64) = "hr_zero"
+extern bptr(b const byte[:]) u64 = "hr_ffi_ptr"
+g_tex_arena byte[4194304] ~= []
+g_tex_tab byte[1024] ~= []
+g_tex_top u32 ~= 0 as! u32
+g_zbuf byte[524288] ~= []
+g_blur_tmp byte[8192] ~= []
+g_target i32 ~= 0 as! i32
+g_blend i32 ~= 1 as! i32
+g_sc_on i32 ~= 0 as! i32
+g_sc_x i32 ~= 0 as! i32
+g_sc_y i32 ~= 0 as! i32
+g_sc_w i32 ~= 0 as! i32
+g_sc_h i32 ~= 0 as! i32
+g_z_ox i32 ~= 0 as! i32
+g_z_oy i32 ~= 0 as! i32
+g_z_w i32 ~= 0 as! i32
+g_z_h i32 ~= 0 as! i32
+g_z_sh u32 ~= 0 as! u32
+g_demo_tex i32 ~= -1 as! i32
+slot_ptr(id i32) u64:
+	bptr(g_tex_tab[..]) + ((id as! u64) * (32 as! u64))
+surf_live(id i32) i32:
+	if id < (0 as! i32) || id >= (32 as! i32): return 0 as! i32
+	ld4(slot_ptr(id)) as! i32
+surf_w(id i32) i32:
+	ld4(slot_ptr(id) + (4 as! u64)) as! i32
+surf_h(id i32) i32:
+	ld4(slot_ptr(id) + (8 as! u64)) as! i32
+surf_st(id i32) i32:
+	ld4(slot_ptr(id) + (12 as! u64)) as! i32
+surf_px(id i32) u64:
+	ld8(slot_ptr(id) + (16 as! u64))
+imin(a i32, b i32) i32:
+	if a < b: return a
+	b
+imax(a i32, b i32) i32:
+	if a > b: return a
+	b
+iclamp(v i32, lo i32, hi i32) i32:
+	if v < lo: return lo
+	if v > hi: return hi
+	v
+fmin2(a f32, b f32) f32:
+	if a < b: return a
+	b
+fmax2(a f32, b f32) f32:
+	if a > b: return a
+	b
+fabsf_s(x f32) f32:
+	if x < (0.0 as! f32): return (0.0 as! f32) - x
+	x
+fclamp01(x f32) f32:
+	if x < (0.0 as! f32): return 0.0 as! f32
+	if x > (1.0 as! f32): return 1.0 as! f32
+	x
+fsqrt_s(x f32) f32:
+	if x <= (0.0 as! f32): return 0.0 as! f32
+	sqrtf_hw(x)
+fsin_s(a f32) f32:
+	twopi f32 := 6.2831853 as! f32
+	pi f32 := 3.14159265 as! f32
+	hpi f32 := 1.5707963 as! f32
+	k i32 := (a / twopi) as! i32
+	x f32 ~= a - ((k as! f32) * twopi)
+	while x > pi: x = x - twopi
+	while x < ((0.0 as! f32) - pi): x = x + twopi
+	if x > hpi: x = pi - x
+	else:
+		if x < ((0.0 as! f32) - hpi): x = ((0.0 as! f32) - pi) - x
+	x2 f32 := x * x
+	p f32 := (0.008333333 as! f32) - (x2 * (0.0001984127 as! f32))
+	q f32 := (0.16666667 as! f32) - (x2 * p)
+	x * ((1.0 as! f32) - (x2 * q))
+fcos_s(a f32) f32:
+	fsin_s(a + (1.5707963 as! f32))
+ch_b(c u32) i32:
+	(c & (255 as! u32)) as! i32
+ch_g(c u32) i32:
+	((c >> (8 as! u32)) & (255 as! u32)) as! i32
+ch_r(c u32) i32:
+	((c >> (16 as! u32)) & (255 as! u32)) as! i32
+ch_a(c u32) i32:
+	((c >> (24 as! u32)) & (255 as! u32)) as! i32
+pack_bgra(r i32, g i32, b i32, a i32) u32:
+	rb u32 := iclamp(r, 0 as! i32, 255 as! i32) as! u32
+	gb u32 := iclamp(g, 0 as! i32, 255 as! i32) as! u32
+	bb u32 := iclamp(b, 0 as! i32, 255 as! i32) as! u32
+	ab u32 := iclamp(a, 0 as! i32, 255 as! i32) as! u32
+	bb | (gb << (8 as! u32)) | (rb << (16 as! u32)) | (ab << (24 as! u32))
+z_reconf(ox i32, oy i32, w i32, h i32):
+	g_z_ox = ox
+	g_z_oy = oy
+	if w <= (0 as! i32) || h <= (0 as! i32):
+		g_z_w = 0 as! i32
+		g_z_h = 0 as! i32
+		g_z_sh = 0 as! u32
+		return
+	sh u32 ~= 0 as! u32
+	zw i32 ~= w
+	zh i32 ~= h
+	while ((zw as! i64) * (zh as! i64)) > (131072 as! i64) && sh < (4 as! u32):
+		sh = sh + (1 as! u32)
+		zw = (w + ((1 as! i32) << sh) - (1 as! i32)) >> sh
+		zh = (h + ((1 as! i32) << sh) - (1 as! i32)) >> sh
+	if zw < (1 as! i32): zw = 1 as! i32
+	if zh < (1 as! i32): zh = 1 as! i32
+	g_z_w = zw
+	g_z_h = zh
+	g_z_sh = sh
+z_clear_active():
+	cnt i32 := g_z_w * g_z_h
+	if cnt <= (0 as! i32): return
+	if cnt > (131072 as! i32): cnt = 131072 as! i32
+	zb u64 := bptr(g_zbuf[..])
+	i i32 ~= 0 as! i32
+	while i < cnt:
+		st4(zb + ((i as! u64) * (4 as! u64)), 0x49742400 as! u32)
+		i = i + (1 as! i32)
+z_test_write(px i32, py i32, z f32) i32:
+	if g_z_w <= (0 as! i32) || g_z_h <= (0 as! i32): return 1 as! i32
+	lx i32 := px - g_z_ox
+	ly i32 := py - g_z_oy
+	if lx < (0 as! i32) || ly < (0 as! i32): return 1 as! i32
+	zx i32 := lx >> g_z_sh
+	zy i32 := ly >> g_z_sh
+	if zx >= g_z_w || zy >= g_z_h: return 1 as! i32
+	idx i32 := (zy * g_z_w) + zx
+	if idx < (0 as! i32) || idx >= (131072 as! i32): return 1 as! i32
+	zp u64 := bptr(g_zbuf[..]) + ((idx as! u64) * (4 as! u64))
+	if z >= ldf4(zp): return 0 as! i32
+	stf4(zp, z)
+	1 as! i32
+clip_x0(tw i32) i32:
+	if g_sc_on != (0 as! i32): return iclamp(g_sc_x, 0 as! i32, tw)
+	0 as! i32
+clip_y0(th i32) i32:
+	if g_sc_on != (0 as! i32): return iclamp(g_sc_y, 0 as! i32, th)
+	0 as! i32
+clip_x1(tw i32) i32:
+	if g_sc_on != (0 as! i32): return iclamp(g_sc_x + g_sc_w, 0 as! i32, tw)
+	tw
+clip_y1(th i32) i32:
+	if g_sc_on != (0 as! i32): return iclamp(g_sc_y + g_sc_h, 0 as! i32, th)
+	th
+blend_px(dst u32, src u32, cov i32) u32:
+	if cov <= (0 as! i32): return dst
+	m i32 := g_blend
+	sr i32 := ch_r(src)
+	sg i32 := ch_g(src)
+	sb i32 := ch_b(src)
+	sa i32 := ch_a(src)
+	if m == (0 as! i32):
+		if cov >= (255 as! i32): return src
+		dr i32 := ch_r(dst)
+		dg i32 := ch_g(dst)
+		db i32 := ch_b(dst)
+		da i32 := ch_a(dst)
+		ic i32 := (255 as! i32) - cov
+		return pack_bgra(((sr * cov) + (dr * ic)) / (255 as! i32), ((sg * cov) + (dg * ic)) / (255 as! i32), ((sb * cov) + (db * ic)) / (255 as! i32), ((sa * cov) + (da * ic)) / (255 as! i32))
+	a i32 := (sa * cov) / (255 as! i32)
+	if m == (1 as! i32):
+		if a <= (0 as! i32): return dst
+		if a >= (255 as! i32): return src
+		ia i32 := (255 as! i32) - a
+		dr i32 := ch_r(dst)
+		dg i32 := ch_g(dst)
+		db i32 := ch_b(dst)
+		da i32 := ch_a(dst)
+		return pack_bgra(((sr * a) + (dr * ia)) / (255 as! i32), ((sg * a) + (dg * ia)) / (255 as! i32), ((sb * a) + (db * ia)) / (255 as! i32), a + ((da * ia) / (255 as! i32)))
+	if m == (2 as! i32):
+		if a <= (0 as! i32): return dst
+		dr i32 := ch_r(dst)
+		dg i32 := ch_g(dst)
+		db i32 := ch_b(dst)
+		da i32 := ch_a(dst)
+		return pack_bgra(dr + ((sr * a) / (255 as! i32)), dg + ((sg * a) / (255 as! i32)), db + ((sb * a) / (255 as! i32)), da + a)
+	if m == (3 as! i32):
+		ia i32 := (255 as! i32) - a
+		dr i32 := ch_r(dst)
+		dg i32 := ch_g(dst)
+		db i32 := ch_b(dst)
+		da i32 := ch_a(dst)
+		return pack_bgra(((sr * cov) / (255 as! i32)) + ((dr * ia) / (255 as! i32)), ((sg * cov) / (255 as! i32)) + ((dg * ia) / (255 as! i32)), ((sb * cov) / (255 as! i32)) + ((db * ia) / (255 as! i32)), a + ((da * ia) / (255 as! i32)))
+	if m == (4 as! i32):
+		if a <= (0 as! i32): return dst
+		ia i32 := (255 as! i32) - a
+		dr i32 := ch_r(dst)
+		dg i32 := ch_g(dst)
+		db i32 := ch_b(dst)
+		da i32 := ch_a(dst)
+		mr i32 := (sr * dr) / (255 as! i32)
+		mg i32 := (sg * dg) / (255 as! i32)
+		mb i32 := (sb * db) / (255 as! i32)
+		return pack_bgra(((mr * a) + (dr * ia)) / (255 as! i32), ((mg * a) + (dg * ia)) / (255 as! i32), ((mb * a) + (db * ia)) / (255 as! i32), a + ((da * ia) / (255 as! i32)))
+	src
+plot_cov(fb u64, st i32, x i32, y i32, col u32, cov i32):
+	if cov <= (0 as! i32): return
+	addr u64 := fb + ((((y as! i64) * (st as! i64) + (x as! i64)) * (4 as! i64)) as! u64)
+	if cov >= (255 as! i32) && (g_blend == (0 as! i32) || (g_blend == (1 as! i32) && ch_a(col) >= (255 as! i32))):
+		st4(addr, col)
+		return
+	st4(addr, blend_px(ld4(addr), col, cov))
+export "amni_hegfx_bind_fb" hegfx_bind_fb(fb u64, w i32, h i32, stride i32) i32:
+	if fb == (0 as! u64) || w <= (0 as! i32) || h <= (0 as! i32) || stride < w: return -1 as! i32
+	s0 u64 := slot_ptr(0 as! i32)
+	st4(s0, 1 as! u32)
+	st4(s0 + (4 as! u64), w as! u32)
+	st4(s0 + (8 as! u64), h as! u32)
+	st4(s0 + (12 as! u64), stride as! u32)
+	st8(s0 + (16 as! u64), fb)
+	st4(s0 + (24 as! u64), 0 as! u32)
+	st4(s0 + (28 as! u64), 0 as! u32)
+	g_target = 0 as! i32
+	g_sc_on = 0 as! i32
+	z_reconf(0 as! i32, 0 as! i32, w, h)
+	0 as! i32
+export "amni_hegfx_tex_create" hegfx_tex_create(w i32, h i32, px u64) i32:
+	if w <= (0 as! i32) || h <= (0 as! i32) || w > (512 as! i32) || h > (512 as! i32): return -1 as! i32
+	raw u32 := ((w as! u32) * (h as! u32)) * (4 as! u32)
+	need u32 := (raw + (15 as! u32)) & (~(15 as! u32))
+	base u64 := bptr(g_tex_arena[..])
+	i i32 ~= 1 as! i32
+	while i < (32 as! i32):
+		sp u64 := slot_ptr(i)
+		if ld4(sp) == (0 as! u32) && ld4(sp + (28 as! u64)) >= need:
+			off u32 := ld4(sp + (24 as! u64))
+			p u64 := base + (off as! u64)
+			st4(sp, 1 as! u32)
+			st4(sp + (4 as! u64), w as! u32)
+			st4(sp + (8 as! u64), h as! u32)
+			st4(sp + (12 as! u64), w as! u32)
+			st8(sp + (16 as! u64), p)
+			if px != (0 as! u64): hcopy(p, px, raw as! u64)
+			else: hzero(p, raw as! u64)
+			return i
+		i = i + (1 as! i32)
+	slot i32 ~= -1 as! i32
+	i = 1 as! i32
+	while i < (32 as! i32):
+		sp u64 := slot_ptr(i)
+		if ld4(sp) == (0 as! u32) && ld4(sp + (28 as! u64)) == (0 as! u32):
+			slot = i
+			break
+		i = i + (1 as! i32)
+	if slot < (0 as! i32):
+		i = 1 as! i32
+		while i < (32 as! i32):
+			if ld4(slot_ptr(i)) == (0 as! u32):
+				slot = i
+				break
+			i = i + (1 as! i32)
+	if slot < (0 as! i32): return -1 as! i32
+	if g_tex_top + need > (4194304 as! u32): return -1 as! i32
+	off u32 := g_tex_top
+	g_tex_top = g_tex_top + need
+	p u64 := base + (off as! u64)
+	sp u64 := slot_ptr(slot)
+	st4(sp, 1 as! u32)
+	st4(sp + (4 as! u64), w as! u32)
+	st4(sp + (8 as! u64), h as! u32)
+	st4(sp + (12 as! u64), w as! u32)
+	st8(sp + (16 as! u64), p)
+	st4(sp + (24 as! u64), off)
+	st4(sp + (28 as! u64), need)
+	if px != (0 as! u64): hcopy(p, px, raw as! u64)
+	else: hzero(p, raw as! u64)
+	slot
+export "amni_hegfx_tex_destroy" hegfx_tex_destroy(id i32):
+	if id < (1 as! i32) || id >= (32 as! i32): return
+	st4(slot_ptr(id), 0 as! u32)
+	if g_target == id: g_target = 0 as! i32
+	any i32 ~= 0 as! i32
+	i i32 ~= 1 as! i32
+	while i < (32 as! i32):
+		if ld4(slot_ptr(i)) != (0 as! u32):
+			any = 1 as! i32
+			break
+		i = i + (1 as! i32)
+	if any == (0 as! i32):
+		g_tex_top = 0 as! u32
+		i = 1 as! i32
+		while i < (32 as! i32):
+			sp u64 := slot_ptr(i)
+			st4(sp + (24 as! u64), 0 as! u32)
+			st4(sp + (28 as! u64), 0 as! u32)
+			i = i + (1 as! i32)
+export "amni_hegfx_tex_pixels" hegfx_tex_pixels(id i32) u64:
+	if surf_live(id) == (0 as! i32): return 0 as! u64
+	surf_px(id)
+export "amni_hegfx_set_target" hegfx_set_target(id i32):
+	if surf_live(id) == (0 as! i32): return
+	g_target = id
+	if g_sc_on == (0 as! i32): z_reconf(0 as! i32, 0 as! i32, surf_w(id), surf_h(id))
+export "amni_hegfx_set_scissor" hegfx_set_scissor(x i32, y i32, w i32, h i32):
+	g_sc_on = 1 as! i32
+	g_sc_x = x
+	g_sc_y = y
+	g_sc_w = imax(w, 0 as! i32)
+	g_sc_h = imax(h, 0 as! i32)
+	z_reconf(g_sc_x, g_sc_y, g_sc_w, g_sc_h)
+export "amni_hegfx_clear_scissor" hegfx_clear_scissor():
+	g_sc_on = 0 as! i32
+	if surf_live(g_target) != (0 as! i32): z_reconf(0 as! i32, 0 as! i32, surf_w(g_target), surf_h(g_target))
+export "amni_hegfx_set_blend" hegfx_set_blend(mode i32):
+	g_blend = iclamp(mode, 0 as! i32, 4 as! i32)
+export "amni_hegfx_clear" hegfx_clear(col u32, clear_z i32):
+	if clear_z != (0 as! i32): z_clear_active()
+	if surf_live(g_target) == (0 as! i32): return
+	fb u64 := surf_px(g_target)
+	tw i32 := surf_w(g_target)
+	th i32 := surf_h(g_target)
+	st i32 := surf_st(g_target)
+	x0 i32 := clip_x0(tw)
+	y0 i32 := clip_y0(th)
+	x1 i32 := clip_x1(tw)
+	y1 i32 := clip_y1(th)
+	y i32 ~= y0
+	while y < y1:
+		row u64 := fb + ((((y as! i64) * (st as! i64)) * (4 as! i64)) as! u64)
+		x i32 ~= x0
+		while x < x1:
+			st4(row + ((x as! u64) * (4 as! u64)), col)
+			x = x + (1 as! i32)
+		y = y + (1 as! i32)
+export "amni_hegfx_rect" hegfx_rect(x i32, y i32, w i32, h i32, col u32):
+	if surf_live(g_target) == (0 as! i32) || w <= (0 as! i32) || h <= (0 as! i32): return
+	fb u64 := surf_px(g_target)
+	tw i32 := surf_w(g_target)
+	th i32 := surf_h(g_target)
+	st i32 := surf_st(g_target)
+	x0 i32 := imax(x, clip_x0(tw))
+	y0 i32 := imax(y, clip_y0(th))
+	x1 i32 := imin(x + w, clip_x1(tw))
+	y1 i32 := imin(y + h, clip_y1(th))
+	if x0 >= x1 || y0 >= y1: return
+	opaque i32 ~= 0 as! i32
+	if g_blend == (0 as! i32) || (g_blend == (1 as! i32) && ch_a(col) >= (255 as! i32)): opaque = 1 as! i32
+	py i32 ~= y0
+	while py < y1:
+		row u64 := fb + ((((py as! i64) * (st as! i64)) * (4 as! i64)) as! u64)
+		px i32 ~= x0
+		if opaque != (0 as! i32):
+			while px < x1:
+				st4(row + ((px as! u64) * (4 as! u64)), col)
+				px = px + (1 as! i32)
+		else:
+			while px < x1:
+				addr u64 := row + ((px as! u64) * (4 as! u64))
+				st4(addr, blend_px(ld4(addr), col, 255 as! i32))
+				px = px + (1 as! i32)
+		py = py + (1 as! i32)
+sdf_rrect(px f32, py f32, cx f32, cy f32, bx f32, by f32, rr f32) f32:
+	qx f32 := fabsf_s(px - cx) - bx
+	qy f32 := fabsf_s(py - cy) - by
+	ox f32 := fmax2(qx, 0.0 as! f32)
+	oy f32 := fmax2(qy, 0.0 as! f32)
+	ins f32 := fmin2(fmax2(qx, qy), 0.0 as! f32)
+	(fsqrt_s((ox * ox) + (oy * oy)) + ins) - rr
+export "amni_hegfx_round_rect" hegfx_round_rect(x i32, y i32, w i32, h i32, r i32, col u32):
+	if surf_live(g_target) == (0 as! i32) || w <= (0 as! i32) || h <= (0 as! i32): return
+	if r <= (0 as! i32):
+		hegfx_rect(x, y, w, h, col)
+		return
+	fb u64 := surf_px(g_target)
+	tw i32 := surf_w(g_target)
+	th i32 := surf_h(g_target)
+	st i32 := surf_st(g_target)
+	x0 i32 := imax(x, clip_x0(tw))
+	y0 i32 := imax(y, clip_y0(th))
+	x1 i32 := imin(x + w, clip_x1(tw))
+	y1 i32 := imin(y + h, clip_y1(th))
+	if x0 >= x1 || y0 >= y1: return
+	rr i32 := imin(r, imin(w / (2 as! i32), h / (2 as! i32)))
+	rf f32 := rr as! f32
+	hx f32 := (w as! f32) * (0.5 as! f32)
+	hy f32 := (h as! f32) * (0.5 as! f32)
+	cx f32 := (x as! f32) + hx
+	cy f32 := (y as! f32) + hy
+	bx f32 := hx - rf
+	by f32 := hy - rf
+	py i32 ~= y0
+	while py < y1:
+		fy f32 := (py as! f32) + (0.5 as! f32)
+		iy i32 ~= 0 as! i32
+		if py >= y + rr && py < (y + h) - rr: iy = 1 as! i32
+		px i32 ~= x0
+		while px < x1:
+			if iy != (0 as! i32) && px >= x + rr && px < (x + w) - rr:
+				plot_cov(fb, st, px, py, col, 255 as! i32)
+			else:
+				d f32 := sdf_rrect((px as! f32) + (0.5 as! f32), fy, cx, cy, bx, by, rf)
+				if d < (0.5 as! f32):
+					cov i32 := (fclamp01((0.5 as! f32) - d) * (255.0 as! f32)) as! i32
+					if cov > (0 as! i32): plot_cov(fb, st, px, py, col, cov)
+			px = px + (1 as! i32)
+		py = py + (1 as! i32)
+export "amni_hegfx_round_border" hegfx_round_border(x i32, y i32, w i32, h i32, r i32, thick i32, col u32):
+	if surf_live(g_target) == (0 as! i32) || w <= (0 as! i32) || h <= (0 as! i32) || thick <= (0 as! i32): return
+	fb u64 := surf_px(g_target)
+	tw i32 := surf_w(g_target)
+	th i32 := surf_h(g_target)
+	st i32 := surf_st(g_target)
+	x0 i32 := imax(x, clip_x0(tw))
+	y0 i32 := imax(y, clip_y0(th))
+	x1 i32 := imin(x + w, clip_x1(tw))
+	y1 i32 := imin(y + h, clip_y1(th))
+	if x0 >= x1 || y0 >= y1: return
+	rr i32 := imax(0 as! i32, imin(r, imin(w / (2 as! i32), h / (2 as! i32))))
+	rf f32 := rr as! f32
+	thf f32 := thick as! f32
+	hx f32 := (w as! f32) * (0.5 as! f32)
+	hy f32 := (h as! f32) * (0.5 as! f32)
+	cx f32 := (x as! f32) + hx
+	cy f32 := (y as! f32) + hy
+	bx f32 := hx - rf
+	by f32 := hy - rf
+	ix0 i32 := x + rr + thick + (1 as! i32)
+	ix1 i32 := (x + w) - rr - thick - (1 as! i32)
+	iy0 i32 := y + rr + thick + (1 as! i32)
+	iy1 i32 := (y + h) - rr - thick - (1 as! i32)
+	py i32 ~= y0
+	while py < y1:
+		fy f32 := (py as! f32) + (0.5 as! f32)
+		midy i32 ~= 0 as! i32
+		if py >= iy0 && py < iy1: midy = 1 as! i32
+		px i32 ~= x0
+		while px < x1:
+			if midy != (0 as! i32) && px >= ix0 && px < ix1:
+				px = ix1
+				continue
+			d f32 := sdf_rrect((px as! f32) + (0.5 as! f32), fy, cx, cy, bx, by, rf)
+			bd f32 := fmax2(d, ((0.0 as! f32) - thf) - d)
+			if bd < (0.5 as! f32):
+				cov i32 := (fclamp01((0.5 as! f32) - bd) * (255.0 as! f32)) as! i32
+				if cov > (0 as! i32): plot_cov(fb, st, px, py, col, cov)
+			px = px + (1 as! i32)
+		py = py + (1 as! i32)
+export "amni_hegfx_grad_rect" hegfx_grad_rect(x i32, y i32, w i32, h i32, c_tl u32, c_tr u32, c_bl u32, c_br u32):
+	if surf_live(g_target) == (0 as! i32) || w <= (0 as! i32) || h <= (0 as! i32): return
+	fb u64 := surf_px(g_target)
+	tw i32 := surf_w(g_target)
+	th i32 := surf_h(g_target)
+	st i32 := surf_st(g_target)
+	x0 i32 := imax(x, clip_x0(tw))
+	y0 i32 := imax(y, clip_y0(th))
+	x1 i32 := imin(x + w, clip_x1(tw))
+	y1 i32 := imin(y + h, clip_y1(th))
+	if x0 >= x1 || y0 >= y1: return
+	dw i32 ~= w - (1 as! i32)
+	dh i32 ~= h - (1 as! i32)
+	if dw < (1 as! i32): dw = 1 as! i32
+	if dh < (1 as! i32): dh = 1 as! i32
+	py i32 ~= y0
+	while py < y1:
+		ty i32 := ((py - y) * (256 as! i32)) / dh
+		ity i32 := (256 as! i32) - ty
+		lr i32 := ((ch_r(c_tl) * ity) + (ch_r(c_bl) * ty)) >> (8 as! u32)
+		lg i32 := ((ch_g(c_tl) * ity) + (ch_g(c_bl) * ty)) >> (8 as! u32)
+		lb i32 := ((ch_b(c_tl) * ity) + (ch_b(c_bl) * ty)) >> (8 as! u32)
+		la i32 := ((ch_a(c_tl) * ity) + (ch_a(c_bl) * ty)) >> (8 as! u32)
+		rr i32 := ((ch_r(c_tr) * ity) + (ch_r(c_br) * ty)) >> (8 as! u32)
+		rg i32 := ((ch_g(c_tr) * ity) + (ch_g(c_br) * ty)) >> (8 as! u32)
+		rb i32 := ((ch_b(c_tr) * ity) + (ch_b(c_br) * ty)) >> (8 as! u32)
+		ra i32 := ((ch_a(c_tr) * ity) + (ch_a(c_br) * ty)) >> (8 as! u32)
+		px i32 ~= x0
+		while px < x1:
+			tx i32 := ((px - x) * (256 as! i32)) / dw
+			itx i32 := (256 as! i32) - tx
+			cr i32 := ((lr * itx) + (rr * tx)) >> (8 as! u32)
+			cg i32 := ((lg * itx) + (rg * tx)) >> (8 as! u32)
+			cb i32 := ((lb * itx) + (rb * tx)) >> (8 as! u32)
+			ca i32 := ((la * itx) + (ra * tx)) >> (8 as! u32)
+			plot_cov(fb, st, px, py, pack_bgra(cr, cg, cb, ca), 255 as! i32)
+			px = px + (1 as! i32)
+		py = py + (1 as! i32)
+export "amni_hegfx_circle" hegfx_circle(cx i32, cy i32, r i32, col u32):
+	if surf_live(g_target) == (0 as! i32) || r <= (0 as! i32): return
+	fb u64 := surf_px(g_target)
+	tw i32 := surf_w(g_target)
+	th i32 := surf_h(g_target)
+	st i32 := surf_st(g_target)
+	x0 i32 := imax(cx - r - (1 as! i32), clip_x0(tw))
+	y0 i32 := imax(cy - r - (1 as! i32), clip_y0(th))
+	x1 i32 := imin(cx + r + (2 as! i32), clip_x1(tw))
+	y1 i32 := imin(cy + r + (2 as! i32), clip_y1(th))
+	if x0 >= x1 || y0 >= y1: return
+	rf f32 := r as! f32
+	fcx f32 := (cx as! f32) + (0.5 as! f32)
+	fcy f32 := (cy as! f32) + (0.5 as! f32)
+	r_in f32 := (rf - (1.0 as! f32)) * (rf - (1.0 as! f32))
+	r_out f32 := (rf + (1.0 as! f32)) * (rf + (1.0 as! f32))
+	py i32 ~= y0
+	while py < y1:
+		dy f32 := ((py as! f32) + (0.5 as! f32)) - fcy
+		dy2 f32 := dy * dy
+		px i32 ~= x0
+		while px < x1:
+			dx f32 := ((px as! f32) + (0.5 as! f32)) - fcx
+			d2 f32 := (dx * dx) + dy2
+			if d2 <= r_in && rf > (1.0 as! f32):
+				plot_cov(fb, st, px, py, col, 255 as! i32)
+			else:
+				if d2 < r_out:
+					d f32 := fsqrt_s(d2) - rf
+					cov i32 := (fclamp01((0.5 as! f32) - d) * (255.0 as! f32)) as! i32
+					if cov > (0 as! i32): plot_cov(fb, st, px, py, col, cov)
+			px = px + (1 as! i32)
+		py = py + (1 as! i32)
+line_plot_clip(fb u64, st i32, cx0 i32, cy0 i32, cx1 i32, cy1 i32, x i32, y i32, col u32, cov i32):
+	if x < cx0 || x >= cx1 || y < cy0 || y >= cy1: return
+	plot_cov(fb, st, x, y, col, cov)
+export "amni_hegfx_line" hegfx_line(x0 i32, y0 i32, x1 i32, y1 i32, col u32):
+	if surf_live(g_target) == (0 as! i32): return
+	fb u64 := surf_px(g_target)
+	tw i32 := surf_w(g_target)
+	th i32 := surf_h(g_target)
+	st i32 := surf_st(g_target)
+	cx0 i32 := clip_x0(tw)
+	cy0 i32 := clip_y0(th)
+	cx1 i32 := clip_x1(tw)
+	cy1 i32 := clip_y1(th)
+	if x0 == x1 && y0 == y1:
+		line_plot_clip(fb, st, cx0, cy0, cx1, cy1, x0, y0, col, 255 as! i32)
+		return
+	ax0 i32 ~= x0
+	ay0 i32 ~= y0
+	ax1 i32 ~= x1
+	ay1 i32 ~= y1
+	dx i32 ~= ax1 - ax0
+	if dx < (0 as! i32): dx = (0 as! i32) - dx
+	dy i32 ~= ay1 - ay0
+	if dy < (0 as! i32): dy = (0 as! i32) - dy
+	steep i32 ~= 0 as! i32
+	if dy > dx:
+		steep = 1 as! i32
+		t0 i32 := ax0; ax0 = ay0; ay0 = t0
+		t1 i32 := ax1; ax1 = ay1; ay1 = t1
+	if ax0 > ax1:
+		tx i32 := ax0; ax0 = ax1; ax1 = tx
+		ty i32 := ay0; ay0 = ay1; ay1 = ty
+	span i32 := ax1 - ax0
+	grad f32 ~= 0.0 as! f32
+	if span > (0 as! i32): grad = ((ay1 - ay0) as! f32) / (span as! f32)
+	iy f32 ~= ay0 as! f32
+	x i32 ~= ax0
+	while x <= ax1:
+		fl i32 ~= iy as! i32
+		if (fl as! f32) > iy: fl = fl - (1 as! i32)
+		fr f32 := iy - (fl as! f32)
+		c0 i32 := (((1.0 as! f32) - fr) * (255.0 as! f32)) as! i32
+		c1 i32 := (fr * (255.0 as! f32)) as! i32
+		if steep != (0 as! i32):
+			line_plot_clip(fb, st, cx0, cy0, cx1, cy1, fl, x, col, c0)
+			line_plot_clip(fb, st, cx0, cy0, cx1, cy1, fl + (1 as! i32), x, col, c1)
+		else:
+			line_plot_clip(fb, st, cx0, cy0, cx1, cy1, x, fl, col, c0)
+			line_plot_clip(fb, st, cx0, cy0, cx1, cy1, x, fl + (1 as! i32), col, c1)
+		iy = iy + grad
+		x = x + (1 as! i32)
+export "amni_hegfx_blur_rect" hegfx_blur_rect(x i32, y i32, w i32, h i32, radius i32, tint u32):
+	if surf_live(g_target) == (0 as! i32) || w <= (0 as! i32) || h <= (0 as! i32): return
+	fb u64 := surf_px(g_target)
+	tw i32 := surf_w(g_target)
+	th i32 := surf_h(g_target)
+	st i32 := surf_st(g_target)
+	x0 i32 := imax(x, clip_x0(tw))
+	y0 i32 := imax(y, clip_y0(th))
+	x1 i32 := imin(x + w, clip_x1(tw))
+	y1 i32 := imin(y + h, clip_y1(th))
+	rw i32 := x1 - x0
+	rh i32 := y1 - y0
+	if rw <= (0 as! i32) || rh <= (0 as! i32): return
+	rad i32 := iclamp(radius, 1 as! i32, 24 as! i32)
+	win i32 := (rad * (2 as! i32)) + (1 as! i32)
+	tmp u64 := bptr(g_blur_tmp[..])
+	passes i32 ~= 1 as! i32
+	if rad >= (2 as! i32): passes = 2 as! i32
+	p i32 ~= 0 as! i32
+	while p < passes:
+		if rw <= (2048 as! i32):
+			py i32 ~= y0
+			while py < y1:
+				row u64 := fb + ((((py as! i64) * (st as! i64) + (x0 as! i64)) * (4 as! i64)) as! u64)
+				hcopy(tmp, row, ((rw as! u64) * (4 as! u64)))
+				sr i32 ~= 0 as! i32
+				sg i32 ~= 0 as! i32
+				sb i32 ~= 0 as! i32
+				k i32 ~= (0 as! i32) - rad
+				while k <= rad:
+					ci i32 := iclamp(k, 0 as! i32, rw - (1 as! i32))
+					pxc u32 := ld4(tmp + ((ci as! u64) * (4 as! u64)))
+					sr = sr + ch_r(pxc)
+					sg = sg + ch_g(pxc)
+					sb = sb + ch_b(pxc)
+					k = k + (1 as! i32)
+				ix i32 ~= 0 as! i32
+				while ix < rw:
+					st4(row + ((ix as! u64) * (4 as! u64)), pack_bgra(sr / win, sg / win, sb / win, 255 as! i32))
+					li i32 := iclamp(ix - rad, 0 as! i32, rw - (1 as! i32))
+					ri i32 := iclamp(ix + rad + (1 as! i32), 0 as! i32, rw - (1 as! i32))
+					lp u32 := ld4(tmp + ((li as! u64) * (4 as! u64)))
+					rp u32 := ld4(tmp + ((ri as! u64) * (4 as! u64)))
+					sr = sr + ch_r(rp) - ch_r(lp)
+					sg = sg + ch_g(rp) - ch_g(lp)
+					sb = sb + ch_b(rp) - ch_b(lp)
+					ix = ix + (1 as! i32)
+				py = py + (1 as! i32)
+		if rh <= (2048 as! i32):
+			px i32 ~= x0
+			while px < x1:
+				iy i32 ~= 0 as! i32
+				while iy < rh:
+					addr u64 := fb + (((((y0 + iy) as! i64) * (st as! i64) + (px as! i64)) * (4 as! i64)) as! u64)
+					st4(tmp + ((iy as! u64) * (4 as! u64)), ld4(addr))
+					iy = iy + (1 as! i32)
+				sr i32 ~= 0 as! i32
+				sg i32 ~= 0 as! i32
+				sb i32 ~= 0 as! i32
+				k i32 ~= (0 as! i32) - rad
+				while k <= rad:
+					ci i32 := iclamp(k, 0 as! i32, rh - (1 as! i32))
+					pxc u32 := ld4(tmp + ((ci as! u64) * (4 as! u64)))
+					sr = sr + ch_r(pxc)
+					sg = sg + ch_g(pxc)
+					sb = sb + ch_b(pxc)
+					k = k + (1 as! i32)
+				iy = 0 as! i32
+				while iy < rh:
+					addr u64 := fb + (((((y0 + iy) as! i64) * (st as! i64) + (px as! i64)) * (4 as! i64)) as! u64)
+					st4(addr, pack_bgra(sr / win, sg / win, sb / win, 255 as! i32))
+					ti i32 := iclamp(iy - rad, 0 as! i32, rh - (1 as! i32))
+					bi i32 := iclamp(iy + rad + (1 as! i32), 0 as! i32, rh - (1 as! i32))
+					tp u32 := ld4(tmp + ((ti as! u64) * (4 as! u64)))
+					bp u32 := ld4(tmp + ((bi as! u64) * (4 as! u64)))
+					sr = sr + ch_r(bp) - ch_r(tp)
+					sg = sg + ch_g(bp) - ch_g(tp)
+					sb = sb + ch_b(bp) - ch_b(tp)
+					iy = iy + (1 as! i32)
+				px = px + (1 as! i32)
+		p = p + (1 as! i32)
+	ta i32 := ch_a(tint)
+	if ta > (0 as! i32):
+		tr i32 := ch_r(tint)
+		tg i32 := ch_g(tint)
+		tb i32 := ch_b(tint)
+		ita i32 := (255 as! i32) - ta
+		py i32 ~= y0
+		while py < y1:
+			row u64 := fb + ((((py as! i64) * (st as! i64)) * (4 as! i64)) as! u64)
+			px i32 ~= x0
+			while px < x1:
+				addr u64 := row + ((px as! u64) * (4 as! u64))
+				bg u32 := ld4(addr)
+				st4(addr, pack_bgra(((ch_r(bg) * ita) + (tr * ta)) / (255 as! i32), ((ch_g(bg) * ita) + (tg * ta)) / (255 as! i32), ((ch_b(bg) * ita) + (tb * ta)) / (255 as! i32), 255 as! i32))
+				px = px + (1 as! i32)
+			py = py + (1 as! i32)
+tex_sample(tex_id i32, u f32, v f32, linear i32) u32:
+	if surf_live(tex_id) == (0 as! i32): return 0xFFFFFFFF as! u32
+	spx u64 := surf_px(tex_id)
+	sw i32 := surf_w(tex_id)
+	sh i32 := surf_h(tex_id)
+	sst i32 := surf_st(tex_id)
+	uc f32 := fclamp01(u)
+	vc f32 := fclamp01(v)
+	if linear == (0 as! i32):
+		sx i32 := iclamp((uc * (sw as! f32)) as! i32, 0 as! i32, sw - (1 as! i32))
+		sy i32 := iclamp((vc * (sh as! f32)) as! i32, 0 as! i32, sh - (1 as! i32))
+		return ld4(spx + ((((sy as! i64) * (sst as! i64) + (sx as! i64)) * (4 as! i64)) as! u64))
+	fx f32 := (uc * ((sw - (1 as! i32)) as! f32))
+	fy f32 := (vc * ((sh - (1 as! i32)) as! f32))
+	x0 i32 := iclamp(fx as! i32, 0 as! i32, sw - (1 as! i32))
+	y0 i32 := iclamp(fy as! i32, 0 as! i32, sh - (1 as! i32))
+	x1 i32 := imin(x0 + (1 as! i32), sw - (1 as! i32))
+	y1 i32 := imin(y0 + (1 as! i32), sh - (1 as! i32))
+	tx i32 := iclamp(((fx - (x0 as! f32)) * (256.0 as! f32)) as! i32, 0 as! i32, 256 as! i32)
+	ty i32 := iclamp(((fy - (y0 as! f32)) * (256.0 as! f32)) as! i32, 0 as! i32, 256 as! i32)
+	itx i32 := (256 as! i32) - tx
+	ity i32 := (256 as! i32) - ty
+	c00 u32 := ld4(spx + ((((y0 as! i64) * (sst as! i64) + (x0 as! i64)) * (4 as! i64)) as! u64))
+	c10 u32 := ld4(spx + ((((y0 as! i64) * (sst as! i64) + (x1 as! i64)) * (4 as! i64)) as! u64))
+	c01 u32 := ld4(spx + ((((y1 as! i64) * (sst as! i64) + (x0 as! i64)) * (4 as! i64)) as! u64))
+	c11 u32 := ld4(spx + ((((y1 as! i64) * (sst as! i64) + (x1 as! i64)) * (4 as! i64)) as! u64))
+	tr0 i32 := ((ch_r(c00) * itx) + (ch_r(c10) * tx)) >> (8 as! u32)
+	tg0 i32 := ((ch_g(c00) * itx) + (ch_g(c10) * tx)) >> (8 as! u32)
+	tb0 i32 := ((ch_b(c00) * itx) + (ch_b(c10) * tx)) >> (8 as! u32)
+	ta0 i32 := ((ch_a(c00) * itx) + (ch_a(c10) * tx)) >> (8 as! u32)
+	tr1 i32 := ((ch_r(c01) * itx) + (ch_r(c11) * tx)) >> (8 as! u32)
+	tg1 i32 := ((ch_g(c01) * itx) + (ch_g(c11) * tx)) >> (8 as! u32)
+	tb1 i32 := ((ch_b(c01) * itx) + (ch_b(c11) * tx)) >> (8 as! u32)
+	ta1 i32 := ((ch_a(c01) * itx) + (ch_a(c11) * tx)) >> (8 as! u32)
+	pack_bgra(((tr0 * ity) + (tr1 * ty)) >> (8 as! u32), ((tg0 * ity) + (tg1 * ty)) >> (8 as! u32), ((tb0 * ity) + (tb1 * ty)) >> (8 as! u32), ((ta0 * ity) + (ta1 * ty)) >> (8 as! u32))
+modulate_col(c u32, tint u32) u32:
+	if tint == (0xFFFFFFFF as! u32): return c
+	pack_bgra((ch_r(c) * ch_r(tint)) / (255 as! i32), (ch_g(c) * ch_g(tint)) / (255 as! i32), (ch_b(c) * ch_b(tint)) / (255 as! i32), (ch_a(c) * ch_a(tint)) / (255 as! i32))
+export "amni_hegfx_blit" hegfx_blit(tex_id i32, dx i32, dy i32, dw i32, dh i32, tint u32, linear i32):
+	if surf_live(g_target) == (0 as! i32) || surf_live(tex_id) == (0 as! i32) || dw <= (0 as! i32) || dh <= (0 as! i32): return
+	fb u64 := surf_px(g_target)
+	tw i32 := surf_w(g_target)
+	th i32 := surf_h(g_target)
+	st i32 := surf_st(g_target)
+	x0 i32 := imax(dx, clip_x0(tw))
+	y0 i32 := imax(dy, clip_y0(th))
+	x1 i32 := imin(dx + dw, clip_x1(tw))
+	y1 i32 := imin(dy + dh, clip_y1(th))
+	if x0 >= x1 || y0 >= y1: return
+	inv_w f32 := (1.0 as! f32) / (dw as! f32)
+	inv_h f32 := (1.0 as! f32) / (dh as! f32)
+	py i32 ~= y0
+	while py < y1:
+		vf f32 := (((py - dy) as! f32) + (0.5 as! f32)) * inv_h
+		px i32 ~= x0
+		while px < x1:
+			uf f32 := (((px - dx) as! f32) + (0.5 as! f32)) * inv_w
+			sc u32 := modulate_col(tex_sample(tex_id, uf, vf, linear), tint)
+			plot_cov(fb, st, px, py, sc, 255 as! i32)
+			px = px + (1 as! i32)
+		py = py + (1 as! i32)
+edge_fn(ax f32, ay f32, bx f32, by f32, px f32, py f32) f32:
+	((px - ax) * (by - ay)) - ((py - ay) * (bx - ax))
+export "amni_hegfx_tri2d" hegfx_tri2d(x0 f32, y0 f32, c0 u32, x1 f32, y1 f32, c1 u32, x2 f32, y2 f32, c2 u32):
+	if surf_live(g_target) == (0 as! i32): return
+	fb u64 := surf_px(g_target)
+	tw i32 := surf_w(g_target)
+	th i32 := surf_h(g_target)
+	st i32 := surf_st(g_target)
+	area f32 ~= edge_fn(x0, y0, x1, y1, x2, y2)
+	if fabsf_s(area) < (0.0001 as! f32): return
+	sgn f32 ~= 1.0 as! f32
+	if area < (0.0 as! f32):
+		sgn = -1.0 as! f32
+		area = (0.0 as! f32) - area
+	inv_a f32 := (1.0 as! f32) / area
+	mnx i32 := imax(fmin2(x0, fmin2(x1, x2)) as! i32, clip_x0(tw))
+	mny i32 := imax(fmin2(y0, fmin2(y1, y2)) as! i32, clip_y0(th))
+	mxx i32 := imin((fmax2(x0, fmax2(x1, x2)) as! i32) + (1 as! i32), clip_x1(tw))
+	mxy i32 := imin((fmax2(y0, fmax2(y1, y2)) as! i32) + (1 as! i32), clip_y1(th))
+	if mnx >= mxx || mny >= mxy: return
+	r0 f32 := ch_r(c0) as! f32; g0 f32 := ch_g(c0) as! f32; b0 f32 := ch_b(c0) as! f32; a0 f32 := ch_a(c0) as! f32
+	r1 f32 := ch_r(c1) as! f32; g1 f32 := ch_g(c1) as! f32; b1 f32 := ch_b(c1) as! f32; a1 f32 := ch_a(c1) as! f32
+	r2 f32 := ch_r(c2) as! f32; g2 f32 := ch_g(c2) as! f32; b2 f32 := ch_b(c2) as! f32; a2 f32 := ch_a(c2) as! f32
+	py i32 ~= mny
+	while py < mxy:
+		fy f32 := (py as! f32) + (0.5 as! f32)
+		px i32 ~= mnx
+		while px < mxx:
+			fx f32 := (px as! f32) + (0.5 as! f32)
+			e0 f32 := edge_fn(x1, y1, x2, y2, fx, fy) * sgn
+			e1 f32 := edge_fn(x2, y2, x0, y0, fx, fy) * sgn
+			e2 f32 := edge_fn(x0, y0, x1, y1, fx, fy) * sgn
+			if e0 >= (0.0 as! f32) && e1 >= (0.0 as! f32) && e2 >= (0.0 as! f32):
+				w0 f32 := e0 * inv_a
+				w1 f32 := e1 * inv_a
+				w2 f32 := e2 * inv_a
+				cr i32 := ((w0 * r0) + (w1 * r1) + (w2 * r2)) as! i32
+				cg i32 := ((w0 * g0) + (w1 * g1) + (w2 * g2)) as! i32
+				cb i32 := ((w0 * b0) + (w1 * b1) + (w2 * b2)) as! i32
+				ca i32 := ((w0 * a0) + (w1 * a1) + (w2 * a2)) as! i32
+				plot_cov(fb, st, px, py, pack_bgra(cr, cg, cb, ca), 255 as! i32)
+			px = px + (1 as! i32)
+		py = py + (1 as! i32)
+export "amni_hegfx_tri3d" hegfx_tri3d(vbuf u64, tex_id i32):
+	if vbuf == (0 as! u64) || surf_live(g_target) == (0 as! i32): return
+	fb u64 := surf_px(g_target)
+	tw i32 := surf_w(g_target)
+	th i32 := surf_h(g_target)
+	st i32 := surf_st(g_target)
+	x0 f32 := ldf4(vbuf); y0 f32 := ldf4(vbuf + (4 as! u64)); z0 f32 := ldf4(vbuf + (8 as! u64))
+	u0 f32 := ldf4(vbuf + (12 as! u64)); v0 f32 := ldf4(vbuf + (16 as! u64))
+	r0 f32 := ldf4(vbuf + (20 as! u64)); g0 f32 := ldf4(vbuf + (24 as! u64)); b0 f32 := ldf4(vbuf + (28 as! u64)); a0 f32 := ldf4(vbuf + (32 as! u64))
+	v1p u64 := vbuf + (36 as! u64)
+	x1 f32 := ldf4(v1p); y1 f32 := ldf4(v1p + (4 as! u64)); z1 f32 := ldf4(v1p + (8 as! u64))
+	u1 f32 := ldf4(v1p + (12 as! u64)); v1 f32 := ldf4(v1p + (16 as! u64))
+	r1 f32 := ldf4(v1p + (20 as! u64)); g1 f32 := ldf4(v1p + (24 as! u64)); b1 f32 := ldf4(v1p + (28 as! u64)); a1 f32 := ldf4(v1p + (32 as! u64))
+	v2p u64 := vbuf + (72 as! u64)
+	x2 f32 := ldf4(v2p); y2 f32 := ldf4(v2p + (4 as! u64)); z2 f32 := ldf4(v2p + (8 as! u64))
+	u2 f32 := ldf4(v2p + (12 as! u64)); v2 f32 := ldf4(v2p + (16 as! u64))
+	r2 f32 := ldf4(v2p + (20 as! u64)); g2 f32 := ldf4(v2p + (24 as! u64)); b2 f32 := ldf4(v2p + (28 as! u64)); a2 f32 := ldf4(v2p + (32 as! u64))
+	area f32 := edge_fn(x0, y0, x1, y1, x2, y2)
+	if area <= (0.0001 as! f32): return
+	inv_a f32 := (1.0 as! f32) / area
+	mnx i32 := imax(fmin2(x0, fmin2(x1, x2)) as! i32, clip_x0(tw))
+	mny i32 := imax(fmin2(y0, fmin2(y1, y2)) as! i32, clip_y0(th))
+	mxx i32 := imin((fmax2(x0, fmax2(x1, x2)) as! i32) + (1 as! i32), clip_x1(tw))
+	mxy i32 := imin((fmax2(y0, fmax2(y1, y2)) as! i32) + (1 as! i32), clip_y1(th))
+	if mnx >= mxx || mny >= mxy: return
+	use_tex i32 ~= 0 as! i32
+	if tex_id > (0 as! i32) && surf_live(tex_id) != (0 as! i32): use_tex = 1 as! i32
+	py i32 ~= mny
+	while py < mxy:
+		fy f32 := (py as! f32) + (0.5 as! f32)
+		px i32 ~= mnx
+		while px < mxx:
+			fx f32 := (px as! f32) + (0.5 as! f32)
+			e0 f32 := edge_fn(x1, y1, x2, y2, fx, fy)
+			e1 f32 := edge_fn(x2, y2, x0, y0, fx, fy)
+			e2 f32 := edge_fn(x0, y0, x1, y1, fx, fy)
+			if e0 >= (0.0 as! f32) && e1 >= (0.0 as! f32) && e2 >= (0.0 as! f32):
+				w0 f32 := e0 * inv_a
+				w1 f32 := e1 * inv_a
+				w2 f32 := e2 * inv_a
+				zz f32 := (w0 * z0) + (w1 * z1) + (w2 * z2)
+				if z_test_write(px, py, zz) != (0 as! i32):
+					cr i32 := (fclamp01((w0 * r0) + (w1 * r1) + (w2 * r2)) * (255.0 as! f32)) as! i32
+					cg i32 := (fclamp01((w0 * g0) + (w1 * g1) + (w2 * g2)) * (255.0 as! f32)) as! i32
+					cb i32 := (fclamp01((w0 * b0) + (w1 * b1) + (w2 * b2)) * (255.0 as! f32)) as! i32
+					ca i32 := (fclamp01((w0 * a0) + (w1 * a1) + (w2 * a2)) * (255.0 as! f32)) as! i32
+					out_c u32 ~= pack_bgra(cr, cg, cb, ca)
+					if use_tex != (0 as! i32):
+						uu f32 := (w0 * u0) + (w1 * u1) + (w2 * u2)
+						vv f32 := (w0 * v0) + (w1 * v1) + (w2 * v2)
+						tc u32 := tex_sample(tex_id, uu, vv, 1 as! i32)
+						out_c = modulate_col(tc, out_c)
+					plot_cov(fb, st, px, py, out_c, 255 as! i32)
+			px = px + (1 as! i32)
+		py = py + (1 as! i32)
+demo_ensure_tex():
+	if g_demo_tex > (0 as! i32) && surf_live(g_demo_tex) != (0 as! i32): return
+	tid i32 := hegfx_tex_create(64 as! i32, 64 as! i32, 0 as! u64)
+	if tid <= (0 as! i32): return
+	g_demo_tex = tid
+	px u64 := surf_px(tid)
+	y i32 ~= 0 as! i32
+	while y < (64 as! i32):
+		x i32 ~= 0 as! i32
+		while x < (64 as! i32):
+			gx i32 := x & (7 as! i32)
+			gy i32 := y & (7 as! i32)
+			v i32 ~= 210 as! i32
+			if ((x >> (3 as! u32)) ^ (y >> (3 as! u32))) & (1 as! i32) != (0 as! i32): v = 235 as! i32
+			if gx == (0 as! i32) || gy == (0 as! i32): v = 255 as! i32
+			b i32 := iclamp(v + (18 as! i32), 0 as! i32, 255 as! i32)
+			st4(px + ((((y * (64 as! i32)) + x) as! u64) * (4 as! u64)), pack_bgra(v - (14 as! i32), v, b, 255 as! i32))
+			x = x + (1 as! i32)
+		y = y + (1 as! i32)
+demo_emit_tri(vb u64, ax f32, ay f32, az f32, bx f32, by f32, bz f32, cx f32, cy f32, cz f32, fc_x f32, fc_y f32, sc f32, cr f32, cg f32, cb f32, tid i32):
+	ux f32 := bx - ax; uy f32 := by - ay; uz f32 := bz - az
+	vx f32 := cx - ax; vy f32 := cy - ay; vz f32 := cz - az
+	nx f32 := (vy * uz) - (vz * uy)
+	ny f32 := (vz * ux) - (vx * uz)
+	nz f32 := (vx * uy) - (vy * ux)
+	nl f32 := fsqrt_s((nx * nx) + (ny * ny) + (nz * nz))
+	if nl < (0.0001 as! f32): return
+	nx = nx / nl; ny = ny / nl; nz = nz / nl
+	lx f32 := 0.45 as! f32; ly f32 := 0.58 as! f32; lz f32 := -0.68 as! f32
+	ndotl f32 := fmax2((nx * lx) + (ny * ly) + (nz * lz), 0.0 as! f32)
+	spec f32 := ndotl * ndotl * ndotl * ndotl * (0.45 as! f32)
+	rim f32 := fclamp01((1.0 as! f32) - fabsf_s(nz)) * (0.28 as! f32)
+	lit f32 := (0.26 as! f32) + (ndotl * (0.78 as! f32))
+	fr f32 := fclamp01((cr * lit) + spec + (rim * (0.35 as! f32)))
+	fg f32 := fclamp01((cg * lit) + spec + (rim * (0.75 as! f32)))
+	fb f32 := fclamp01((cb * lit) + spec + (rim * (1.0 as! f32)))
+	za f32 := az + (3.4 as! f32)
+	zb f32 := bz + (3.4 as! f32)
+	zc f32 := cz + (3.4 as! f32)
+	if za < (0.4 as! f32) || zb < (0.4 as! f32) || zc < (0.4 as! f32): return
+	sx0 f32 := fc_x + ((ax * sc) / za); sy0 f32 := fc_y - ((ay * sc) / za); sz0 f32 := za * (0.1 as! f32)
+	sx1 f32 := fc_x + ((bx * sc) / zb); sy1 f32 := fc_y - ((by * sc) / zb); sz1 f32 := zb * (0.1 as! f32)
+	sx2 f32 := fc_x + ((cx * sc) / zc); sy2 f32 := fc_y - ((cy * sc) / zc); sz2 f32 := zc * (0.1 as! f32)
+	stf4(vb, sx0); stf4(vb + (4 as! u64), sy0); stf4(vb + (8 as! u64), sz0)
+	stf4(vb + (12 as! u64), 0.5 as! f32); stf4(vb + (16 as! u64), 0.0 as! f32)
+	stf4(vb + (20 as! u64), fr); stf4(vb + (24 as! u64), fg); stf4(vb + (28 as! u64), fb); stf4(vb + (32 as! u64), 1.0 as! f32)
+	p1 u64 := vb + (36 as! u64)
+	stf4(p1, sx1); stf4(p1 + (4 as! u64), sy1); stf4(p1 + (8 as! u64), sz1)
+	stf4(p1 + (12 as! u64), 0.0 as! f32); stf4(p1 + (16 as! u64), 1.0 as! f32)
+	stf4(p1 + (20 as! u64), fr * (0.88 as! f32)); stf4(p1 + (24 as! u64), fg * (0.94 as! f32)); stf4(p1 + (28 as! u64), fb); stf4(p1 + (32 as! u64), 1.0 as! f32)
+	p2 u64 := vb + (72 as! u64)
+	stf4(p2, sx2); stf4(p2 + (4 as! u64), sy2); stf4(p2 + (8 as! u64), sz2)
+	stf4(p2 + (12 as! u64), 1.0 as! f32); stf4(p2 + (16 as! u64), 1.0 as! f32)
+	stf4(p2 + (20 as! u64), fr * (0.94 as! f32)); stf4(p2 + (24 as! u64), fg * (0.88 as! f32)); stf4(p2 + (28 as! u64), fb); stf4(p2 + (32 as! u64), 1.0 as! f32)
+	hegfx_tri3d(vb, tid)
+rot_pt(dst u64, px f32, py f32, pz f32, cy f32, sy f32, cx f32, sx f32):
+	rx f32 := (px * cy) + (pz * sy)
+	rz f32 := ((0.0 as! f32) - (px * sy)) + (pz * cy)
+	ry f32 := (py * cx) - (rz * sx)
+	fz f32 := (py * sx) + (rz * cx)
+	stf4(dst, rx); stf4(dst + (4 as! u64), ry); stf4(dst + (8 as! u64), fz)
+export "amni_hegfx_demo_frame" hegfx_demo_frame(fb u64, w i32, h i32, stride i32, vx i32, vy i32, vw i32, vh i32, tick u32):
+	if hegfx_bind_fb(fb, w, h, stride) < (0 as! i32): return
+	if vw <= (0 as! i32) || vh <= (0 as! i32): return
+	demo_ensure_tex()
+	hegfx_set_scissor(vx, vy, vw, vh)
+	hegfx_set_blend(0 as! i32)
+	hegfx_grad_rect(vx, vy, vw, vh, pack_bgra(12 as! i32, 16 as! i32, 34 as! i32, 255 as! i32), pack_bgra(26 as! i32, 18 as! i32, 54 as! i32, 255 as! i32), pack_bgra(8 as! i32, 24 as! i32, 42 as! i32, 255 as! i32), pack_bgra(18 as! i32, 14 as! i32, 38 as! i32, 255 as! i32))
+	z_clear_active()
+	ang f32 := ((tick & (65535 as! u32)) as! f32) * (0.025 as! f32)
+	cy f32 := fcos_s(ang); sy f32 := fsin_s(ang)
+	cx f32 := fcos_s((0.42 as! f32) + (fsin_s(ang * (0.5 as! f32)) * (0.28 as! f32)))
+	sx f32 := fsin_s((0.42 as! f32) + (fsin_s(ang * (0.5 as! f32)) * (0.28 as! f32)))
+	hegfx_set_blend(2 as! i32)
+	g_cx i32 := vx + (vw / (2 as! i32)) + ((sy * ((vw as! f32) * (0.18 as! f32))) as! i32)
+	g_cy i32 := vy + ((vh * (42 as! i32)) / (100 as! i32))
+	hegfx_circle(g_cx, g_cy, imin(vw, vh) / (3 as! i32), pack_bgra(32 as! i32, 96 as! i32, 180 as! i32, 54 as! i32))
+	hegfx_circle(vx + (vw / (2 as! i32)) - ((cy * ((vw as! f32) * (0.16 as! f32))) as! i32), g_cy + (12 as! i32), imin(vw, vh) / (4 as! i32), pack_bgra(160 as! i32, 56 as! i32, 210 as! i32, 46 as! i32))
+	hegfx_set_blend(1 as! i32)
+	pts byte[72] ~= []
+	pp u64 := bptr(pts[..])
+	rot_pt(pp, 0.0 as! f32, 1.35 as! f32, 0.0 as! f32, cy, sy, cx, sx)
+	rot_pt(pp + (12 as! u64), 0.0 as! f32, -1.35 as! f32, 0.0 as! f32, cy, sy, cx, sx)
+	rot_pt(pp + (24 as! u64), 0.95 as! f32, 0.0 as! f32, 0.0 as! f32, cy, sy, cx, sx)
+	rot_pt(pp + (36 as! u64), 0.0 as! f32, 0.0 as! f32, 0.95 as! f32, cy, sy, cx, sx)
+	rot_pt(pp + (48 as! u64), -0.95 as! f32, 0.0 as! f32, 0.0 as! f32, cy, sy, cx, sx)
+	rot_pt(pp + (60 as! u64), 0.0 as! f32, 0.0 as! f32, -0.95 as! f32, cy, sy, cx, sx)
+	vbuf byte[108] ~= []
+	vp u64 := bptr(vbuf[..])
+	fcx f32 := (vx as! f32) + ((vw as! f32) * (0.5 as! f32))
+	fcy f32 := (vy as! f32) + ((vh as! f32) * (0.43 as! f32))
+	sc f32 := (imin(vw, vh) as! f32) * (0.72 as! f32)
+	p0x f32 := ldf4(pp); p0y f32 := ldf4(pp + (4 as! u64)); p0z f32 := ldf4(pp + (8 as! u64))
+	p1x f32 := ldf4(pp + (12 as! u64)); p1y f32 := ldf4(pp + (16 as! u64)); p1z f32 := ldf4(pp + (20 as! u64))
+	p2x f32 := ldf4(pp + (24 as! u64)); p2y f32 := ldf4(pp + (28 as! u64)); p2z f32 := ldf4(pp + (32 as! u64))
+	p3x f32 := ldf4(pp + (36 as! u64)); p3y f32 := ldf4(pp + (40 as! u64)); p3z f32 := ldf4(pp + (44 as! u64))
+	p4x f32 := ldf4(pp + (48 as! u64)); p4y f32 := ldf4(pp + (52 as! u64)); p4z f32 := ldf4(pp + (56 as! u64))
+	p5x f32 := ldf4(pp + (60 as! u64)); p5y f32 := ldf4(pp + (64 as! u64)); p5z f32 := ldf4(pp + (68 as! u64))
+	demo_emit_tri(vp, p0x, p0y, p0z, p2x, p2y, p2z, p3x, p3y, p3z, fcx, fcy, sc, 0.35 as! f32, 0.85 as! f32, 1.0 as! f32, g_demo_tex)
+	demo_emit_tri(vp, p0x, p0y, p0z, p3x, p3y, p3z, p4x, p4y, p4z, fcx, fcy, sc, 0.65 as! f32, 0.48 as! f32, 1.0 as! f32, g_demo_tex)
+	demo_emit_tri(vp, p0x, p0y, p0z, p4x, p4y, p4z, p5x, p5y, p5z, fcx, fcy, sc, 0.25 as! f32, 0.92 as! f32, 0.82 as! f32, g_demo_tex)
+	demo_emit_tri(vp, p0x, p0y, p0z, p5x, p5y, p5z, p2x, p2y, p2z, fcx, fcy, sc, 0.92 as! f32, 0.42 as! f32, 0.88 as! f32, g_demo_tex)
+	demo_emit_tri(vp, p1x, p1y, p1z, p3x, p3y, p3z, p2x, p2y, p2z, fcx, fcy, sc, 0.22 as! f32, 0.68 as! f32, 0.98 as! f32, g_demo_tex)
+	demo_emit_tri(vp, p1x, p1y, p1z, p4x, p4y, p4z, p3x, p3y, p3z, fcx, fcy, sc, 0.54 as! f32, 0.38 as! f32, 0.95 as! f32, g_demo_tex)
+	demo_emit_tri(vp, p1x, p1y, p1z, p5x, p5y, p5z, p4x, p4y, p4z, fcx, fcy, sc, 0.18 as! f32, 0.80 as! f32, 0.72 as! f32, g_demo_tex)
+	demo_emit_tri(vp, p1x, p1y, p1z, p2x, p2y, p2z, p5x, p5y, p5z, fcx, fcy, sc, 0.82 as! f32, 0.32 as! f32, 0.78 as! f32, g_demo_tex)
+	hegfx_set_blend(2 as! i32)
+	oi i32 ~= 0 as! i32
+	while oi < (6 as! i32):
+		oa f32 := (ang * (1.3 as! f32)) + ((oi as! f32) * (1.0471975 as! f32))
+		ox i32 := (fcx + (fcos_s(oa) * ((vw as! f32) * (0.31 as! f32)))) as! i32
+		oy i32 := (fcy + (fsin_s(oa) * ((vh as! f32) * (0.14 as! f32)))) as! i32
+		hegfx_circle(ox, oy, 4 as! i32, pack_bgra(120 as! i32, 220 as! i32, 255 as! i32, 185 as! i32))
+		oi = oi + (1 as! i32)
+	hegfx_set_blend(1 as! i32)
+	hx i32 := vx + (14 as! i32)
+	hw i32 := vw - (28 as! i32)
+	hh i32 := imin(54 as! i32, imax(28 as! i32, vh / (5 as! i32)))
+	hy i32 := (vy + vh) - hh - (12 as! i32)
+	if hw > (24 as! i32) && hh >= (24 as! i32):
+		hegfx_blur_rect(hx, hy, hw, hh, 4 as! i32, pack_bgra(22 as! i32, 30 as! i32, 52 as! i32, 130 as! i32))
+		hegfx_round_border(hx, hy, hw, hh, 10 as! i32, 1 as! i32, pack_bgra(150 as! i32, 210 as! i32, 255 as! i32, 160 as! i32))
+		hegfx_line(hx + (12 as! i32), hy + (1 as! i32), (hx + hw) - (12 as! i32), hy + (1 as! i32), pack_bgra(220 as! i32, 240 as! i32, 255 as! i32, 120 as! i32))
+		bw i32 := hw - (28 as! i32)
+		if bw > (16 as! i32):
+			hegfx_round_rect(hx + (14 as! i32), hy + hh - (16 as! i32), bw, 8 as! i32, 4 as! i32, pack_bgra(15 as! i32, 22 as! i32, 38 as! i32, 180 as! i32))
+			fill_f f32 := (0.5 as! f32) + ((0.45 as! f32) * fsin_s(ang * (0.7 as! f32)))
+			fw i32 := imax(8 as! i32, ((bw as! f32) * fill_f) as! i32)
+			hegfx_round_rect(hx + (14 as! i32), hy + hh - (16 as! i32), fw, 8 as! i32, 4 as! i32, pack_bgra(86 as! i32, 198 as! i32, 255 as! i32, 235 as! i32))
+	hegfx_clear_scissor()
+main(): return

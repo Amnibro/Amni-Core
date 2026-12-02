@@ -1,0 +1,4 @@
+ELF64 and ELF32 binary parser and memory loader for Amni-Core OS.
+Parses ELF headers, PT_LOAD segments, PT_GNU_STACK, and PT_INTERP interpreter paths into amni_loaded_binary_t.
+Loads 64-bit PIE binaries with DT_RELA R_X86_64_RELATIVE relocations, 64-bit ET_EXEC binaries via pluggable paging-window allocators, and 32-bit x86 ELF binaries with 2 MB aligned segments and stacks.
+Exports C-ABI symbols amni_loader_parse_elf, amni_elf_set_fixed_alloc, amni_elf_set_window_alloc, amni_elf_set_low_alloc, and amni_elf_load matching include/amni_core/loader.h.

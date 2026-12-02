@@ -1,0 +1,11 @@
+# Amni-Core Native Desktop Applications and Helium Hub Integration
+
+This module implements the fifteen built-in desktop applications, window lifecycle helpers, cooperative background task counter, and Helium Studio integration for Amni-Core OS.
+
+## Window Lifecycle and Terminal Hosting
+
+Application windows are opened with tailored geometry, titlebar styling, and focus management via the graphics engine. The module owns the primary terminal state buffer, exposes its base address for boot autorun and command palette dispatch, and tracks active cooperative tasks for the taskbar indicator.
+
+## Native Helium Applications
+
+Every application renders directly to the shared backbuffer using the bare-metal graphics and Helium UI primitives without intermediate toolkit layers. System Info hosts the interactive three-tab Helium Hub featuring system controls, the real-time lit three-dimensional GPU showcase, and the live Helium Lab. Notepad operates as Helium Studio with direct execution of buffer contents through the in-OS Helium runtime. Settings provides one-click theme switching, glass translucency adjustment, visual effect toggles, and display resolution changes. Files browses the EFI Simple File System, Benchmark exercises GF(17) GPU compute kernels with live sparklines, Calculator displays decimal and Base-17 results, Task Manager monitors windows and kernel thread heartbeats, Paint offers an interactive multi-color canvas, and Browser, Device Manager, Image Viewer, Claude, Mail, and CoreExplore complete the desktop suite.

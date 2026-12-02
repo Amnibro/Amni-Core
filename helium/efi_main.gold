@@ -1,0 +1,15 @@
+# Amni-Core UEFI Entry and GPU-Assisted Desktop Compositor
+
+Amni-Core boots directly from x86-64 UEFI firmware into pure freestanding Helium without any C runtime or external display shims.
+
+## Boot Initialization
+
+Upon entry, the firmware image handle and system table pointers are published into the shared operating system state block together with the active boot page table base register. Serial diagnostics, text boot progress, system memory map probing, UEFI Graphics Output Protocol discovery, pointer protocol enumeration, PS/2 and USB input devices, EFI Simple File System mounting, networking, VirtIO-GPU probing, and the native Helium GPU tile compositor are brought online in sequence.
+
+## Desktop Frame Pipeline
+
+Each desktop frame refreshes animations, procedural or file-backed wallpapers, ambient particles, cooperative tasks, and live kernel threads. The compositor draws the wallpaper, bottom taskbar with real-time clock, Z-ordered windows, per-application viewports, foreground particles, Start and context menus, stacked Helium UI toast notifications, the Spotlight command palette when toggled, and the hardware-style cursor. Finally, queued Helium GPU commands flush directly to the scanout surface before dirty-strip GOP flipping and optional VirtIO-GPU presentation.
+
+## Interactive Event Dispatch
+
+Keyboard input routes first to the Spotlight command palette when open, supporting live filtering, selection navigation, and instant command or application launch. Otherwise, global shortcuts toggle the command palette, open the Start menu, cycle windows, or forward keystrokes to the focused application. Pointer clicks and drags drive window focus, close, minimize, maximize, resize, titlebar dragging with screen-edge snapping, desktop icon dragging and launching, taskbar switching, menu actions, and application client interactions.

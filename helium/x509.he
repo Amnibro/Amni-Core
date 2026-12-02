@@ -1,0 +1,341 @@
+extern ld1(p u64) u8 = "hr_ld1"
+extern st1(p u64, v u8) = "hr_st1"
+extern ld4(p u64) u32 = "hr_ld4"
+extern st4(p u64, v u32) = "hr_st4"
+extern ld8(p u64) u64 = "hr_ld8"
+extern st8(p u64, v u64) = "hr_st8"
+extern hcopy(d u64, s u64, n u64) = "hr_copy"
+extern hzero(d u64, n u64) = "hr_zero"
+read_len(p u64, avail u32, out_len u32&, out_cons u32&) int:
+	if avail < (1 as! u32): return 0
+	b u32 := ld1(p) as! u32
+	if (b & (0x80 as! u32)) == (0 as! u32): out_len = b; out_cons = 1 as! u32; return 1
+	nb u32 := b & (0x7F as! u32)
+	if nb == (0 as! u32) || nb > (4 as! u32) || nb + (1 as! u32) > avail: return 0
+	v u32 ~= 0 as! u32
+	i u32 ~= 0 as! u32
+	while i < nb:
+		v = (v << (8 as! u32)) | (ld1(p + ((1 as! u32) + i) as! u64) as! u32)
+		i += 1 as! u32
+	out_len = v; out_cons = (1 as! u32) + nb
+	1
+export "amni_x509_epoch_ms" x509_epoch_ms(year u32, mo u32, da u32, hh u32, mi u32, se u32) u64:
+	md u32[12] := [31,28,31,30,31,30,31,31,30,31,30,31]
+	days u64 ~= 0 as! u64
+	y u32 ~= 1970 as! u32
+	while y < year:
+		leap := ((y % (4 as! u32)) == (0 as! u32) && (y % (100 as! u32)) != (0 as! u32)) || (y % (400 as! u32)) == (0 as! u32)
+		if leap: days += 366 as! u64
+		else: days += 365 as! u64
+		y += 1 as! u32
+	m u32 ~= 1 as! u32
+	while m < mo:
+		d u32 ~= md[(m - (1 as! u32)) as! int]
+		if m == (2 as! u32):
+			if ((year % (4 as! u32)) == (0 as! u32) && (year % (100 as! u32)) != (0 as! u32)) || (year % (400 as! u32)) == (0 as! u32): d = 29 as! u32
+		days += d as! u64
+		m += 1 as! u32
+	days += (da - (1 as! u32)) as! u64
+	(days * (86400 as! u64) + (hh as! u64) * (3600 as! u64) + (mi as! u64) * (60 as! u64) + (se as! u64)) * (1000 as! u64)
+parse_utc(s u64, len u32, out_ms u64&) int:
+	if len != (13 as! u32) || ld1(s + (12 as! u64)) != (90 as! u8): return 0
+	for i 12:
+		c u8 := ld1(s + (i as! u64))
+		if c < (48 as! u8) || c > (57 as! u8): return 0
+	yy u32 := ((ld1(s) as! u32) - (48 as! u32)) * (10 as! u32) + ((ld1(s + (1 as! u64)) as! u32) - (48 as! u32))
+	year u32 ~= (1900 as! u32) + yy
+	if yy < (50 as! u32): year = (2000 as! u32) + yy
+	mo u32 := ((ld1(s + (2 as! u64)) as! u32) - (48 as! u32)) * (10 as! u32) + ((ld1(s + (3 as! u64)) as! u32) - (48 as! u32))
+	da u32 := ((ld1(s + (4 as! u64)) as! u32) - (48 as! u32)) * (10 as! u32) + ((ld1(s + (5 as! u64)) as! u32) - (48 as! u32))
+	hh u32 := ((ld1(s + (6 as! u64)) as! u32) - (48 as! u32)) * (10 as! u32) + ((ld1(s + (7 as! u64)) as! u32) - (48 as! u32))
+	mi u32 := ((ld1(s + (8 as! u64)) as! u32) - (48 as! u32)) * (10 as! u32) + ((ld1(s + (9 as! u64)) as! u32) - (48 as! u32))
+	se u32 := ((ld1(s + (10 as! u64)) as! u32) - (48 as! u32)) * (10 as! u32) + ((ld1(s + (11 as! u64)) as! u32) - (48 as! u32))
+	if mo < (1 as! u32) || mo > (12 as! u32) || da < (1 as! u32) || da > (31 as! u32) || hh > (23 as! u32) || mi > (59 as! u32) || se > (60 as! u32): return 0
+	out_ms = x509_epoch_ms(year, mo, da, hh, mi, se)
+	1
+copy_str(dst u64, cap u32, src u64, len u32) int:
+	n u32 ~= cap - (1 as! u32)
+	if len < n: n = len
+	i u32 ~= 0 as! u32
+	while i < n: st1(dst + (i as! u64), ld1(src + (i as! u64))); i += 1 as! u32
+	st1(dst + (n as! u64), 0 as! u8)
+	1
+find_cn_in_name(p u64, len u32, out u64, cap u32) int:
+	i u32 ~= 0 as! u32
+	while i + (1 as! u32) < len:
+		if ld1(p + (i as! u64)) == (0x06 as! u8) && ld1(p + ((i + (1 as! u32)) as! u64)) == (3 as! u8) && i + (5 as! u32) <= len:
+			if ld1(p + ((i + (2 as! u32)) as! u64)) == (0x55 as! u8) && ld1(p + ((i + (3 as! u32)) as! u64)) == (0x04 as! u8) && ld1(p + ((i + (4 as! u32)) as! u64)) == (0x03 as! u8):
+				if i + (5 as! u32) >= len: return 0
+				t u8 := ld1(p + ((i + (5 as! u32)) as! u64))
+				if t != (0x0C as! u8) && t != (0x13 as! u8) && t != (0x16 as! u8): i += 1 as! u32; continue
+				vl u32 ~= 0 as! u32; vc u32 ~= 0 as! u32
+				if read_len(p + ((i + (6 as! u32)) as! u64), len - i - (6 as! u32), vl, vc) == 0: return 0
+				if i + (6 as! u32) + vc + vl > len: return 0
+				return copy_str(out, cap, p + ((i + (6 as! u32) + vc) as! u64), vl)
+		i += 1 as! u32
+	0
+find_sans(p u64, len u32, out u64):
+	i u32 ~= 0 as! u32
+	while i + (5 as! u32) < len:
+		if ld1(p + (i as! u64)) == (0x06 as! u8) && ld1(p + ((i + (1 as! u32)) as! u64)) == (0x03 as! u8) && ld1(p + ((i + (2 as! u32)) as! u64)) == (0x55 as! u8) && ld1(p + ((i + (3 as! u32)) as! u64)) == (0x1D as! u8) && ld1(p + ((i + (4 as! u32)) as! u64)) == (0x11 as! u8):
+			j u32 ~= i + (5 as! u32)
+			if j < len && ld1(p + (j as! u64)) == (0x01 as! u8):
+				bl u32 ~= 0 as! u32; bc u32 ~= 0 as! u32
+				if read_len(p + ((j + (1 as! u32)) as! u64), len - j - (1 as! u32), bl, bc) != 0: j += (1 as! u32) + bc + bl
+			if j < len && ld1(p + (j as! u64)) == (0x04 as! u8):
+				ol u32 ~= 0 as! u32; oc u32 ~= 0 as! u32
+				if read_len(p + ((j + (1 as! u32)) as! u64), len - j - (1 as! u32), ol, oc) == 0: return
+				j += (1 as! u32) + oc
+				if j < len && ld1(p + (j as! u64)) == (0x30 as! u8):
+					gl u32 ~= 0 as! u32; gc u32 ~= 0 as! u32
+					if read_len(p + ((j + (1 as! u32)) as! u64), len - j - (1 as! u32), gl, gc) == 0: return
+					g u32 ~= j + (1 as! u32) + gc
+					gend u32 ~= g + gl
+					if gend > len: gend = len
+					while g + (1 as! u32) < gend && ld4(out + (640 as! u64)) < (8 as! u32):
+						t u8 := ld1(p + (g as! u64))
+						nl u32 ~= 0 as! u32; nc u32 ~= 0 as! u32
+						if read_len(p + ((g + (1 as! u32)) as! u64), gend - g - (1 as! u32), nl, nc) == 0: break
+						if g + (1 as! u32) + nc + nl > gend: break
+						if t == (0x82 as! u8):
+							sc u32 := ld4(out + (640 as! u64))
+							copy_str(out + (128 as! u64) + ((sc * (64 as! u32)) as! u64), 64 as! u32, p + ((g + (1 as! u32) + nc) as! u64), nl)
+							nsc u32 := sc + (1 as! u32)
+							st4(out + (640 as! u64), nsc)
+						g += (1 as! u32) + nc + nl
+			return
+		i += 1 as! u32
+ci_streq(a u64, b u64) int:
+	i u64 ~= 0 as! u64
+	while ld1(a + i) != (0 as! u8) && ld1(b + i) != (0 as! u8):
+		ca ~= ld1(a + i) as! int; cb ~= ld1(b + i) as! int
+		if ca >= 65 && ca <= 90: ca += 32
+		if cb >= 65 && cb <= 90: cb += 32
+		if ca != cb: return 0
+		i += 1 as! u64
+	if ld1(a + i) == ld1(b + i): return 1
+	0
+name_match(pat u64, host u64) int:
+	if ld1(pat) == (42 as! u8) && ld1(pat + (1 as! u64)) == (46 as! u8):
+		hd u64 ~= host
+		while ld1(hd) != (0 as! u8) && ld1(hd) != (46 as! u8): hd += 1 as! u64
+		if ld1(hd) == (46 as! u8): return ci_streq(pat + (1 as! u64), hd)
+		return 0
+	ci_streq(pat, host)
+export "amni_x509_host_matches" x509_host_matches(cert u64, host u64) i32:
+	if cert == (0 as! u64) || host == (0 as! u64) || ld1(host) == (0 as! u8): return 0 as! i32
+	sc u32 := ld4(cert + (640 as! u64))
+	i u32 ~= 0 as! u32
+	while i < sc:
+		if name_match(cert + (128 as! u64) + ((i * (64 as! u32)) as! u64), host) != 0: return 1 as! i32
+		i += 1 as! u32
+	if ld1(cert) != (0 as! u8): return name_match(cert, host) as! i32
+	0 as! i32
+der_field(p u64, rem u32, tag u8, hdr u32&, body u32&) int:
+	if rem < (2 as! u32) || ld1(p) != tag: return 0
+	l u32 ~= 0 as! u32; h u32 ~= 0 as! u32
+	if read_len(p + (1 as! u64), rem - (1 as! u32), l, h) == 0: return 0
+	if (1 as! u32) + h + l > rem: return 0
+	hdr = (1 as! u32) + h; body = l
+	1
+tbs_inner(der u64, len u32, tbs_p u64&, tbs_l u32&) int:
+	oh u32 ~= 0 as! u32; ob u32 ~= 0 as! u32
+	if der_field(der, len, 0x30 as! u8, oh, ob) == 0: return 0
+	p u64 := der + (oh as! u64)
+	th u32 ~= 0 as! u32; tb u32 ~= 0 as! u32
+	if der_field(p, ob, 0x30 as! u8, th, tb) == 0: return 0
+	tbs_p = p; tbs_l = th + tb
+	1
+export "amni_x509_tbs" x509_tbs(der u64, len u32, tbs_out u64, tbs_len_out u64) i32:
+	tp u64 ~= 0 as! u64; tl u32 ~= 0 as! u32
+	if tbs_inner(der, len, tp, tl) == 0: return 0 as! i32
+	st8(tbs_out, tp); st4(tbs_len_out, tl)
+	1 as! i32
+export "amni_x509_signature" x509_signature(der u64, len u32, sig_out u64, sig_len_out u64) i32:
+	oh u32 ~= 0 as! u32; ob u32 ~= 0 as! u32
+	if der_field(der, len, 0x30 as! u8, oh, ob) == 0: return 0 as! i32
+	p u64 ~= der + (oh as! u64); rem u32 ~= ob
+	fh u32 ~= 0 as! u32; fb u32 ~= 0 as! u32
+	if der_field(p, rem, 0x30 as! u8, fh, fb) == 0: return 0 as! i32
+	p += (fh + fb) as! u64; rem -= fh + fb
+	if der_field(p, rem, 0x30 as! u8, fh, fb) == 0: return 0 as! i32
+	p += (fh + fb) as! u64; rem -= fh + fb
+	if der_field(p, rem, 0x03 as! u8, fh, fb) == 0: return 0 as! i32
+	if fb < (2 as! u32): return 0 as! i32
+	sp u64 := p + ((fh + (1 as! u32)) as! u64)
+	sl u32 := fb - (1 as! u32)
+	st8(sig_out, sp); st4(sig_len_out, sl)
+	1 as! i32
+spki_bits(der u64, len u32, out_p u64&, out_l u32&) int:
+	tbs u64 ~= 0 as! u64; tl u32 ~= 0 as! u32
+	if tbs_inner(der, len, tbs, tl) == 0: return 0
+	th u32 ~= 0 as! u32; tb u32 ~= 0 as! u32
+	if der_field(tbs, tl, 0x30 as! u8, th, tb) == 0: return 0
+	p u64 ~= tbs + (th as! u64); rem u32 ~= tb
+	fh u32 ~= 0 as! u32; fb u32 ~= 0 as! u32
+	if rem > (0 as! u32) && ld1(p) == (0xA0 as! u8):
+		if der_field(p, rem, 0xA0 as! u8, fh, fb) == 0: return 0
+		p += (fh + fb) as! u64; rem -= fh + fb
+	for skip 5:
+		tag u8 ~= 0x30 as! u8
+		if skip == 0: tag = 0x02 as! u8
+		if der_field(p, rem, tag, fh, fb) == 0: return 0
+		p += (fh + fb) as! u64; rem -= fh + fb
+	sh u32 ~= 0 as! u32; sb u32 ~= 0 as! u32
+	if der_field(p, rem, 0x30 as! u8, sh, sb) == 0: return 0
+	sp u64 ~= p + (sh as! u64); sr u32 ~= sb
+	if der_field(sp, sr, 0x30 as! u8, fh, fb) == 0: return 0
+	sp += (fh + fb) as! u64; sr -= fh + fb
+	if der_field(sp, sr, 0x03 as! u8, fh, fb) == 0: return 0
+	if fb < (1 as! u32): return 0
+	out_p = sp + (fh as! u64); out_l = fb
+	1
+export "amni_x509_rsa_pubkey" x509_rsa_pubkey(der u64, len u32, n_out u64, nl_out u64, e_out u64, el_out u64) i32:
+	bs u64 ~= 0 as! u64; br u32 ~= 0 as! u32
+	if spki_bits(der, len, bs, br) == 0: return 0 as! i32
+	if br < (2 as! u32): return 0 as! i32
+	bs += 1 as! u64; br -= 1 as! u32
+	fh u32 ~= 0 as! u32; fb u32 ~= 0 as! u32
+	if der_field(bs, br, 0x30 as! u8, fh, fb) == 0: return 0 as! i32
+	rp u64 ~= bs + (fh as! u64); rr u32 ~= fb
+	mh u32 ~= 0 as! u32; mb u32 ~= 0 as! u32
+	if der_field(rp, rr, 0x02 as! u8, mh, mb) == 0: return 0 as! i32
+	mod_p u64 ~= rp + (mh as! u64); modl u32 ~= mb
+	while modl > (0 as! u32) && ld1(mod_p) == (0 as! u8): mod_p += 1 as! u64; modl -= 1 as! u32
+	st8(n_out, mod_p); st4(nl_out, modl)
+	rp += (mh + mb) as! u64; rr -= mh + mb
+	eh u32 ~= 0 as! u32; eb u32 ~= 0 as! u32
+	if der_field(rp, rr, 0x02 as! u8, eh, eb) == 0: return 0 as! i32
+	ex_p u64 ~= rp + (eh as! u64); exl u32 ~= eb
+	while exl > (0 as! u32) && ld1(ex_p) == (0 as! u8): ex_p += 1 as! u64; exl -= 1 as! u32
+	st8(e_out, ex_p); st4(el_out, exl)
+	1 as! i32
+export "amni_x509_ec_pubkey" x509_ec_pubkey(der u64, len u32, x u64, y u64, cl_out u64) i32:
+	bs u64 ~= 0 as! u64; br u32 ~= 0 as! u32
+	if spki_bits(der, len, bs, br) == 0: return 0 as! i32
+	if br < (2 as! u32) || ld1(bs) != (0 as! u8): return 0 as! i32
+	bs += 1 as! u64; br -= 1 as! u32
+	if br < (3 as! u32) || ld1(bs) != (0x04 as! u8): return 0 as! i32
+	cl := ((br - (1 as! u32)) as! int) / 2
+	if cl != 32 && cl != 48: return 0 as! i32
+	for i cl:
+		st1(x + (i as! u64), ld1(bs + ((1 + i) as! u64)))
+		st1(y + (i as! u64), ld1(bs + ((1 + cl + i) as! u64)))
+	if cl_out != (0 as! u64): st4(cl_out, cl as! u32)
+	1 as! i32
+export "amni_x509_ecdsa_sig" x509_ecdsa_sig(sig u64, sig_len u32, r u64, s u64, coordlen i32) i32:
+	cl := coordlen as! int
+	if cl != 32 && cl != 48: return 0 as! i32
+	sh u32 ~= 0 as! u32; sb u32 ~= 0 as! u32
+	if der_field(sig, sig_len, 0x30 as! u8, sh, sb) == 0: return 0 as! i32
+	p u64 ~= sig + (sh as! u64); rem u32 ~= sb
+	fh u32 ~= 0 as! u32; fb u32 ~= 0 as! u32
+	if der_field(p, rem, 0x02 as! u8, fh, fb) == 0: return 0 as! i32
+	rb u64 ~= p + (fh as! u64); rl u32 ~= fb
+	while rl > (0 as! u32) && ld1(rb) == (0 as! u8): rb += 1 as! u64; rl -= 1 as! u32
+	if (rl as! int) > cl: return 0 as! i32
+	hzero(r, cl as! u64)
+	i u32 ~= 0 as! u32
+	while i < rl: st1(r + ((cl - (rl as! int) + (i as! int)) as! u64), ld1(rb + (i as! u64))); i += 1 as! u32
+	p += (fh + fb) as! u64; rem -= fh + fb
+	if der_field(p, rem, 0x02 as! u8, fh, fb) == 0: return 0 as! i32
+	sv u64 ~= p + (fh as! u64); sl u32 ~= fb
+	while sl > (0 as! u32) && ld1(sv) == (0 as! u8): sv += 1 as! u64; sl -= 1 as! u32
+	if (sl as! int) > cl: return 0 as! i32
+	hzero(s, cl as! u64)
+	i = 0 as! u32
+	while i < sl: st1(s + ((cl - (sl as! int) + (i as! int)) as! u64), ld1(sv + (i as! u64))); i += 1 as! u32
+	1 as! i32
+oid_eq(p u64, want u8[9], n int) int:
+	for i n:
+		if ld1(p + (i as! u64)) != want[i]: return 0
+	1
+export "amni_x509_sigalg" x509_sigalg(der u64, len u32) i32:
+	oh u32 ~= 0 as! u32; ob u32 ~= 0 as! u32
+	if der_field(der, len, 0x30 as! u8, oh, ob) == 0: return 0 as! i32
+	p u64 ~= der + (oh as! u64); rem u32 ~= ob
+	fh u32 ~= 0 as! u32; fb u32 ~= 0 as! u32
+	if der_field(p, rem, 0x30 as! u8, fh, fb) == 0: return 0 as! i32
+	p += (fh + fb) as! u64; rem -= fh + fb
+	if der_field(p, rem, 0x30 as! u8, fh, fb) == 0: return 0 as! i32
+	a u64 := p + (fh as! u64); al u32 := fb
+	oih u32 ~= 0 as! u32; oib u32 ~= 0 as! u32
+	if der_field(a, al, 0x06 as! u8, oih, oib) == 0: return 0 as! i32
+	oid u64 := a + (oih as! u64)
+	rsa u8[9] := [0x2A,0x86,0x48,0x86,0xF7,0x0D,0x01,0x01,0x0B]
+	ec2 u8[9] := [0x2A,0x86,0x48,0xCE,0x3D,0x04,0x03,0x02,0x00]
+	ec3 u8[9] := [0x2A,0x86,0x48,0xCE,0x3D,0x04,0x03,0x03,0x00]
+	if oib == (9 as! u32) && oid_eq(oid, rsa, 9) != 0: return 1 as! i32
+	if oib == (8 as! u32) && oid_eq(oid, ec2, 8) != 0: return 2 as! i32
+	if oib == (8 as! u32) && oid_eq(oid, ec3, 8) != 0: return 3 as! i32
+	0 as! i32
+export "amni_x509_ctx_init" x509_ctx_init(ctx u64):
+	if ctx != (0 as! u64): hzero(ctx, 40 as! u64)
+inc8(p u64):
+	v u64 := ld8(p) + (1 as! u64)
+	st8(p, v)
+export "amni_x509_parse" x509_parse(ctx u64, der u64, len u32, out u64) i32:
+	if ctx == (0 as! u64) || der == (0 as! u64) || out == (0 as! u64): return 0 as! i32
+	if len < (8 as! u32) || len > (8192 as! u32): inc8(ctx + (8 as! u64)); return 0 as! i32
+	hzero(out, 704 as! u64)
+	if ld1(der) != (0x30 as! u8): inc8(ctx + (16 as! u64)); return 0 as! i32
+	outer_len u32 ~= 0 as! u32; outer_hdr u32 ~= 0 as! u32
+	if read_len(der + (1 as! u64), len - (1 as! u32), outer_len, outer_hdr) == 0: inc8(ctx + (24 as! u64)); return 0 as! i32
+	if (1 as! u32) + outer_hdr + outer_len > len: inc8(ctx + (24 as! u64)); return 0 as! i32
+	p u64 := der + (((1 as! u32) + outer_hdr) as! u64); rem u32 := outer_len
+	if rem < (1 as! u32) || ld1(p) != (0x30 as! u8): inc8(ctx + (16 as! u64)); return 0 as! i32
+	tbs_len u32 ~= 0 as! u32; tbs_hdr u32 ~= 0 as! u32
+	if read_len(p + (1 as! u64), rem - (1 as! u32), tbs_len, tbs_hdr) == 0: inc8(ctx + (24 as! u64)); return 0 as! i32
+	if (1 as! u32) + tbs_hdr + tbs_len > rem: inc8(ctx + (24 as! u64)); return 0 as! i32
+	tbs u64 := p + (((1 as! u32) + tbs_hdr) as! u64); tbs_rem u32 := tbs_len
+	off u32 ~= 0 as! u32
+	if tbs_rem >= (1 as! u32) && ld1(tbs) == (0xA0 as! u8):
+		vl u32 ~= 0 as! u32; vc u32 ~= 0 as! u32
+		if read_len(tbs + (1 as! u64), tbs_rem - (1 as! u32), vl, vc) != 0 && vl >= (1 as! u32):
+			ver u32 := (ld1(tbs + (((1 as! u32) + vc + vl - (1 as! u32)) as! u64)) as! u32) + (1 as! u32)
+			st4(out + (696 as! u64), ver)
+			off = (1 as! u32) + vc + vl
+	if off >= tbs_rem || ld1(tbs + (off as! u64)) != (0x02 as! u8): inc8(ctx + (16 as! u64)); return 0 as! i32
+	sl u32 ~= 0 as! u32; sc u32 ~= 0 as! u32
+	if read_len(tbs + ((off + (1 as! u32)) as! u64), tbs_rem - off - (1 as! u32), sl, sc) == 0: inc8(ctx + (24 as! u64)); return 0 as! i32
+	if sl > (32 as! u32): sl = 32 as! u32
+	hcopy(out + (644 as! u64), tbs + ((off + (1 as! u32) + sc) as! u64), sl as! u64)
+	st4(out + (676 as! u64), sl)
+	off += (1 as! u32) + sc + sl
+	if off >= tbs_rem || ld1(tbs + (off as! u64)) != (0x30 as! u8): inc8(ctx + (16 as! u64)); return 0 as! i32
+	sig_len u32 ~= 0 as! u32; sig_hdr u32 ~= 0 as! u32
+	if read_len(tbs + ((off + (1 as! u32)) as! u64), tbs_rem - off - (1 as! u32), sig_len, sig_hdr) == 0: inc8(ctx + (24 as! u64)); return 0 as! i32
+	off += (1 as! u32) + sig_hdr + sig_len
+	if off >= tbs_rem || ld1(tbs + (off as! u64)) != (0x30 as! u8): inc8(ctx + (16 as! u64)); return 0 as! i32
+	iss_len u32 ~= 0 as! u32; iss_hdr u32 ~= 0 as! u32
+	if read_len(tbs + ((off + (1 as! u32)) as! u64), tbs_rem - off - (1 as! u32), iss_len, iss_hdr) == 0: inc8(ctx + (24 as! u64)); return 0 as! i32
+	find_cn_in_name(tbs + ((off + (1 as! u32) + iss_hdr) as! u64), iss_len, out + (64 as! u64), 64 as! u32)
+	off += (1 as! u32) + iss_hdr + iss_len
+	if off >= tbs_rem || ld1(tbs + (off as! u64)) != (0x30 as! u8): inc8(ctx + (16 as! u64)); return 0 as! i32
+	val_len u32 ~= 0 as! u32; val_hdr u32 ~= 0 as! u32
+	if read_len(tbs + ((off + (1 as! u32)) as! u64), tbs_rem - off - (1 as! u32), val_len, val_hdr) == 0: inc8(ctx + (24 as! u64)); return 0 as! i32
+	vp u64 := tbs + ((off + (1 as! u32) + val_hdr) as! u64); vrem u32 := val_len
+	if vrem < (2 as! u32) || (ld1(vp) != (0x17 as! u8) && ld1(vp) != (0x18 as! u8)): inc8(ctx + (32 as! u64)); return 0 as! i32
+	nl u32 ~= 0 as! u32; nc u32 ~= 0 as! u32
+	if read_len(vp + (1 as! u64), vrem - (1 as! u32), nl, nc) == 0: inc8(ctx + (32 as! u64)); return 0 as! i32
+	nb_ms u64 ~= 0 as! u64
+	if ld1(vp) == (0x17 as! u8):
+		if parse_utc(vp + (((1 as! u32) + nc) as! u64), nl, nb_ms) == 0: inc8(ctx + (32 as! u64)); return 0 as! i32
+		st8(out + (680 as! u64), nb_ms)
+	vo u32 := (1 as! u32) + nc + nl
+	if vo + (2 as! u32) > vrem: inc8(ctx + (32 as! u64)); return 0 as! i32
+	if read_len(vp + ((vo + (1 as! u32)) as! u64), vrem - vo - (1 as! u32), nl, nc) == 0: inc8(ctx + (32 as! u64)); return 0 as! i32
+	na_ms u64 ~= 0 as! u64
+	if ld1(vp + (vo as! u64)) == (0x17 as! u8):
+		if parse_utc(vp + ((vo + (1 as! u32) + nc) as! u64), nl, na_ms) == 0: inc8(ctx + (32 as! u64)); return 0 as! i32
+		st8(out + (688 as! u64), na_ms)
+	off += (1 as! u32) + val_hdr + val_len
+	if off < tbs_rem && ld1(tbs + (off as! u64)) == (0x30 as! u8):
+		sub_len u32 ~= 0 as! u32; sub_hdr u32 ~= 0 as! u32
+		if read_len(tbs + ((off + (1 as! u32)) as! u64), tbs_rem - off - (1 as! u32), sub_len, sub_hdr) != 0:
+			find_cn_in_name(tbs + ((off + (1 as! u32) + sub_hdr) as! u64), sub_len, out, 64 as! u32)
+	find_sans(tbs, tbs_len, out)
+	st4(out + (700 as! u64), 1 as! u32)
+	inc8(ctx)
+	1 as! i32
+main(): return

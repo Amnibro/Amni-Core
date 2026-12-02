@@ -1,0 +1,9 @@
+# efi_sys_fd
+
+File descriptor, pipe, Unix domain socket, SCM_RIGHTS fd-passing, epoll/poll, VFS/EFI file I/O, window manager compositor, and kernel-resident X11 server partition of Amni-Core's EFI Linux syscall layer.
+
+Manages the 128-slot per-process file descriptor table with 48-context save/load/fork/switch/release/drop groups (`amni_efi_fdtab_save`, `amni_efi_fdtab_load`, `amni_efi_fdtab_fork`, `amni_efi_fdtab_drop`, `amni_efi_fdtab_release`, `amni_efi_fdtab_cur`, `amni_efi_fdtab_restore`, `amni_efi_fdtab_switch`, `amni_efi_find_sockpair_fd`), the 128-slot 64 KiB ring-buffer pipe pool (`amni_efi_pipe_avail`, `amni_efi_pipe_used_count`, `amni_efi_curtable_used_count`, `amni_efi_unixln_used_count`), 8-slot AF_UNIX listener registry (`amni_efi_unix_exists`, `amni_efi_unix_reset_all`, `amni_efi_shutdown`, `amni_efi_exec_cloexec`), object-identity SCM_RIGHTS transfer (`amni_efi_scm_send`, `amni_efi_scm_recv`), reply stash (`reply_stash_clear`, `reply_stash_put`, `reply_stash_take`), and blocking query (`amni_efi_fd_blocking`).
+
+Implements VFS path normalization and precaching (`amni_efi_setcwd`, `amni_fs_precache`), synthetic `/dev/*`, `/proc/*`, `/sys/*`, and `amni://`/`amnis://`/`amnisv://` network streams, PS/2 keyboard and mouse input ring (`amni_efi_input_push`), framebuffer setup (`amni_efi_set_framebuffer`), thread-pump callback (`amni_efi_syscalls_set_pump`), window manager surfaces and compositing (`amni_wm_set_owner`, `amni_wm_blit`, `amni_wm_close_owner`), and the `/tmp/.X11-unix/X0` X11 protocol server.
+
+Cross-module helpers (`esys_fd_info`, `esys_fd_populate_api`, `esys_get_trc`) expose FD metadata, populate all FD/VFS/net/WM entries in `amni_kernel_api_t` via `c_callback`, and delegate memory allocation and page freeing to `esys_mmap`, `esys_bs_fp`, and `esys_bs_ap` in `efi_sys_vm`.

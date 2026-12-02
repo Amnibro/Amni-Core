@@ -1,0 +1,39 @@
+use std
+into helium/gf17.he
+lang he
+
+This module implements Amni-Core's freestanding GF17 prime-field kernel substrate exported to C with no libc dependencies, reading and writing caller buffers through the runtime memory helpers.
+
+`amni_gf17_norm(x)` reduces any signed integer modulo 17 into the canonical range 0 through 16.
+
+`amni_gf17_add(a, b)`, `amni_gf17_sub(a, b)`, `amni_gf17_neg(a)` and `amni_gf17_mul(a, b)` compute canonical field addition, subtraction, negation and multiplication modulo 17.
+
+`amni_gf17_pow(a, e)` computes the canonical base raised to a non-negative exponent modulo 17 by repeated squaring, normalizing negative exponents modulo 16 for nonzero bases.
+
+`amni_gf17_inv(a)` returns 0 when the normalized input is 0 and otherwise returns its multiplicative inverse modulo 17 by raising it to the fifteenth power.
+
+`amni_gf17_div(a, b)` multiplies the first operand by the multiplicative inverse of the second modulo 17.
+
+`amni_gf17_exp(k)` raises the primitive root 3 to the exponent modulo 16, and `amni_gf17_log(a)` finds the exponent in 0 through 15 whose power of 3 equals the normalized input or returns minus 1 for 0.
+
+`amni_gf17_sbox(x)` computes the algebraic cubic bijection raising the normalized input to the third power modulo 17, and `amni_gf17_isbox(x)` computes its exact inverse by raising to the eleventh power modulo 17.
+
+`amni_gf17_pack4(d0, d1, d2, d3)` packs four base-17 digits into one 17-bit integer using powers 1, 17, 289 and 4913, and `amni_gf17_unpack4(word, k)` extracts digit k from that packed word.
+
+`amni_gf17_pack_bytes(src, n_digits, dst)` packs groups of four base-17 digits from memory into contiguous 17-bit little-endian fields in dst and returns the number of bytes written.
+
+`amni_gf17_unpack_bytes(src, n_digits, dst)` unpacks contiguous 17-bit little-endian fields from src back into n_digits base-17 digit bytes in dst and returns the number of digits written.
+
+`amni_gf17_u64_to_b17(val, dst, cap)` formats an unsigned 64-bit integer in septidecimal using Amni-Core's 6-free alphabet 0 through 5, 7 through 9 and letters A through H, null-terminates dst when capacity permits, and returns the character length.
+
+`amni_gf17_b17_to_u64(src, len)` parses up to len base-17 characters accepting digits 0 through 5, 7 through 9 and uppercase or lowercase A through H and returns the decoded unsigned 64-bit value.
+
+`amni_gf17_rs_encode(msg12, cw16)` performs systematic Reed-Solomon encoding over GF17 with twelve message symbols and four parity symbols using the generator polynomial with roots 3, 9, 10 and 13, writing sixteen normalized symbols to cw16 and returning 16.
+
+`amni_gf17_rs_decode(cw16)` computes the four syndromes at roots 3, 9, 10 and 13, returns 0 when all are zero, corrects one or two symbol errors in place using exact algebraic error location, Chien search and error magnitude solving, re-verifies all four syndromes, and returns the corrected error count or minus 1 when uncorrectable.
+
+`amni_gf17_hash64(data, len)` runs a 17-lane prime-field sponge over GF17 with rate 10, capacity 7 and 17 rounds of cubic S-box, circulant diffusion and round constants, squeezing a deterministic 64-bit digest.
+
+`amni_gf17_dot(a, b, n)` computes the dot product modulo 17 of two length-n byte vectors in memory.
+
+`amni_gf17_selftest()` verifies all field axioms, inverse pairs, primitive root exp and log, cubic S-box bijection, 17-bit pack and unpack roundtrips, base-17 formatting roundtrips, Reed-Solomon zero, single and double error correction, and sponge determinism, returning 1 when all checks pass and 0 otherwise.

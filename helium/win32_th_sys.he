@@ -1,0 +1,1958 @@
+extern ld1(p u64) u8 = "hr_ld1"
+extern st1(p u64, v u8) = "hr_st1"
+extern ld2(p u64) u16 = "hr_ld2"
+extern st2(p u64, v u16) = "hr_st2"
+extern ld4(p u64) u32 = "hr_ld4"
+extern st4(p u64, v u32) = "hr_st4"
+extern ld8(p u64) u64 = "hr_ld8"
+extern st8(p u64, v u64) = "hr_st8"
+extern hcopy(d u64, s u64, n u64) = "hr_copy"
+extern hzero(d u64, n u64) = "hr_zero"
+extern call1(f u64, a u64) u64 = "hr_call1_u64"
+extern fptr(s str) u64 = "hr_ffi_ptr"
+extern bptr(b const byte[:]) u64 = "hr_ffi_ptr"
+extern xmalloc(sz u64) u64 = "w32_xmalloc"
+extern xfree(p u64) = "w32_xfree"
+extern set_lerr(e u32) = "w32_set_last_error"
+extern wf_get(h u64) u64 = "w32_wf_get"
+extern c_streq(a u64, b u64) i32 = "w32_streq"
+g_reg_keys byte[8448] ~= []
+g_reg_vals byte[43008] ~= []
+g_reg_inited i32 ~= 0 as! i32
+g_threads byte[768] ~= []
+g_current_thread_idx i32 ~= -1 as! i32
+g_thread_seq u32 ~= 0 as! u32
+g_tls_used byte[340] ~= []
+g_tls_val byte[11560] ~= []
+g_fls_used byte[340] ~= []
+g_fls_cb byte[680] ~= []
+g_fls_val byte[11560] ~= []
+g_sync_objs byte[1536] ~= []
+g_sync_inited i32 ~= 0 as! i32
+g_hstrings byte[33280] ~= []
+g_hstrings_inited i32 ~= 0 as! i32
+g_empty_w byte[2] ~= []
+g_guid_seq u32 ~= 0 as! u32
+g_file_maps byte[1792] ~= []
+eq(p u64, s str) bool:
+	if p == (0 as! u64): return false
+	sp u64 := fptr(s); n := len(s)
+	for i n:
+		if ld1(p + (i as! u64)) != ld1(sp + (i as! u64)): return false
+	ld1(p + (n as! u64)) == (0 as! u8)
+c_strlen(s u64) u64:
+	n u64 ~= 0 as! u64
+	if s == (0 as! u64): return 0 as! u64
+	while ld1(s + n) != (0 as! u8):
+		n = n + (1 as! u64)
+	n
+c_strncpy(d u64, s u64, n u64) u64:
+	i u64 ~= 0 as! u64
+	if s != (0 as! u64):
+		while i < n && ld1(s + i) != (0 as! u8):
+			st1(d + i, ld1(s + i))
+			i = i + (1 as! u64)
+	while i < n:
+		st1(d + i, 0 as! u8)
+		i = i + (1 as! u64)
+	d
+c_strncat(d u64, s u64, n u64) u64:
+	p u64 ~= d
+	while ld1(p) != (0 as! u8):
+		p = p + (1 as! u64)
+	i u64 ~= 0 as! u64
+	if s != (0 as! u64):
+		while i < n && ld1(s + i) != (0 as! u8):
+			st1(p + i, ld1(s + i))
+			i = i + (1 as! u64)
+	st1(p + i, 0 as! u8)
+	d
+c_strchr(s u64, c u8) u64:
+	if s == (0 as! u64): return 0 as! u64
+	p u64 ~= s
+	while ld1(p) != (0 as! u8):
+		if ld1(p) == c: return p
+		p = p + (1 as! u64)
+	if c == (0 as! u8): return p
+	0 as! u64
+reg_key_ptr(idx u32) u64:
+	bptr(g_reg_keys[..]) + ((idx as! u64) * (132 as! u64))
+reg_val_ptr(idx u32) u64:
+	bptr(g_reg_vals[..]) + ((idx as! u64) * (336 as! u64))
+reg_stricmp(a u64, b u64) i32:
+	if a == (0 as! u64) || b == (0 as! u64):
+		if a == b: return 0 as! i32
+		if a != (0 as! u64): return 1 as! i32
+		return -1 as! i32
+	i u64 ~= 0 as! u64
+	while ld1(a + i) != (0 as! u8) && ld1(b + i) != (0 as! u8):
+		ca u8 ~= ld1(a + i)
+		if ca >= (65 as! u8) && ca <= (90 as! u8): ca = ca + (32 as! u8)
+		cb u8 ~= ld1(b + i)
+		if cb >= (65 as! u8) && cb <= (90 as! u8): cb = cb + (32 as! u8)
+		if ca != cb: return (ca as! i32) - (cb as! i32)
+		i = i + (1 as! u64)
+	(ld1(a + i) as! i32) - (ld1(b + i) as! i32)
+reg_strnicmp(a u64, b u64, n u32) i32:
+	if a == (0 as! u64) || b == (0 as! u64):
+		if a == b: return 0 as! i32
+		if a != (0 as! u64): return 1 as! i32
+		return -1 as! i32
+	i u32 ~= 0 as! u32
+	while i < n:
+		ca u8 ~= ld1(a + (i as! u64))
+		if ca >= (65 as! u8) && ca <= (90 as! u8): ca = ca + (32 as! u8)
+		cb u8 ~= ld1(b + (i as! u64))
+		if cb >= (65 as! u8) && cb <= (90 as! u8): cb = cb + (32 as! u8)
+		if ca != cb || ca == (0 as! u8): return (ca as! i32) - (cb as! i32)
+		i = i + (1 as! u32)
+	0 as! i32
+reg_w2a(w u64, a u64, mx u32):
+	i u32 ~= 0 as! u32
+	if w != (0 as! u64):
+		while i + (1 as! u32) < mx:
+			wc u16 := ld2(w + ((i as! u64) * (2 as! u64)))
+			if wc == (0 as! u16): break
+			st1(a + (i as! u64), (wc & (0x7F as! u16)) as! u8)
+			i = i + (1 as! u32)
+	if mx > (0 as! u32): st1(a + (i as! u64), 0 as! u8)
+reg_a2w(a u64, w u64, mx u32):
+	i u32 ~= 0 as! u32
+	if a != (0 as! u64):
+		while i + (1 as! u32) < mx:
+			ac u8 := ld1(a + (i as! u64))
+			if ac == (0 as! u8): break
+			st2(w + ((i as! u64) * (2 as! u64)), ac as! u16)
+			i = i + (1 as! u32)
+	if mx > (0 as! u32): st2(w + ((i as! u64) * (2 as! u64)), 0 as! u16)
+reg_get_path_for_hkey(hkey u64, out_p u64, mx u32) i32:
+	u u32 := hkey as! u32
+	if u == (0x80000000 as! u32):
+		c_strncpy(out_p, fptr("HKCR"), mx as! u64)
+		return 2 as! i32
+	if u == (0x80000001 as! u32):
+		c_strncpy(out_p, fptr("HKCU"), mx as! u64)
+		return 1 as! i32
+	if u == (0x80000002 as! u32):
+		c_strncpy(out_p, fptr("HKLM"), mx as! u64)
+		return 0 as! i32
+	if u == (0x80000003 as! u32):
+		c_strncpy(out_p, fptr("HKU"), mx as! u64)
+		return 3 as! i32
+	if u == (0x80000005 as! u32):
+		c_strncpy(out_p, fptr("HKCC"), mx as! u64)
+		return 4 as! i32
+	if (u & (0xFFFF0000 as! u32)) == (0x80010000 as! u32):
+		idx u32 := u & (0xFFFF as! u32)
+		if idx < (64 as! u32):
+			kp u64 := reg_key_ptr(idx)
+			if ld4(kp + (128 as! u64)) != (0 as! u32):
+				c_strncpy(out_p, kp, mx as! u64)
+				return idx as! i32
+	-1 as! i32
+reg_hkey_to_idx(hkey u64) i32:
+	u u32 := hkey as! u32
+	if u == (0x80000000 as! u32): return 2 as! i32
+	if u == (0x80000001 as! u32): return 1 as! i32
+	if u == (0x80000002 as! u32): return 0 as! i32
+	if u == (0x80000003 as! u32): return 3 as! i32
+	if u == (0x80000005 as! u32): return 4 as! i32
+	if (u & (0xFFFF0000 as! u32)) == (0x80010000 as! u32):
+		idx u32 := u & (0xFFFF as! u32)
+		if idx < (64 as! u32):
+			kp u64 := reg_key_ptr(idx)
+			if ld4(kp + (128 as! u64)) != (0 as! u32): return idx as! i32
+	-1 as! i32
+reg_resolve_path(hkey u64, sub u64, out_p u64, mx u32):
+	base byte[128] ~= []
+	bp u64 := bptr(base[..])
+	st1(bp, 0 as! u8)
+	reg_get_path_for_hkey(hkey, bp, 128 as! u32)
+	if sub == (0 as! u64) || ld1(sub) == (0 as! u8):
+		c_strncpy(out_p, bp, mx as! u64)
+		return
+	if reg_strnicmp(sub, fptr("HKEY_LOCAL_MACHINE\\"), 19 as! u32) == (0 as! i32):
+		c_strncpy(out_p, fptr("HKLM\\"), mx as! u64)
+		ol u64 := c_strlen(out_p)
+		if (mx as! u64) > ol + (1 as! u64): c_strncat(out_p, sub + (19 as! u64), (mx as! u64) - ol - (1 as! u64))
+		return
+	if reg_strnicmp(sub, fptr("HKEY_CURRENT_USER\\"), 18 as! u32) == (0 as! i32):
+		c_strncpy(out_p, fptr("HKCU\\"), mx as! u64)
+		ol u64 := c_strlen(out_p)
+		if (mx as! u64) > ol + (1 as! u64): c_strncat(out_p, sub + (18 as! u64), (mx as! u64) - ol - (1 as! u64))
+		return
+	if reg_strnicmp(sub, fptr("HKEY_CLASSES_ROOT\\"), 18 as! u32) == (0 as! i32):
+		c_strncpy(out_p, fptr("HKCR\\"), mx as! u64)
+		ol u64 := c_strlen(out_p)
+		if (mx as! u64) > ol + (1 as! u64): c_strncat(out_p, sub + (18 as! u64), (mx as! u64) - ol - (1 as! u64))
+		return
+	if reg_strnicmp(sub, fptr("HKLM\\"), 5 as! u32) == (0 as! i32) || reg_strnicmp(sub, fptr("HKCU\\"), 5 as! u32) == (0 as! i32) || reg_strnicmp(sub, fptr("HKCR\\"), 5 as! u32) == (0 as! i32) || reg_strnicmp(sub, fptr("HKU\\"), 4 as! u32) == (0 as! i32):
+		c_strncpy(out_p, sub, mx as! u64)
+		return
+	sp u64 ~= sub
+	while ld1(sp) == (92 as! u8):
+		sp = sp + (1 as! u64)
+	if ld1(bp) == (0 as! u8):
+		c_strncpy(out_p, sp, mx as! u64)
+	else:
+		c_strncpy(out_p, bp, mx as! u64)
+		l u32 := c_strlen(out_p) as! u32
+		if l > (0 as! u32) && ld1(out_p + ((l - (1 as! u32)) as! u64)) != (92 as! u8) && l + (1 as! u32) < mx:
+			st1(out_p + (l as! u64), 92 as! u8)
+			st1(out_p + ((l + (1 as! u32)) as! u64), 0 as! u8)
+		ol u64 := c_strlen(out_p)
+		if (mx as! u64) > ol + (1 as! u64): c_strncat(out_p, sp, (mx as! u64) - ol - (1 as! u64))
+reg_set_val_raw(key_idx u32, vname u64, tp u32, data u64, sz u32) i32:
+	csz u32 ~= sz
+	if csz > (256 as! u32): csz = 256 as! u32
+	vn u64 ~= vname
+	if vn == (0 as! u64): vn = bptr(g_empty_w[..])
+	i u32 ~= 0 as! u32
+	while i < (128 as! u32):
+		vp u64 := reg_val_ptr(i)
+		if ld4(vp + (332 as! u64)) != (0 as! u32) && ld4(vp) == key_idx && reg_stricmp(vp + (4 as! u64), vn) == (0 as! i32):
+			st4(vp + (68 as! u64), tp)
+			st4(vp + (72 as! u64), csz)
+			if csz > (0 as! u32) && data != (0 as! u64): hcopy(vp + (76 as! u64), data, csz as! u64)
+			return 0 as! i32
+		i = i + (1 as! u32)
+	i = 0 as! u32
+	while i < (128 as! u32):
+		vp u64 := reg_val_ptr(i)
+		if ld4(vp + (332 as! u64)) == (0 as! u32):
+			st4(vp + (332 as! u64), 1 as! u32)
+			st4(vp, key_idx)
+			c_strncpy(vp + (4 as! u64), vn, 64 as! u64)
+			st4(vp + (68 as! u64), tp)
+			st4(vp + (72 as! u64), csz)
+			if csz > (0 as! u32) && data != (0 as! u64): hcopy(vp + (76 as! u64), data, csz as! u64)
+			return 0 as! i32
+		i = i + (1 as! u32)
+	-1 as! i32
+reg_set_str(key_idx u32, vname u64, s u64) i32:
+	wbuf byte[256] ~= []
+	wp u64 := bptr(wbuf[..])
+	ln u32 ~= 0 as! u32
+	while ld1(s + (ln as! u64)) != (0 as! u8) && ln + (1 as! u32) < (128 as! u32):
+		st2(wp + ((ln as! u64) * (2 as! u64)), ld1(s + (ln as! u64)) as! u16)
+		ln = ln + (1 as! u32)
+	st2(wp + ((ln as! u64) * (2 as! u64)), 0 as! u16)
+	ln = ln + (1 as! u32)
+	reg_set_val_raw(key_idx, vname, 1 as! u32, wp, ln * (2 as! u32))
+reg_set_dword(key_idx u32, vname u64, val u32) i32:
+	db byte[4] ~= []
+	dp u64 := bptr(db[..])
+	st4(dp, val)
+	reg_set_val_raw(key_idx, vname, 4 as! u32, dp, 4 as! u32)
+reg_create_key_internal(path u64) u32:
+	i u32 ~= 0 as! u32
+	while i < (64 as! u32):
+		kp u64 := reg_key_ptr(i)
+		if ld4(kp + (128 as! u64)) != (0 as! u32) && reg_stricmp(kp, path) == (0 as! i32): return i
+		i = i + (1 as! u32)
+	i = 0 as! u32
+	while i < (64 as! u32):
+		kp u64 := reg_key_ptr(i)
+		if ld4(kp + (128 as! u64)) == (0 as! u32):
+			st4(kp + (128 as! u64), 1 as! u32)
+			c_strncpy(kp, path, 128 as! u64)
+			return i
+		i = i + (1 as! u32)
+	0 as! u32
+reg_init_if_needed():
+	if g_reg_inited != (0 as! i32): return
+	g_reg_inited = 1 as! i32
+	hzero(bptr(g_reg_keys[..]), 8448 as! u64)
+	hzero(bptr(g_reg_vals[..]), 43008 as! u64)
+	k0 u64 := reg_key_ptr(0 as! u32); st4(k0 + (128 as! u64), 1 as! u32); c_strncpy(k0, fptr("HKLM"), 128 as! u64)
+	k1 u64 := reg_key_ptr(1 as! u32); st4(k1 + (128 as! u64), 1 as! u32); c_strncpy(k1, fptr("HKCU"), 128 as! u64)
+	k2 u64 := reg_key_ptr(2 as! u32); st4(k2 + (128 as! u64), 1 as! u32); c_strncpy(k2, fptr("HKCR"), 128 as! u64)
+	k3 u64 := reg_key_ptr(3 as! u32); st4(k3 + (128 as! u64), 1 as! u32); c_strncpy(k3, fptr("HKU"), 128 as! u64)
+	k4 u64 := reg_key_ptr(4 as! u32); st4(k4 + (128 as! u64), 1 as! u32); c_strncpy(k4, fptr("HKCC"), 128 as! u64)
+	k_cv u32 := reg_create_key_internal(fptr("HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion"))
+	reg_set_str(k_cv, fptr("ProductName"), fptr("Amni-Core OS"))
+	reg_set_str(k_cv, fptr("CurrentVersion"), fptr("10.0"))
+	reg_set_str(k_cv, fptr("CurrentBuild"), fptr("19045"))
+	reg_set_str(k_cv, fptr("CurrentBuildNumber"), fptr("19045"))
+	reg_set_str(k_cv, fptr("ReleaseId"), fptr("22H2"))
+	reg_set_str(k_cv, fptr("DisplayVersion"), fptr("22H2"))
+	reg_set_str(k_cv, fptr("SystemRoot"), fptr("C:\\Windows"))
+	reg_set_str(k_cv, fptr("EditionID"), fptr("Professional"))
+	reg_set_str(k_cv, fptr("InstallationType"), fptr("Client"))
+	k_cpu u32 := reg_create_key_internal(fptr("HKLM\\HARDWARE\\DESCRIPTION\\System\\CentralProcessor\\0"))
+	reg_set_str(k_cpu, fptr("ProcessorNameString"), fptr("Amni Septidecimal Core Processor"))
+	reg_set_str(k_cpu, fptr("VendorIdentifier"), fptr("AuthenticAMD"))
+	reg_set_str(k_cpu, fptr("Identifier"), fptr("AMD64 Family 25 Model 33 Stepping 0"))
+	reg_set_dword(k_cpu, fptr("~MHz"), 3200 as! u32)
+	k_amni u32 := reg_create_key_internal(fptr("HKCU\\Software\\Amni"))
+	reg_set_dword(k_amni, fptr("Base"), 17 as! u32)
+	reg_set_str(k_amni, fptr("Identity"), fptr("Septidecimal"))
+	reg_set_dword(k_amni, fptr("Prime"), 337 as! u32)
+	k_env u32 := reg_create_key_internal(fptr("HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment"))
+	reg_set_str(k_env, fptr("OS"), fptr("Windows_NT"))
+	reg_set_str(k_env, fptr("PROCESSOR_ARCHITECTURE"), fptr("AMD64"))
+win_RegOpenKeyExA(hkey u64, sub u64, opts u32, sam u32, phk u64) i32:
+	reg_init_if_needed()
+	if phk == (0 as! u64): return 87 as! i32
+	st8(phk, 0 as! u64)
+	tgt byte[128] ~= []
+	tp u64 := bptr(tgt[..])
+	reg_resolve_path(hkey, sub, tp, 128 as! u32)
+	i u32 ~= 0 as! u32
+	while i < (64 as! u32):
+		kp u64 := reg_key_ptr(i)
+		if ld4(kp + (128 as! u64)) != (0 as! u32) && reg_stricmp(kp, tp) == (0 as! i32):
+			st8(phk, (0x80010000 as! u64) + (i as! u64))
+			return 0 as! i32
+		i = i + (1 as! u32)
+	2 as! i32
+win_RegOpenKeyExW(hkey u64, sub u64, opts u32, sam u32, phk u64) i32:
+	sub_a byte[128] ~= []
+	sp u64 := bptr(sub_a[..])
+	reg_w2a(sub, sp, 128 as! u32)
+	win_RegOpenKeyExA(hkey, sp, opts, sam, phk)
+win_RegOpenKeyA(hkey u64, sub u64, phk u64) i32:
+	win_RegOpenKeyExA(hkey, sub, 0 as! u32, 0 as! u32, phk)
+win_RegOpenKeyW(hkey u64, sub u64, phk u64) i32:
+	win_RegOpenKeyExW(hkey, sub, 0 as! u32, 0 as! u32, phk)
+win_RegCreateKeyExA(hkey u64, sub u64, rsv u32, cls u64, opts u32, sam u32, sa u64, phk u64, disp u64) i32:
+	reg_init_if_needed()
+	if phk == (0 as! u64): return 87 as! i32
+	st8(phk, 0 as! u64)
+	tgt byte[128] ~= []
+	tp u64 := bptr(tgt[..])
+	reg_resolve_path(hkey, sub, tp, 128 as! u32)
+	i u32 ~= 0 as! u32
+	while i < (64 as! u32):
+		kp u64 := reg_key_ptr(i)
+		if ld4(kp + (128 as! u64)) != (0 as! u32) && reg_stricmp(kp, tp) == (0 as! i32):
+			st8(phk, (0x80010000 as! u64) + (i as! u64))
+			if disp != (0 as! u64): st4(disp, 2 as! u32)
+			return 0 as! i32
+		i = i + (1 as! u32)
+	i = 0 as! u32
+	while i < (64 as! u32):
+		kp u64 := reg_key_ptr(i)
+		if ld4(kp + (128 as! u64)) == (0 as! u32):
+			st4(kp + (128 as! u64), 1 as! u32)
+			c_strncpy(kp, tp, 128 as! u64)
+			st8(phk, (0x80010000 as! u64) + (i as! u64))
+			if disp != (0 as! u64): st4(disp, 1 as! u32)
+			return 0 as! i32
+		i = i + (1 as! u32)
+	5 as! i32
+win_RegCreateKeyExW(hkey u64, sub u64, rsv u32, cls u64, opts u32, sam u32, sa u64, phk u64, disp u64) i32:
+	sub_a byte[128] ~= []
+	sp u64 := bptr(sub_a[..])
+	reg_w2a(sub, sp, 128 as! u32)
+	win_RegCreateKeyExA(hkey, sp, rsv, cls, opts, sam, sa, phk, disp)
+win_RegCreateKeyA(hkey u64, sub u64, phk u64) i32:
+	win_RegCreateKeyExA(hkey, sub, 0 as! u32, 0 as! u64, 0 as! u32, 0 as! u32, 0 as! u64, phk, 0 as! u64)
+win_RegCreateKeyW(hkey u64, sub u64, phk u64) i32:
+	win_RegCreateKeyExW(hkey, sub, 0 as! u32, 0 as! u64, 0 as! u32, 0 as! u32, 0 as! u64, phk, 0 as! u64)
+win_RegQueryValueExA(hkey u64, vname u64, rsv u64, lptp u64, lpdata u64, lpcb u64) i32:
+	reg_init_if_needed()
+	kidx i32 := reg_hkey_to_idx(hkey)
+	if kidx < (0 as! i32): return 6 as! i32
+	vn u64 ~= vname
+	if vn == (0 as! u64): vn = bptr(g_empty_w[..])
+	i u32 ~= 0 as! u32
+	while i < (128 as! u32):
+		vp u64 := reg_val_ptr(i)
+		if ld4(vp + (332 as! u64)) != (0 as! u32) && ld4(vp) == (kidx as! u32) && reg_stricmp(vp + (4 as! u64), vn) == (0 as! i32):
+			vtp u32 := ld4(vp + (68 as! u64))
+			vsz u32 := ld4(vp + (72 as! u64))
+			if lptp != (0 as! u64): st4(lptp, vtp)
+			if vtp == (1 as! u32) || vtp == (2 as! u32):
+				wch u32 := vsz / (2 as! u32)
+				req u32 ~= 1 as! u32
+				if wch > (0 as! u32): req = wch
+				if lpdata == (0 as! u64):
+					if lpcb != (0 as! u64): st4(lpcb, req)
+					return 0 as! i32
+				if lpcb == (0 as! u64): return 87 as! i32
+				if ld4(lpcb) < req:
+					st4(lpcb, req)
+					return 234 as! i32
+				c u32 ~= 0 as! u32
+				while c < req:
+					b u8 ~= 0 as! u8
+					if c < wch: b = (ld2(vp + (76 as! u64) + ((c as! u64) * (2 as! u64))) & (0x7F as! u16)) as! u8
+					st1(lpdata + (c as! u64), b)
+					c = c + (1 as! u32)
+				st4(lpcb, req)
+				return 0 as! i32
+			else:
+				if lpdata == (0 as! u64):
+					if lpcb != (0 as! u64): st4(lpcb, vsz)
+					return 0 as! i32
+				if lpcb == (0 as! u64): return 87 as! i32
+				if ld4(lpcb) < vsz:
+					st4(lpcb, vsz)
+					return 234 as! i32
+				if vsz > (0 as! u32): hcopy(lpdata, vp + (76 as! u64), vsz as! u64)
+				st4(lpcb, vsz)
+				return 0 as! i32
+		i = i + (1 as! u32)
+	2 as! i32
+win_RegQueryValueExW(hkey u64, vname u64, rsv u64, lptp u64, lpdata u64, lpcb u64) i32:
+	reg_init_if_needed()
+	kidx i32 := reg_hkey_to_idx(hkey)
+	if kidx < (0 as! i32): return 6 as! i32
+	vna byte[64] ~= []
+	vnp u64 := bptr(vna[..])
+	reg_w2a(vname, vnp, 64 as! u32)
+	i u32 ~= 0 as! u32
+	while i < (128 as! u32):
+		vp u64 := reg_val_ptr(i)
+		if ld4(vp + (332 as! u64)) != (0 as! u32) && ld4(vp) == (kidx as! u32) && reg_stricmp(vp + (4 as! u64), vnp) == (0 as! i32):
+			vtp u32 := ld4(vp + (68 as! u64))
+			vsz u32 := ld4(vp + (72 as! u64))
+			if lptp != (0 as! u64): st4(lptp, vtp)
+			if lpdata == (0 as! u64):
+				if lpcb != (0 as! u64): st4(lpcb, vsz)
+				return 0 as! i32
+			if lpcb == (0 as! u64): return 87 as! i32
+			if ld4(lpcb) < vsz:
+				st4(lpcb, vsz)
+				return 234 as! i32
+			if vsz > (0 as! u32): hcopy(lpdata, vp + (76 as! u64), vsz as! u64)
+			st4(lpcb, vsz)
+			return 0 as! i32
+		i = i + (1 as! u32)
+	2 as! i32
+win_RegSetValueExA(hkey u64, vname u64, rsv u32, dwtp u32, lpdata u64, cbdata u32) i32:
+	reg_init_if_needed()
+	kidx i32 := reg_hkey_to_idx(hkey)
+	if kidx < (0 as! i32): return 6 as! i32
+	if dwtp == (1 as! u32) || dwtp == (2 as! u32):
+		wbuf byte[256] ~= []
+		wp u64 := bptr(wbuf[..])
+		ln u32 ~= 0 as! u32
+		if lpdata != (0 as! u64):
+			while ln < cbdata && ln + (1 as! u32) < (128 as! u32):
+				ch u8 := ld1(lpdata + (ln as! u64))
+				if ch == (0 as! u8): break
+				st2(wp + ((ln as! u64) * (2 as! u64)), ch as! u16)
+				ln = ln + (1 as! u32)
+		st2(wp + ((ln as! u64) * (2 as! u64)), 0 as! u16)
+		ln = ln + (1 as! u32)
+		if reg_set_val_raw(kidx as! u32, vname, dwtp, wp, ln * (2 as! u32)) == (0 as! i32): return 0 as! i32
+		return 5 as! i32
+	if reg_set_val_raw(kidx as! u32, vname, dwtp, lpdata, cbdata) == (0 as! i32): return 0 as! i32
+	5 as! i32
+win_RegSetValueExW(hkey u64, vname u64, rsv u32, dwtp u32, lpdata u64, cbdata u32) i32:
+	reg_init_if_needed()
+	kidx i32 := reg_hkey_to_idx(hkey)
+	if kidx < (0 as! i32): return 6 as! i32
+	vna byte[64] ~= []
+	vnp u64 := bptr(vna[..])
+	reg_w2a(vname, vnp, 64 as! u32)
+	if reg_set_val_raw(kidx as! u32, vnp, dwtp, lpdata, cbdata) == (0 as! i32): return 0 as! i32
+	5 as! i32
+win_RegCloseKey(hkey u64) i32:
+	0 as! i32
+win_RegQueryInfoKeyA(hkey u64, cls u64, ccls u64, rsv u64, csub u64, msub u64, mcls u64, cval u64, mvn u64, mvl u64, sd u64, ft u64) i32:
+	reg_init_if_needed()
+	kidx i32 := reg_hkey_to_idx(hkey)
+	if kidx < (0 as! i32): return 6 as! i32
+	path u64 := reg_key_ptr(kidx as! u32)
+	plen u32 := c_strlen(path) as! u32
+	nsub u32 ~= 0 as! u32
+	mxsub u32 ~= 0 as! u32
+	i u32 ~= 0 as! u32
+	while i < (64 as! u32):
+		kp u64 := reg_key_ptr(i)
+		if ld4(kp + (128 as! u64)) != (0 as! u32) && (i as! i32) != kidx:
+			if reg_strnicmp(kp, path, plen) == (0 as! i32) && ld1(kp + (plen as! u64)) == (92 as! u8):
+				child u64 := kp + (plen as! u64) + (1 as! u64)
+				if c_strchr(child, 92 as! u8) == (0 as! u64):
+					nsub = nsub + (1 as! u32)
+					clen u32 := c_strlen(child) as! u32
+					if clen > mxsub: mxsub = clen
+		i = i + (1 as! u32)
+	if csub != (0 as! u64): st4(csub, nsub)
+	if msub != (0 as! u64): st4(msub, mxsub)
+	nval u32 ~= 0 as! u32
+	mxvn u32 ~= 0 as! u32
+	mxvd u32 ~= 0 as! u32
+	i = 0 as! u32
+	while i < (128 as! u32):
+		vp u64 := reg_val_ptr(i)
+		if ld4(vp + (332 as! u64)) != (0 as! u32) && ld4(vp) == (kidx as! u32):
+			nval = nval + (1 as! u32)
+			vnlen u32 := c_strlen(vp + (4 as! u64)) as! u32
+			if vnlen > mxvn: mxvn = vnlen
+			vsz u32 := ld4(vp + (72 as! u64))
+			if vsz > mxvd: mxvd = vsz
+		i = i + (1 as! u32)
+	if cval != (0 as! u64): st4(cval, nval)
+	if mvn != (0 as! u64): st4(mvn, mxvn)
+	if mvl != (0 as! u64): st4(mvl, mxvd)
+	0 as! i32
+win_RegQueryInfoKeyW(hkey u64, cls u64, ccls u64, rsv u64, csub u64, msub u64, mcls u64, cval u64, mvn u64, mvl u64, sd u64, ft u64) i32:
+	win_RegQueryInfoKeyA(hkey, cls, ccls, rsv, csub, msub, mcls, cval, mvn, mvl, sd, ft)
+win_RegEnumValueA(hkey u64, idx u32, vname u64, cvname u64, rsv u64, lptp u64, lpdata u64, lpcb u64) i32:
+	reg_init_if_needed()
+	kidx i32 := reg_hkey_to_idx(hkey)
+	if kidx < (0 as! i32): return 6 as! i32
+	cnt u32 ~= 0 as! u32
+	i u32 ~= 0 as! u32
+	while i < (128 as! u32):
+		vp u64 := reg_val_ptr(i)
+		if ld4(vp + (332 as! u64)) != (0 as! u32) && ld4(vp) == (kidx as! u32):
+			if cnt == idx:
+				if vname != (0 as! u64) && cvname != (0 as! u64):
+					vlen u32 := c_strlen(vp + (4 as! u64)) as! u32
+					if ld4(cvname) <= vlen: return 234 as! i32
+					c_strncpy(vname, vp + (4 as! u64), ld4(cvname) as! u64)
+					st4(cvname, vlen)
+				if lptp != (0 as! u64): st4(lptp, ld4(vp + (68 as! u64)))
+				vsz u32 := ld4(vp + (72 as! u64))
+				if lpdata != (0 as! u64) && lpcb != (0 as! u64):
+					if ld4(lpcb) < vsz: return 234 as! i32
+					if vsz > (0 as! u32): hcopy(lpdata, vp + (76 as! u64), vsz as! u64)
+					st4(lpcb, vsz)
+				else:
+					if lpcb != (0 as! u64): st4(lpcb, vsz)
+				return 0 as! i32
+			cnt = cnt + (1 as! u32)
+		i = i + (1 as! u32)
+	259 as! i32
+win_RegEnumValueW(hkey u64, idx u32, vname u64, cvname u64, rsv u64, lptp u64, lpdata u64, lpcb u64) i32:
+	reg_init_if_needed()
+	kidx i32 := reg_hkey_to_idx(hkey)
+	if kidx < (0 as! i32): return 6 as! i32
+	cnt u32 ~= 0 as! u32
+	i u32 ~= 0 as! u32
+	while i < (128 as! u32):
+		vp u64 := reg_val_ptr(i)
+		if ld4(vp + (332 as! u64)) != (0 as! u32) && ld4(vp) == (kidx as! u32):
+			if cnt == idx:
+				if vname != (0 as! u64) && cvname != (0 as! u64):
+					vlen u32 := c_strlen(vp + (4 as! u64)) as! u32
+					if ld4(cvname) <= vlen: return 234 as! i32
+					reg_a2w(vp + (4 as! u64), vname, ld4(cvname))
+					st4(cvname, vlen)
+				if lptp != (0 as! u64): st4(lptp, ld4(vp + (68 as! u64)))
+				vsz u32 := ld4(vp + (72 as! u64))
+				if lpdata != (0 as! u64) && lpcb != (0 as! u64):
+					if ld4(lpcb) < vsz: return 234 as! i32
+					if vsz > (0 as! u32): hcopy(lpdata, vp + (76 as! u64), vsz as! u64)
+					st4(lpcb, vsz)
+				else:
+					if lpcb != (0 as! u64): st4(lpcb, vsz)
+				return 0 as! i32
+			cnt = cnt + (1 as! u32)
+		i = i + (1 as! u32)
+	259 as! i32
+win_RegEnumKeyExA(hkey u64, idx u32, nm u64, cnm u64, rsv u64, cls u64, ccls u64, ft u64) i32:
+	reg_init_if_needed()
+	kidx i32 := reg_hkey_to_idx(hkey)
+	if kidx < (0 as! i32): return 6 as! i32
+	path u64 := reg_key_ptr(kidx as! u32)
+	plen u32 := c_strlen(path) as! u32
+	cnt u32 ~= 0 as! u32
+	i u32 ~= 0 as! u32
+	while i < (64 as! u32):
+		kp u64 := reg_key_ptr(i)
+		if ld4(kp + (128 as! u64)) != (0 as! u32) && (i as! i32) != kidx:
+			if reg_strnicmp(kp, path, plen) == (0 as! i32) && ld1(kp + (plen as! u64)) == (92 as! u8):
+				child u64 := kp + (plen as! u64) + (1 as! u64)
+				if c_strchr(child, 92 as! u8) == (0 as! u64):
+					if cnt == idx:
+						clen u32 := c_strlen(child) as! u32
+						if cnm != (0 as! u64) && ld4(cnm) <= clen: return 234 as! i32
+						if nm != (0 as! u64) && cnm != (0 as! u64):
+							c_strncpy(nm, child, ld4(cnm) as! u64)
+							st4(cnm, clen)
+						return 0 as! i32
+					cnt = cnt + (1 as! u32)
+		i = i + (1 as! u32)
+	259 as! i32
+win_RegEnumKeyExW(hkey u64, idx u32, nm u64, cnm u64, rsv u64, cls u64, ccls u64, ft u64) i32:
+	nma byte[128] ~= []
+	np u64 := bptr(nma[..])
+	chb byte[4] ~= []
+	chp u64 := bptr(chb[..])
+	st4(chp, 128 as! u32)
+	res i32 := win_RegEnumKeyExA(hkey, idx, np, chp, rsv, cls, ccls, ft)
+	if res == (0 as! i32):
+		cha u32 := ld4(chp)
+		if cnm != (0 as! u64) && ld4(cnm) <= cha: return 234 as! i32
+		if nm != (0 as! u64) && cnm != (0 as! u64):
+			reg_a2w(np, nm, ld4(cnm))
+			st4(cnm, cha)
+	res
+win_RegDeleteKeyA(hkey u64, sub u64) i32:
+	reg_init_if_needed()
+	tgt byte[128] ~= []
+	tp u64 := bptr(tgt[..])
+	reg_resolve_path(hkey, sub, tp, 128 as! u32)
+	i u32 ~= 0 as! u32
+	while i < (64 as! u32):
+		kp u64 := reg_key_ptr(i)
+		if ld4(kp + (128 as! u64)) != (0 as! u32) && reg_stricmp(kp, tp) == (0 as! i32):
+			st4(kp + (128 as! u64), 0 as! u32)
+			v u32 ~= 0 as! u32
+			while v < (128 as! u32):
+				vp u64 := reg_val_ptr(v)
+				if ld4(vp + (332 as! u64)) != (0 as! u32) && ld4(vp) == i: st4(vp + (332 as! u64), 0 as! u32)
+				v = v + (1 as! u32)
+			return 0 as! i32
+		i = i + (1 as! u32)
+	2 as! i32
+win_RegDeleteKeyW(hkey u64, sub u64) i32:
+	sub_a byte[128] ~= []
+	sp u64 := bptr(sub_a[..])
+	reg_w2a(sub, sp, 128 as! u32)
+	win_RegDeleteKeyA(hkey, sp)
+win_RegDeleteValueA(hkey u64, vname u64) i32:
+	reg_init_if_needed()
+	kidx i32 := reg_hkey_to_idx(hkey)
+	if kidx < (0 as! i32): return 6 as! i32
+	vn u64 ~= vname
+	if vn == (0 as! u64): vn = bptr(g_empty_w[..])
+	i u32 ~= 0 as! u32
+	while i < (128 as! u32):
+		vp u64 := reg_val_ptr(i)
+		if ld4(vp + (332 as! u64)) != (0 as! u32) && ld4(vp) == (kidx as! u32) && reg_stricmp(vp + (4 as! u64), vn) == (0 as! i32):
+			st4(vp + (332 as! u64), 0 as! u32)
+			return 0 as! i32
+		i = i + (1 as! u32)
+	2 as! i32
+win_RegDeleteValueW(hkey u64, vname u64) i32:
+	vna byte[64] ~= []
+	vnp u64 := bptr(vna[..])
+	reg_w2a(vname, vnp, 64 as! u32)
+	win_RegDeleteValueA(hkey, vnp)
+win_RegFlushKey(hkey u64) i32:
+	0 as! i32
+win_GetSystemInfo(si u64):
+	if si == (0 as! u64): return
+	hzero(si, 48 as! u64)
+	st2(si, 9 as! u16)
+	st2(si + (2 as! u64), 0 as! u16)
+	st4(si + (4 as! u64), 4096 as! u32)
+	st8(si + (8 as! u64), 0x00010000 as! u64)
+	st8(si + (16 as! u64), 0x7FFFFFFEFFFF as! u64)
+	st8(si + (24 as! u64), 1 as! u64)
+	st4(si + (32 as! u64), 1 as! u32)
+	st4(si + (36 as! u64), 8664 as! u32)
+	st4(si + (40 as! u64), 65536 as! u32)
+	st2(si + (44 as! u64), 25 as! u16)
+	st2(si + (46 as! u64), 0x2101 as! u16)
+win_GetNativeSystemInfo(si u64):
+	win_GetSystemInfo(si)
+win_GlobalMemoryStatusEx(ms u64) i32:
+	if ms == (0 as! u64): return 0 as! i32
+	st4(ms + (4 as! u64), 17 as! u32)
+	st8(ms + (8 as! u64), 17179869184 as! u64)
+	st8(ms + (16 as! u64), 15032385536 as! u64)
+	st8(ms + (24 as! u64), 34359738368 as! u64)
+	st8(ms + (32 as! u64), 30064771072 as! u64)
+	st8(ms + (40 as! u64), 0x7FFFFFFEFFFF as! u64)
+	st8(ms + (48 as! u64), 0x7FFFFFFE0000 as! u64)
+	st8(ms + (56 as! u64), 0 as! u64)
+	1 as! i32
+win_GetVersionExW(vi u64) i32:
+	if vi == (0 as! u64): return 0 as! i32
+	st4(vi + (4 as! u64), 10 as! u32)
+	st4(vi + (8 as! u64), 0 as! u32)
+	st4(vi + (12 as! u64), 19045 as! u32)
+	st4(vi + (16 as! u64), 2 as! u32)
+	st2(vi + (20 as! u64), 0 as! u16)
+	if ld4(vi) >= (284 as! u32):
+		st2(vi + (276 as! u64), 0 as! u16)
+		st2(vi + (278 as! u64), 0 as! u16)
+		st2(vi + (280 as! u64), 0x0100 as! u16)
+		st1(vi + (282 as! u64), 1 as! u8)
+	1 as! i32
+win_GetVersionExA(vi u64) i32:
+	if vi == (0 as! u64): return 0 as! i32
+	st4(vi + (4 as! u64), 10 as! u32)
+	st4(vi + (8 as! u64), 0 as! u32)
+	st4(vi + (12 as! u64), 19045 as! u32)
+	st4(vi + (16 as! u64), 2 as! u32)
+	st1(vi + (20 as! u64), 0 as! u8)
+	if ld4(vi) >= (156 as! u32):
+		st2(vi + (148 as! u64), 0 as! u16)
+		st2(vi + (150 as! u64), 0 as! u16)
+		st2(vi + (152 as! u64), 0x0100 as! u16)
+		st1(vi + (154 as! u64), 1 as! u8)
+	1 as! i32
+win_GetSystemTime(st u64):
+	if st == (0 as! u64): return
+	st2(st, 2026 as! u16)
+	st2(st + (2 as! u64), 6 as! u16)
+	st2(st + (4 as! u64), 3 as! u16)
+	st2(st + (6 as! u64), 17 as! u16)
+	st2(st + (8 as! u64), 17 as! u16)
+	st2(st + (10 as! u64), 17 as! u16)
+	st2(st + (12 as! u64), 17 as! u16)
+	st2(st + (14 as! u64), 337 as! u16)
+win_GetLocalTime(st u64):
+	win_GetSystemTime(st)
+win_is_leap(y u32) i32:
+	if ((y % (4 as! u32)) == (0 as! u32) && (y % (100 as! u32)) != (0 as! u32)) || (y % (400 as! u32)) == (0 as! u32): return 1 as! i32
+	0 as! i32
+mdays_of(m u32) u32:
+	if m == (2 as! u32): return 28 as! u32
+	if m == (4 as! u32) || m == (6 as! u32) || m == (9 as! u32) || m == (11 as! u32): return 30 as! u32
+	31 as! u32
+days_before(leap i32, m u32) u64:
+	d u64 ~= 0 as! u64
+	if m == (2 as! u32): d = 31 as! u64
+	if m == (3 as! u32): d = 59 as! u64
+	if m == (4 as! u32): d = 90 as! u64
+	if m == (5 as! u32): d = 120 as! u64
+	if m == (6 as! u32): d = 151 as! u64
+	if m == (7 as! u32): d = 181 as! u64
+	if m == (8 as! u32): d = 212 as! u64
+	if m == (9 as! u32): d = 243 as! u64
+	if m == (10 as! u32): d = 273 as! u64
+	if m == (11 as! u32): d = 304 as! u64
+	if m == (12 as! u32): d = 334 as! u64
+	if leap != (0 as! i32) && m >= (3 as! u32): d = d + (1 as! u64)
+	d
+win_SystemTimeToFileTime(st u64, ft u64) i32:
+	if st == (0 as! u64) || ft == (0 as! u64): return 0 as! i32
+	yr u32 := ld2(st) as! u32
+	mo u32 := ld2(st + (2 as! u64)) as! u32
+	dy u32 := ld2(st + (6 as! u64)) as! u32
+	hr u32 := ld2(st + (8 as! u64)) as! u32
+	mn u32 := ld2(st + (10 as! u64)) as! u32
+	sc u32 := ld2(st + (12 as! u64)) as! u32
+	ms u32 := ld2(st + (14 as! u64)) as! u32
+	if yr < (1601 as! u32) || mo < (1 as! u32) || mo > (12 as! u32): return 0 as! i32
+	if hr > (23 as! u32) || mn > (59 as! u32) || sc > (59 as! u32) || ms > (999 as! u32): return 0 as! i32
+	lp i32 := win_is_leap(yr)
+	dim u32 ~= mdays_of(mo)
+	if mo == (2 as! u32) && lp != (0 as! i32): dim = 29 as! u32
+	if dy < (1 as! u32) || dy > dim: return 0 as! i32
+	prev u32 := yr - (1 as! u32)
+	leaps u32 := ((prev / (4 as! u32)) - (400 as! u32)) - ((prev / (100 as! u32)) - (16 as! u32)) + ((prev / (400 as! u32)) - (4 as! u32))
+	days u64 := ((yr - (1601 as! u32)) as! u64) * (365 as! u64) + (leaps as! u64) + days_before(lp, mo) + ((dy - (1 as! u32)) as! u64)
+	sec u64 := (days * (86400 as! u64)) + ((hr as! u64) * (3600 as! u64)) + ((mn as! u64) * (60 as! u64)) + (sc as! u64)
+	st8(ft, (sec * (10000000 as! u64)) + ((ms as! u64) * (10000 as! u64)))
+	1 as! i32
+win_FileTimeToSystemTime(ft u64, st u64) i32:
+	if ft == (0 as! u64) || st == (0 as! u64): return 0 as! i32
+	ticks u64 := ld8(ft)
+	sec u64 := ticks / (10000000 as! u64)
+	ms u32 := ((ticks / (10000 as! u64)) % (1000 as! u64)) as! u32
+	days u64 := sec / (86400 as! u64)
+	rem u32 := (sec % (86400 as! u64)) as! u32
+	z i64 := ((days as! i64) - (134774 as! i64)) + (719468 as! i64)
+	ze i64 ~= z
+	if z < (0 as! i64): ze = z - (146096 as! i64)
+	era i64 := ze / (146097 as! i64)
+	doe u32 := (z - (era * (146097 as! i64))) as! u32
+	yoe u32 := (doe - (doe / (1460 as! u32)) + (doe / (36524 as! u32)) - (doe / (146096 as! u32))) / (365 as! u32)
+	y i64 ~= (yoe as! i64) + (era * (400 as! i64))
+	doy u32 := doe - (((365 as! u32) * yoe) + (yoe / (4 as! u32)) - (yoe / (100 as! u32)))
+	mp u32 := (((5 as! u32) * doy) + (2 as! u32)) / (153 as! u32)
+	d u32 := doy - ((((153 as! u32) * mp) + (2 as! u32)) / (5 as! u32)) + (1 as! u32)
+	m u32 ~= mp - (9 as! u32)
+	if mp < (10 as! u32): m = mp + (3 as! u32)
+	if m <= (2 as! u32): y = y + (1 as! i64)
+	if y < (1601 as! i64) || y > (30827 as! i64): return 0 as! i32
+	st2(st, y as! u16)
+	st2(st + (2 as! u64), m as! u16)
+	st2(st + (6 as! u64), d as! u16)
+	st2(st + (4 as! u64), (((1 as! u64) + days) % (7 as! u64)) as! u16)
+	st2(st + (8 as! u64), (rem / (3600 as! u32)) as! u16)
+	st2(st + (10 as! u64), ((rem % (3600 as! u32)) / (60 as! u32)) as! u16)
+	st2(st + (12 as! u64), (rem % (60 as! u32)) as! u16)
+	st2(st + (14 as! u64), ms as! u16)
+	1 as! i32
+win_FileTimeToLocalFileTime(utc u64, loc u64) i32:
+	if utc == (0 as! u64) || loc == (0 as! u64): return 0 as! i32
+	st8(loc, ld8(utc))
+	1 as! i32
+win_LocalFileTimeToFileTime(loc u64, utc u64) i32:
+	if loc == (0 as! u64) || utc == (0 as! u64): return 0 as! i32
+	st8(utc, ld8(loc))
+	1 as! i32
+win_DuplicateHandle(sproc u64, hsrc u64, tproc u64, lptgt u64, acc u32, inh i32, opts u32) i32:
+	if lptgt != (0 as! u64): st8(lptgt, hsrc)
+	1 as! i32
+win_GetFileType(hfile u64) u32:
+	if (hfile & (0xFF00 as! u64)) == (0x1000 as! u64): return 2 as! u32
+	1 as! u32
+win_GetFileSizeEx(hfile u64, lpsz u64) i32:
+	if lpsz == (0 as! u64): return 0 as! i32
+	f u64 := wf_get(hfile)
+	if f != (0 as! u64):
+		st8(lpsz, ld4(f + (16488 as! u64)) as! u64)
+		return 1 as! i32
+	st8(lpsz, 0 as! u64)
+	1 as! i32
+win_GetExitCodeProcess(hproc u64, lpcode u64) i32:
+	if lpcode != (0 as! u64): st4(lpcode, 0 as! u32)
+	1 as! i32
+thr_ptr(idx i32) u64:
+	bptr(g_threads[..]) + ((idx as! u64) * (48 as! u64))
+thread_index(h u64) i32:
+	if h < (0x57001 as! u64): return -1 as! i32
+	off u64 := h - (0x57001 as! u64)
+	if (off % (17 as! u64)) != (0 as! u64): return -1 as! i32
+	idx u32 := (off / (17 as! u64)) as! u32
+	if idx >= (16 as! u32): return -1 as! i32
+	tp u64 := thr_ptr(idx as! i32)
+	if ld4(tp) == (0 as! u32): return -1 as! i32
+	idx as! i32
+thread_get(h u64) u64:
+	idx i32 := thread_index(h)
+	if idx < (0 as! i32): return 0 as! u64
+	thr_ptr(idx)
+thread_handle(idx i32) u64:
+	(0x57000 as! u64) + ((idx as! u64) * (17 as! u64)) + (1 as! u64)
+tls_row() i32:
+	if g_current_thread_idx < (0 as! i32) || g_current_thread_idx >= (16 as! i32): return 0 as! i32
+	g_current_thread_idx + (1 as! i32)
+tls_val_addr(row i32, idx u32) u64:
+	bptr(g_tls_val[..]) + ((((row as! u64) * (85 as! u64)) + (idx as! u64)) * (8 as! u64))
+fls_val_addr(row i32, idx u32) u64:
+	bptr(g_fls_val[..]) + ((((row as! u64) * (85 as! u64)) + (idx as! u64)) * (8 as! u64))
+win_TlsAlloc() u32:
+	tu u64 := bptr(g_tls_used[..])
+	i u32 ~= 0 as! u32
+	while i < (85 as! u32):
+		if ld4(tu + ((i as! u64) * (4 as! u64))) == (0 as! u32):
+			st4(tu + ((i as! u64) * (4 as! u64)), 1 as! u32)
+			r i32 ~= 0 as! i32
+			while r < (17 as! i32):
+				st8(tls_val_addr(r, i), 0 as! u64)
+				r = r + (1 as! i32)
+			set_lerr(0 as! u32)
+			return i
+		i = i + (1 as! u32)
+	set_lerr(8 as! u32)
+	0xFFFFFFFF as! u32
+win_TlsFree(idx u32) i32:
+	tu u64 := bptr(g_tls_used[..])
+	if idx >= (85 as! u32) || ld4(tu + ((idx as! u64) * (4 as! u64))) == (0 as! u32):
+		set_lerr(87 as! u32)
+		return 0 as! i32
+	st4(tu + ((idx as! u64) * (4 as! u64)), 0 as! u32)
+	r i32 ~= 0 as! i32
+	while r < (17 as! i32):
+		st8(tls_val_addr(r, idx), 0 as! u64)
+		r = r + (1 as! i32)
+	set_lerr(0 as! u32)
+	1 as! i32
+win_TlsGetValue(idx u32) u64:
+	tu u64 := bptr(g_tls_used[..])
+	if idx >= (85 as! u32) || ld4(tu + ((idx as! u64) * (4 as! u64))) == (0 as! u32):
+		set_lerr(87 as! u32)
+		return 0 as! u64
+	set_lerr(0 as! u32)
+	ld8(tls_val_addr(tls_row(), idx))
+win_TlsSetValue(idx u32, val u64) i32:
+	tu u64 := bptr(g_tls_used[..])
+	if idx >= (85 as! u32) || ld4(tu + ((idx as! u64) * (4 as! u64))) == (0 as! u32):
+		set_lerr(87 as! u32)
+		return 0 as! i32
+	st8(tls_val_addr(tls_row(), idx), val)
+	set_lerr(0 as! u32)
+	1 as! i32
+fls_clear_slot(idx u32, fire i32):
+	cb u64 := ld8(bptr(g_fls_cb[..]) + ((idx as! u64) * (8 as! u64)))
+	r i32 ~= 0 as! i32
+	while r < (17 as! i32):
+		va u64 := fls_val_addr(r, idx)
+		v u64 := ld8(va)
+		st8(va, 0 as! u64)
+		if fire != (0 as! i32) && v != (0 as! u64) && cb != (0 as! u64): call1(cb, v)
+		r = r + (1 as! i32)
+win_FlsAlloc(cb u64) u32:
+	fu u64 := bptr(g_fls_used[..])
+	i u32 ~= 0 as! u32
+	while i < (85 as! u32):
+		if ld4(fu + ((i as! u64) * (4 as! u64))) == (0 as! u32):
+			st4(fu + ((i as! u64) * (4 as! u64)), 1 as! u32)
+			st8(bptr(g_fls_cb[..]) + ((i as! u64) * (8 as! u64)), cb)
+			r i32 ~= 0 as! i32
+			while r < (17 as! i32):
+				st8(fls_val_addr(r, i), 0 as! u64)
+				r = r + (1 as! i32)
+			set_lerr(0 as! u32)
+			return i
+		i = i + (1 as! u32)
+	set_lerr(8 as! u32)
+	0xFFFFFFFF as! u32
+win_FlsFree(idx u32) i32:
+	fu u64 := bptr(g_fls_used[..])
+	if idx >= (85 as! u32) || ld4(fu + ((idx as! u64) * (4 as! u64))) == (0 as! u32):
+		set_lerr(87 as! u32)
+		return 0 as! i32
+	fls_clear_slot(idx, 1 as! i32)
+	st8(bptr(g_fls_cb[..]) + ((idx as! u64) * (8 as! u64)), 0 as! u64)
+	st4(fu + ((idx as! u64) * (4 as! u64)), 0 as! u32)
+	set_lerr(0 as! u32)
+	1 as! i32
+win_FlsGetValue(idx u32) u64:
+	fu u64 := bptr(g_fls_used[..])
+	if idx >= (85 as! u32) || ld4(fu + ((idx as! u64) * (4 as! u64))) == (0 as! u32):
+		set_lerr(87 as! u32)
+		return 0 as! u64
+	set_lerr(0 as! u32)
+	ld8(fls_val_addr(tls_row(), idx))
+win_FlsSetValue(idx u32, val u64) i32:
+	fu u64 := bptr(g_fls_used[..])
+	if idx >= (85 as! u32) || ld4(fu + ((idx as! u64) * (4 as! u64))) == (0 as! u32):
+		set_lerr(87 as! u32)
+		return 0 as! i32
+	st8(fls_val_addr(tls_row(), idx), val)
+	set_lerr(0 as! u32)
+	1 as! i32
+fls_on_thread_exit():
+	row i32 := tls_row()
+	fu u64 := bptr(g_fls_used[..])
+	fc u64 := bptr(g_fls_cb[..])
+	i u32 ~= 0 as! u32
+	while i < (85 as! u32):
+		if ld4(fu + ((i as! u64) * (4 as! u64))) != (0 as! u32):
+			va u64 := fls_val_addr(row, i)
+			v u64 := ld8(va)
+			st8(va, 0 as! u64)
+			cb u64 := ld8(fc + ((i as! u64) * (8 as! u64)))
+			if v != (0 as! u64) && cb != (0 as! u64): call1(cb, v)
+		i = i + (1 as! u32)
+thread_close(h u64) i32:
+	idx i32 := thread_index(h)
+	if idx < (0 as! i32): return 0 as! i32
+	st4(thr_ptr(idx), 0 as! u32)
+	1 as! i32
+thread_run_cooperative(idx i32):
+	if idx < (0 as! i32) || idx >= (16 as! i32): return
+	t u64 := thr_ptr(idx)
+	proc u64 := ld8(t + (8 as! u64))
+	if ld4(t + (36 as! u64)) != (0 as! u32) || proc == (0 as! u64): return
+	prev i32 := g_current_thread_idx
+	g_current_thread_idx = idx
+	ret u32 := call1(proc, ld8(t + (16 as! u64))) as! u32
+	if ld4(t + (28 as! u64)) == (259 as! u32): st4(t + (28 as! u64), ret)
+	st4(t + (36 as! u64), 1 as! u32)
+	fls_on_thread_exit()
+	g_current_thread_idx = prev
+win_CreateThread(sa u64, ss u64, start_p u64, param u64, fl u32, lptid u64) u64:
+	slot i32 ~= -1 as! i32
+	i i32 ~= 0 as! i32
+	while i < (16 as! i32):
+		if ld4(thr_ptr(i)) == (0 as! u32):
+			slot = i
+			break
+		i = i + (1 as! i32)
+	if slot < (0 as! i32): return 0 as! u64
+	t u64 := thr_ptr(slot)
+	hzero(t, 48 as! u64)
+	st4(t, 1 as! u32)
+	tid u32 := (0x1700 as! u32) + g_thread_seq
+	g_thread_seq = g_thread_seq + (1 as! u32)
+	st4(t + (4 as! u64), tid)
+	st8(t + (8 as! u64), start_p)
+	st8(t + (16 as! u64), param)
+	st4(t + (24 as! u64), fl)
+	st4(t + (28 as! u64), 259 as! u32)
+	susp u32 ~= 0 as! u32
+	if (fl & (4 as! u32)) != (0 as! u32): susp = 1 as! u32
+	st4(t + (32 as! u64), susp)
+	st4(t + (36 as! u64), 0 as! u32)
+	if lptid != (0 as! u64): st4(lptid, tid)
+	if susp == (0 as! u32): thread_run_cooperative(slot)
+	thread_handle(slot)
+win_ExitThread(code u32):
+	if g_current_thread_idx >= (0 as! i32) && g_current_thread_idx < (16 as! i32):
+		t u64 := thr_ptr(g_current_thread_idx)
+		st4(t + (28 as! u64), code)
+		st4(t + (36 as! u64), 1 as! u32)
+win_GetExitCodeThread(hthr u64, lpcode u64) i32:
+	t u64 := thread_get(hthr)
+	if t != (0 as! u64):
+		if lpcode != (0 as! u64): st4(lpcode, ld4(t + (28 as! u64)))
+		return 1 as! i32
+	if lpcode != (0 as! u64): st4(lpcode, 0 as! u32)
+	1 as! i32
+win_ResumeThread(hthr u64) u32:
+	t u64 := thread_get(hthr)
+	if t == (0 as! u64): return 0xFFFFFFFF as! u32
+	prev i32 := ld4(t + (32 as! u64)) as! i32
+	if prev > (0 as! i32):
+		ns i32 := prev - (1 as! i32)
+		st4(t + (32 as! u64), ns as! u32)
+		if ns == (0 as! i32) && ld4(t + (36 as! u64)) == (0 as! u32):
+			idx i32 := thread_index(hthr)
+			thread_run_cooperative(idx)
+	prev as! u32
+win_SuspendThread(hthr u64) u32:
+	t u64 := thread_get(hthr)
+	if t == (0 as! u64): return 0xFFFFFFFF as! u32
+	prev i32 := ld4(t + (32 as! u64)) as! i32
+	st4(t + (32 as! u64), (prev + (1 as! i32)) as! u32)
+	prev as! u32
+win_TerminateThread(hthr u64, code u32) i32:
+	t u64 := thread_get(hthr)
+	if t == (0 as! u64): return 0 as! i32
+	st4(t + (28 as! u64), code)
+	st4(t + (36 as! u64), 1 as! u32)
+	1 as! i32
+win_GetConsoleMode(hcon u64, lpmode u64) i32:
+	if lpmode != (0 as! u64): st4(lpmode, 7 as! u32)
+	1 as! i32
+win_GetCPInfo(cp u32, lpinfo u64) i32:
+	if lpinfo == (0 as! u64): return 0 as! i32
+	st4(lpinfo, 2 as! u32)
+	st1(lpinfo + (4 as! u64), 63 as! u8)
+	st1(lpinfo + (5 as! u64), 0 as! u8)
+	hzero(lpinfo + (6 as! u64), 12 as! u64)
+	1 as! i32
+sync_ptr(idx u32) u64:
+	bptr(g_sync_objs[..]) + ((idx as! u64) * (24 as! u64))
+sync_init_if_needed():
+	if g_sync_inited != (0 as! i32): return
+	g_sync_inited = 1 as! i32
+	hzero(bptr(g_sync_objs[..]), 1536 as! u64)
+sync_alloc(tp i32, sig i32, mr i32, cnt i32, mx i32) u64:
+	sync_init_if_needed()
+	i u32 ~= 0 as! u32
+	while i < (64 as! u32):
+		sp u64 := sync_ptr(i)
+		if ld4(sp) == (0 as! u32):
+			st4(sp, 1 as! u32)
+			st4(sp + (4 as! u64), tp as! u32)
+			st4(sp + (8 as! u64), sig as! u32)
+			st4(sp + (12 as! u64), mr as! u32)
+			st4(sp + (16 as! u64), cnt as! u32)
+			st4(sp + (20 as! u64), mx as! u32)
+			return (0x6E000000 as! u64) + (i as! u64)
+		i = i + (1 as! u32)
+	0x6E000000 as! u64
+sync_get(h u64) u64:
+	u u32 := h as! u32
+	if (u & (0xFFFF0000 as! u32)) == (0x6E000000 as! u32):
+		idx u32 := u & (0xFFFF as! u32)
+		if idx < (64 as! u32):
+			sp u64 := sync_ptr(idx)
+			if ld4(sp) != (0 as! u32): return sp
+	0 as! u64
+sync_close(h u64) i32:
+	u u32 := h as! u32
+	if (u & (0xFFFF0000 as! u32)) == (0x6E000000 as! u32):
+		idx u32 := u & (0xFFFF as! u32)
+		if idx < (64 as! u32):
+			sp u64 := sync_ptr(idx)
+			if ld4(sp) != (0 as! u32):
+				st4(sp, 0 as! u32)
+				return 1 as! i32
+	0 as! i32
+win_CreateEventA(sa u64, mr i32, init i32, nm u64) u64:
+	sig i32 ~= 0 as! i32
+	if init != (0 as! i32): sig = 1 as! i32
+	mrv i32 ~= 0 as! i32
+	if mr != (0 as! i32): mrv = 1 as! i32
+	sync_alloc(1 as! i32, sig, mrv, 0 as! i32, 0 as! i32)
+win_CreateEventW(sa u64, mr i32, init i32, nm u64) u64:
+	win_CreateEventA(sa, mr, init, nm)
+win_CreateEventExA(sa u64, nm u64, fl u32, acc u32) u64:
+	sig i32 ~= 0 as! i32
+	if (fl & (2 as! u32)) != (0 as! u32): sig = 1 as! i32
+	mrv i32 ~= 0 as! i32
+	if (fl & (1 as! u32)) != (0 as! u32): mrv = 1 as! i32
+	sync_alloc(1 as! i32, sig, mrv, 0 as! i32, 0 as! i32)
+win_CreateEventExW(sa u64, nm u64, fl u32, acc u32) u64:
+	win_CreateEventExA(sa, nm, fl, acc)
+win_SetEvent(hev u64) i32:
+	obj u64 := sync_get(hev)
+	if obj != (0 as! u64): st4(obj + (8 as! u64), 1 as! u32)
+	1 as! i32
+win_ResetEvent(hev u64) i32:
+	obj u64 := sync_get(hev)
+	if obj != (0 as! u64): st4(obj + (8 as! u64), 0 as! u32)
+	1 as! i32
+win_PulseEvent(hev u64) i32:
+	obj u64 := sync_get(hev)
+	if obj != (0 as! u64): st4(obj + (8 as! u64), 0 as! u32)
+	1 as! i32
+win_CreateMutexA(sa u64, own i32, nm u64) u64:
+	sig i32 ~= 1 as! i32
+	if own != (0 as! i32): sig = 0 as! i32
+	sync_alloc(2 as! i32, sig, 0 as! i32, 0 as! i32, 0 as! i32)
+win_CreateMutexW(sa u64, own i32, nm u64) u64:
+	win_CreateMutexA(sa, own, nm)
+win_CreateMutexExA(sa u64, nm u64, fl u32, acc u32) u64:
+	sig i32 ~= 1 as! i32
+	if (fl & (1 as! u32)) != (0 as! u32): sig = 0 as! i32
+	sync_alloc(2 as! i32, sig, 0 as! i32, 0 as! i32, 0 as! i32)
+win_CreateMutexExW(sa u64, nm u64, fl u32, acc u32) u64:
+	win_CreateMutexExA(sa, nm, fl, acc)
+win_ReleaseMutex(hmtx u64) i32:
+	obj u64 := sync_get(hmtx)
+	if obj != (0 as! u64): st4(obj + (8 as! u64), 1 as! u32)
+	1 as! i32
+win_CreateSemaphoreA(sa u64, icnt i32, mxcnt i32, nm u64) u64:
+	sig i32 ~= 0 as! i32
+	if icnt > (0 as! i32): sig = 1 as! i32
+	sync_alloc(3 as! i32, sig, 0 as! i32, icnt, mxcnt)
+win_CreateSemaphoreW(sa u64, icnt i32, mxcnt i32, nm u64) u64:
+	win_CreateSemaphoreA(sa, icnt, mxcnt, nm)
+win_CreateSemaphoreExA(sa u64, icnt i32, mxcnt i32, nm u64, fl u32, acc u32) u64:
+	win_CreateSemaphoreA(sa, icnt, mxcnt, nm)
+win_CreateSemaphoreExW(sa u64, icnt i32, mxcnt i32, nm u64, fl u32, acc u32) u64:
+	win_CreateSemaphoreA(sa, icnt, mxcnt, nm)
+win_ReleaseSemaphore(hsem u64, rcnt i32, lpprev u64) i32:
+	obj u64 := sync_get(hsem)
+	if obj != (0 as! u64):
+		sc i32 := ld4(obj + (16 as! u64)) as! i32
+		if lpprev != (0 as! u64): st4(lpprev, sc as! u32)
+		nsc i32 := sc + rcnt
+		st4(obj + (16 as! u64), nsc as! u32)
+		if nsc > (0 as! i32): st4(obj + (8 as! u64), 1 as! u32)
+		return 1 as! i32
+	if lpprev != (0 as! u64): st4(lpprev, 1 as! u32)
+	1 as! i32
+sync_consume(obj u64):
+	tp u32 := ld4(obj + (4 as! u64))
+	if tp == (1 as! u32) && ld4(obj + (12 as! u64)) == (0 as! u32):
+		st4(obj + (8 as! u64), 0 as! u32)
+	else:
+		if tp == (3 as! u32):
+			sc i32 := (ld4(obj + (16 as! u64)) as! i32) - (1 as! i32)
+			st4(obj + (16 as! u64), sc as! u32)
+			if sc <= (0 as! i32): st4(obj + (8 as! u64), 0 as! u32)
+win_WaitForSingleObject(h u64, ms u32) u32:
+	thr u64 := thread_get(h)
+	if thr != (0 as! u64):
+		if ld4(thr + (36 as! u64)) != (0 as! u32): return 0 as! u32
+		return 258 as! u32
+	obj u64 := sync_get(h)
+	if obj == (0 as! u64): return 0 as! u32
+	if ld4(obj + (8 as! u64)) != (0 as! u32):
+		sync_consume(obj)
+		return 0 as! u32
+	258 as! u32
+win_WaitForSingleObjectEx(h u64, ms u32, alert i32) u32:
+	win_WaitForSingleObject(h, ms)
+win_WaitForMultipleObjects(cnt u32, hs u64, wall i32, ms u32) u32:
+	if cnt == (0 as! u32) || hs == (0 as! u64): return 0 as! u32
+	if wall != (0 as! i32):
+		i u32 ~= 0 as! u32
+		while i < cnt:
+			hi u64 := ld8(hs + ((i as! u64) * (8 as! u64)))
+			thr u64 := thread_get(hi)
+			if thr != (0 as! u64):
+				if ld4(thr + (36 as! u64)) == (0 as! u32): return 258 as! u32
+			else:
+				obj u64 := sync_get(hi)
+				if obj == (0 as! u64) || ld4(obj + (8 as! u64)) == (0 as! u32): return 258 as! u32
+			i = i + (1 as! u32)
+		i = 0 as! u32
+		while i < cnt:
+			hi u64 := ld8(hs + ((i as! u64) * (8 as! u64)))
+			if thread_get(hi) == (0 as! u64):
+				obj u64 := sync_get(hi)
+				if obj != (0 as! u64): sync_consume(obj)
+			i = i + (1 as! u32)
+		return 0 as! u32
+	i u32 ~= 0 as! u32
+	while i < cnt:
+		hi u64 := ld8(hs + ((i as! u64) * (8 as! u64)))
+		thr u64 := thread_get(hi)
+		if thr != (0 as! u64) && ld4(thr + (36 as! u64)) != (0 as! u32): return i
+		obj u64 := sync_get(hi)
+		if obj != (0 as! u64) && ld4(obj + (8 as! u64)) != (0 as! u32):
+			sync_consume(obj)
+			return i
+		i = i + (1 as! u32)
+	258 as! u32
+win_WaitForMultipleObjectsEx(cnt u32, hs u64, wall i32, ms u32, alert i32) u32:
+	win_WaitForMultipleObjects(cnt, hs, wall, ms)
+win_SignalObjectAndWait(hsig u64, hwait u64, ms u32, alert i32) u32:
+	sobj u64 := sync_get(hsig)
+	if sobj != (0 as! u64):
+		tp u32 := ld4(sobj + (4 as! u64))
+		if tp == (1 as! u32): win_SetEvent(hsig)
+		if tp == (3 as! u32): win_ReleaseSemaphore(hsig, 1 as! i32, 0 as! u64)
+		if tp == (2 as! u32): win_ReleaseMutex(hsig)
+	win_WaitForSingleObject(hwait, ms)
+hstr_ptr(idx u32) u64:
+	bptr(g_hstrings[..]) + ((idx as! u64) * (520 as! u64))
+hstring_init_if_needed():
+	if g_hstrings_inited != (0 as! i32): return
+	g_hstrings_inited = 1 as! i32
+	hzero(bptr(g_hstrings[..]), 33280 as! u64)
+win_WindowsCreateString(src u64, ln u32, out_s u64) i32:
+	hstring_init_if_needed()
+	if out_s == (0 as! u64): return (0x80070057 as! u32) as! i32
+	st8(out_s, 0 as! u64)
+	if src == (0 as! u64) && ln > (0 as! u32): return (0x80070057 as! u32) as! i32
+	cln u32 ~= ln
+	if cln >= (256 as! u32): cln = 255 as! u32
+	i u32 ~= 0 as! u32
+	while i < (64 as! u32):
+		hp u64 := hstr_ptr(i)
+		if ld4(hp) == (0 as! u32):
+			st4(hp, 1 as! u32)
+			st4(hp + (4 as! u64), cln)
+			j u32 ~= 0 as! u32
+			while j < cln:
+				wc u16 ~= 0 as! u16
+				if src != (0 as! u64): wc = ld2(src + ((j as! u64) * (2 as! u64)))
+				st2(hp + (8 as! u64) + ((j as! u64) * (2 as! u64)), wc)
+				j = j + (1 as! u32)
+			st2(hp + (8 as! u64) + ((cln as! u64) * (2 as! u64)), 0 as! u16)
+			st8(out_s, (0x77000000 as! u64) + (i as! u64))
+			return 0 as! i32
+		i = i + (1 as! u32)
+	(0x8007000E as! u32) as! i32
+win_WindowsCreateStringReference(src u64, ln u32, hdr u64, out_s u64) i32:
+	win_WindowsCreateString(src, ln, out_s)
+win_WindowsDeleteString(s u64) i32:
+	u u32 := s as! u32
+	if (u & (0xFFFF0000 as! u32)) == (0x77000000 as! u32):
+		idx u32 := u & (0xFFFF as! u32)
+		if idx < (64 as! u32): st4(hstr_ptr(idx), 0 as! u32)
+	0 as! i32
+win_WindowsGetStringRawBuffer(s u64, lpln u64) u64:
+	emp u64 := bptr(g_empty_w[..])
+	if s == (0 as! u64):
+		if lpln != (0 as! u64): st4(lpln, 0 as! u32)
+		return emp
+	u u32 := s as! u32
+	if (u & (0xFFFF0000 as! u32)) == (0x77000000 as! u32):
+		idx u32 := u & (0xFFFF as! u32)
+		if idx < (64 as! u32):
+			hp u64 := hstr_ptr(idx)
+			if ld4(hp) != (0 as! u32):
+				if lpln != (0 as! u64): st4(lpln, ld4(hp + (4 as! u64)))
+				return hp + (8 as! u64)
+	if lpln != (0 as! u64): st4(lpln, 0 as! u32)
+	emp
+win_WindowsDuplicateString(s u64, news u64) i32:
+	if news == (0 as! u64): return (0x80070057 as! u32) as! i32
+	lb byte[4] ~= []
+	lp u64 := bptr(lb[..])
+	st4(lp, 0 as! u32)
+	raw u64 := win_WindowsGetStringRawBuffer(s, lp)
+	win_WindowsCreateString(raw, ld4(lp), news)
+win_WindowsGetStringLen(s u64) u32:
+	lb byte[4] ~= []
+	lp u64 := bptr(lb[..])
+	st4(lp, 0 as! u32)
+	win_WindowsGetStringRawBuffer(s, lp)
+	ld4(lp)
+win_WindowsIsStringEmpty(s u64) i32:
+	if win_WindowsGetStringLen(s) == (0 as! u32): return 1 as! i32
+	0 as! i32
+win_EventRegister(pid u64, cb u64, ctx u64, rh u64) i32:
+	if rh != (0 as! u64): st8(rh, 0x17000001 as! u64)
+	0 as! i32
+win_EventUnregister(rh u64) i32:
+	0 as! i32
+win_EventWrite(rh u64, ed u64, udc u32, ud u64) i32:
+	0 as! i32
+win_EventWriteTransfer(rh u64, ed u64, aid u64, raid u64, udc u32, ud u64) i32:
+	0 as! i32
+win_EventSetInformation(rh u64, ic i32, ei u64, il u32) i32:
+	0 as! i32
+win_EventEnabled(rh u64, ed u64) i32:
+	0 as! i32
+win_CoCreateGuid(pguid u64) i32:
+	if pguid == (0 as! u64): return (0x80070057 as! u32) as! i32
+	g_guid_seq = g_guid_seq + (1 as! u32)
+	st4(pguid, 0x00000017 as! u32)
+	st2(pguid + (4 as! u64), 0x0151 as! u16)
+	st2(pguid + (6 as! u64), (0x4000 as! u16) | ((g_guid_seq & (0x0FFF as! u32)) as! u16))
+	st1(pguid + (8 as! u64), 0x80 as! u8)
+	st1(pguid + (9 as! u64), 0x11 as! u8)
+	st1(pguid + (10 as! u64), 0 as! u8)
+	st1(pguid + (11 as! u64), 0 as! u8)
+	st1(pguid + (12 as! u64), 0 as! u8)
+	st1(pguid + (13 as! u64), 0 as! u8)
+	st1(pguid + (14 as! u64), 0x01 as! u8)
+	st1(pguid + (15 as! u64), 0x51 as! u8)
+	0 as! i32
+win_CoInitializeEx(rsv u64, coinit u32) i32:
+	0 as! i32
+win_CoInitialize(rsv u64) i32:
+	0 as! i32
+win_CoUninitialize():
+	return
+win_PropVariantClear(pvar u64) i32:
+	if pvar != (0 as! u64): hzero(pvar, 24 as! u64)
+	0 as! i32
+win_InitializeSRWLock(lk u64):
+	if lk != (0 as! u64): st8(lk, 0 as! u64)
+win_AcquireSRWLockExclusive(lk u64):
+	if lk != (0 as! u64): st8(lk, 1 as! u64)
+win_ReleaseSRWLockExclusive(lk u64):
+	if lk != (0 as! u64): st8(lk, 0 as! u64)
+win_AcquireSRWLockShared(lk u64):
+	if lk != (0 as! u64): st8(lk, ld8(lk) + (1 as! u64))
+win_ReleaseSRWLockShared(lk u64):
+	if lk != (0 as! u64):
+		v u64 := ld8(lk)
+		if v > (0 as! u64): st8(lk, v - (1 as! u64))
+win_TryAcquireSRWLockExclusive(lk u64) u8:
+	if lk != (0 as! u64) && ld8(lk) == (0 as! u64):
+		st8(lk, 1 as! u64)
+		return 1 as! u8
+	0 as! u8
+win_TryAcquireSRWLockShared(lk u64) u8:
+	if lk != (0 as! u64):
+		st8(lk, ld8(lk) + (1 as! u64))
+		return 1 as! u8
+	0 as! u8
+win_InitializeConditionVariable(cv u64):
+	if cv != (0 as! u64): st8(cv, 0 as! u64)
+win_WakeConditionVariable(cv u64):
+	return
+win_WakeAllConditionVariable(cv u64):
+	return
+win_SleepConditionVariableCS(cv u64, cs u64, ms u32) i32:
+	1 as! i32
+win_SleepConditionVariableSRW(cv u64, srw u64, ms u32, fl u32) i32:
+	1 as! i32
+win_lstrcmpiW(s1 u64, s2 u64) i32:
+	if s1 == (0 as! u64) && s2 == (0 as! u64): return 0 as! i32
+	if s1 == (0 as! u64): return -1 as! i32
+	if s2 == (0 as! u64): return 1 as! i32
+	p1 u64 ~= s1
+	p2 u64 ~= s2
+	while ld2(p1) != (0 as! u16) && ld2(p2) != (0 as! u16):
+		c1 u16 ~= ld2(p1)
+		c2 u16 ~= ld2(p2)
+		if c1 >= (97 as! u16) && c1 <= (122 as! u16): c1 = c1 - (32 as! u16)
+		if c2 >= (97 as! u16) && c2 <= (122 as! u16): c2 = c2 - (32 as! u16)
+		if c1 != c2: return (c1 as! i32) - (c2 as! i32)
+		p1 = p1 + (2 as! u64)
+		p2 = p2 + (2 as! u64)
+	e1 u16 ~= ld2(p1)
+	e2 u16 ~= ld2(p2)
+	if e1 >= (97 as! u16) && e1 <= (122 as! u16): e1 = e1 - (32 as! u16)
+	if e2 >= (97 as! u16) && e2 <= (122 as! u16): e2 = e2 - (32 as! u16)
+	(e1 as! i32) - (e2 as! i32)
+win_lstrcmpW(s1 u64, s2 u64) i32:
+	if s1 == (0 as! u64) && s2 == (0 as! u64): return 0 as! i32
+	if s1 == (0 as! u64): return -1 as! i32
+	if s2 == (0 as! u64): return 1 as! i32
+	p1 u64 ~= s1
+	p2 u64 ~= s2
+	while ld2(p1) != (0 as! u16) && ld2(p1) == ld2(p2):
+		p1 = p1 + (2 as! u64)
+		p2 = p2 + (2 as! u64)
+	(ld2(p1) as! i32) - (ld2(p2) as! i32)
+win_lstrlenW(s u64) i32:
+	if s == (0 as! u64): return 0 as! i32
+	n i32 ~= 0 as! i32
+	while ld2(s + ((n as! u64) * (2 as! u64))) != (0 as! u16):
+		n = n + (1 as! i32)
+	n
+win_lstrcpyW(dst u64, src u64) u64:
+	if dst == (0 as! u64) || src == (0 as! u64): return dst
+	p u64 ~= dst
+	q u64 ~= src
+	while ld2(q) != (0 as! u16):
+		st2(p, ld2(q))
+		p = p + (2 as! u64)
+		q = q + (2 as! u64)
+	st2(p, 0 as! u16)
+	dst
+win_lstrcatW(dst u64, src u64) u64:
+	if dst == (0 as! u64) || src == (0 as! u64): return dst
+	p u64 ~= dst
+	while ld2(p) != (0 as! u16):
+		p = p + (2 as! u64)
+	q u64 ~= src
+	while ld2(q) != (0 as! u16):
+		st2(p, ld2(q))
+		p = p + (2 as! u64)
+		q = q + (2 as! u64)
+	st2(p, 0 as! u16)
+	dst
+win_CompareStringOrdinal(s1 u64, c1 i32, s2 u64, c2 i32, ign i32) i32:
+	l1 i32 ~= c1
+	l2 i32 ~= c2
+	if l1 < (0 as! i32): l1 = win_lstrlenW(s1)
+	if l2 < (0 as! i32): l2 = win_lstrlenW(s2)
+	mn i32 ~= l1
+	if l2 < mn: mn = l2
+	i i32 ~= 0 as! i32
+	while i < mn:
+		ch1 u16 ~= ld2(s1 + ((i as! u64) * (2 as! u64)))
+		ch2 u16 ~= ld2(s2 + ((i as! u64) * (2 as! u64)))
+		if ign != (0 as! i32):
+			if ch1 >= (97 as! u16) && ch1 <= (122 as! u16): ch1 = ch1 - (32 as! u16)
+			if ch2 >= (97 as! u16) && ch2 <= (122 as! u16): ch2 = ch2 - (32 as! u16)
+		if ch1 < ch2: return 1 as! i32
+		if ch1 > ch2: return 3 as! i32
+		i = i + (1 as! i32)
+	if l1 < l2: return 1 as! i32
+	if l1 > l2: return 3 as! i32
+	2 as! i32
+win_CharUpperW(s u64) u64:
+	if s == (0 as! u64): return 0 as! u64
+	if s < (0x10000 as! u64):
+		c u16 ~= s as! u16
+		if c >= (97 as! u16) && c <= (122 as! u16): c = c - (32 as! u16)
+		return c as! u64
+	p u64 ~= s
+	while ld2(p) != (0 as! u16):
+		c u16 := ld2(p)
+		if c >= (97 as! u16) && c <= (122 as! u16): st2(p, c - (32 as! u16))
+		p = p + (2 as! u64)
+	s
+win_CharLowerW(s u64) u64:
+	if s == (0 as! u64): return 0 as! u64
+	if s < (0x10000 as! u64):
+		c u16 ~= s as! u16
+		if c >= (65 as! u16) && c <= (90 as! u16): c = c + (32 as! u16)
+		return c as! u64
+	p u64 ~= s
+	while ld2(p) != (0 as! u16):
+		c u16 := ld2(p)
+		if c >= (65 as! u16) && c <= (90 as! u16): st2(p, c + (32 as! u16))
+		p = p + (2 as! u64)
+	s
+win_CharNextW(s u64) u64:
+	if s == (0 as! u64) || ld2(s) == (0 as! u16): return s
+	s + (2 as! u64)
+win_CharPrevW(start u64, cur u64) u64:
+	if cur == (0 as! u64) || cur <= start: return start
+	cur - (2 as! u64)
+win_PathFileExistsA(p u64) i32:
+	if p == (0 as! u64) || ld1(p) == (0 as! u8): return 0 as! i32
+	1 as! i32
+win_PathFileExistsW(p u64) i32:
+	if p == (0 as! u64) || ld2(p) == (0 as! u16): return 0 as! i32
+	1 as! i32
+win_PathFindExtensionA(p u64) u64:
+	if p == (0 as! u64): return bptr(g_empty_w[..])
+	q u64 ~= p
+	dot u64 ~= 0 as! u64
+	while ld1(q) != (0 as! u8):
+		c u8 := ld1(q)
+		if c == (46 as! u8): dot = q
+		else:
+			if c == (92 as! u8) || c == (47 as! u8): dot = 0 as! u64
+		q = q + (1 as! u64)
+	if dot != (0 as! u64): return dot
+	q
+win_PathFindExtensionW(p u64) u64:
+	if p == (0 as! u64): return bptr(g_empty_w[..])
+	q u64 ~= p
+	dot u64 ~= 0 as! u64
+	while ld2(q) != (0 as! u16):
+		c u16 := ld2(q)
+		if c == (46 as! u16): dot = q
+		else:
+			if c == (92 as! u16) || c == (47 as! u16): dot = 0 as! u64
+		q = q + (2 as! u64)
+	if dot != (0 as! u64): return dot
+	q
+win_PathFindFileNameA(p u64) u64:
+	if p == (0 as! u64): return bptr(g_empty_w[..])
+	q u64 ~= p
+	last u64 ~= p
+	while ld1(q) != (0 as! u8):
+		c u8 := ld1(q)
+		if c == (92 as! u8) || c == (47 as! u8): last = q + (1 as! u64)
+		q = q + (1 as! u64)
+	last
+win_PathFindFileNameW(p u64) u64:
+	if p == (0 as! u64): return bptr(g_empty_w[..])
+	q u64 ~= p
+	last u64 ~= p
+	while ld2(q) != (0 as! u16):
+		c u16 := ld2(q)
+		if c == (92 as! u16) || c == (47 as! u16): last = q + (2 as! u64)
+		q = q + (2 as! u64)
+	last
+win_PathIsRelativeA(p u64) i32:
+	if p == (0 as! u64) || ld1(p) == (0 as! u8): return 1 as! i32
+	c0 u8 := ld1(p)
+	if c0 == (92 as! u8) || c0 == (47 as! u8): return 0 as! i32
+	if c0 != (0 as! u8) && ld1(p + (1 as! u64)) == (58 as! u8): return 0 as! i32
+	1 as! i32
+win_PathIsRelativeW(p u64) i32:
+	if p == (0 as! u64) || ld2(p) == (0 as! u16): return 1 as! i32
+	c0 u16 := ld2(p)
+	if c0 == (92 as! u16) || c0 == (47 as! u16): return 0 as! i32
+	if c0 != (0 as! u16) && ld2(p + (2 as! u64)) == (58 as! u16): return 0 as! i32
+	1 as! i32
+win_PathIsFileSpecA(p u64) i32:
+	if p == (0 as! u64) || ld1(p) == (0 as! u8): return 0 as! i32
+	q u64 ~= p
+	while ld1(q) != (0 as! u8):
+		c u8 := ld1(q)
+		if c == (92 as! u8) || c == (47 as! u8) || c == (58 as! u8): return 0 as! i32
+		q = q + (1 as! u64)
+	1 as! i32
+win_PathIsFileSpecW(p u64) i32:
+	if p == (0 as! u64) || ld2(p) == (0 as! u16): return 0 as! i32
+	q u64 ~= p
+	while ld2(q) != (0 as! u16):
+		c u16 := ld2(q)
+		if c == (92 as! u16) || c == (47 as! u16) || c == (58 as! u16): return 0 as! i32
+		q = q + (2 as! u64)
+	1 as! i32
+win_PathCombineA(dst u64, dir u64, flp u64) u64:
+	if dst == (0 as! u64): return 0 as! u64
+	st1(dst, 0 as! u8)
+	if dir == (0 as! u64) && flp == (0 as! u64): return 0 as! u64
+	if dir == (0 as! u64) || ld1(dir) == (0 as! u8):
+		if flp != (0 as! u64): c_strncpy(dst, flp, 260 as! u64)
+		return dst
+	if flp == (0 as! u64) || ld1(flp) == (0 as! u8):
+		c_strncpy(dst, dir, 260 as! u64)
+		return dst
+	c_strncpy(dst, dir, 260 as! u64)
+	ln u32 ~= c_strlen(dst) as! u32
+	if ln > (0 as! u32):
+		lc u8 := ld1(dst + ((ln - (1 as! u32)) as! u64))
+		if lc != (92 as! u8) && lc != (47 as! u8) && ln + (1 as! u32) < (260 as! u32):
+			st1(dst + (ln as! u64), 92 as! u8)
+			ln = ln + (1 as! u32)
+			st1(dst + (ln as! u64), 0 as! u8)
+	fp u64 ~= flp
+	while ld1(fp) == (92 as! u8) || ld1(fp) == (47 as! u8):
+		fp = fp + (1 as! u64)
+	if (260 as! u32) > ln + (1 as! u32): c_strncat(dst, fp, ((260 as! u32) - ln - (1 as! u32)) as! u64)
+	dst
+win_PathCombineW(dst u64, dir u64, flp u64) u64:
+	if dst == (0 as! u64): return 0 as! u64
+	st2(dst, 0 as! u16)
+	if dir == (0 as! u64) && flp == (0 as! u64): return 0 as! u64
+	if dir == (0 as! u64) || ld2(dir) == (0 as! u16):
+		if flp != (0 as! u64): win_lstrcpyW(dst, flp)
+		return dst
+	if flp == (0 as! u64) || ld2(flp) == (0 as! u16):
+		win_lstrcpyW(dst, dir)
+		return dst
+	win_lstrcpyW(dst, dir)
+	ln i32 ~= win_lstrlenW(dst)
+	if ln > (0 as! i32):
+		lc u16 := ld2(dst + (((ln - (1 as! i32)) as! u64) * (2 as! u64)))
+		if lc != (92 as! u16) && lc != (47 as! u16):
+			st2(dst + ((ln as! u64) * (2 as! u64)), 92 as! u16)
+			ln = ln + (1 as! i32)
+			st2(dst + ((ln as! u64) * (2 as! u64)), 0 as! u16)
+	fp u64 ~= flp
+	while ld2(fp) == (92 as! u16) || ld2(fp) == (47 as! u16):
+		fp = fp + (2 as! u64)
+	win_lstrcatW(dst, fp)
+	dst
+win_PathStripPathA(p u64):
+	if p == (0 as! u64): return
+	base u64 := win_PathFindFileNameA(p)
+	if base != p: c_strncpy(p, base, 260 as! u64)
+win_PathStripPathW(p u64):
+	if p == (0 as! u64): return
+	base u64 := win_PathFindFileNameW(p)
+	if base != p: win_lstrcpyW(p, base)
+win_SHStrDupW(psz u64, ppwsz u64) i32:
+	if ppwsz == (0 as! u64): return (0x80070057 as! u32) as! i32
+	st8(ppwsz, 0 as! u64)
+	if psz == (0 as! u64): return 0 as! i32
+	ln i32 := win_lstrlenW(psz)
+	cp u64 := xmalloc(((ln + (1 as! i32)) as! u64) * (2 as! u64))
+	if cp == (0 as! u64): return (0x8007000E as! u32) as! i32
+	win_lstrcpyW(cp, psz)
+	st8(ppwsz, cp)
+	0 as! i32
+win_SHStrDupA(psz u64, ppwsz u64) i32:
+	if ppwsz == (0 as! u64): return (0x80070057 as! u32) as! i32
+	st8(ppwsz, 0 as! u64)
+	if psz == (0 as! u64): return 0 as! i32
+	ln u32 := c_strlen(psz) as! u32
+	cp u64 := xmalloc(((ln + (1 as! u32)) as! u64) * (2 as! u64))
+	if cp == (0 as! u64): return (0x8007000E as! u32) as! i32
+	i u32 ~= 0 as! u32
+	while i < ln:
+		st2(cp + ((i as! u64) * (2 as! u64)), ld1(psz + (i as! u64)) as! u16)
+		i = i + (1 as! u32)
+	st2(cp + ((ln as! u64) * (2 as! u64)), 0 as! u16)
+	st8(ppwsz, cp)
+	0 as! i32
+win_IsProcessorFeaturePresent(feat u32) i32:
+	if feat == (2 as! u32) || feat == (3 as! u32) || feat == (6 as! u32) || feat == (7 as! u32) || feat == (10 as! u32) || feat == (12 as! u32) || feat == (13 as! u32) || feat == (14 as! u32) || feat == (15 as! u32) || feat == (16 as! u32) || feat == (20 as! u32) || feat == (23 as! u32) || feat == (24 as! u32) || feat == (25 as! u32) || feat == (26 as! u32) || feat == (27 as! u32): return 1 as! i32
+	0 as! i32
+map_ptr(slot i32) u64:
+	bptr(g_file_maps[..]) + ((slot as! u64) * (112 as! u64))
+map_close(h u64) i32:
+	if h >= (0x17000 as! u64) && h < (0x17010 as! u64):
+		slot i32 := (h - (0x17000 as! u64)) as! i32
+		mp u64 := map_ptr(slot)
+		if ld4(mp) != (0 as! u32):
+			mem u64 := ld8(mp + (24 as! u64))
+			if ld4(mp + (32 as! u64)) != (0 as! u32) && mem != (0 as! u64):
+				xfree(mem)
+				st8(mp + (24 as! u64), 0 as! u64)
+			st4(mp, 0 as! u32)
+			return 1 as! i32
+	0 as! i32
+win_CreateFileMappingA(hfile u64, sa u64, prot u32, hi u32, lo u32, nm u64) u64:
+	if nm != (0 as! u64) && ld1(nm) != (0 as! u8):
+		i i32 ~= 0 as! i32
+		while i < (16 as! i32):
+			mp u64 := map_ptr(i)
+			if ld4(mp) != (0 as! u32) && c_streq(mp + (40 as! u64), nm) != (0 as! i32):
+				set_lerr(183 as! u32)
+				return (0x17000 as! u64) + (i as! u64)
+			i = i + (1 as! i32)
+	slot i32 ~= -1 as! i32
+	i i32 ~= 0 as! i32
+	while i < (16 as! i32):
+		if ld4(map_ptr(i)) == (0 as! u32):
+			slot = i
+			break
+		i = i + (1 as! i32)
+	if slot < (0 as! i32):
+		set_lerr(8 as! u32)
+		return 0 as! u64
+	mxsz u64 ~= ((hi as! u64) << (32 as! u64)) | (lo as! u64)
+	mp u64 := map_ptr(slot)
+	st4(mp, 1 as! u32)
+	st4(mp + (4 as! u64), prot)
+	st8(mp + (8 as! u64), hfile)
+	k u32 ~= 0 as! u32
+	if nm != (0 as! u64):
+		while k < (63 as! u32):
+			ch u8 := ld1(nm + (k as! u64))
+			if ch == (0 as! u8): break
+			st1(mp + (40 as! u64) + (k as! u64), ch)
+			k = k + (1 as! u32)
+	st1(mp + (40 as! u64) + (k as! u64), 0 as! u8)
+	is_anon i32 ~= 0 as! i32
+	if hfile == (~(0 as! u64)) || hfile == (0xFFFFFFFF as! u64) || hfile == (0 as! u64): is_anon = 1 as! i32
+	if is_anon != (0 as! i32):
+		if mxsz == (0 as! u64): mxsz = 65536 as! u64
+		st8(mp + (16 as! u64), mxsz)
+		mem u64 := xmalloc(mxsz)
+		st8(mp + (24 as! u64), mem)
+		if mem == (0 as! u64):
+			st4(mp, 0 as! u32)
+			set_lerr(8 as! u32)
+			return 0 as! u64
+		hzero(mem, mxsz)
+		st4(mp + (32 as! u64), 1 as! u32)
+		st4(mp + (36 as! u64), 0 as! u32)
+	else:
+		f u64 := wf_get(hfile)
+		if f == (0 as! u64):
+			st4(mp, 0 as! u32)
+			set_lerr(6 as! u32)
+			return 0 as! u64
+		flen u64 := ld4(f + (16488 as! u64)) as! u64
+		if mxsz == (0 as! u64): mxsz = flen
+		if mxsz == (0 as! u64): mxsz = 4096 as! u64
+		if mxsz > (16384 as! u64): mxsz = 16384 as! u64
+		if flen < mxsz: st4(f + (16488 as! u64), mxsz as! u32)
+		st8(mp + (16 as! u64), mxsz)
+		st8(mp + (24 as! u64), f + (104 as! u64))
+		st4(mp + (32 as! u64), 0 as! u32)
+		st4(mp + (36 as! u64), 1 as! u32)
+	set_lerr(0 as! u32)
+	(0x17000 as! u64) + (slot as! u64)
+win_CreateFileMappingW(hfile u64, sa u64, prot u32, hi u32, lo u32, nm u64) u64:
+	nb byte[64] ~= []
+	np u64 := bptr(nb[..])
+	i u32 ~= 0 as! u32
+	if nm != (0 as! u64):
+		while i < (63 as! u32):
+			wc u16 := ld2(nm + ((i as! u64) * (2 as! u64)))
+			if wc == (0 as! u16): break
+			st1(np + (i as! u64), (wc & (0xFF as! u16)) as! u8)
+			i = i + (1 as! u32)
+	st1(np + (i as! u64), 0 as! u8)
+	arg u64 ~= 0 as! u64
+	if nm != (0 as! u64): arg = np
+	win_CreateFileMappingA(hfile, sa, prot, hi, lo, arg)
+win_OpenFileMappingA(acc u32, inh i32, nm u64) u64:
+	if nm != (0 as! u64) && ld1(nm) != (0 as! u8):
+		i i32 ~= 0 as! i32
+		while i < (16 as! i32):
+			mp u64 := map_ptr(i)
+			if ld4(mp) != (0 as! u32) && c_streq(mp + (40 as! u64), nm) != (0 as! i32):
+				set_lerr(0 as! u32)
+				return (0x17000 as! u64) + (i as! u64)
+			i = i + (1 as! i32)
+	set_lerr(2 as! u32)
+	0 as! u64
+win_OpenFileMappingW(acc u32, inh i32, nm u64) u64:
+	nb byte[64] ~= []
+	np u64 := bptr(nb[..])
+	i u32 ~= 0 as! u32
+	if nm != (0 as! u64):
+		while i < (63 as! u32):
+			wc u16 := ld2(nm + ((i as! u64) * (2 as! u64)))
+			if wc == (0 as! u16): break
+			st1(np + (i as! u64), (wc & (0xFF as! u16)) as! u8)
+			i = i + (1 as! u32)
+	st1(np + (i as! u64), 0 as! u8)
+	arg u64 ~= 0 as! u64
+	if nm != (0 as! u64): arg = np
+	win_OpenFileMappingA(acc, inh, arg)
+win_MapViewOfFile(hm u64, acc u32, hi u32, lo u32, nbytes u64) u64:
+	if hm < (0x17000 as! u64) || hm >= (0x17010 as! u64):
+		set_lerr(6 as! u32)
+		return 0 as! u64
+	slot i32 := (hm - (0x17000 as! u64)) as! i32
+	mp u64 := map_ptr(slot)
+	mem u64 := ld8(mp + (24 as! u64))
+	if ld4(mp) == (0 as! u32) || mem == (0 as! u64):
+		set_lerr(6 as! u32)
+		return 0 as! u64
+	off u64 := ((hi as! u64) << (32 as! u64)) | (lo as! u64)
+	if off >= ld8(mp + (16 as! u64)):
+		set_lerr(87 as! u32)
+		return 0 as! u64
+	set_lerr(0 as! u32)
+	mem + off
+win_MapViewOfFileEx(hm u64, acc u32, hi u32, lo u32, nbytes u64, base u64) u64:
+	win_MapViewOfFile(hm, acc, hi, lo, nbytes)
+win_UnmapViewOfFile(base u64) i32:
+	1 as! i32
+win_FlushViewOfFile(base u64, nbytes u64) i32:
+	1 as! i32
+win_GetProcessTimes(hp u64, cr u64, ex u64, kt u64, ut u64) i32:
+	if cr != (0 as! u64): st8(cr, 0x01D0000000000000 as! u64)
+	if ex != (0 as! u64): st8(ex, 0 as! u64)
+	if kt != (0 as! u64): st8(kt, 170000 as! u64)
+	if ut != (0 as! u64): st8(ut, 337000 as! u64)
+	1 as! i32
+win_GetThreadTimes(ht u64, cr u64, ex u64, kt u64, ut u64) i32:
+	if cr != (0 as! u64): st8(cr, 0x01D0000000000000 as! u64)
+	if ex != (0 as! u64): st8(ex, 0 as! u64)
+	if kt != (0 as! u64): st8(kt, 170000 as! u64)
+	if ut != (0 as! u64): st8(ut, 337000 as! u64)
+	1 as! i32
+win_GetCurrentProcessorNumber() u32:
+	0 as! u32
+win_GetLogicalProcessorInformation(buf u64, retlen u64) i32:
+	if retlen == (0 as! u64):
+		set_lerr(87 as! u32)
+		return 0 as! i32
+	if buf == (0 as! u64) || ld4(retlen) < (32 as! u32):
+		st4(retlen, 32 as! u32)
+		set_lerr(122 as! u32)
+		return 0 as! i32
+	hzero(buf, 32 as! u64)
+	st8(buf, 1 as! u64)
+	st4(buf + (8 as! u64), 0 as! u32)
+	st4(retlen, 32 as! u32)
+	1 as! i32
+export "w32_sys_reset" w32_sys_reset():
+	hzero(bptr(g_threads[..]), 768 as! u64)
+	g_current_thread_idx = -1 as! i32
+	g_thread_seq = 0 as! u32
+	hzero(bptr(g_tls_used[..]), 340 as! u64)
+	hzero(bptr(g_tls_val[..]), 11560 as! u64)
+	hzero(bptr(g_fls_used[..]), 340 as! u64)
+	hzero(bptr(g_fls_cb[..]), 680 as! u64)
+	hzero(bptr(g_fls_val[..]), 11560 as! u64)
+export "w32_sys_close" w32_sys_close(h u64) i32:
+	if sync_close(h) != (0 as! i32): return 1 as! i32
+	if map_close(h) != (0 as! i32): return 1 as! i32
+	if thread_close(h) != (0 as! i32): return 1 as! i32
+	0 as! i32
+export "w32_sys_create_thread" w32_sys_create_thread(sa u64, ss u64, start_p u64, param u64, fl u32, tid u64) u64:
+	win_CreateThread(sa, ss, start_p, param, fl, tid)
+export "w32_sys_sync_get" w32_sys_sync_get(h u64) u64:
+	sync_get(h)
+export "w32_sys_create_event" w32_sys_create_event(sa u64, mr i32, init i32, nm u64) u64:
+	win_CreateEventA(sa, mr, init, nm)
+export "w32_sys_set_event" w32_sys_set_event(h u64) i32:
+	win_SetEvent(h)
+export "w32_sys_reset_event" w32_sys_reset_event(h u64) i32:
+	win_ResetEvent(h)
+export "w32_sys_wait_multi" w32_sys_wait_multi(cnt u32, hs u64, wall i32, ms u32, alert i32) u32:
+	win_WaitForMultipleObjectsEx(cnt, hs, wall, ms, alert)
+export "w32_sys_get_ver_w" w32_sys_get_ver_w(vi u64) i32:
+	win_GetVersionExW(vi)
+export "w32_sys_resolve" w32_sys_resolve(func u64) u64:
+	if func == (0 as! u64): return 0 as! u64
+	c0 u8 := ld1(func)
+	if c0 == (65 as! u8):
+		if eq(func, "AcquireSRWLockExclusive"): return c_callback(win_AcquireSRWLockExclusive)
+		if eq(func, "AcquireSRWLockShared"): return c_callback(win_AcquireSRWLockShared)
+		return 0 as! u64
+	if c0 == (67 as! u8):
+		if eq(func, "CharLowerW"): return c_callback(win_CharLowerW)
+		if eq(func, "CharNextW"): return c_callback(win_CharNextW)
+		if eq(func, "CharPrevW"): return c_callback(win_CharPrevW)
+		if eq(func, "CharUpperW"): return c_callback(win_CharUpperW)
+		if eq(func, "CoCreateGuid"): return c_callback(win_CoCreateGuid)
+		if eq(func, "CoInitialize"): return c_callback(win_CoInitialize)
+		if eq(func, "CoInitializeEx"): return c_callback(win_CoInitializeEx)
+		if eq(func, "CoUninitialize"): return c_callback(win_CoUninitialize)
+		if eq(func, "CompareStringOrdinal"): return c_callback(win_CompareStringOrdinal)
+		if eq(func, "CreateEventA"): return c_callback(win_CreateEventA)
+		if eq(func, "CreateEventExA"): return c_callback(win_CreateEventExA)
+		if eq(func, "CreateEventExW"): return c_callback(win_CreateEventExW)
+		if eq(func, "CreateEventW"): return c_callback(win_CreateEventW)
+		if eq(func, "CreateFileMappingA"): return c_callback(win_CreateFileMappingA)
+		if eq(func, "CreateFileMappingW"): return c_callback(win_CreateFileMappingW)
+		if eq(func, "CreateMutexA"): return c_callback(win_CreateMutexA)
+		if eq(func, "CreateMutexExA"): return c_callback(win_CreateMutexExA)
+		if eq(func, "CreateMutexExW"): return c_callback(win_CreateMutexExW)
+		if eq(func, "CreateMutexW"): return c_callback(win_CreateMutexW)
+		if eq(func, "CreateSemaphoreA"): return c_callback(win_CreateSemaphoreA)
+		if eq(func, "CreateSemaphoreExA"): return c_callback(win_CreateSemaphoreExA)
+		if eq(func, "CreateSemaphoreExW"): return c_callback(win_CreateSemaphoreExW)
+		if eq(func, "CreateSemaphoreW"): return c_callback(win_CreateSemaphoreW)
+		if eq(func, "CreateThread"): return c_callback(win_CreateThread)
+		return 0 as! u64
+	if c0 == (68 as! u8):
+		if eq(func, "DuplicateHandle"): return c_callback(win_DuplicateHandle)
+		return 0 as! u64
+	if c0 == (69 as! u8):
+		if eq(func, "EventEnabled"): return c_callback(win_EventEnabled)
+		if eq(func, "EventRegister"): return c_callback(win_EventRegister)
+		if eq(func, "EventSetInformation"): return c_callback(win_EventSetInformation)
+		if eq(func, "EventUnregister"): return c_callback(win_EventUnregister)
+		if eq(func, "EventWrite"): return c_callback(win_EventWrite)
+		if eq(func, "EventWriteTransfer"): return c_callback(win_EventWriteTransfer)
+		if eq(func, "ExitThread"): return c_callback(win_ExitThread)
+		return 0 as! u64
+	if c0 == (70 as! u8):
+		if eq(func, "FileTimeToLocalFileTime"): return c_callback(win_FileTimeToLocalFileTime)
+		if eq(func, "FileTimeToSystemTime"): return c_callback(win_FileTimeToSystemTime)
+		if eq(func, "FlsAlloc"): return c_callback(win_FlsAlloc)
+		if eq(func, "FlsFree"): return c_callback(win_FlsFree)
+		if eq(func, "FlsGetValue"): return c_callback(win_FlsGetValue)
+		if eq(func, "FlsSetValue"): return c_callback(win_FlsSetValue)
+		if eq(func, "FlushViewOfFile"): return c_callback(win_FlushViewOfFile)
+		return 0 as! u64
+	if c0 == (71 as! u8):
+		if eq(func, "GetCPInfo"): return c_callback(win_GetCPInfo)
+		if eq(func, "GetConsoleMode"): return c_callback(win_GetConsoleMode)
+		if eq(func, "GetCurrentProcessorNumber"): return c_callback(win_GetCurrentProcessorNumber)
+		if eq(func, "GetExitCodeProcess"): return c_callback(win_GetExitCodeProcess)
+		if eq(func, "GetExitCodeThread"): return c_callback(win_GetExitCodeThread)
+		if eq(func, "GetFileSizeEx"): return c_callback(win_GetFileSizeEx)
+		if eq(func, "GetFileType"): return c_callback(win_GetFileType)
+		if eq(func, "GetLocalTime"): return c_callback(win_GetLocalTime)
+		if eq(func, "GetLogicalProcessorInformation"): return c_callback(win_GetLogicalProcessorInformation)
+		if eq(func, "GetNativeSystemInfo"): return c_callback(win_GetNativeSystemInfo)
+		if eq(func, "GetProcessTimes"): return c_callback(win_GetProcessTimes)
+		if eq(func, "GetSystemInfo"): return c_callback(win_GetSystemInfo)
+		if eq(func, "GetSystemTime"): return c_callback(win_GetSystemTime)
+		if eq(func, "GetThreadTimes"): return c_callback(win_GetThreadTimes)
+		if eq(func, "GetVersionExA"): return c_callback(win_GetVersionExA)
+		if eq(func, "GetVersionExW"): return c_callback(win_GetVersionExW)
+		if eq(func, "GlobalMemoryStatusEx"): return c_callback(win_GlobalMemoryStatusEx)
+		return 0 as! u64
+	if c0 == (73 as! u8):
+		if eq(func, "InitializeConditionVariable"): return c_callback(win_InitializeConditionVariable)
+		if eq(func, "InitializeSRWLock"): return c_callback(win_InitializeSRWLock)
+		if eq(func, "IsProcessorFeaturePresent"): return c_callback(win_IsProcessorFeaturePresent)
+		return 0 as! u64
+	if c0 == (76 as! u8):
+		if eq(func, "LocalFileTimeToFileTime"): return c_callback(win_LocalFileTimeToFileTime)
+		return 0 as! u64
+	if c0 == (77 as! u8):
+		if eq(func, "MapViewOfFile"): return c_callback(win_MapViewOfFile)
+		if eq(func, "MapViewOfFileEx"): return c_callback(win_MapViewOfFileEx)
+		return 0 as! u64
+	if c0 == (79 as! u8):
+		if eq(func, "OpenFileMappingA"): return c_callback(win_OpenFileMappingA)
+		if eq(func, "OpenFileMappingW"): return c_callback(win_OpenFileMappingW)
+		return 0 as! u64
+	if c0 == (80 as! u8):
+		if eq(func, "PathCombineA"): return c_callback(win_PathCombineA)
+		if eq(func, "PathCombineW"): return c_callback(win_PathCombineW)
+		if eq(func, "PathFileExistsA"): return c_callback(win_PathFileExistsA)
+		if eq(func, "PathFileExistsW"): return c_callback(win_PathFileExistsW)
+		if eq(func, "PathFindExtensionA"): return c_callback(win_PathFindExtensionA)
+		if eq(func, "PathFindExtensionW"): return c_callback(win_PathFindExtensionW)
+		if eq(func, "PathFindFileNameA"): return c_callback(win_PathFindFileNameA)
+		if eq(func, "PathFindFileNameW"): return c_callback(win_PathFindFileNameW)
+		if eq(func, "PathIsFileSpecA"): return c_callback(win_PathIsFileSpecA)
+		if eq(func, "PathIsFileSpecW"): return c_callback(win_PathIsFileSpecW)
+		if eq(func, "PathIsRelativeA"): return c_callback(win_PathIsRelativeA)
+		if eq(func, "PathIsRelativeW"): return c_callback(win_PathIsRelativeW)
+		if eq(func, "PathStripPathA"): return c_callback(win_PathStripPathA)
+		if eq(func, "PathStripPathW"): return c_callback(win_PathStripPathW)
+		if eq(func, "PropVariantClear"): return c_callback(win_PropVariantClear)
+		if eq(func, "PulseEvent"): return c_callback(win_PulseEvent)
+		return 0 as! u64
+	if c0 == (82 as! u8):
+		if eq(func, "RegCloseKey"): return c_callback(win_RegCloseKey)
+		if eq(func, "RegCreateKeyA"): return c_callback(win_RegCreateKeyA)
+		if eq(func, "RegCreateKeyExA"): return c_callback(win_RegCreateKeyExA)
+		if eq(func, "RegCreateKeyExW"): return c_callback(win_RegCreateKeyExW)
+		if eq(func, "RegCreateKeyW"): return c_callback(win_RegCreateKeyW)
+		if eq(func, "RegDeleteKeyA") || eq(func, "RegDeleteKeyExA"): return c_callback(win_RegDeleteKeyA)
+		if eq(func, "RegDeleteKeyW") || eq(func, "RegDeleteKeyExW"): return c_callback(win_RegDeleteKeyW)
+		if eq(func, "RegDeleteValueA"): return c_callback(win_RegDeleteValueA)
+		if eq(func, "RegDeleteValueW"): return c_callback(win_RegDeleteValueW)
+		if eq(func, "RegEnumKeyExA"): return c_callback(win_RegEnumKeyExA)
+		if eq(func, "RegEnumKeyExW"): return c_callback(win_RegEnumKeyExW)
+		if eq(func, "RegEnumValueA"): return c_callback(win_RegEnumValueA)
+		if eq(func, "RegEnumValueW"): return c_callback(win_RegEnumValueW)
+		if eq(func, "RegFlushKey"): return c_callback(win_RegFlushKey)
+		if eq(func, "RegOpenKeyA"): return c_callback(win_RegOpenKeyA)
+		if eq(func, "RegOpenKeyExA"): return c_callback(win_RegOpenKeyExA)
+		if eq(func, "RegOpenKeyExW"): return c_callback(win_RegOpenKeyExW)
+		if eq(func, "RegOpenKeyW"): return c_callback(win_RegOpenKeyW)
+		if eq(func, "RegQueryInfoKeyA"): return c_callback(win_RegQueryInfoKeyA)
+		if eq(func, "RegQueryInfoKeyW"): return c_callback(win_RegQueryInfoKeyW)
+		if eq(func, "RegQueryValueExA") || eq(func, "RegGetValueA"): return c_callback(win_RegQueryValueExA)
+		if eq(func, "RegQueryValueExW") || eq(func, "RegGetValueW"): return c_callback(win_RegQueryValueExW)
+		if eq(func, "RegSetValueExA") || eq(func, "RegSetKeyValueA"): return c_callback(win_RegSetValueExA)
+		if eq(func, "RegSetValueExW") || eq(func, "RegSetKeyValueW"): return c_callback(win_RegSetValueExW)
+		if eq(func, "ReleaseMutex"): return c_callback(win_ReleaseMutex)
+		if eq(func, "ReleaseSRWLockExclusive"): return c_callback(win_ReleaseSRWLockExclusive)
+		if eq(func, "ReleaseSRWLockShared"): return c_callback(win_ReleaseSRWLockShared)
+		if eq(func, "ReleaseSemaphore"): return c_callback(win_ReleaseSemaphore)
+		if eq(func, "ResetEvent"): return c_callback(win_ResetEvent)
+		if eq(func, "ResumeThread"): return c_callback(win_ResumeThread)
+		return 0 as! u64
+	if c0 == (83 as! u8):
+		if eq(func, "SHStrDupA"): return c_callback(win_SHStrDupA)
+		if eq(func, "SHStrDupW"): return c_callback(win_SHStrDupW)
+		if eq(func, "SetEvent"): return c_callback(win_SetEvent)
+		if eq(func, "SignalObjectAndWait"): return c_callback(win_SignalObjectAndWait)
+		if eq(func, "SleepConditionVariableCS"): return c_callback(win_SleepConditionVariableCS)
+		if eq(func, "SleepConditionVariableSRW"): return c_callback(win_SleepConditionVariableSRW)
+		if eq(func, "SuspendThread"): return c_callback(win_SuspendThread)
+		if eq(func, "SystemTimeToFileTime"): return c_callback(win_SystemTimeToFileTime)
+		return 0 as! u64
+	if c0 == (84 as! u8):
+		if eq(func, "TerminateThread"): return c_callback(win_TerminateThread)
+		if eq(func, "TlsAlloc"): return c_callback(win_TlsAlloc)
+		if eq(func, "TlsFree"): return c_callback(win_TlsFree)
+		if eq(func, "TlsGetValue"): return c_callback(win_TlsGetValue)
+		if eq(func, "TlsSetValue"): return c_callback(win_TlsSetValue)
+		if eq(func, "TryAcquireSRWLockExclusive"): return c_callback(win_TryAcquireSRWLockExclusive)
+		if eq(func, "TryAcquireSRWLockShared"): return c_callback(win_TryAcquireSRWLockShared)
+		return 0 as! u64
+	if c0 == (85 as! u8):
+		if eq(func, "UnmapViewOfFile"): return c_callback(win_UnmapViewOfFile)
+		return 0 as! u64
+	if c0 == (87 as! u8):
+		if eq(func, "WaitForMultipleObjects"): return c_callback(win_WaitForMultipleObjects)
+		if eq(func, "WaitForMultipleObjectsEx"): return c_callback(win_WaitForMultipleObjectsEx)
+		if eq(func, "WaitForSingleObject"): return c_callback(win_WaitForSingleObject)
+		if eq(func, "WaitForSingleObjectEx"): return c_callback(win_WaitForSingleObjectEx)
+		if eq(func, "WakeAllConditionVariable"): return c_callback(win_WakeAllConditionVariable)
+		if eq(func, "WakeConditionVariable"): return c_callback(win_WakeConditionVariable)
+		if eq(func, "WindowsCreateString"): return c_callback(win_WindowsCreateString)
+		if eq(func, "WindowsCreateStringReference"): return c_callback(win_WindowsCreateStringReference)
+		if eq(func, "WindowsDeleteString"): return c_callback(win_WindowsDeleteString)
+		if eq(func, "WindowsDuplicateString"): return c_callback(win_WindowsDuplicateString)
+		if eq(func, "WindowsGetStringLen"): return c_callback(win_WindowsGetStringLen)
+		if eq(func, "WindowsGetStringRawBuffer"): return c_callback(win_WindowsGetStringRawBuffer)
+		if eq(func, "WindowsIsStringEmpty"): return c_callback(win_WindowsIsStringEmpty)
+		return 0 as! u64
+	if c0 == (108 as! u8):
+		if eq(func, "lstrcatW"): return c_callback(win_lstrcatW)
+		if eq(func, "lstrcmpW"): return c_callback(win_lstrcmpW)
+		if eq(func, "lstrcmpiW"): return c_callback(win_lstrcmpiW)
+		if eq(func, "lstrcpyW"): return c_callback(win_lstrcpyW)
+		if eq(func, "lstrlenW"): return c_callback(win_lstrlenW)
+		return 0 as! u64
+	0 as! u64
+main(): return

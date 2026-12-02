@@ -1,0 +1,11 @@
+# Amni-Core Raw ARM64 Device-Tree Boot Entry
+
+This module bridges bare-metal ARM64 bootloaders such as Raspberry Pi firmware, U-Boot, and Android fastboot directly into the freestanding Helium Amni-Core operating system without UEFI or a Linux kernel.
+
+## Device Tree Discovery and Direct Framebuffer Binding
+
+On entry from the ARM64 Linux Image header stub, the Flattened Device Tree blob pointer is parsed to locate system memory, the platform UART console, and any simple-framebuffer node provided by firmware. When a framebuffer is present, its base address and geometry are bound directly to the graphics context and Helium GPU tile engine alongside a dedicated static backbuffer.
+
+## Standalone OS Bring-Up
+
+The boot path initializes serial logging, connectivity services, multi-touch and Amni-Type virtual keyboard support, the native Amni communication suite, and desktop applications before entering the shared compositor loop.

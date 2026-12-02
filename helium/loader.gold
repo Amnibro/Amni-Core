@@ -1,0 +1,9 @@
+use std
+into helium/loader.he
+lang he
+
+This module implements Amni-Core's universal binary format detector and loader dispatcher in freestanding Helium, replacing the C loader front-end and calling into the PE, ELF and Mach-O parsers.
+
+`amni_loader_detect(data, size)` returns 0 for unknown when data is null or size is below 4, returns 1 for PE when the first two bytes are 0x5A4D, size is at least 64, the 32-bit offset at byte 60 fits within size with 4 bytes to spare and the 32-bit signature there is 0x00004550, returns 2 for ELF when the first four bytes are 0x7F, E, L, F, returns 3 for Mach-O when the first 32-bit word is 0xFEEDFACF or 0xFEEDFACE, and returns 0 otherwise.
+
+`amni_loader_exec(data, size, out)` returns 0 when data or out is null, detects the format with `amni_loader_detect`, and dispatches to the PE, ELF or Mach-O parser returning its result or 0 when unknown.

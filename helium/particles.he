@@ -1,0 +1,180 @@
+extern ld1(p u64) u8 = "hr_ld1"
+extern st1(p u64, v u8) = "hr_st1"
+extern ld2(p u64) u16 = "hr_ld2"
+extern st2(p u64, v u16) = "hr_st2"
+extern ld4(p u64) u32 = "hr_ld4"
+extern st4(p u64, v u32) = "hr_st4"
+extern hzero(d u64, n u64) = "hr_zero"
+prng(seed_addr u64) u32:
+	x u32 ~= ld4(seed_addr)
+	x = x ^ (x << (13 as! u32))
+	x = x ^ (x >> (17 as! u32))
+	x = x ^ (x << (5 as! u32))
+	st4(seed_addr, x)
+	x
+px_r(p u32) int: ((p >> (16 as! u32)) & (0xFF as! u32)) as! int
+px_g(p u32) int: ((p >> (8 as! u32)) & (0xFF as! u32)) as! int
+px_b(p u32) int: (p & (0xFF as! u32)) as! int
+color_lerp(c1 u32, c2 u32, t int) u32:
+	r := px_r(c1) + ((px_r(c2) - px_r(c1)) * t / 255)
+	g := px_g(c1) + ((px_g(c2) - px_g(c1)) * t / 255)
+	b := px_b(c1) + ((px_b(c2) - px_b(c1)) * t / 255)
+	(0xFF000000 as! u32) | (((r & 255) as! u32) << (16 as! u32)) | (((g & 255) as! u32) << (8 as! u32)) | ((b & 255) as! u32)
+export "amni_particles_init" particles_init(ctx u64):
+	hzero(ctx, 14748 as! u64)
+	st4(ctx + (14728 as! u64), 1 as! u32)
+spawn_particle(ctx u64, em u64):
+	p u64 ~= 0 as! u64
+	for i 512:
+		cand u64 := ctx + ((i * 28) as! u64)
+		if ld1(cand + (25 as! u64)) == (0 as! u8): p = cand; break
+	if p == (0 as! u64): return
+	ex := ld4(em + (8 as! u64)) as! i32; ey := ld4(em + (12 as! u64)) as! i32
+	px_fp i32 := ((ex as! int) << 8) as! i32
+	py_fp i32 := ((ey as! int) << 8) as! i32
+	st4(p, px_fp as! u32); st4(p + (4 as! u64), py_fp as! u32)
+	vmin := (ld4(em + (20 as! u64)) as! i32) as! int
+	vmax := (ld4(em + (24 as! u64)) as! i32) as! int
+	sa u64 := em + (44 as! u64)
+	spd ~= vmin
+	if vmax > vmin: spd = vmin + ((prng(sa) % ((vmax - vmin) as! u32)) as! int)
+	et u32 := ld4(em + (4 as! u64))
+	vx ~= 0; vy ~= 0
+	if et == (0 as! u32):
+		vy = -spd; vx = ((prng(sa) % (65 as! u32)) as! int) - 32
+	elif et == (1 as! u32):
+		span u32 := (vmax * 2) as! u32
+		vx = ((prng(sa) % span) as! int) - vmax
+		vy = ((prng(sa) % span) as! int) - vmax
+	elif et == (2 as! u32):
+		vy = -spd; vx = ((prng(sa) % (97 as! u32)) as! int) - 48
+	else:
+		vy = spd; vx = ((prng(sa) % (33 as! u32)) as! int) - 16
+	st4(p + (8 as! u64), (vx as! i32) as! u32); st4(p + (12 as! u64), (vy as! i32) as! u32)
+	tv := (prng(sa) & (0xFF as! u32)) as! int
+	st4(p + (16 as! u64), color_lerp(ld4(em + (28 as! u64)), ld4(em + (32 as! u64)), tv))
+	lmin u32 := ld2(em + (36 as! u64)) as! u32; lmax u32 := ld2(em + (38 as! u64)) as! u32
+	lt u32 ~= lmin
+	if lmax > lmin: lt = lmin + (prng(sa) % (lmax - lmin + (1 as! u32)))
+	st2(p + (20 as! u64), lt as! u16); st2(p + (22 as! u64), lt as! u16)
+	st1(p + (24 as! u64), 255 as! u8); st1(p + (25 as! u64), 1 as! u8)
+	pc u32 := ld4(ctx + (14720 as! u64)) + (1 as! u32)
+	ts u32 := ld4(ctx + (14736 as! u64)) + (1 as! u32)
+	st4(ctx + (14720 as! u64), pc); st4(ctx + (14736 as! u64), ts)
+export "amni_emitter_create" emitter_create(ctx u64, etype u32, x i32, y i32, rate u8, c1 u32, c2 u32, lmin u16, lmax u16) u32:
+	em u64 ~= 0 as! u64
+	for i 8:
+		cand u64 := ctx + (14336 as! u64) + ((i * 48) as! u64)
+		if ld1(cand + (41 as! u64)) == (0 as! u8): em = cand; break
+	if em == (0 as! u64): return 0 as! u32
+	hzero(em, 48 as! u64)
+	nid u32 := ld4(ctx + (14728 as! u64))
+	nnid u32 := nid + (1 as! u32)
+	st4(ctx + (14728 as! u64), nnid)
+	st4(em, nid); st4(em + (4 as! u64), etype)
+	st4(em + (8 as! u64), x as! u32); st4(em + (12 as! u64), y as! u32)
+	st1(em + (40 as! u64), rate)
+	st4(em + (28 as! u64), c1); st4(em + (32 as! u64), c2)
+	st2(em + (36 as! u64), lmin); st2(em + (38 as! u64), lmax)
+	st1(em + (41 as! u64), 1 as! u8)
+	if etype == (0 as! u32):
+		st4(em + (20 as! u64), 32 as! u32); st4(em + (24 as! u64), 96 as! u32); st4(em + (16 as! u64), 180 as! u32)
+	elif etype == (1 as! u32):
+		st4(em + (20 as! u64), 128 as! u32); st4(em + (24 as! u64), 384 as! u32); st4(em + (16 as! u64), 255 as! u32)
+	elif etype == (2 as! u32):
+		st4(em + (20 as! u64), 16 as! u32); st4(em + (24 as! u64), 64 as! u32); st4(em + (16 as! u64), 200 as! u32)
+	else:
+		st4(em + (20 as! u64), 128 as! u32); st4(em + (24 as! u64), 256 as! u32); st4(em + (16 as! u64), 20 as! u32)
+	sd u32 := (nid * (2654435761 as! u32)) as! u32
+	st4(em + (44 as! u64), sd)
+	ec u32 := ld4(ctx + (14724 as! u64)) + (1 as! u32)
+	st4(ctx + (14724 as! u64), ec)
+	nid
+export "amni_emitter_set_pos" emitter_set_pos(ctx u64, id u32, x i32, y i32) i32:
+	for i 8:
+		em u64 := ctx + (14336 as! u64) + ((i * 48) as! u64)
+		if ld1(em + (41 as! u64)) != (0 as! u8) && ld4(em) == id:
+			st4(em + (8 as! u64), x as! u32); st4(em + (12 as! u64), y as! u32)
+			return 1 as! i32
+	0 as! i32
+export "amni_emitter_destroy" emitter_destroy(ctx u64, id u32) i32:
+	for i 8:
+		em u64 := ctx + (14336 as! u64) + ((i * 48) as! u64)
+		if ld1(em + (41 as! u64)) != (0 as! u8) && ld4(em) == id:
+			st1(em + (41 as! u64), 0 as! u8)
+			ec u32 := ld4(ctx + (14724 as! u64)) - (1 as! u32)
+			st4(ctx + (14724 as! u64), ec)
+			return 1 as! i32
+	0 as! i32
+export "amni_emitter_burst" emitter_burst(ctx u64, id u32, cnt u32) i32:
+	for i 8:
+		em u64 := ctx + (14336 as! u64) + ((i * 48) as! u64)
+		if ld1(em + (41 as! u64)) != (0 as! u8) && ld4(em) == id:
+			n u32 ~= 0 as! u32
+			while n < cnt: spawn_particle(ctx, em); n += 1 as! u32
+			return 1 as! i32
+	0 as! i32
+export "amni_particles_tick" particles_tick(ctx u64, sw_px u32, sh_px u32):
+	sw := (sw_px as! int) << 8; sh := (sh_px as! int) << 8
+	for i 8:
+		em u64 := ctx + (14336 as! u64) + ((i * 48) as! u64)
+		if ld1(em + (41 as! u64)) != (0 as! u8):
+			rt := ld1(em + (40 as! u64)) as! int
+			for r rt: spawn_particle(ctx, em)
+	act u32 ~= 0 as! u32
+	tc u32 := ld4(ctx + (14744 as! u64))
+	for i 512:
+		p u64 := ctx + ((i * 28) as! u64)
+		if ld1(p + (25 as! u64)) == (0 as! u8): continue
+		px ~= (ld4(p) as! i32) as! int; py ~= (ld4(p + (4 as! u64)) as! i32) as! int
+		vx ~= (ld4(p + (8 as! u64)) as! i32) as! int; vy ~= (ld4(p + (12 as! u64)) as! i32) as! int
+		px += vx; py += vy; vy += 2
+		if vy < -16:
+			vy -= 2
+			vx += (((tc + (i as! u32)) % (3 as! u32)) as! int) - 1
+		st4(p, (px as! i32) as! u32); st4(p + (4 as! u64), (py as! i32) as! u32)
+		st4(p + (8 as! u64), (vx as! i32) as! u32); st4(p + (12 as! u64), (vy as! i32) as! u32)
+		lt u32 ~= ld2(p + (20 as! u64)) as! u32
+		ml u32 := ld2(p + (22 as! u64)) as! u32
+		if lt > (0 as! u32):
+			lt -= 1 as! u32
+			st2(p + (20 as! u64), lt as! u16)
+			st1(p + (24 as! u64), ((255 as! u32) * lt / ml) as! u8)
+		if lt == (0 as! u32) || px < 0 || px >= sw || py < 0 || py >= sh:
+			st1(p + (25 as! u64), 0 as! u8)
+			te u32 := ld4(ctx + (14740 as! u64)) + (1 as! u32)
+			st4(ctx + (14740 as! u64), te)
+			continue
+		act += 1 as! u32
+	st4(ctx + (14732 as! u64), act)
+	ntc u32 := tc + (1 as! u32)
+	st4(ctx + (14744 as! u64), ntc)
+blend_px(dst u64, color u32, alpha int):
+	bg u32 := ld4(dst)
+	br := px_r(bg); bgg := px_g(bg); bb := px_b(bg)
+	fr := px_r(color); fg := px_g(color); fb := px_b(color)
+	or_ := br + ((fr - br) * alpha / 255)
+	og := bgg + ((fg - bgg) * alpha / 255)
+	ob := bb + ((fb - bb) * alpha / 255)
+	st4(dst, (0xFF000000 as! u32) | (((or_ & 255) as! u32) << (16 as! u32)) | (((og & 255) as! u32) << (8 as! u32)) | ((ob & 255) as! u32))
+export "amni_particles_render" particles_render(ctx u64, buf u64, w u32, h u32, stride u32):
+	wi := w as! int; hi := h as! int; si := stride as! int
+	for i 512:
+		p u64 := ctx + ((i * 28) as! u64)
+		if ld1(p + (25 as! u64)) == (0 as! u8): continue
+		px := ((ld4(p) as! i32) as! int) >> 8
+		py := ((ld4(p + (4 as! u64)) as! i32) as! int) >> 8
+		if px < 0 || px >= wi || py < 0 || py >= hi: continue
+		col u32 := ld4(p + (16 as! u64))
+		al := ld1(p + (24 as! u64)) as! int
+		ha := al / 2
+		blend_px(buf + (((py * si + px) * 4) as! u64), col, al)
+		if px + 1 < wi: blend_px(buf + (((py * si + px + 1) * 4) as! u64), col, ha)
+		if py + 1 < hi: blend_px(buf + ((((py + 1) * si + px) * 4) as! u64), col, ha)
+		if px + 1 < wi && py + 1 < hi: blend_px(buf + ((((py + 1) * si + px + 1) * 4) as! u64), col, ha)
+export "amni_particles_active" particles_active(ctx u64) u32:
+	cnt u32 ~= 0 as! u32
+	for i 512:
+		if ld1(ctx + ((i * 28 + 25) as! u64)) != (0 as! u8): cnt += 1 as! u32
+	cnt
+main(): return

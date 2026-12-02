@@ -1,0 +1,9 @@
+# hal_dtb
+
+Portable freestanding Flattened Device Tree (FDT) binary parser for Amni-Core across x86-64 and AArch64 targets. Validates big-endian `.dtb` headers against the `0xD00DFEED` magic value, bounds-checks structure and string tables, and walks the token stream (`FDT_BEGIN_NODE`, `FDT_END_NODE`, `FDT_PROP`, `FDT_NOP`, `FDT_END`) using byte-aligned big-endian loads safe on strict-alignment ARM64 hardware.
+
+Discovers root `model` and `compatible` strings to classify the platform `board_kind` (`0` for x86 UEFI, `1` for Raspberry Pi 4, `2` for Raspberry Pi 5, `3` for Qualcomm Phone, `4` for PinePhone, `5` for Apple Silicon, and `7` for Generic ARM64). Extracts primary physical RAM bounds (`mem_base`, `mem_size`) from `memory` nodes while respecting inherited `#address-cells`, `#size-cells`, and parent bus `ranges` translations.
+
+Identifies `simple-framebuffer` geometry (`fb_base`, `width`, `height`, `stride`, `bpp`), UART consoles (`arm,pl011`, `ns16550a`, and vendor variants), interrupt controllers (`arm,gic-400`, `arm,gic-v3`, and compatible GIC distributors), and hardware presence flags for SDHCI/eMMC storage, xHCI USB controllers, touchscreens, Wi-Fi radios, and Bluetooth controllers.
+
+Exports eleven C-ABI entry points declared in `include/helium_efi/hrt_hw.h`: `amni_dtb_parse`, `amni_dtb_valid`, `amni_dtb_mem_base`, `amni_dtb_mem_size`, `amni_dtb_fb_base`, `amni_dtb_fb_info`, `amni_dtb_uart_base`, `amni_dtb_gic_dist`, `amni_dtb_model_ptr`, `amni_dtb_board_kind`, and `amni_dtb_summary`.

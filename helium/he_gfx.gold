@@ -1,0 +1,9 @@
+# he_gfx
+
+Freestanding bare-metal 2D/3D software graphics and compositing engine for Amni-Core OS, rendering directly to 32-bit BGRA (`0xAARRGGBB`) framebuffers and offscreen texture surfaces without SDL or libc dependencies.
+
+Manages up to 32 surface slots (slot 0 bound to an external framebuffer via `amni_hegfx_bind_fb`, slots 1 through 31 allocated from a 4 MiB static BSS texture arena via `amni_hegfx_tex_create`, `amni_hegfx_tex_destroy`, and `amni_hegfx_tex_pixels`) paired with a 512 KiB internal `f32` depth buffer, scissor clipping (`amni_hegfx_set_scissor`, `amni_hegfx_clear_scissor`), render target switching (`amni_hegfx_set_target`), and five blend modes (`0=NONE`, `1=ALPHA`, `2=ADD`, `3=PREMULTIPLIED`, `4=MULTIPLY` via `amni_hegfx_set_blend`).
+
+Implements hardware-independent 2D primitives (`amni_hegfx_clear`, `amni_hegfx_rect`, SDF anti-aliased `amni_hegfx_round_rect` and `amni_hegfx_round_border`, bilinear 4-corner `amni_hegfx_grad_rect`, AA `amni_hegfx_circle`, Xiaolin Wu AA `amni_hegfx_line`, sliding-window separable `amni_hegfx_blur_rect` with frosted glass tint, and nearest/bilinear tinted `amni_hegfx_blit`).
+
+Implements a 3D rasterization pipeline (`amni_hegfx_tri2d` Gouraud triangle, `amni_hegfx_tri3d` reading three 36-byte `x,y,z,u,v,r,g,b,a` `f32` vertices with clockwise screen-space front-face culling, Z-buffer test/write, optional bilinear texture sampling, and active blend mode) plus `amni_hegfx_demo_frame` rendering a live rotating lit 3D crystal octahedron and frosted glass HUD overlay inside any viewport rectangle.

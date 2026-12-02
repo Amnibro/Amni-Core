@@ -1,0 +1,9 @@
+# crt_stdio
+
+Win32 UCRT stdio formatting, scanning, and in-RAM stream I/O thunks (`api-ms-win-crt-stdio`) for Amni-Core's PE loader.
+
+`crt_stdio_set_output(writer)` installs an optional stdout/stderr output sink; when absent, output falls back to COM1 serial (`0x3F8`) with `\r\n` translation. `crt_stdio_set_file_io(commit, load)` installs optional host callbacks for persisting write-mode files on `fflush`/`fclose` and loading file contents on `fopen`.
+
+`crt_stdio_resolve(func)` resolves `__stdio_common_vsprintf`, `__stdio_common_vsnprintf`, `__stdio_common_vsscanf`, `__stdio_common_vfprintf`, `_write`, `_fileno`, `ferror`, `feof`, `fseek`, `ftell`, `fgets`, `_setmode`, `fflush`, `fwrite`, `fread`, `fopen`, and `fclose` to Win64 callable function pointers, returning zero when unmatched.
+
+Stream handles encode `1` for stdout, `2` for stderr, and `slot + 3` for up to 8 open 16 KiB file buffers in module-level BSS. Under the Windows x64 ABI, `va_list` is a flat array of 8-byte argument slots read sequentially by the formatter (`%d`, `%i`, `%u`, `%x`, `%X`, `%o`, `%p`, `%c`, `%s`, `%f`/`%g`/`%e`, flags, width, precision, length modifiers) and scanner (`%d`, `%i`, `%u`, `%x`, `%X`, `%s`, `%c`).

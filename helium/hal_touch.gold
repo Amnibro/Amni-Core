@@ -1,0 +1,9 @@
+# hal_touch
+
+Portable freestanding multi-touch gesture engine and built-in Amni-Type on-screen swipe keyboard for Amni-Core OS across x86-64 and AArch64 targets.
+
+The multi-touch engine (`amni_touch_init`, `amni_touch_feed`, `amni_touch_gesture`) tracks pointer press, movement, and release coordinates, samples up to 64 swipe path points, computes swipe velocity, detects long presses held for 35 ticks within a 12-pixel radius, and emits consume-on-read system edge gestures (`1` for bottom-edge swipe up to the command palette, `2` for top-edge swipe down to the quick-settings shade, `3` for swipe left back, `4` for swipe right next, `5` for long press, and `0` for none).
+
+The built-in Amni-Type keyboard (`amni_touch_kb_toggle`, `amni_touch_kb_visible`, `amni_touch_kb_set_visible`, `amni_touch_kb_draw`, `amni_touch_kb_poll_char`) renders above the taskbar in dark frosted-glass styling using `gfx_fill_round`, `gfx_rect_round`, `gfx_str_ui`, `gfx_str_ui_w`, and `gfx_line`. It provides a full four-row QWERTY layout with `SHIFT`, `123` and `ABC` symbol layers, `SPACE`, `DEL`, `GO`, and a hide (`v`) key, enqueuing decoded ASCII codes into a 128-byte ring buffer while returning whether pointer interaction was consumed.
+
+Swipe typing draws a glowing cyan trail across traversed letter keys and scores the start, end, and interior QWERTY proximity sequence against a 160-word common English and OS-command dictionary. The top suggestion bar displays the top three live word predictions; tapping a chip completes the word, while long-pressing a chip blocks that word permanently via `amni_touch_block_word` in the 32-slot blocklist and notifies the user through `amni_heui_toast_push`. Prefix and swipe prediction are also exposed directly through `amni_touch_predict`.

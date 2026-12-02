@@ -1,0 +1,94 @@
+extern ld4(p u64) u32 = "hr_ld4"
+extern st4(p u64, v u32) = "hr_st4"
+extern ld8(p u64) u64 = "hr_ld8"
+extern st8(p u64, v u64) = "hr_st8"
+extern st1(p u64, v u8) = "hr_st1"
+extern hzero(d u64, n u64) = "hr_zero"
+extern fptr(s str) u64 = "hr_ffi_ptr"
+extern bptr(b const byte[:]) u64 = "hr_ffi_ptr"
+extern os_state() u64 = "hr_os_state"
+extern dtb_parse(addr u64) i32 = "amni_dtb_parse"
+extern dtb_mem_size() u64 = "amni_dtb_mem_size"
+extern dtb_fb_base() u64 = "amni_dtb_fb_base"
+extern dtb_fb_info(ow u64, oh u64, ostride u64, obpp u64) i32 = "amni_dtb_fb_info"
+extern dtb_summary(out u64, cap i32) i32 = "amni_dtb_summary"
+extern ser_init() = "efi_ser_init"
+extern ser_puts(s u64) = "efi_ser_puts"
+extern conn_init() = "amni_conn_init"
+extern conn_tick() = "amni_conn_tick"
+extern touch_init() = "amni_touch_init"
+extern touch_kb_set_vis(vis i32) = "amni_touch_kb_set_visible"
+extern comms_init() = "amni_comms_init"
+extern comms_tick() = "amni_comms_tick"
+extern apps_init() = "efi_apps_init"
+extern apps_open(c u64, aid i32) = "efi_apps_open"
+extern hegpu_init(fb u64, bb u64, w i32, h i32, stride i32, has_vgpu i32) i32 = "amni_hegpu_init"
+extern he_set_canvas(fb u64, w i32, h i32, stride i32) = "amni_he_set_canvas"
+extern toast_push(msg u64, kind i32, ttl i32) = "amni_heui_toast_push"
+extern main_frame() = "efi_main_frame"
+extern diag_init() = "amni_diag_init"
+extern diag_log(lvl i32, tag u64, msg u64) = "amni_diag_log"
+extern diag_log_u64(lvl i32, tag u64, msg u64, val u64) = "amni_diag_log_u64"
+g_raw_gfx byte[1664] ~= []
+g_raw_bb byte[4194304] ~= []
+g_raw_info byte[256] ~= []
+export "amni_arm64_raw_main" arm64_raw_main(dtb u64):
+	st u64 := os_state()
+	hzero(st, 1024 as! u64)
+	diag_init()
+	_ := dtb_parse(dtb)
+	diag_log(0 as! i32, fptr("BOOT"), fptr("ARM64 raw Device-Tree kernel entry"))
+	ser_init()
+	ser_puts(fptr("AMNI-CORE ARM64 PURE HELIUM KERNEL (ZERO LINUX)\r\n"))
+	_ := dtb_summary(bptr(g_raw_info), 250 as! i32)
+	ser_puts(bptr(g_raw_info))
+	ser_puts(fptr("\r\n"))
+	msz u64 := dtb_mem_size()
+	mb u64 := if msz > (0 as! u64): msz / (1048576 as! u64) else: 1024 as! u64
+	st8(st + (120 as! u64), mb)
+	diag_log_u64(0 as! i32, fptr("MEM"), fptr("ram_mb"), mb)
+	c u64 := bptr(g_raw_gfx)
+	hzero(c, 1664 as! u64)
+	st8(st + (64 as! u64), c)
+	fb u64 := dtb_fb_base()
+	ow byte[4] ~= []
+	oh byte[4] ~= []
+	ostr byte[4] ~= []
+	obpp byte[4] ~= []
+	st4(bptr(ow), 1280 as! u32)
+	st4(bptr(oh), 720 as! u32)
+	st4(bptr(ostr), 1280 as! u32)
+	st4(bptr(obpp), 32 as! u32)
+	_ := dtb_fb_info(bptr(ow), bptr(oh), bptr(ostr), bptr(obpp))
+	w u32 := ld4(bptr(ow))
+	h u32 := ld4(bptr(oh))
+	stride u32 := ld4(bptr(ostr))
+	if w == (0 as! u32) || w > (1280 as! u32):
+		w = 1280 as! u32
+	if h == (0 as! u32) || h > (800 as! u32):
+		h = 720 as! u32
+	if stride < w:
+		stride = w
+	bb u64 := bptr(g_raw_bb)
+	fb_use u64 := if fb != (0 as! u64): fb else: bb
+	st8(c, fb_use)
+	st8(c + (8 as! u64), bb)
+	st4(c + (24 as! u64), w)
+	st4(c + (28 as! u64), h)
+	st4(c + (32 as! u64), stride)
+	st1(c + (36 as! u64), 1 as! u8)
+	_ := hegpu_init(fb_use, bb, w as! i32, h as! i32, stride as! i32, 0 as! i32)
+	he_set_canvas(bb, w as! i32, h as! i32, stride as! i32)
+	conn_init()
+	touch_init()
+	touch_kb_set_vis(1 as! i32)
+	comms_init()
+	apps_init()
+	diag_log(0 as! i32, fptr("BOOT"), fptr("ARM64 desktop, GPU tiles, connectivity, and comms ready"))
+	toast_push(fptr("Amni-Core ARM64 Pure Helium Ready"), 1 as! i32, 240 as! i32)
+	apps_open(c, 13 as! i32)
+	while 1 == 1:
+		conn_tick()
+		comms_tick()
+		main_frame()
+main(): return

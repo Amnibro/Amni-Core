@@ -1,0 +1,7 @@
+use std
+into helium/rsa.he
+lang he
+
+This module implements up to 4096-bit RSA PKCS#1 v1.5 SHA-256 signature verification in freestanding Helium for Amni-Core's X.509 certificate chain verifier.
+
+`amni_rsa_pkcs1_sha256_verify(n, n_len, e, e_len, sig, sig_len, hash)` validates non-null inputs and modulus size between 64 and 512 bytes matching sig_len, unpacks big-endian modulus and signature into 128-limb 32-bit bignums, computes sig to the power e modulo n using schoolbook multiplication and bitwise modular reduction, encodes the result back to big-endian bytes, constructs the expected EMSA-PKCS1-v1_5 SHA-256 DigestInfo block, compares both in constant time and returns 1 on match or 0 otherwise.

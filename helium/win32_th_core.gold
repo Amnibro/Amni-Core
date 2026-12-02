@@ -1,0 +1,11 @@
+# win32_th_core
+
+Core Win32, UCRT, heap, RAMFS file I/O, VEH exception handling, FileVersion, and master import resolver partition for Amni-Core's PE loader.
+
+Host integration callbacks (`amni_win32_set_output`, `amni_win32_set_exit`, `amni_win32_set_guest32`, `amni_win32_set_filewrite`, `amni_win32_set_fileread`, `amni_win32_set_cmdline`, `amni_win32_set_pool`, `amni_win32_set_dll_loader`, `amni_win32_set_resolver`) wire console output, process exit, 32-bit guest thunking, persistent file I/O, command-line strings (`amni_win32_cmdlineW`), UEFI pool allocation, and dynamic DLL resolution.
+
+Cross-module primitives (`w32_xmalloc`, `w32_xfree`, `w32_set_last_error`, `w32_get_last_error`, `w32_get_tick`, `w32_wf_get`, `w32_close_handle`, `w32_virtual_alloc`, `w32_virtual_free`, `w32_process_prng`, `w32_get_guest32`, `w32_get_write`, `w32_win_fnv1a`, `w32_streq`) expose the shared 64 MiB fallback bump heap, UEFI pool allocator, virtual memory tracker, 8-slot open-file table, 16-slot RAMFS, PRNG, and handle-closing dispatch to sibling GUI, system, and networking partitions.
+
+`amni_win32_resolve(dll, func)` strips any `_o_` prefix, resolves `_acmdln` and `_wcmdln` data pointers via `hr_w32_sym` with lazy initialization to the command-line buffers, dispatches core Win32, CRT, UCRT, atomic Interlocked, CriticalSection, file, path, directory, VEH, FormatMessage, FileVersion, and helper thunks via `c_callback`, delegates to `w32_gui_resolve`, `w32_sys_resolve`, and `w32_net_resolve`, then checks fallback stubs before returning `amni_win32_unimpl_addr()`.
+
+`amni_win32_proc_reset()` resets core TLS slots and invokes `w32_gui_reset()` and `w32_sys_reset()` between PE process runs.

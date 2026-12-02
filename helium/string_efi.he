@@ -1,0 +1,54 @@
+extern ld1(p u64) u8 = "hr_ld1"
+extern st1(p u64, v u8) = "hr_st1"
+export "memset" efi_memset(s u64, c i32, n u64) u64:
+	b := ((c as! int) & 255) as! u8
+	i u64 ~= 0
+	while i < n: st1(s + i, b); i += 1 as! u64
+	s
+export "memcpy" efi_memcpy(dst u64, src u64, n u64) u64:
+	i u64 ~= 0
+	while i < n: st1(dst + i, ld1(src + i)); i += 1 as! u64
+	dst
+export "memmove" efi_memmove(dst u64, src u64, n u64) u64:
+	if dst < src:
+		i u64 ~= 0
+		while i < n: st1(dst + i, ld1(src + i)); i += 1 as! u64
+	else:
+		i u64 ~= n
+		while i > 0 as! u64: i -= 1 as! u64; st1(dst + i, ld1(src + i))
+	dst
+export "memcmp" efi_memcmp(a u64, b u64, n u64) i32:
+	i u64 ~= 0
+	while i < n:
+		va := ld1(a + i) as! int
+		vb := ld1(b + i) as! int
+		if va != vb: return (va - vb) as! i32
+		i += 1 as! u64
+	0 as! i32
+export "strlen" efi_strlen(s u64) u64:
+	n u64 ~= 0
+	while ld1(s + n) != 0 as! u8: n += 1 as! u64
+	n
+export "strncpy" efi_strncpy(dst u64, src u64, n u64) u64:
+	i u64 ~= 0
+	while i < n && ld1(src + i) != 0 as! u8: st1(dst + i, ld1(src + i)); i += 1 as! u64
+	while i < n: st1(dst + i, 0 as! u8); i += 1 as! u64
+	dst
+export "strcmp" efi_strcmp(a u64, b u64) i32:
+	i u64 ~= 0
+	loop:
+		va := ld1(a + i) as! int
+		vb := ld1(b + i) as! int
+		if va != vb || va == 0: return (va - vb) as! i32
+		i += 1 as! u64
+	0 as! i32
+export "strncmp" efi_strncmp(a u64, b u64, n u64) i32:
+	i u64 ~= 0
+	while i < n:
+		va := ld1(a + i) as! int
+		vb := ld1(b + i) as! int
+		if va != vb: return (va - vb) as! i32
+		if va == 0: return 0 as! i32
+		i += 1 as! u64
+	0 as! i32
+main(): return

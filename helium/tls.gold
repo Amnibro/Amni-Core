@@ -1,0 +1,4 @@
+RFC 8446 TLS 1.3 handshake, HKDF-SHA256 key schedule, and AEAD record layer for Amni-Core OS.
+Implements HKDF-Extract, HKDF-Expand, HKDF-Expand-Label, Derive-Secret, X25519 ECDHE handshake and application traffic secrets, transcript SHA-256 hashing, Finished verify-data, and AEAD record wrap/unwrap supporting both AES-128-GCM and ChaCha20-Poly1305.
+Drives the full TLS 1.3 client handshake over pluggable send/recv callbacks, extracting up to 4 peer DER certificates into the context chain buffer.
+Exports all 23 C-ABI amni_hkdf_* and amni_tls_* symbols matching include/amni_core/tls.h.

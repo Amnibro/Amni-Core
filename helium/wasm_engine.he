@@ -1,0 +1,1286 @@
+extern ld1(p u64) u8 = "hr_ld1"
+extern st1(p u64, v u8) = "hr_st1"
+extern ld2(p u64) u16 = "hr_ld2"
+extern st2(p u64, v u16) = "hr_st2"
+extern ld4(p u64) u32 = "hr_ld4"
+extern st4(p u64, v u32) = "hr_st4"
+extern ld8(p u64) u64 = "hr_ld8"
+extern st8(p u64, v u64) = "hr_st8"
+extern d2b(x f64) u64 = "hr_d2b"
+extern b2d(b u64) f64 = "hr_b2d"
+extern f2b(x f32) u32 = "hr_f2b"
+extern b2f(b u32) f32 = "hr_b2f"
+extern sqrtd(x f64) f64 = "hr_sqrtd"
+extern sqrtf_hw(x f32) f32 = "hr_sqrtf"
+extern clz32(a u32) i32 = "hr_clz32"
+extern ctz32(a u32) i32 = "hr_ctz32"
+extern pop32(a u32) i32 = "hr_pop32"
+extern clz64(a u64) i64 = "hr_clz64"
+extern ctz64(a u64) i64 = "hr_ctz64"
+extern pop64(a u64) i64 = "hr_pop64"
+extern d2u64(x f64) u64 = "hr_d2u64"
+extern f2u64(x f32) u64 = "hr_f2u64"
+extern d2u32(x f64) u32 = "hr_d2u32"
+extern f2u32(x f32) u32 = "hr_f2u32"
+extern u64d(x u64) f64 = "hr_u64d"
+extern u64f(x u64) f32 = "hr_u64f"
+extern hcopy(d u64, s u64, n u64) = "hr_copy"
+extern fptr(s str) u64 = "hr_ffi_ptr"
+extern bptr(b const byte[:]) u64 = "hr_ffi_ptr"
+g_env_alloc u64 ~= 0 as! u64
+g_env_free u64 ~= 0 as! u64
+g_env_mcpy u64 ~= 0 as! u64
+g_env_mset u64 ~= 0 as! u64
+g_env_log u64 ~= 0 as! u64
+g_env_ud u64 ~= 0 as! u64
+g_steps u64 ~= 0 as! u64
+g_budget u64 ~= 0 as! u64
+g_wp u64 ~= 0 as! u64
+export "amni_wasm_set_budget" set_budget(b u64):
+	g_steps = 0 as! u64; g_budget = b
+export "amni_wasm_get_steps" get_steps() u64:
+	g_steps
+xalloc(n u64) u64:
+	if g_env_alloc == (0 as! u64): return 0 as! u64
+	c_call<u64>(g_env_alloc, n, g_env_ud)
+xfree(p u64):
+	if p != (0 as! u64) && g_env_free != (0 as! u64): c_call(g_env_free, p, g_env_ud)
+xmcpy(d u64, s u64, n u64):
+	if g_env_mcpy != (0 as! u64): r u64 := c_call<u64>(g_env_mcpy, d, s, n)
+xmset(d u64, c i32, n u64):
+	if g_env_mset != (0 as! u64): r u64 := c_call<u64>(g_env_mset, d, c, n)
+xlog(s u64):
+	if g_env_log != (0 as! u64): c_call(g_env_log, g_env_ud, s)
+rdu32() u32:
+	r u32 ~= 0 as! u32; s u32 ~= 0 as! u32
+	while true:
+		b u8 := ld1(g_wp); g_wp = g_wp + (1 as! u64)
+		r = r | (((b & (0x7F as! u8)) as! u32) << s); s = s + (7 as! u32)
+		if (b & (0x80 as! u8)) == (0 as! u8): break
+	r
+rds32() i32:
+	r u32 ~= 0 as! u32; s u32 ~= 0 as! u32; b u8 ~= 0 as! u8
+	while true:
+		b = ld1(g_wp); g_wp = g_wp + (1 as! u64)
+		r = r | (((b & (0x7F as! u8)) as! u32) << s); s = s + (7 as! u32)
+		if (b & (0x80 as! u8)) == (0 as! u8): break
+	if s < (32 as! u32) && (b & (0x40 as! u8)) != (0 as! u8): r = r | ((~(0 as! u32)) << s)
+	r as! i32
+rds64() i64:
+	r u64 ~= 0 as! u64; s u64 ~= 0 as! u64; b u8 ~= 0 as! u8
+	while true:
+		b = ld1(g_wp); g_wp = g_wp + (1 as! u64)
+		r = r | (((b & (0x7F as! u8)) as! u64) << s); s = s + (7 as! u64)
+		if (b & (0x80 as! u8)) == (0 as! u8): break
+	if s < (64 as! u64) && (b & (0x40 as! u8)) != (0 as! u8): r = r | ((~(0 as! u64)) << s)
+	r as! i64
+skip_leb(p_in u64) u64:
+	p u64 ~= p_in
+	while (ld1(p) & (0x80 as! u8)) != (0 as! u8): p = p + (1 as! u64)
+	p + (1 as! u64)
+str_eq_p(a u64, b u64) bool:
+	if a == (0 as! u64) || b == (0 as! u64): return false
+	pa u64 ~= a; pb u64 ~= b
+	while ld1(pa) != (0 as! u8) && ld1(pb) != (0 as! u8):
+		if ld1(pa) != ld1(pb): return false
+		pa = pa + (1 as! u64); pb = pb + (1 as! u64)
+	ld1(pa) == ld1(pb)
+dupstr(s u64, n u32) u64:
+	d u64 := xalloc((n as! u64) + (1 as! u64))
+	if d == (0 as! u64): return 0 as! u64
+	if n > (0 as! u32): hcopy(d, s, n as! u64)
+	st1(d + (n as! u64), 0 as! u8)
+	d
+skip_const_expr():
+	while true:
+		op u8 := ld1(g_wp); g_wp = g_wp + (1 as! u64)
+		if op == (0x0B as! u8): return
+		else if op == (0x41 as! u8): d i32 := rds32()
+		else if op == (0x42 as! u8): d i64 := rds64()
+		else if op == (0x43 as! u8): g_wp = g_wp + (4 as! u64)
+		else if op == (0x44 as! u8): g_wp = g_wp + (8 as! u64)
+		else if op == (0x23 as! u8) || op == (0xD0 as! u8) || op == (0xD2 as! u8): d u32 := rdu32()
+		else:
+			while ld1(g_wp) != (0x0B as! u8): g_wp = g_wp + (1 as! u64)
+			g_wp = g_wp + (1 as! u64); return
+eval_const(inst u64, p u64) u64:
+	sv u64 := g_wp; g_wp = p
+	op u8 := ld1(g_wp); g_wp = g_wp + (1 as! u64); r u64 ~= 0 as! u64
+	if op == (0x41 as! u8): r = (rds32() as! u32) as! u64
+	else if op == (0x42 as! u8): r = rds64() as! u64
+	else if op == (0x43 as! u8): r = ld4(g_wp) as! u64
+	else if op == (0x44 as! u8): r = ld8(g_wp)
+	else if op == (0x23 as! u8):
+		g u32 := rdu32()
+		if inst != (0 as! u64) && g < ld4(inst + (32 as! u64)): r = ld8(ld8(inst + (24 as! u64)) + ((g as! u64) * (8 as! u64)))
+	else if op == (0xD2 as! u8): r = rdu32() as! u64
+	else if op == (0xD0 as! u8): r = (0xFFFFFFFF as! u32) as! u64
+	g_wp = sv; r
+parse_rt(out_p u64, out_n u64):
+	c u32 := rdu32(); st4(out_n, c)
+	if c != (0 as! u32):
+		buf u64 := xalloc(c as! u64); st8(out_p, buf)
+		hcopy(buf, g_wp, c as! u64); g_wp = g_wp + (c as! u64)
+	else: st8(out_p, 0 as! u64)
+export "wasm_parse" wasm_parse(bytes u64, ln u64, env u64, out_st u64) u64:
+	if env != (0 as! u64):
+		g_env_alloc = ld8(env); g_env_free = ld8(env + (8 as! u64)); g_env_mcpy = ld8(env + (16 as! u64))
+		g_env_mset = ld8(env + (24 as! u64)); g_env_log = ld8(env + (32 as! u64)); g_env_ud = ld8(env + (40 as! u64))
+	if g_env_alloc == (0 as! u64):
+		if out_st != (0 as! u64): st4(out_st, 15 as! u32)
+		return 0 as! u64
+	if ln < (8 as! u64) || ld1(bytes) != (0 as! u8) || ld1(bytes + (1 as! u64)) != (0x61 as! u8) || ld1(bytes + (2 as! u64)) != (0x73 as! u8) || ld1(bytes + (3 as! u64)) != (0x6D as! u8):
+		if out_st != (0 as! u64): st4(out_st, 13 as! u32)
+		return 0 as! u64
+	m u64 := xalloc(184 as! u64)
+	if m == (0 as! u64):
+		if out_st != (0 as! u64): st4(out_st, 16 as! u32)
+		return 0 as! u64
+	xmset(m, 0 as! i32, 184 as! u64)
+	st8(m, bytes); st8(m + (8 as! u64), ln); st1(m + (161 as! u64), 0x70 as! u8)
+	g_wp = bytes + (8 as! u64); end u64 := bytes + ln
+	while g_wp < end:
+		sid u8 := ld1(g_wp); g_wp = g_wp + (1 as! u64)
+		ssz u32 := rdu32(); snext u64 := g_wp + (ssz as! u64)
+		if sid == (1 as! u8):
+			nt u32 := rdu32(); st4(m + (24 as! u64), nt)
+			cnt u64 := if nt != (0 as! u32): nt as! u64 else: 1 as! u64
+			ts u64 := xalloc(cnt * (32 as! u64)); xmset(ts, 0 as! i32, cnt * (32 as! u64)); st8(m + (16 as! u64), ts)
+			i u32 ~= 0 as! u32
+			while i < nt:
+				g_wp = g_wp + (1 as! u64)
+				tp u64 := ts + ((i as! u64) * (32 as! u64))
+				parse_rt(tp, tp + (8 as! u64)); parse_rt(tp + (16 as! u64), tp + (24 as! u64))
+				i = i + (1 as! u32)
+		else if sid == (2 as! u8):
+			ni u32 := rdu32(); st4(m + (40 as! u64), ni)
+			cnt u64 := if ni != (0 as! u32): ni as! u64 else: 1 as! u64
+			imps u64 := xalloc(cnt * (24 as! u64)); xmset(imps, 0 as! i32, cnt * (24 as! u64)); st8(m + (32 as! u64), imps)
+			i u32 ~= 0 as! u32
+			while i < ni:
+				ip u64 := imps + ((i as! u64) * (24 as! u64))
+				ml u32 := rdu32(); st8(ip, dupstr(g_wp, ml)); g_wp = g_wp + (ml as! u64)
+				nl u32 := rdu32(); st8(ip + (8 as! u64), dupstr(g_wp, nl)); g_wp = g_wp + (nl as! u64)
+				kind u8 := ld1(g_wp); g_wp = g_wp + (1 as! u64); st1(ip + (16 as! u64), kind)
+				if kind == (0 as! u8):
+					st4(ip + (20 as! u64), rdu32()); st4(m + (44 as! u64), ld4(m + (44 as! u64)) + (1 as! u32))
+				else if kind == (1 as! u8):
+					g_wp = g_wp + (1 as! u64); fl u8 := ld1(g_wp); g_wp = g_wp + (1 as! u64)
+					st4(m + (152 as! u64), rdu32())
+					if (fl & (1 as! u8)) != (0 as! u8): st4(m + (156 as! u64), rdu32())
+					st1(m + (160 as! u64), 1 as! u8)
+				else if kind == (2 as! u8):
+					fl u8 := ld1(g_wp); g_wp = g_wp + (1 as! u64); st4(m + (140 as! u64), rdu32())
+					if (fl & (1 as! u8)) != (0 as! u8): st4(m + (144 as! u64), rdu32())
+					st4(m + (148 as! u64), 1 as! u32)
+				else if kind == (3 as! u8):
+					st4(ip + (20 as! u64), ld1(g_wp) as! u32); g_wp = g_wp + (2 as! u64)
+					st4(m + (108 as! u64), ld4(m + (108 as! u64)) + (1 as! u32))
+				i = i + (1 as! u32)
+		else if sid == (3 as! u8):
+			nf u32 := rdu32(); st4(m + (56 as! u64), nf)
+			cnt u64 := if nf != (0 as! u32): nf as! u64 else: 1 as! u64
+			fts u64 := xalloc(cnt * (4 as! u64)); st8(m + (48 as! u64), fts)
+			i u32 ~= 0 as! u32
+			while i < nf:
+				st4(fts + ((i as! u64) * (4 as! u64)), rdu32()); i = i + (1 as! u32)
+		else if sid == (4 as! u8):
+			n u32 := rdu32(); i u32 ~= 0 as! u32
+			while i < n:
+				st1(m + (161 as! u64), ld1(g_wp)); g_wp = g_wp + (1 as! u64)
+				fl u8 := ld1(g_wp); g_wp = g_wp + (1 as! u64)
+				st4(m + (152 as! u64), rdu32())
+				if (fl & (1 as! u8)) != (0 as! u8): st4(m + (156 as! u64), rdu32())
+				st1(m + (160 as! u64), 1 as! u8); i = i + (1 as! u32)
+		else if sid == (5 as! u8):
+			n u32 := rdu32(); i u32 ~= 0 as! u32
+			while i < n:
+				fl u8 := ld1(g_wp); g_wp = g_wp + (1 as! u64); st4(m + (140 as! u64), rdu32())
+				if (fl & (1 as! u8)) != (0 as! u8): st4(m + (144 as! u64), rdu32())
+				st4(m + (148 as! u64), 1 as! u32); i = i + (1 as! u32)
+		else if sid == (6 as! u8):
+			ng u32 := rdu32(); st4(m + (104 as! u64), ng)
+			cnt u64 := if ng != (0 as! u32): ng as! u64 else: 1 as! u64
+			gs u64 := xalloc(cnt * (16 as! u64)); st8(m + (96 as! u64), gs)
+			i u32 ~= 0 as! u32
+			while i < ng:
+				gp u64 := gs + ((i as! u64) * (16 as! u64))
+				st1(gp + (8 as! u64), ld1(g_wp)); g_wp = g_wp + (1 as! u64)
+				st1(gp + (9 as! u64), ld1(g_wp)); g_wp = g_wp + (1 as! u64)
+				st8(gp, g_wp); skip_const_expr(); i = i + (1 as! u32)
+		else if sid == (7 as! u8):
+			ne u32 := rdu32(); st4(m + (88 as! u64), ne)
+			cnt u64 := if ne != (0 as! u32): ne as! u64 else: 1 as! u64
+			exps u64 := xalloc(cnt * (16 as! u64)); xmset(exps, 0 as! i32, cnt * (16 as! u64)); st8(m + (80 as! u64), exps)
+			i u32 ~= 0 as! u32
+			while i < ne:
+				ep u64 := exps + ((i as! u64) * (16 as! u64))
+				nl u32 := rdu32(); st8(ep, dupstr(g_wp, nl)); g_wp = g_wp + (nl as! u64)
+				st1(ep + (8 as! u64), ld1(g_wp)); g_wp = g_wp + (1 as! u64)
+				st4(ep + (12 as! u64), rdu32()); i = i + (1 as! u32)
+		else if sid == (8 as! u8):
+			st4(m + (164 as! u64), rdu32()); st4(m + (168 as! u64), 1 as! u32)
+		else if sid == (9 as! u8):
+			nel u32 := rdu32(); st4(m + (120 as! u64), nel)
+			cnt u64 := if nel != (0 as! u32): nel as! u64 else: 1 as! u64
+			els u64 := xalloc(cnt * (32 as! u64)); xmset(els, 0 as! i32, cnt * (32 as! u64)); st8(m + (112 as! u64), els)
+			save u64 := g_wp; tot u32 ~= 0 as! u32; i u32 ~= 0 as! u32
+			while i < nel:
+				fl u32 := rdu32()
+				if fl == (0 as! u32):
+					skip_const_expr(); c u32 := rdu32(); tot = tot + c
+					j u32 ~= 0 as! u32
+					while j < c: d u32 := rdu32(); j = j + (1 as! u32)
+				else if fl == (1 as! u32) || fl == (3 as! u32):
+					g_wp = g_wp + (1 as! u64); c u32 := rdu32(); tot = tot + c
+					j u32 ~= 0 as! u32
+					while j < c: d u32 := rdu32(); j = j + (1 as! u32)
+				else if fl == (2 as! u32):
+					d0 u32 := rdu32(); skip_const_expr(); g_wp = g_wp + (1 as! u64); c u32 := rdu32(); tot = tot + c
+					j u32 ~= 0 as! u32
+					while j < c: d u32 := rdu32(); j = j + (1 as! u32)
+				else if fl == (4 as! u32):
+					skip_const_expr(); c u32 := rdu32(); tot = tot + c
+					j u32 ~= 0 as! u32
+					while j < c: skip_const_expr(); j = j + (1 as! u32)
+				else:
+					g_wp = g_wp + (1 as! u64)
+					if fl >= (6 as! u32): d0 u32 := rdu32(); skip_const_expr()
+					c u32 := rdu32(); tot = tot + c
+					j u32 ~= 0 as! u32
+					while j < c: skip_const_expr(); j = j + (1 as! u32)
+				i = i + (1 as! u32)
+			tcnt u64 := if tot != (0 as! u32): tot as! u64 else: 1 as! u64
+			pef u64 := xalloc(tcnt * (4 as! u64)); st8(m + (176 as! u64), pef)
+			fill u32 ~= 0 as! u32; g_wp = save; i = 0 as! u32
+			while i < nel:
+				el u64 := els + ((i as! u64) * (32 as! u64))
+				fl u32 := rdu32(); st4(el, fl); st4(el + (4 as! u64), 0 as! u32)
+				st8(el + (24 as! u64), pef + ((fill as! u64) * (4 as! u64)))
+				if fl == (0 as! u32):
+					st8(el + (8 as! u64), g_wp); skip_const_expr(); c u32 := rdu32(); st4(el + (16 as! u64), c)
+					j u32 ~= 0 as! u32
+					while j < c: st4(pef + ((fill as! u64) * (4 as! u64)), rdu32()); fill = fill + (1 as! u32); j = j + (1 as! u32)
+				else if fl == (1 as! u32) || fl == (3 as! u32):
+					g_wp = g_wp + (1 as! u64); c u32 := rdu32(); st4(el + (16 as! u64), c)
+					j u32 ~= 0 as! u32
+					while j < c: st4(pef + ((fill as! u64) * (4 as! u64)), rdu32()); fill = fill + (1 as! u32); j = j + (1 as! u32)
+				else if fl == (2 as! u32):
+					st4(el + (4 as! u64), rdu32()); st8(el + (8 as! u64), g_wp); skip_const_expr()
+					g_wp = g_wp + (1 as! u64); c u32 := rdu32(); st4(el + (16 as! u64), c)
+					j u32 ~= 0 as! u32
+					while j < c: st4(pef + ((fill as! u64) * (4 as! u64)), rdu32()); fill = fill + (1 as! u32); j = j + (1 as! u32)
+				else if fl == (4 as! u32):
+					st8(el + (8 as! u64), g_wp); skip_const_expr(); c u32 := rdu32(); st4(el + (16 as! u64), c)
+					j u32 ~= 0 as! u32
+					while j < c:
+						ep u64 := g_wp; fi u32 ~= 0xFFFFFFFF as! u32
+						if ld1(ep) == (0xD2 as! u8):
+							sv2 u64 := g_wp; g_wp = ep + (1 as! u64); fi = rdu32(); g_wp = sv2
+						st4(pef + ((fill as! u64) * (4 as! u64)), fi); fill = fill + (1 as! u32); skip_const_expr(); j = j + (1 as! u32)
+				else:
+					g_wp = g_wp + (1 as! u64)
+					if fl >= (6 as! u32): d0 u32 := rdu32(); skip_const_expr()
+					c u32 := rdu32(); st4(el + (16 as! u64), c)
+					j u32 ~= 0 as! u32
+					while j < c:
+						ep u64 := g_wp; fi u32 ~= 0xFFFFFFFF as! u32
+						if ld1(ep) == (0xD2 as! u8):
+							sv2 u64 := g_wp; g_wp = ep + (1 as! u64); fi = rdu32(); g_wp = sv2
+						st4(pef + ((fill as! u64) * (4 as! u64)), fi); fill = fill + (1 as! u32); skip_const_expr(); j = j + (1 as! u32)
+				i = i + (1 as! u32)
+		else if sid == (10 as! u8):
+			nb u32 := rdu32(); st4(m + (72 as! u64), nb)
+			cnt u64 := if nb != (0 as! u32): nb as! u64 else: 1 as! u64
+			bs u64 := xalloc(cnt * (32 as! u64)); xmset(bs, 0 as! i32, cnt * (32 as! u64)); st8(m + (64 as! u64), bs)
+			fts u64 := ld8(m + (48 as! u64)); nf u32 := ld4(m + (56 as! u64))
+			i u32 ~= 0 as! u32
+			while i < nb:
+				bp u64 := bs + ((i as! u64) * (32 as! u64))
+				bsz u32 := rdu32(); bnext u64 := g_wp + (bsz as! u64)
+				ng u32 := rdu32(); sv u64 := g_wp; nloc u32 ~= 0 as! u32; g u32 ~= 0 as! u32
+				while g < ng:
+					nloc = nloc + rdu32(); g_wp = g_wp + (1 as! u64); g = g + (1 as! u32)
+				g_wp = sv; st4(bp + (24 as! u64), nloc)
+				lcnt u64 := if nloc != (0 as! u32): nloc as! u64 else: 1 as! u64
+				lt u64 := xalloc(lcnt); st8(bp + (16 as! u64), lt)
+				fl2 u32 ~= 0 as! u32; g = 0 as! u32
+				while g < ng:
+					c u32 := rdu32(); tv u8 := ld1(g_wp); g_wp = g_wp + (1 as! u64); k u32 ~= 0 as! u32
+					while k < c:
+						st1(lt + (fl2 as! u64), tv); fl2 = fl2 + (1 as! u32); k = k + (1 as! u32)
+					g = g + (1 as! u32)
+				st8(bp, g_wp); st8(bp + (8 as! u64), bnext)
+				ti u32 := if i < nf: ld4(fts + ((i as! u64) * (4 as! u64))) else: 0 as! u32
+				st4(bp + (28 as! u64), ti); g_wp = bnext; i = i + (1 as! u32)
+		else if sid == (11 as! u8):
+			nd u32 := rdu32(); st4(m + (136 as! u64), nd)
+			cnt u64 := if nd != (0 as! u32): nd as! u64 else: 1 as! u64
+			ds u64 := xalloc(cnt * (32 as! u64)); xmset(ds, 0 as! i32, cnt * (32 as! u64)); st8(m + (128 as! u64), ds)
+			i u32 ~= 0 as! u32
+			while i < nd:
+				dp u64 := ds + ((i as! u64) * (32 as! u64))
+				fl u32 := rdu32(); st4(dp, fl)
+				if fl == (0 as! u32):
+					st8(dp + (8 as! u64), g_wp); skip_const_expr()
+				else if fl == (2 as! u32):
+					st4(dp + (4 as! u64), rdu32()); st8(dp + (8 as! u64), g_wp); skip_const_expr()
+				dl u32 := rdu32(); st4(dp + (24 as! u64), dl); st8(dp + (16 as! u64), g_wp)
+				g_wp = g_wp + (dl as! u64); i = i + (1 as! u32)
+		g_wp = snext
+	if out_st != (0 as! u64): st4(out_st, 0 as! u32)
+	m
+export "wasm_module_free" wasm_module_free(m u64):
+	if m == (0 as! u64): return
+	ts u64 := ld8(m + (16 as! u64))
+	if ts != (0 as! u64):
+		nt u32 := ld4(m + (24 as! u64)); i u32 ~= 0 as! u32
+		while i < nt:
+			tp u64 := ts + ((i as! u64) * (32 as! u64))
+			xfree(ld8(tp)); xfree(ld8(tp + (16 as! u64))); i = i + (1 as! u32)
+		xfree(ts)
+	imps u64 := ld8(m + (32 as! u64))
+	if imps != (0 as! u64):
+		ni u32 := ld4(m + (40 as! u64)); i u32 ~= 0 as! u32
+		while i < ni:
+			ip u64 := imps + ((i as! u64) * (24 as! u64))
+			xfree(ld8(ip)); xfree(ld8(ip + (8 as! u64))); i = i + (1 as! u32)
+		xfree(imps)
+	xfree(ld8(m + (48 as! u64)))
+	bs u64 := ld8(m + (64 as! u64))
+	if bs != (0 as! u64):
+		nb u32 := ld4(m + (72 as! u64)); i u32 ~= 0 as! u32
+		while i < nb:
+			xfree(ld8(bs + ((i as! u64) * (32 as! u64)) + (16 as! u64))); i = i + (1 as! u32)
+		xfree(bs)
+	exps u64 := ld8(m + (80 as! u64))
+	if exps != (0 as! u64):
+		ne u32 := ld4(m + (88 as! u64)); i u32 ~= 0 as! u32
+		while i < ne:
+			xfree(ld8(exps + ((i as! u64) * (16 as! u64)))); i = i + (1 as! u32)
+		xfree(exps)
+	xfree(ld8(m + (96 as! u64))); xfree(ld8(m + (112 as! u64))); xfree(ld8(m + (176 as! u64))); xfree(ld8(m + (128 as! u64))); xfree(m)
+export "wasm_instantiate" wasm_instantiate(m u64, out_st u64) u64:
+	inst u64 := xalloc(72 as! u64)
+	if inst == (0 as! u64):
+		if out_st != (0 as! u64): st4(out_st, 16 as! u32)
+		return 0 as! u64
+	xmset(inst, 0 as! i32, 72 as! u64); st8(inst, m)
+	mmax u32 := ld4(m + (144 as! u64)); maxp u32 := if mmax != (0 as! u32): mmax else: 65536 as! u32
+	mmin u32 := ld4(m + (140 as! u64))
+	st4(inst + (20 as! u64), maxp); st4(inst + (16 as! u64), mmin)
+	cap u64 ~= (mmin as! u64) * (65536 as! u64)
+	if cap == (0 as! u64): cap = 65536 as! u64
+	mem u64 := xalloc(cap)
+	if mem == (0 as! u64):
+		xfree(inst)
+		if out_st != (0 as! u64): st4(out_st, 16 as! u32)
+		return 0 as! u64
+	xmset(mem, 0 as! i32, cap); st8(inst + (8 as! u64), mem)
+	nig u32 := ld4(m + (108 as! u64)); ng u32 := ld4(m + (104 as! u64)); tng u32 := nig + ng
+	st4(inst + (32 as! u64), tng)
+	gcnt u64 := if tng != (0 as! u32): tng as! u64 else: 1 as! u64
+	gs u64 := xalloc(gcnt * (8 as! u64)); xmset(gs, 0 as! i32, gcnt * (8 as! u64)); st8(inst + (24 as! u64), gs)
+	mgs u64 := ld8(m + (96 as! u64)); i u32 ~= 0 as! u32
+	while i < ng:
+		st8(gs + (((nig + i) as! u64) * (8 as! u64)), eval_const(inst, ld8(mgs + ((i as! u64) * (16 as! u64)))))
+		i = i + (1 as! u32)
+	if ld1(m + (160 as! u64)) != (0 as! u8):
+		tsz u32 := ld4(m + (152 as! u64)); st4(inst + (36 as! u64), tsz)
+		tcnt u64 := if tsz != (0 as! u32): tsz as! u64 else: 1 as! u64
+		tbl u64 := xalloc(tcnt * (4 as! u64)); st8(inst + (40 as! u64), tbl)
+		i = 0 as! u32
+		while i < tsz: st4(tbl + ((i as! u64) * (4 as! u64)), 0xFFFFFFFF as! u32); i = i + (1 as! u32)
+	nel u32 := ld4(m + (120 as! u64)); els u64 := ld8(m + (112 as! u64))
+	tbl u64 := ld8(inst + (40 as! u64)); tsz u32 := ld4(inst + (36 as! u64))
+	i = 0 as! u32
+	while i < nel:
+		el u64 := els + ((i as! u64) * (32 as! u64)); md u32 := ld4(el); oe u64 := ld8(el + (8 as! u64))
+		if (md == (0 as! u32) || md == (2 as! u32)) && oe != (0 as! u64) && tbl != (0 as! u64):
+			off u32 := eval_const(inst, oe) as! u32; nf u32 := ld4(el + (16 as! u64)); fns u64 := ld8(el + (24 as! u64))
+			j u32 ~= 0 as! u32
+			while j < nf:
+				if off + j < tsz: st4(tbl + (((off + j) as! u64) * (4 as! u64)), ld4(fns + ((j as! u64) * (4 as! u64))))
+				j = j + (1 as! u32)
+		i = i + (1 as! u32)
+	nd u32 := ld4(m + (136 as! u64)); ds u64 := ld8(m + (128 as! u64)); i = 0 as! u32
+	while i < nd:
+		dp u64 := ds + ((i as! u64) * (32 as! u64)); md u32 := ld4(dp); oe u64 := ld8(dp + (8 as! u64))
+		if (md == (0 as! u32) || md == (2 as! u32)) && oe != (0 as! u64):
+			off u32 := eval_const(inst, oe) as! u32; dl u32 := ld4(dp + (24 as! u64)); dat u64 := ld8(dp + (16 as! u64))
+			k u32 ~= 0 as! u32
+			while k < dl:
+				a u64 := (off as! u64) + (k as! u64)
+				if a < cap: st1(mem + a, ld1(dat + (k as! u64)))
+				k = k + (1 as! u32)
+		i = i + (1 as! u32)
+	ni u32 := ld4(m + (40 as! u64)); icnt u64 := if ni != (0 as! u32): ni as! u64 else: 1 as! u64
+	binds u64 := xalloc(icnt * (24 as! u64)); xmset(binds, 0 as! i32, icnt * (24 as! u64)); st8(inst + (48 as! u64), binds)
+	if out_st != (0 as! u64): st4(out_st, 0 as! u32)
+	inst
+export "wasm_instance_free" wasm_instance_free(inst u64):
+	if inst == (0 as! u64): return
+	xfree(ld8(inst + (8 as! u64))); xfree(ld8(inst + (24 as! u64))); xfree(ld8(inst + (40 as! u64))); xfree(ld8(inst + (48 as! u64))); xfree(inst)
+export "wasm_force_exit" wasm_force_exit(inst u64, code i32):
+	if inst != (0 as! u64):
+		st4(inst + (56 as! u64), 1 as! u32); st4(inst + (60 as! u64), code as! u32)
+export "wasm_memory" wasm_memory(inst u64, off u32, ln u32) u64:
+	cap u64 := (ld4(inst + (16 as! u64)) as! u64) * (65536 as! u64)
+	if ((off as! u64) + (ln as! u64)) > cap: return 0 as! u64
+	ld8(inst + (8 as! u64)) + (off as! u64)
+export "wasm_memory_size_bytes" wasm_memory_size_bytes(inst u64) u32:
+	ld4(inst + (16 as! u64)) * (65536 as! u32)
+export "wasm_register_import" wasm_register_import(inst u64, mod u64, nm u64, cb u64, user u64) i32:
+	m u64 := ld8(inst); ni u32 := ld4(m + (40 as! u64)); imps u64 := ld8(m + (32 as! u64)); binds u64 := ld8(inst + (48 as! u64))
+	i u32 ~= 0 as! u32
+	while i < ni:
+		ip u64 := imps + ((i as! u64) * (24 as! u64))
+		if ld1(ip + (16 as! u64)) == (0 as! u8) && str_eq_p(ld8(ip), mod) && str_eq_p(ld8(ip + (8 as! u64)), nm):
+			bp u64 := binds + ((i as! u64) * (24 as! u64))
+			st8(bp, cb); st8(bp + (8 as! u64), user); st4(bp + (16 as! u64), 1 as! u32)
+		i = i + (1 as! u32)
+	0 as! i32
+export "wasm_find_export_func" wasm_find_export_func(inst u64, nm u64) i32:
+	m u64 := ld8(inst); ne u32 := ld4(m + (88 as! u64)); exps u64 := ld8(m + (80 as! u64))
+	i u32 ~= 0 as! u32
+	while i < ne:
+		ep u64 := exps + ((i as! u64) * (16 as! u64))
+		if ld1(ep + (8 as! u64)) == (0 as! u8) && str_eq_p(ld8(ep), nm): return ld4(ep + (12 as! u64)) as! i32
+		i = i + (1 as! u32)
+	-1 as! i32
+export "wasm_has_export" wasm_has_export(inst u64, nm u64) i32:
+	m u64 := ld8(inst); ne u32 := ld4(m + (88 as! u64)); exps u64 := ld8(m + (80 as! u64))
+	i u32 ~= 0 as! u32
+	while i < ne:
+		if str_eq_p(ld8(exps + ((i as! u64) * (16 as! u64))), nm): return 1 as! i32
+		i = i + (1 as! u32)
+	0 as! i32
+export "wasm_status_str" wasm_status_str(s i32) u64:
+	if s == (0 as! i32): return fptr("ok")
+	if s == (1 as! i32): return fptr("trap:unreachable")
+	if s == (2 as! i32): return fptr("trap:oob-memory")
+	if s == (3 as! i32): return fptr("trap:oob-table")
+	if s == (4 as! i32): return fptr("trap:div-by-zero")
+	if s == (5 as! i32): return fptr("trap:int-overflow")
+	if s == (6 as! i32): return fptr("trap:invalid-conversion")
+	if s == (7 as! i32): return fptr("trap:indirect-type-mismatch")
+	if s == (8 as! i32): return fptr("trap:call-null")
+	if s == (9 as! i32): return fptr("trap:stack-overflow")
+	if s == (10 as! i32): return fptr("trap:unimplemented-opcode")
+	if s == (11 as! i32): return fptr("trap:exhausted")
+	if s == (12 as! i32): return fptr("trap:host")
+	if s == (13 as! i32): return fptr("err:parse")
+	if s == (14 as! i32): return fptr("err:no-export")
+	if s == (15 as! i32): return fptr("err:bad-arg")
+	if s == (16 as! i32): return fptr("err:no-mem")
+	if s == (17 as! i32): return fptr("err:link")
+	fptr("err:unknown")
+func_typeidx(m u64, fidx u32) u32:
+	nif u32 := ld4(m + (44 as! u64))
+	if fidx < nif:
+		ni u32 := ld4(m + (40 as! u64)); imps u64 := ld8(m + (32 as! u64))
+		seen u32 ~= 0 as! u32; i u32 ~= 0 as! u32
+		while i < ni:
+			ip u64 := imps + ((i as! u64) * (24 as! u64))
+			if ld1(ip + (16 as! u64)) == (0 as! u8):
+				if seen == fidx: return ld4(ip + (20 as! u64))
+				seen = seen + (1 as! u32)
+			i = i + (1 as! u32)
+		return 0 as! u32
+	d u32 := fidx - nif
+	if d < ld4(m + (56 as! u64)): ld4(ld8(m + (48 as! u64)) + ((d as! u64) * (4 as! u64))) else: 0 as! u32
+imp_bind_idx(m u64, fidx u32) i32:
+	ni u32 := ld4(m + (40 as! u64)); imps u64 := ld8(m + (32 as! u64))
+	seen u32 ~= 0 as! u32; i u32 ~= 0 as! u32
+	while i < ni:
+		if ld1(imps + ((i as! u64) * (24 as! u64)) + (16 as! u64)) == (0 as! u8):
+			if seen == fidx: return i as! i32
+			seen = seen + (1 as! u32)
+		i = i + (1 as! u32)
+	-1 as! i32
+skip_imm_e(op u8, p_in u64) u64:
+	sv u64 := g_wp; g_wp = p_in; r u64 ~= p_in
+	if op == (0x02 as! u8) || op == (0x03 as! u8) || op == (0x04 as! u8) || op == (0x42 as! u8):
+		d i64 := rds64(); r = g_wp
+	else if op == (0x41 as! u8):
+		d i32 := rds32(); r = g_wp
+	else if op == (0x43 as! u8): r = p_in + (4 as! u64)
+	else if op == (0x44 as! u8): r = p_in + (8 as! u64)
+	else if op == (0x0C as! u8) || op == (0x0D as! u8) || op == (0x10 as! u8) || (op >= (0x20 as! u8) && op <= (0x26 as! u8)) || op == (0xD0 as! u8) || op == (0xD2 as! u8) || op == (0x1C as! u8):
+		r = skip_leb(p_in)
+	else if op == (0x0E as! u8):
+		n u32 := rdu32(); p u64 ~= g_wp; i u32 ~= 0 as! u32
+		while i <= n: p = skip_leb(p); i = i + (1 as! u32)
+		r = p
+	else if op == (0x11 as! u8) || (op >= (0x28 as! u8) && op <= (0x3E as! u8)):
+		r = skip_leb(skip_leb(p_in))
+	else if op == (0x3F as! u8) || op == (0x40 as! u8): r = p_in + (1 as! u64)
+	else if op == (0xFC as! u8):
+		sub u32 := rdu32(); p u64 := g_wp
+		if sub == (8 as! u32) || sub == (12 as! u32) || sub == (14 as! u32): r = skip_leb(skip_leb(p))
+		else if sub == (9 as! u32) || sub == (13 as! u32) || sub == (15 as! u32) || sub == (16 as! u32) || sub == (17 as! u32): r = skip_leb(p)
+		else if sub == (10 as! u32): r = p + (2 as! u64)
+		else if sub == (11 as! u32): r = p + (1 as! u64)
+		else: r = p
+	g_wp = sv; r
+scan_bend(p_in u64, end u64) u64:
+	p u64 ~= p_in; depth ~= 1
+	while p < end:
+		op u8 := ld1(p); p = p + (1 as! u64)
+		if op == (0x02 as! u8) || op == (0x03 as! u8) || op == (0x04 as! u8):
+			sv u64 := g_wp; g_wp = p; d i64 := rds64(); p = g_wp; g_wp = sv; depth += 1
+		else if op == (0x0B as! u8):
+			depth -= 1
+			if depth == 0: return p
+		else: p = skip_imm_e(op, p)
+	p
+scan_belse(p_in u64, end u64) u64:
+	p u64 ~= p_in; depth ~= 1
+	while p < end:
+		op u8 := ld1(p); p = p + (1 as! u64)
+		if op == (0x02 as! u8) || op == (0x03 as! u8) || op == (0x04 as! u8):
+			sv u64 := g_wp; g_wp = p; d i64 := rds64(); p = g_wp; g_wp = sv; depth += 1
+		else if op == (0x0B as! u8):
+			depth -= 1
+			if depth == 0: return p
+		else if op == (0x05 as! u8) && depth == 1: return p
+		else: p = skip_imm_e(op, p)
+	p
+mem_grow(inst u64, delta u32) i32:
+	old u32 := ld4(inst + (16 as! u64)); want u64 := (old as! u64) + (delta as! u64)
+	if want > (ld4(inst + (20 as! u64)) as! u64) || want > (65536 as! u64): return -1 as! i32
+	nc u64 ~= want * (65536 as! u64)
+	if nc == (0 as! u64): nc = 65536 as! u64
+	nm u64 := xalloc(nc)
+	if nm == (0 as! u64): return -1 as! i32
+	xmset(nm, 0 as! i32, nc)
+	oc u64 := (old as! u64) * (65536 as! u64)
+	if oc != (0 as! u64): xmcpy(nm, ld8(inst + (8 as! u64)), oc)
+	xfree(ld8(inst + (8 as! u64))); st8(inst + (8 as! u64), nm); st4(inst + (16 as! u64), want as! u32)
+	old as! i32
+wf_fl_f(x f32) f32:
+	t f32 := (x as! i64) as! f32
+	if t > x: t - (1.0 as! f32) else: t
+wf_cl_f(x f32) f32:
+	t f32 := (x as! i64) as! f32
+	if t < x: t + (1.0 as! f32) else: t
+wf_nr_f(x f32) f32:
+	f f32 := wf_fl_f(x); d f32 := x - f
+	if d < (0.5 as! f32): return f
+	if d > (0.5 as! f32): return f + (1.0 as! f32)
+	if ((f as! i64) & (1 as! i64)) != (0 as! i64): f + (1.0 as! f32) else: f
+wf_fl_d(x f64) f64:
+	t f64 := (x as! i64) as! f64
+	if t > x: t - 1.0 else: t
+wf_cl_d(x f64) f64:
+	t f64 := (x as! i64) as! f64
+	if t < x: t + 1.0 else: t
+wf_nr_d(x f64) f64:
+	f f64 := wf_fl_d(x); d f64 := x - f
+	if d < 0.5: return f
+	if d > 0.5: return f + 1.0
+	if ((f as! i64) & (1 as! i64)) != (0 as! i64): f + 1.0 else: f
+push_frame(ev u64, fidx u32) i32:
+	m u64 := ld8(ev + (8 as! u64)); nif u32 := ld4(m + (44 as! u64))
+	if fidx < nif: return 17 as! i32
+	d u32 := fidx - nif
+	if d >= ld4(m + (72 as! u64)): return 17 as! i32
+	body u64 := ld8(m + (64 as! u64)) + ((d as! u64) * (32 as! u64))
+	ti u32 := ld4(ld8(m + (48 as! u64)) + ((d as! u64) * (4 as! u64)))
+	ft u64 := ld8(m + (16 as! u64)) + ((ti as! u64) * (32 as! u64))
+	nf i32 := ld4(ev + (44 as! u64)) as! i32
+	if nf >= (1024 as! i32): return 9 as! i32
+	frs u64 := ld8(ev + (32 as! u64))
+	fr u64 := frs + ((nf as! u64) * (6184 as! u64))
+	npar u32 := ld4(ft + (8 as! u64)); nloc u32 := ld4(body + (24 as! u64)); tot u32 := npar + nloc
+	lb u32 ~= 0 as! u32
+	if nf > (0 as! i32):
+		pf u64 := frs + (((nf - (1 as! i32)) as! u64) * (6184 as! u64))
+		pb u64 := ld8(pf); pti u32 := ld4(pb + (28 as! u64))
+		pnp u32 := ld4(ld8(m + (16 as! u64)) + ((pti as! u64) * (32 as! u64)) + (8 as! u64))
+		lb = ld4(pf + (24 as! u64)) + ld4(pb + (24 as! u64)) + pnp
+	if lb + tot > (2048 as! u32): return 9 as! i32
+	sp u32 ~= ld4(ev + (40 as! u64))
+	if sp < npar: return 11 as! i32
+	vs u64 := ld8(ev + (16 as! u64)); locs u64 := ld8(ev + (24 as! u64))
+	i u32 ~= 0 as! u32
+	while i < npar:
+		sp = sp - (1 as! u32)
+		st8(locs + (((lb + npar - (1 as! u32) - i) as! u64) * (8 as! u64)), ld8(vs + ((sp as! u64) * (8 as! u64))))
+		i = i + (1 as! u32)
+	i = 0 as! u32
+	while i < nloc:
+		st8(locs + (((lb + npar + i) as! u64) * (8 as! u64)), 0 as! u64); i = i + (1 as! u32)
+	st4(ev + (40 as! u64), sp)
+	st8(fr, body); st8(fr + (8 as! u64), ld8(body)); st8(fr + (16 as! u64), ld8(body + (8 as! u64)))
+	st4(fr + (24 as! u64), lb); st4(fr + (28 as! u64), sp); st4(fr + (32 as! u64), ld4(ft + (24 as! u64))); st4(fr + (36 as! u64), 0 as! u32)
+	st4(ev + (44 as! u64), (nf + (1 as! i32)) as! u32)
+	0 as! i32
+call_import(ev u64, fidx u32) i32:
+	inst u64 := ld8(ev); m u64 := ld8(ev + (8 as! u64))
+	bi i32 := imp_bind_idx(m, fidx)
+	if bi < (0 as! i32): return 17 as! i32
+	bp u64 := ld8(inst + (48 as! u64)) + ((bi as! u64) * (24 as! u64))
+	cb u64 := ld8(bp); usr u64 := ld8(bp + (8 as! u64)); bnd u32 := ld4(bp + (16 as! u64))
+	imp u64 := ld8(m + (32 as! u64)) + ((bi as! u64) * (24 as! u64))
+	ti u32 := ld4(imp + (20 as! u64)); ft u64 := ld8(m + (16 as! u64)) + ((ti as! u64) * (32 as! u64))
+	if bnd == (0 as! u32) || cb == (0 as! u64):
+		msg byte[128] ~= []; mp u64 := bptr(msg[..])
+		pre := "[wasm] unbound import: "; hcopy(mp, fptr(pre), len(pre) as! u64); j ~= len(pre)
+		nm u64 := ld8(imp + (8 as! u64)); k ~= 0
+		while ld1(nm + (k as! u64)) != (0 as! u8) && j < 120:
+			st1(mp + (j as! u64), ld1(nm + (k as! u64))); j += 1; k += 1
+		st1(mp + (j as! u64), 0 as! u8); xlog(mp); return 17 as! i32
+	np u32 := ld4(ft + (8 as! u64)); nr u32 := ld4(ft + (24 as! u64))
+	sp u32 ~= ld4(ev + (40 as! u64))
+	if sp < np || np > (32 as! u32) || nr > (8 as! u32): return 11 as! i32
+	args_b byte[256] ~= []; ap u64 := bptr(args_b[..])
+	res_b byte[64] ~= []; rp u64 := bptr(res_b[..])
+	vs u64 := ld8(ev + (16 as! u64)); i u32 ~= 0 as! u32
+	while i < np:
+		st8(ap + ((i as! u64) * (8 as! u64)), ld8(vs + (((sp - np + i) as! u64) * (8 as! u64)))); i = i + (1 as! u32)
+	sp = sp - np; st4(ev + (40 as! u64), sp)
+	i = 0 as! u32
+	while i < nr: st8(rp + ((i as! u64) * (8 as! u64)), 0 as! u64); i = i + (1 as! u32)
+	st i32 := c_call<i32>(cb, inst, usr, ap, np, rp, nr)
+	if st != (0 as! i32): return st
+	if ld4(inst + (56 as! u64)) != (0 as! u32): return 0 as! i32
+	sp = ld4(ev + (40 as! u64)); i = 0 as! u32
+	while i < nr:
+		st8(vs + ((sp as! u64) * (8 as! u64)), ld8(rp + ((i as! u64) * (8 as! u64)))); sp = sp + (1 as! u32); i = i + (1 as! u32)
+	st4(ev + (40 as! u64), sp)
+	0 as! i32
+do_branch(ev u64, fr u64, lv u32) i32:
+	nl i32 := ld4(fr + (36 as! u64)) as! i32
+	if lv >= (nl as! u32): return 11 as! i32
+	ti := (nl as! int) - 1 - (lv as! int)
+	lab u64 := fr + (40 as! u64) + ((ti as! u64) * (24 as! u64))
+	ar u32 := ld4(lab + (12 as! u64)); spat u32 := ld4(lab + (8 as! u64))
+	sp u32 := ld4(ev + (40 as! u64)); vs u64 := ld8(ev + (16 as! u64))
+	i u32 ~= 0 as! u32
+	while i < ar:
+		st8(vs + (((spat + i) as! u64) * (8 as! u64)), ld8(vs + (((sp - ar + i) as! u64) * (8 as! u64)))); i = i + (1 as! u32)
+	st4(ev + (40 as! u64), spat + ar)
+	g_wp = ld8(lab)
+	isl := if ld1(lab + (16 as! u64)) != (0 as! u8): 1 else: 0
+	nnl := ti + isl
+	st4(fr + (36 as! u64), (nnl as! i32) as! u32)
+	0 as! i32
+exec_run(ev u64) i32:
+	inst u64 := ld8(ev); m u64 := ld8(ev + (8 as! u64))
+	vs u64 := ld8(ev + (16 as! u64)); locs u64 := ld8(ev + (24 as! u64)); frs u64 := ld8(ev + (32 as! u64))
+	while (ld4(ev + (44 as! u64)) as! i32) > (0 as! i32):
+		nf i32 := ld4(ev + (44 as! u64)) as! i32
+		fr u64 := frs + (((nf - (1 as! i32)) as! u64) * (6184 as! u64))
+		g_wp = ld8(fr + (8 as! u64)); fend u64 := ld8(fr + (16 as! u64))
+		while true:
+			if ld4(inst + (56 as! u64)) != (0 as! u32): return 0 as! i32
+			if g_budget != (0 as! u64):
+				g_steps = g_steps + (1 as! u64)
+				if g_steps > g_budget: return 11 as! i32
+			if g_wp >= fend:
+				ar u32 := ld4(fr + (32 as! u64)); vb u32 := ld4(fr + (28 as! u64)); sp u32 := ld4(ev + (40 as! u64))
+				i u32 ~= 0 as! u32
+				while i < ar:
+					st8(vs + (((vb + i) as! u64) * (8 as! u64)), ld8(vs + (((sp - ar + i) as! u64) * (8 as! u64)))); i = i + (1 as! u32)
+				st4(ev + (40 as! u64), vb + ar); st4(ev + (44 as! u64), (nf - (1 as! i32)) as! u32); break
+			op u8 := ld1(g_wp); g_wp = g_wp + (1 as! u64)
+			sp u32 ~= ld4(ev + (40 as! u64))
+			if op == (0x00 as! u8): return 1 as! i32
+			else if op == (0x01 as! u8): continue
+			else if op == (0x02 as! u8) || op == (0x03 as! u8) || op == (0x04 as! u8):
+				t i64 := rds64(); bp u32 ~= 0 as! u32; br u32 ~= 0 as! u32
+				if t == (-64 as! i64):
+					bp = 0 as! u32; br = 0 as! u32
+				else if t < (0 as! i64):
+					bp = 0 as! u32; br = 1 as! u32
+				else:
+					ti u32 := t as! u32
+					if ti < ld4(m + (24 as! u64)):
+						ftp u64 := ld8(m + (16 as! u64)) + ((ti as! u64) * (32 as! u64))
+						bp = ld4(ftp + (8 as! u64)); br = ld4(ftp + (24 as! u64))
+				cond i32 ~= 1 as! i32
+				if op == (0x04 as! u8):
+					sp = sp - (1 as! u32); st4(ev + (40 as! u64), sp); cond = ld4(vs + ((sp as! u64) * (8 as! u64))) as! i32
+				nl i32 := ld4(fr + (36 as! u64)) as! i32
+				if nl >= (256 as! i32): return 9 as! i32
+				lab u64 := fr + (40 as! u64) + ((nl as! u64) * (24 as! u64))
+				if op == (0x03 as! u8):
+					st8(lab, g_wp); st4(lab + (8 as! u64), sp - bp); st4(lab + (12 as! u64), bp); st1(lab + (16 as! u64), 1 as! u8)
+				else:
+					st8(lab, scan_bend(g_wp, fend)); st4(lab + (8 as! u64), sp - bp); st4(lab + (12 as! u64), br); st1(lab + (16 as! u64), 0 as! u8)
+				st4(fr + (36 as! u64), (nl + (1 as! i32)) as! u32)
+				if op == (0x04 as! u8) && cond == (0 as! i32): g_wp = scan_belse(g_wp, fend)
+			else if op == (0x05 as! u8):
+				nl i32 := ld4(fr + (36 as! u64)) as! i32
+				if nl > (0 as! i32):
+					nl = nl - (1 as! i32); st4(fr + (36 as! u64), nl as! u32)
+					g_wp = ld8(fr + (40 as! u64) + ((nl as! u64) * (24 as! u64)))
+			else if op == (0x0B as! u8):
+				nl i32 := ld4(fr + (36 as! u64)) as! i32
+				if nl > (0 as! i32): st4(fr + (36 as! u64), (nl - (1 as! i32)) as! u32)
+				else:
+					ar u32 := ld4(fr + (32 as! u64)); vb u32 := ld4(fr + (28 as! u64))
+					i u32 ~= 0 as! u32
+					while i < ar:
+						st8(vs + (((vb + i) as! u64) * (8 as! u64)), ld8(vs + (((sp - ar + i) as! u64) * (8 as! u64)))); i = i + (1 as! u32)
+					st4(ev + (40 as! u64), vb + ar); st4(ev + (44 as! u64), (nf - (1 as! i32)) as! u32); break
+			else if op == (0x0C as! u8):
+				st i32 := do_branch(ev, fr, rdu32())
+				if st != (0 as! i32): return st
+			else if op == (0x0D as! u8):
+				lv u32 := rdu32(); sp = sp - (1 as! u32); st4(ev + (40 as! u64), sp)
+				if ld4(vs + ((sp as! u64) * (8 as! u64))) != (0 as! u32):
+					st i32 := do_branch(ev, fr, lv)
+					if st != (0 as! i32): return st
+			else if op == (0x0E as! u8):
+				n u32 := rdu32(); sp = sp - (1 as! u32); st4(ev + (40 as! u64), sp)
+				idx i32 := ld4(vs + ((sp as! u64) * (8 as! u64))) as! i32
+				pick u32 := if idx < (0 as! i32) || (idx as! u32) >= n: n else: idx as! u32
+				chosen u32 ~= 0 as! u32; i u32 ~= 0 as! u32
+				while i <= n:
+					v u32 := rdu32()
+					if i == pick: chosen = v
+					i = i + (1 as! u32)
+				st i32 := do_branch(ev, fr, chosen)
+				if st != (0 as! i32): return st
+			else if op == (0x0F as! u8):
+				ar u32 := ld4(fr + (32 as! u64)); vb u32 := ld4(fr + (28 as! u64))
+				i u32 ~= 0 as! u32
+				while i < ar:
+					st8(vs + (((vb + i) as! u64) * (8 as! u64)), ld8(vs + (((sp - ar + i) as! u64) * (8 as! u64)))); i = i + (1 as! u32)
+				st4(ev + (40 as! u64), vb + ar); st4(ev + (44 as! u64), (nf - (1 as! i32)) as! u32); break
+			else if op == (0x10 as! u8) || op == (0x11 as! u8):
+				f u32 ~= 0 as! u32
+				if op == (0x10 as! u8): f = rdu32()
+				else:
+					ti u32 := rdu32(); tb u32 := rdu32(); sp = sp - (1 as! u32); st4(ev + (40 as! u64), sp)
+					ix u32 := ld4(vs + ((sp as! u64) * (8 as! u64)))
+					tbl u64 := ld8(inst + (40 as! u64)); tsz u32 := ld4(inst + (36 as! u64))
+					if tbl == (0 as! u64) || ix >= tsz: return 3 as! i32
+					f = ld4(tbl + ((ix as! u64) * (4 as! u64)))
+					if f == (0xFFFFFFFF as! u32): return 8 as! i32
+					fti u32 := func_typeidx(m, f)
+					if fti != ti:
+						ts u64 := ld8(m + (16 as! u64)); ta u64 := ts + ((ti as! u64) * (32 as! u64)); tb2 u64 := ts + ((fti as! u64) * (32 as! u64))
+						npa u32 := ld4(ta + (8 as! u64)); nra u32 := ld4(ta + (24 as! u64))
+						ok ~= npa == ld4(tb2 + (8 as! u64)) && nra == ld4(tb2 + (24 as! u64))
+						z u32 ~= 0 as! u32
+						while ok && z < npa:
+							if ld1(ld8(ta) + (z as! u64)) != ld1(ld8(tb2) + (z as! u64)): ok = false
+							z = z + (1 as! u32)
+						z = 0 as! u32
+						while ok && z < nra:
+							if ld1(ld8(ta + (16 as! u64)) + (z as! u64)) != ld1(ld8(tb2 + (16 as! u64)) + (z as! u64)): ok = false
+							z = z + (1 as! u32)
+						if !ok: return 7 as! i32
+				st8(fr + (8 as! u64), g_wp)
+				if f < ld4(m + (44 as! u64)):
+					st i32 := call_import(ev, f)
+					if st != (0 as! i32): return st
+					if ld4(inst + (56 as! u64)) != (0 as! u32): return 0 as! i32
+					g_wp = ld8(fr + (8 as! u64))
+				else:
+					st i32 := push_frame(ev, f)
+					if st != (0 as! i32): return st
+					break
+			else if op == (0x1A as! u8): st4(ev + (40 as! u64), sp - (1 as! u32))
+			else if op == (0x1B as! u8) || op == (0x1C as! u8):
+				if op == (0x1C as! u8): d u32 := rdu32()
+				c u32 := ld4(vs + (((sp - (1 as! u32)) as! u64) * (8 as! u64)))
+				bv u64 := ld8(vs + (((sp - (2 as! u32)) as! u64) * (8 as! u64)))
+				av u64 := ld8(vs + (((sp - (3 as! u32)) as! u64) * (8 as! u64)))
+				rv u64 := if c != (0 as! u32): av else: bv
+				st8(vs + (((sp - (3 as! u32)) as! u64) * (8 as! u64)), rv); st4(ev + (40 as! u64), sp - (2 as! u32))
+			else if op == (0x20 as! u8):
+				if sp >= (16384 as! u32): return 9 as! i32
+				l u32 := rdu32(); lb u32 := ld4(fr + (24 as! u64))
+				st8(vs + ((sp as! u64) * (8 as! u64)), ld8(locs + (((lb + l) as! u64) * (8 as! u64)))); st4(ev + (40 as! u64), sp + (1 as! u32))
+			else if op == (0x21 as! u8):
+				l u32 := rdu32(); lb u32 := ld4(fr + (24 as! u64)); sp = sp - (1 as! u32)
+				st8(locs + (((lb + l) as! u64) * (8 as! u64)), ld8(vs + ((sp as! u64) * (8 as! u64)))); st4(ev + (40 as! u64), sp)
+			else if op == (0x22 as! u8):
+				l u32 := rdu32(); lb u32 := ld4(fr + (24 as! u64))
+				st8(locs + (((lb + l) as! u64) * (8 as! u64)), ld8(vs + (((sp - (1 as! u32)) as! u64) * (8 as! u64))))
+			else if op == (0x23 as! u8):
+				if sp >= (16384 as! u32): return 9 as! i32
+				g u32 := rdu32()
+				st8(vs + ((sp as! u64) * (8 as! u64)), ld8(ld8(inst + (24 as! u64)) + ((g as! u64) * (8 as! u64)))); st4(ev + (40 as! u64), sp + (1 as! u32))
+			else if op == (0x24 as! u8):
+				g u32 := rdu32(); sp = sp - (1 as! u32)
+				st8(ld8(inst + (24 as! u64)) + ((g as! u64) * (8 as! u64)), ld8(vs + ((sp as! u64) * (8 as! u64)))); st4(ev + (40 as! u64), sp)
+			else if op == (0x25 as! u8):
+				tb u32 := rdu32(); ix u32 := ld4(vs + (((sp - (1 as! u32)) as! u64) * (8 as! u64)))
+				tbl u64 := ld8(inst + (40 as! u64)); tsz u32 := ld4(inst + (36 as! u64))
+				rv u32 := if tbl != (0 as! u64) && ix < tsz: ld4(tbl + ((ix as! u64) * (4 as! u64))) else: 0xFFFFFFFF as! u32
+				st8(vs + (((sp - (1 as! u32)) as! u64) * (8 as! u64)), rv as! u64)
+			else if op == (0x26 as! u8):
+				tb u32 := rdu32(); v u32 := ld4(vs + (((sp - (1 as! u32)) as! u64) * (8 as! u64))); ix u32 := ld4(vs + (((sp - (2 as! u32)) as! u64) * (8 as! u64)))
+				tbl u64 := ld8(inst + (40 as! u64)); tsz u32 := ld4(inst + (36 as! u64))
+				if tbl != (0 as! u64) && ix < tsz: st4(tbl + ((ix as! u64) * (4 as! u64)), v)
+				st4(ev + (40 as! u64), sp - (2 as! u32))
+			else if op >= (0x28 as! u8) && op <= (0x35 as! u8):
+				al u32 := rdu32(); off u32 := rdu32(); a u32 := ld4(vs + (((sp - (1 as! u32)) as! u64) * (8 as! u64))) + off
+				mcap u64 := (ld4(inst + (16 as! u64)) as! u64) * (65536 as! u64); mp u64 := ld8(inst + (8 as! u64)) + (a as! u64)
+				sz u64 ~= 4 as! u64
+				if op == (0x29 as! u8) || op == (0x2B as! u8): sz = 8 as! u64
+				else if op == (0x2C as! u8) || op == (0x2D as! u8) || op == (0x30 as! u8) || op == (0x31 as! u8): sz = 1 as! u64
+				else if op == (0x2E as! u8) || op == (0x2F as! u8) || op == (0x32 as! u8) || op == (0x33 as! u8): sz = 2 as! u64
+				if ((a as! u64) + sz) > mcap: return 2 as! i32
+				rv u64 ~= 0 as! u64
+				if op == (0x28 as! u8) || op == (0x2A as! u8): rv = ld4(mp) as! u64
+				else if op == (0x29 as! u8) || op == (0x2B as! u8): rv = ld8(mp)
+				else if op == (0x2C as! u8): rv = (((ld1(mp) as! i8) as! i32) as! u32) as! u64
+				else if op == (0x2D as! u8): rv = ld1(mp) as! u64
+				else if op == (0x2E as! u8): rv = (((ld2(mp) as! i16) as! i32) as! u32) as! u64
+				else if op == (0x2F as! u8): rv = ld2(mp) as! u64
+				else if op == (0x30 as! u8): rv = ((ld1(mp) as! i8) as! i64) as! u64
+				else if op == (0x31 as! u8): rv = ld1(mp) as! u64
+				else if op == (0x32 as! u8): rv = ((ld2(mp) as! i16) as! i64) as! u64
+				else if op == (0x33 as! u8): rv = ld2(mp) as! u64
+				else if op == (0x34 as! u8): rv = ((ld4(mp) as! i32) as! i64) as! u64
+				else: rv = ld4(mp) as! u64
+				st8(vs + (((sp - (1 as! u32)) as! u64) * (8 as! u64)), rv)
+			else if op >= (0x36 as! u8) && op <= (0x3E as! u8):
+				al u32 := rdu32(); off u32 := rdu32()
+				val u64 := ld8(vs + (((sp - (1 as! u32)) as! u64) * (8 as! u64)))
+				a u32 := ld4(vs + (((sp - (2 as! u32)) as! u64) * (8 as! u64))) + off
+				st4(ev + (40 as! u64), sp - (2 as! u32))
+				mcap u64 := (ld4(inst + (16 as! u64)) as! u64) * (65536 as! u64); mp u64 := ld8(inst + (8 as! u64)) + (a as! u64)
+				sz u64 ~= 4 as! u64
+				if op == (0x37 as! u8) || op == (0x39 as! u8): sz = 8 as! u64
+				else if op == (0x3A as! u8) || op == (0x3C as! u8): sz = 1 as! u64
+				else if op == (0x3B as! u8) || op == (0x3D as! u8): sz = 2 as! u64
+				if ((a as! u64) + sz) > mcap: return 2 as! i32
+				if sz == (1 as! u64): st1(mp, val as! u8)
+				else if sz == (2 as! u64): st2(mp, val as! u16)
+				else if sz == (4 as! u64): st4(mp, val as! u32)
+				else: st8(mp, val)
+			else if op == (0x3F as! u8):
+				g_wp = g_wp + (1 as! u64)
+				if sp >= (16384 as! u32): return 9 as! i32
+				st8(vs + ((sp as! u64) * (8 as! u64)), ld4(inst + (16 as! u64)) as! u64); st4(ev + (40 as! u64), sp + (1 as! u32))
+			else if op == (0x40 as! u8):
+				g_wp = g_wp + (1 as! u64)
+				d u32 := ld4(vs + (((sp - (1 as! u32)) as! u64) * (8 as! u64)))
+				st8(vs + (((sp - (1 as! u32)) as! u64) * (8 as! u64)), (mem_grow(inst, d) as! u32) as! u64)
+			else if op == (0x41 as! u8):
+				if sp >= (16384 as! u32): return 9 as! i32
+				st8(vs + ((sp as! u64) * (8 as! u64)), (rds32() as! u32) as! u64); st4(ev + (40 as! u64), sp + (1 as! u32))
+			else if op == (0x42 as! u8):
+				if sp >= (16384 as! u32): return 9 as! i32
+				st8(vs + ((sp as! u64) * (8 as! u64)), rds64() as! u64); st4(ev + (40 as! u64), sp + (1 as! u32))
+			else if op == (0x43 as! u8):
+				if sp >= (16384 as! u32): return 9 as! i32
+				st8(vs + ((sp as! u64) * (8 as! u64)), ld4(g_wp) as! u64); g_wp = g_wp + (4 as! u64); st4(ev + (40 as! u64), sp + (1 as! u32))
+			else if op == (0x44 as! u8):
+				if sp >= (16384 as! u32): return 9 as! i32
+				st8(vs + ((sp as! u64) * (8 as! u64)), ld8(g_wp)); g_wp = g_wp + (8 as! u64); st4(ev + (40 as! u64), sp + (1 as! u32))
+			else if op == (0x45 as! u8):
+				r u64 := if ld4(vs + (((sp - (1 as! u32)) as! u64) * (8 as! u64))) == (0 as! u32): 1 as! u64 else: 0 as! u64
+				st8(vs + (((sp - (1 as! u32)) as! u64) * (8 as! u64)), r)
+			else if op >= (0x46 as! u8) && op <= (0x4F as! u8):
+				bu u32 := ld4(vs + (((sp - (1 as! u32)) as! u64) * (8 as! u64))); au u32 := ld4(vs + (((sp - (2 as! u32)) as! u64) * (8 as! u64)))
+				ai i32 := au as! i32; bi i32 := bu as! i32; ok ~= false
+				if op == (0x46 as! u8): ok = au == bu
+				else if op == (0x47 as! u8): ok = au != bu
+				else if op == (0x48 as! u8): ok = ai < bi
+				else if op == (0x49 as! u8): ok = au < bu
+				else if op == (0x4A as! u8): ok = ai > bi
+				else if op == (0x4B as! u8): ok = au > bu
+				else if op == (0x4C as! u8): ok = ai <= bi
+				else if op == (0x4D as! u8): ok = au <= bu
+				else if op == (0x4E as! u8): ok = ai >= bi
+				else: ok = au >= bu
+				rv u64 := if ok: 1 as! u64 else: 0 as! u64
+				st8(vs + (((sp - (2 as! u32)) as! u64) * (8 as! u64)), rv); st4(ev + (40 as! u64), sp - (1 as! u32))
+			else if op == (0x50 as! u8):
+				r u64 := if ld8(vs + (((sp - (1 as! u32)) as! u64) * (8 as! u64))) == (0 as! u64): 1 as! u64 else: 0 as! u64
+				st8(vs + (((sp - (1 as! u32)) as! u64) * (8 as! u64)), r)
+			else if op >= (0x51 as! u8) && op <= (0x5A as! u8):
+				bu u64 := ld8(vs + (((sp - (1 as! u32)) as! u64) * (8 as! u64))); au u64 := ld8(vs + (((sp - (2 as! u32)) as! u64) * (8 as! u64)))
+				ai i64 := au as! i64; bi i64 := bu as! i64; ok ~= false
+				if op == (0x51 as! u8): ok = au == bu
+				else if op == (0x52 as! u8): ok = au != bu
+				else if op == (0x53 as! u8): ok = ai < bi
+				else if op == (0x54 as! u8): ok = au < bu
+				else if op == (0x55 as! u8): ok = ai > bi
+				else if op == (0x56 as! u8): ok = au > bu
+				else if op == (0x57 as! u8): ok = ai <= bi
+				else if op == (0x58 as! u8): ok = au <= bu
+				else if op == (0x59 as! u8): ok = ai >= bi
+				else: ok = au >= bu
+				rv u64 := if ok: 1 as! u64 else: 0 as! u64
+				st8(vs + (((sp - (2 as! u32)) as! u64) * (8 as! u64)), rv); st4(ev + (40 as! u64), sp - (1 as! u32))
+			else if op >= (0x5B as! u8) && op <= (0x60 as! u8):
+				bf f32 := b2f(ld4(vs + (((sp - (1 as! u32)) as! u64) * (8 as! u64)))); af f32 := b2f(ld4(vs + (((sp - (2 as! u32)) as! u64) * (8 as! u64))))
+				ok ~= false
+				if op == (0x5B as! u8): ok = af == bf
+				else if op == (0x5C as! u8): ok = af != bf
+				else if op == (0x5D as! u8): ok = af < bf
+				else if op == (0x5E as! u8): ok = af > bf
+				else if op == (0x5F as! u8): ok = af <= bf
+				else: ok = af >= bf
+				rv u64 := if ok: 1 as! u64 else: 0 as! u64
+				st8(vs + (((sp - (2 as! u32)) as! u64) * (8 as! u64)), rv); st4(ev + (40 as! u64), sp - (1 as! u32))
+			else if op >= (0x61 as! u8) && op <= (0x66 as! u8):
+				bd f64 := b2d(ld8(vs + (((sp - (1 as! u32)) as! u64) * (8 as! u64)))); ad f64 := b2d(ld8(vs + (((sp - (2 as! u32)) as! u64) * (8 as! u64))))
+				ok ~= false
+				if op == (0x61 as! u8): ok = ad == bd
+				else if op == (0x62 as! u8): ok = ad != bd
+				else if op == (0x63 as! u8): ok = ad < bd
+				else if op == (0x64 as! u8): ok = ad > bd
+				else if op == (0x65 as! u8): ok = ad <= bd
+				else: ok = ad >= bd
+				rv u64 := if ok: 1 as! u64 else: 0 as! u64
+				st8(vs + (((sp - (2 as! u32)) as! u64) * (8 as! u64)), rv); st4(ev + (40 as! u64), sp - (1 as! u32))
+			else if op == (0x67 as! u8) || op == (0x68 as! u8) || op == (0x69 as! u8):
+				au u32 := ld4(vs + (((sp - (1 as! u32)) as! u64) * (8 as! u64)))
+				r2 i32 := if op == (0x68 as! u8): ctz32(au) else: pop32(au)
+				r i32 := if op == (0x67 as! u8): clz32(au) else: r2
+				st8(vs + (((sp - (1 as! u32)) as! u64) * (8 as! u64)), (r as! u32) as! u64)
+			else if op >= (0x6A as! u8) && op <= (0x78 as! u8):
+				bu u32 := ld4(vs + (((sp - (1 as! u32)) as! u64) * (8 as! u64))); au u32 := ld4(vs + (((sp - (2 as! u32)) as! u64) * (8 as! u64)))
+				ai i32 := au as! i32; bi i32 := bu as! i32; r u32 ~= 0 as! u32
+				if op == (0x6A as! u8): r = au + bu
+				else if op == (0x6B as! u8): r = au - bu
+				else if op == (0x6C as! u8): r = au * bu
+				else if op == (0x6D as! u8):
+					if bi == (0 as! i32): return 4 as! i32
+					if au == (0x80000000 as! u32) && bi == (-1 as! i32): return 5 as! i32
+					r = (ai / bi) as! u32
+				else if op == (0x6E as! u8):
+					if bu == (0 as! u32): return 4 as! i32
+					r = au / bu
+				else if op == (0x6F as! u8):
+					if bi == (0 as! i32): return 4 as! i32
+					r = if bi == (-1 as! i32): 0 as! u32 else: (ai % bi) as! u32
+				else if op == (0x70 as! u8):
+					if bu == (0 as! u32): return 4 as! i32
+					r = au % bu
+				else if op == (0x71 as! u8): r = au & bu
+				else if op == (0x72 as! u8): r = au | bu
+				else if op == (0x73 as! u8): r = au ^ bu
+				else if op == (0x74 as! u8): r = au << (bu & (31 as! u32))
+				else if op == (0x75 as! u8): r = (ai >> (bu & (31 as! u32))) as! u32
+				else if op == (0x76 as! u8): r = au >> (bu & (31 as! u32))
+				else if op == (0x77 as! u8):
+					sh u32 := bu & (31 as! u32)
+					r = if sh != (0 as! u32): (au << sh) | (au >> ((32 as! u32) - sh)) else: au
+				else:
+					sh u32 := bu & (31 as! u32)
+					r = if sh != (0 as! u32): (au >> sh) | (au << ((32 as! u32) - sh)) else: au
+				st8(vs + (((sp - (2 as! u32)) as! u64) * (8 as! u64)), r as! u64); st4(ev + (40 as! u64), sp - (1 as! u32))
+			else if op == (0x79 as! u8) || op == (0x7A as! u8) || op == (0x7B as! u8):
+				au u64 := ld8(vs + (((sp - (1 as! u32)) as! u64) * (8 as! u64)))
+				r2 i64 := if op == (0x7A as! u8): ctz64(au) else: pop64(au)
+				r i64 := if op == (0x79 as! u8): clz64(au) else: r2
+				st8(vs + (((sp - (1 as! u32)) as! u64) * (8 as! u64)), r as! u64)
+			else if op >= (0x7C as! u8) && op <= (0x8A as! u8):
+				bu u64 := ld8(vs + (((sp - (1 as! u32)) as! u64) * (8 as! u64))); au u64 := ld8(vs + (((sp - (2 as! u32)) as! u64) * (8 as! u64)))
+				ai i64 := au as! i64; bi i64 := bu as! i64; r u64 ~= 0 as! u64
+				if op == (0x7C as! u8): r = au + bu
+				else if op == (0x7D as! u8): r = au - bu
+				else if op == (0x7E as! u8): r = au * bu
+				else if op == (0x7F as! u8):
+					if bi == (0 as! i64): return 4 as! i32
+					if au == (0x8000000000000000 as! u64) && bi == (-1 as! i64): return 5 as! i32
+					r = (ai / bi) as! u64
+				else if op == (0x80 as! u8):
+					if bu == (0 as! u64): return 4 as! i32
+					r = au / bu
+				else if op == (0x81 as! u8):
+					if bi == (0 as! i64): return 4 as! i32
+					r = if bi == (-1 as! i64): 0 as! u64 else: (ai % bi) as! u64
+				else if op == (0x82 as! u8):
+					if bu == (0 as! u64): return 4 as! i32
+					r = au % bu
+				else if op == (0x83 as! u8): r = au & bu
+				else if op == (0x84 as! u8): r = au | bu
+				else if op == (0x85 as! u8): r = au ^ bu
+				else if op == (0x86 as! u8): r = au << (bu & (63 as! u64))
+				else if op == (0x87 as! u8): r = (ai >> (bu & (63 as! u64))) as! u64
+				else if op == (0x88 as! u8): r = au >> (bu & (63 as! u64))
+				else if op == (0x89 as! u8):
+					sh u64 := bu & (63 as! u64)
+					r = if sh != (0 as! u64): (au << sh) | (au >> ((64 as! u64) - sh)) else: au
+				else:
+					sh u64 := bu & (63 as! u64)
+					r = if sh != (0 as! u64): (au >> sh) | (au << ((64 as! u64) - sh)) else: au
+				st8(vs + (((sp - (2 as! u32)) as! u64) * (8 as! u64)), r); st4(ev + (40 as! u64), sp - (1 as! u32))
+			else if op >= (0x8B as! u8) && op <= (0x91 as! u8):
+				af f32 := b2f(ld4(vs + (((sp - (1 as! u32)) as! u64) * (8 as! u64)))); rf f32 ~= af
+				if op == (0x8B as! u8): rf = b2f(f2b(af) & (0x7FFFFFFF as! u32))
+				else if op == (0x8C as! u8): rf = -af
+				else if op == (0x8D as! u8): rf = wf_cl_f(af)
+				else if op == (0x8E as! u8): rf = wf_fl_f(af)
+				else if op == (0x8F as! u8): rf = (af as! i64) as! f32
+				else if op == (0x90 as! u8): rf = wf_nr_f(af)
+				else: rf = sqrtf_hw(af)
+				st8(vs + (((sp - (1 as! u32)) as! u64) * (8 as! u64)), f2b(rf) as! u64)
+			else if op >= (0x92 as! u8) && op <= (0x98 as! u8):
+				bf f32 := b2f(ld4(vs + (((sp - (1 as! u32)) as! u64) * (8 as! u64)))); af f32 := b2f(ld4(vs + (((sp - (2 as! u32)) as! u64) * (8 as! u64))))
+				rf f32 ~= 0.0 as! f32
+				if op == (0x92 as! u8): rf = af + bf
+				else if op == (0x93 as! u8): rf = af - bf
+				else if op == (0x94 as! u8): rf = af * bf
+				else if op == (0x95 as! u8): rf = af / bf
+				else if op == (0x96 as! u8):
+					if af != af || bf != bf: rf = af + bf
+					else if af == bf: rf = if (f2b(af) & (0x80000000 as! u32)) != (0 as! u32): af else: bf
+					else: rf = if af < bf: af else: bf
+				else if op == (0x97 as! u8):
+					if af != af || bf != bf: rf = af + bf
+					else if af == bf: rf = if (f2b(af) & (0x80000000 as! u32)) != (0 as! u32): bf else: af
+					else: rf = if af > bf: af else: bf
+				else: rf = b2f((f2b(af) & (0x7FFFFFFF as! u32)) | (f2b(bf) & (0x80000000 as! u32)))
+				st8(vs + (((sp - (2 as! u32)) as! u64) * (8 as! u64)), f2b(rf) as! u64); st4(ev + (40 as! u64), sp - (1 as! u32))
+			else if op >= (0x99 as! u8) && op <= (0x9F as! u8):
+				ad f64 := b2d(ld8(vs + (((sp - (1 as! u32)) as! u64) * (8 as! u64)))); rd f64 ~= ad
+				if op == (0x99 as! u8): rd = b2d(d2b(ad) & (0x7FFFFFFFFFFFFFFF as! u64))
+				else if op == (0x9A as! u8): rd = -ad
+				else if op == (0x9B as! u8): rd = wf_cl_d(ad)
+				else if op == (0x9C as! u8): rd = wf_fl_d(ad)
+				else if op == (0x9D as! u8): rd = (ad as! i64) as! f64
+				else if op == (0x9E as! u8): rd = wf_nr_d(ad)
+				else: rd = sqrtd(ad)
+				st8(vs + (((sp - (1 as! u32)) as! u64) * (8 as! u64)), d2b(rd))
+			else if op >= (0xA0 as! u8) && op <= (0xA6 as! u8):
+				bd f64 := b2d(ld8(vs + (((sp - (1 as! u32)) as! u64) * (8 as! u64)))); ad f64 := b2d(ld8(vs + (((sp - (2 as! u32)) as! u64) * (8 as! u64))))
+				rd f64 ~= 0.0
+				if op == (0xA0 as! u8): rd = ad + bd
+				else if op == (0xA1 as! u8): rd = ad - bd
+				else if op == (0xA2 as! u8): rd = ad * bd
+				else if op == (0xA3 as! u8): rd = ad / bd
+				else if op == (0xA4 as! u8):
+					if ad != ad || bd != bd: rd = ad + bd
+					else if ad == bd: rd = if (d2b(ad) & (0x8000000000000000 as! u64)) != (0 as! u64): ad else: bd
+					else: rd = if ad < bd: ad else: bd
+				else if op == (0xA5 as! u8):
+					if ad != ad || bd != bd: rd = ad + bd
+					else if ad == bd: rd = if (d2b(ad) & (0x8000000000000000 as! u64)) != (0 as! u64): bd else: ad
+					else: rd = if ad > bd: ad else: bd
+				else: rd = b2d((d2b(ad) & (0x7FFFFFFFFFFFFFFF as! u64)) | (d2b(bd) & (0x8000000000000000 as! u64)))
+				st8(vs + (((sp - (2 as! u32)) as! u64) * (8 as! u64)), d2b(rd)); st4(ev + (40 as! u64), sp - (1 as! u32))
+			else if op >= (0xA7 as! u8) && op <= (0xC4 as! u8):
+				top u64 := ld8(vs + (((sp - (1 as! u32)) as! u64) * (8 as! u64))); rv u64 ~= top
+				if op == (0xA7 as! u8): rv = (top as! u32) as! u64
+				else if op == (0xA8 as! u8):
+					af f32 := b2f(top as! u32)
+					if af != af || af >= (2147483648.0 as! f32) || af < (-2147483648.0 as! f32): return 6 as! i32
+					rv = ((af as! i32) as! u32) as! u64
+				else if op == (0xA9 as! u8):
+					af f32 := b2f(top as! u32)
+					if af != af || af >= (4294967296.0 as! f32) || af <= (-1.0 as! f32): return 6 as! i32
+					rv = f2u32(af) as! u64
+				else if op == (0xAA as! u8):
+					ad f64 := b2d(top)
+					if ad != ad || ad >= 2147483648.0 || ad < -2147483648.0: return 6 as! i32
+					rv = ((ad as! i32) as! u32) as! u64
+				else if op == (0xAB as! u8):
+					ad f64 := b2d(top)
+					if ad != ad || ad >= 4294967296.0 || ad <= -1.0: return 6 as! i32
+					rv = d2u32(ad) as! u64
+				else if op == (0xAC as! u8): rv = ((top as! i32) as! i64) as! u64
+				else if op == (0xAD as! u8): rv = (top as! u32) as! u64
+				else if op == (0xAE as! u8):
+					af f32 := b2f(top as! u32)
+					if af != af || af >= (9223372036854775808.0 as! f32) || af < (-9223372036854775808.0 as! f32): return 6 as! i32
+					rv = (af as! i64) as! u64
+				else if op == (0xAF as! u8):
+					af f32 := b2f(top as! u32)
+					if af != af || af >= (18446744073709551616.0 as! f32) || af <= (-1.0 as! f32): return 6 as! i32
+					rv = f2u64(af)
+				else if op == (0xB0 as! u8):
+					ad f64 := b2d(top)
+					if ad != ad || ad >= 9223372036854775808.0 || ad < -9223372036854775808.0: return 6 as! i32
+					rv = (ad as! i64) as! u64
+				else if op == (0xB1 as! u8):
+					ad f64 := b2d(top)
+					if ad != ad || ad >= 18446744073709551616.0 || ad <= -1.0: return 6 as! i32
+					rv = d2u64(ad)
+				else if op == (0xB2 as! u8): rv = f2b((top as! i32) as! f32) as! u64
+				else if op == (0xB3 as! u8): rv = f2b(u64f((top as! u32) as! u64)) as! u64
+				else if op == (0xB4 as! u8): rv = f2b((top as! i64) as! f32) as! u64
+				else if op == (0xB5 as! u8): rv = f2b(u64f(top)) as! u64
+				else if op == (0xB6 as! u8): rv = f2b(b2d(top) as! f32) as! u64
+				else if op == (0xB7 as! u8): rv = d2b((top as! i32) as! f64)
+				else if op == (0xB8 as! u8): rv = d2b(u64d((top as! u32) as! u64))
+				else if op == (0xB9 as! u8): rv = d2b((top as! i64) as! f64)
+				else if op == (0xBA as! u8): rv = d2b(u64d(top))
+				else if op == (0xBB as! u8): rv = d2b(b2f(top as! u32) as! f64)
+				else if op == (0xBC as! u8) || op == (0xBE as! u8): rv = (top as! u32) as! u64
+				else if op == (0xBD as! u8) || op == (0xBF as! u8): rv = top
+				else if op == (0xC0 as! u8): rv = (((top as! i8) as! i32) as! u32) as! u64
+				else if op == (0xC1 as! u8): rv = (((top as! i16) as! i32) as! u32) as! u64
+				else if op == (0xC2 as! u8): rv = ((top as! i8) as! i64) as! u64
+				else if op == (0xC3 as! u8): rv = ((top as! i16) as! i64) as! u64
+				else: rv = ((top as! i32) as! i64) as! u64
+				st8(vs + (((sp - (1 as! u32)) as! u64) * (8 as! u64)), rv)
+			else if op == (0xD0 as! u8):
+				d u32 := rdu32()
+				if sp >= (16384 as! u32): return 9 as! i32
+				st8(vs + ((sp as! u64) * (8 as! u64)), ~(0 as! u64)); st4(ev + (40 as! u64), sp + (1 as! u32))
+			else if op == (0xD1 as! u8):
+				r u64 := if ld8(vs + (((sp - (1 as! u32)) as! u64) * (8 as! u64))) == (~(0 as! u64)): 1 as! u64 else: 0 as! u64
+				st8(vs + (((sp - (1 as! u32)) as! u64) * (8 as! u64)), r)
+			else if op == (0xD2 as! u8):
+				f u32 := rdu32()
+				if sp >= (16384 as! u32): return 9 as! i32
+				st8(vs + ((sp as! u64) * (8 as! u64)), f as! u64); st4(ev + (40 as! u64), sp + (1 as! u32))
+			else if op == (0xFC as! u8):
+				sub u32 := rdu32()
+				if sub <= (7 as! u32):
+					top u64 := ld8(vs + (((sp - (1 as! u32)) as! u64) * (8 as! u64))); rv u64 ~= 0 as! u64
+					if sub == (0 as! u32):
+						af f32 := b2f(top as! u32)
+						if af != af: rv = 0 as! u64
+						else if af <= (-2147483648.0 as! f32): rv = 0x80000000 as! u64
+						else if af >= (2147483647.0 as! f32): rv = 0x7FFFFFFF as! u64
+						else: rv = ((af as! i32) as! u32) as! u64
+					else if sub == (1 as! u32):
+						af f32 := b2f(top as! u32)
+						if af != af || af <= (0.0 as! f32): rv = 0 as! u64
+						else if af >= (4294967295.0 as! f32): rv = 0xFFFFFFFF as! u64
+						else: rv = f2u32(af) as! u64
+					else if sub == (2 as! u32):
+						ad f64 := b2d(top)
+						if ad != ad: rv = 0 as! u64
+						else if ad <= -2147483648.0: rv = 0x80000000 as! u64
+						else if ad >= 2147483647.0: rv = 0x7FFFFFFF as! u64
+						else: rv = ((ad as! i32) as! u32) as! u64
+					else if sub == (3 as! u32):
+						ad f64 := b2d(top)
+						if ad != ad || ad <= 0.0: rv = 0 as! u64
+						else if ad >= 4294967295.0: rv = 0xFFFFFFFF as! u64
+						else: rv = d2u32(ad) as! u64
+					else if sub == (4 as! u32):
+						af f32 := b2f(top as! u32)
+						if af != af: rv = 0 as! u64
+						else if af <= (-9223372036854775808.0 as! f32): rv = 0x8000000000000000 as! u64
+						else if af >= (9223372036854775807.0 as! f32): rv = 0x7FFFFFFFFFFFFFFF as! u64
+						else: rv = (af as! i64) as! u64
+					else if sub == (5 as! u32):
+						af f32 := b2f(top as! u32)
+						if af != af || af <= (0.0 as! f32): rv = 0 as! u64
+						else if af >= (18446744073709551615.0 as! f32): rv = ~(0 as! u64)
+						else: rv = f2u64(af)
+					else if sub == (6 as! u32):
+						ad f64 := b2d(top)
+						if ad != ad: rv = 0 as! u64
+						else if ad <= -9223372036854775808.0: rv = 0x8000000000000000 as! u64
+						else if ad >= 9223372036854775807.0: rv = 0x7FFFFFFFFFFFFFFF as! u64
+						else: rv = (ad as! i64) as! u64
+					else:
+						ad f64 := b2d(top)
+						if ad != ad || ad <= 0.0: rv = 0 as! u64
+						else if ad >= 18446744073709551615.0: rv = ~(0 as! u64)
+						else: rv = d2u64(ad)
+					st8(vs + (((sp - (1 as! u32)) as! u64) * (8 as! u64)), rv)
+				else if sub == (8 as! u32):
+					di u32 := rdu32(); mi u32 := rdu32()
+					n u32 := ld4(vs + (((sp - (1 as! u32)) as! u64) * (8 as! u64))); s u32 := ld4(vs + (((sp - (2 as! u32)) as! u64) * (8 as! u64))); d u32 := ld4(vs + (((sp - (3 as! u32)) as! u64) * (8 as! u64)))
+					st4(ev + (40 as! u64), sp - (3 as! u32))
+					mcap u64 := (ld4(inst + (16 as! u64)) as! u64) * (65536 as! u64)
+					if ((d as! u64) + (n as! u64)) > mcap: return 2 as! i32
+					seg u64 := if di < ld4(m + (136 as! u64)): ld8(m + (128 as! u64)) + ((di as! u64) * (32 as! u64)) else: 0 as! u64
+					mem u64 := ld8(inst + (8 as! u64)); i u32 ~= 0 as! u32
+					while i < n:
+						b u8 := if seg != (0 as! u64) && s + i < ld4(seg + (24 as! u64)): ld1(ld8(seg + (16 as! u64)) + ((s + i) as! u64)) else: 0 as! u8
+						st1(mem + ((d + i) as! u64), b); i = i + (1 as! u32)
+				else if sub == (9 as! u32) || sub == (13 as! u32): d u32 := rdu32()
+				else if sub == (10 as! u32):
+					g_wp = g_wp + (2 as! u64)
+					n u32 := ld4(vs + (((sp - (1 as! u32)) as! u64) * (8 as! u64))); s u32 := ld4(vs + (((sp - (2 as! u32)) as! u64) * (8 as! u64))); d u32 := ld4(vs + (((sp - (3 as! u32)) as! u64) * (8 as! u64)))
+					st4(ev + (40 as! u64), sp - (3 as! u32))
+					mcap u64 := (ld4(inst + (16 as! u64)) as! u64) * (65536 as! u64)
+					if ((d as! u64) + (n as! u64)) > mcap || ((s as! u64) + (n as! u64)) > mcap: return 2 as! i32
+					mem u64 := ld8(inst + (8 as! u64))
+					if d <= s:
+						i u32 ~= 0 as! u32
+						while i < n: st1(mem + ((d + i) as! u64), ld1(mem + ((s + i) as! u64))); i = i + (1 as! u32)
+					else:
+						i u32 ~= n
+						while i > (0 as! u32):
+							i = i - (1 as! u32); st1(mem + ((d + i) as! u64), ld1(mem + ((s + i) as! u64)))
+				else if sub == (11 as! u32):
+					g_wp = g_wp + (1 as! u64)
+					n u32 := ld4(vs + (((sp - (1 as! u32)) as! u64) * (8 as! u64))); val u8 := ld4(vs + (((sp - (2 as! u32)) as! u64) * (8 as! u64))) as! u8; d u32 := ld4(vs + (((sp - (3 as! u32)) as! u64) * (8 as! u64)))
+					st4(ev + (40 as! u64), sp - (3 as! u32))
+					mcap u64 := (ld4(inst + (16 as! u64)) as! u64) * (65536 as! u64)
+					if ((d as! u64) + (n as! u64)) > mcap: return 2 as! i32
+					mem u64 := ld8(inst + (8 as! u64)); i u32 ~= 0 as! u32
+					while i < n: st1(mem + ((d + i) as! u64), val); i = i + (1 as! u32)
+				else if sub == (12 as! u32):
+					ei u32 := rdu32(); ti u32 := rdu32()
+					n u32 := ld4(vs + (((sp - (1 as! u32)) as! u64) * (8 as! u64))); s u32 := ld4(vs + (((sp - (2 as! u32)) as! u64) * (8 as! u64))); d u32 := ld4(vs + (((sp - (3 as! u32)) as! u64) * (8 as! u64)))
+					st4(ev + (40 as! u64), sp - (3 as! u32))
+					seg u64 := if ei < ld4(m + (120 as! u64)): ld8(m + (112 as! u64)) + ((ei as! u64) * (32 as! u64)) else: 0 as! u64
+					tbl u64 := ld8(inst + (40 as! u64)); tsz u32 := ld4(inst + (36 as! u64)); i u32 ~= 0 as! u32
+					while i < n:
+						if tbl != (0 as! u64) && d + i < tsz:
+							v u32 := if seg != (0 as! u64) && s + i < ld4(seg + (16 as! u64)): ld4(ld8(seg + (24 as! u64)) + (((s + i) as! u64) * (4 as! u64))) else: 0xFFFFFFFF as! u32
+							st4(tbl + (((d + i) as! u64) * (4 as! u64)), v)
+						i = i + (1 as! u32)
+				else if sub == (14 as! u32):
+					d1 u32 := rdu32(); d2 u32 := rdu32()
+					n u32 := ld4(vs + (((sp - (1 as! u32)) as! u64) * (8 as! u64))); s u32 := ld4(vs + (((sp - (2 as! u32)) as! u64) * (8 as! u64))); d u32 := ld4(vs + (((sp - (3 as! u32)) as! u64) * (8 as! u64)))
+					st4(ev + (40 as! u64), sp - (3 as! u32))
+					tbl u64 := ld8(inst + (40 as! u64)); tsz u32 := ld4(inst + (36 as! u64))
+					if tbl != (0 as! u64):
+						if d <= s:
+							i u32 ~= 0 as! u32
+							while i < n:
+								if d + i < tsz && s + i < tsz: st4(tbl + (((d + i) as! u64) * (4 as! u64)), ld4(tbl + (((s + i) as! u64) * (4 as! u64))))
+								i = i + (1 as! u32)
+						else:
+							i u32 ~= n
+							while i > (0 as! u32):
+								i = i - (1 as! u32)
+								if d + i < tsz && s + i < tsz: st4(tbl + (((d + i) as! u64) * (4 as! u64)), ld4(tbl + (((s + i) as! u64) * (4 as! u64))))
+				else if sub == (16 as! u32):
+					ti u32 := rdu32()
+					if sp >= (16384 as! u32): return 9 as! i32
+					tsz u32 := if ld8(inst + (40 as! u64)) != (0 as! u64): ld4(inst + (36 as! u64)) else: 0 as! u32
+					st8(vs + ((sp as! u64) * (8 as! u64)), tsz as! u64); st4(ev + (40 as! u64), sp + (1 as! u32))
+				else: return 10 as! i32
+			else:
+				b byte[48] ~= []; bp u64 := bptr(b[..])
+				pre := "[wasm] unimpl opcode 0x"; hcopy(bp, fptr(pre), len(pre) as! u64); j := len(pre)
+				hx u64 := fptr("0123456789abcdef")
+				st1(bp + (j as! u64), ld1(hx + ((op >> (4 as! u8)) as! u64)))
+				st1(bp + ((j + 1) as! u64), ld1(hx + ((op & (15 as! u8)) as! u64)))
+				st1(bp + ((j + 2) as! u64), 0 as! u8); xlog(bp); return 10 as! i32
+	0 as! i32
+export "wasm_call" wasm_call(inst u64, nm u64, args u64, nargs u32, results u64, nresults u64) i32:
+	fidx i32 := wasm_find_export_func(inst, nm)
+	if fidx < (0 as! i32): return 14 as! i32
+	m u64 := ld8(inst)
+	ev u64 := xalloc(64 as! u64); vs u64 := xalloc(131072 as! u64); locs u64 := xalloc(16384 as! u64); frs u64 := xalloc(6332416 as! u64)
+	if ev == (0 as! u64) || vs == (0 as! u64) || locs == (0 as! u64) || frs == (0 as! u64): return 16 as! i32
+	xmset(ev, 0 as! i32, 64 as! u64)
+	st8(ev, inst); st8(ev + (8 as! u64), m); st8(ev + (16 as! u64), vs); st8(ev + (24 as! u64), locs); st8(ev + (32 as! u64), frs)
+	st4(inst + (56 as! u64), 0 as! u32)
+	i u32 ~= 0 as! u32
+	while i < nargs:
+		st8(vs + ((i as! u64) * (8 as! u64)), ld8(args + ((i as! u64) * (8 as! u64)))); i = i + (1 as! u32)
+	st4(ev + (40 as! u64), nargs)
+	st i32 ~= 0 as! i32
+	if (fidx as! u32) < ld4(m + (44 as! u64)): st = call_import(ev, fidx as! u32)
+	else:
+		st = push_frame(ev, fidx as! u32)
+		if st == (0 as! i32): st = exec_run(ev)
+	ft u32 := func_typeidx(m, fidx as! u32); nr u32 := ld4(ld8(m + (16 as! u64)) + ((ft as! u64) * (32 as! u64)) + (24 as! u64))
+	if st == (0 as! i32) && ld4(inst + (56 as! u64)) == (0 as! u32):
+		if nresults != (0 as! u64):
+			cap u32 := ld4(nresults); out u32 := if nr < cap: nr else: cap
+			sp u32 := ld4(ev + (40 as! u64))
+			i = 0 as! u32
+			while i < out:
+				st8(results + ((i as! u64) * (8 as! u64)), ld8(vs + (((sp - nr + i) as! u64) * (8 as! u64)))); i = i + (1 as! u32)
+			st4(nresults, out)
+	else if nresults != (0 as! u64): st4(nresults, 0 as! u32)
+	st4(inst + (64 as! u64), st as! u32)
+	xfree(frs); xfree(locs); xfree(vs); xfree(ev)
+	st
+main(): return

@@ -1,0 +1,4 @@
+X.509 certificate signature and trust-chain verifier for Amni-Core OS.
+Verifies RSA-PKCS1-SHA256, ECDSA-P256-SHA256, and ECDSA-P384-SHA384 signatures between child and issuer DER certificates.
+Validates leaf hostname matching, certificate validity windows against current epoch milliseconds, chain link signatures, and root anchor termination.
+Exports C-ABI symbols amni_cert_signed_by and amni_cert_verify_chain matching include/amni_core/certverify.h.

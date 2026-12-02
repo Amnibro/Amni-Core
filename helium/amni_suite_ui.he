@@ -1,0 +1,973 @@
+extern ld1(p u64) u8 = "hr_ld1"
+extern st1(p u64, v u8) = "hr_st1"
+extern ld4(p u64) u32 = "hr_ld4"
+extern st4(p u64, v u32) = "hr_st4"
+extern ld8(p u64) u64 = "hr_ld8"
+extern hzero(d u64, n u64) = "hr_zero"
+extern fptr(s str) u64 = "hr_ffi_ptr"
+extern bptr(b const byte[:]) u64 = "hr_ffi_ptr"
+extern gsym(k i32) u64 = "hr_gfx_sym"
+extern gfx_fill(c u64, x i32, y i32, w i32, h i32, cl u32) = "gfx_fill"
+extern gfx_fill_round(c u64, x i32, y i32, w i32, h i32, r i32, cl u32, cm u8) = "gfx_fill_round"
+extern gfx_rect_round(c u64, x i32, y i32, w i32, h i32, r i32, cl u32, cm u8) = "gfx_rect_round"
+extern gfx_str_ui(c u64, x i32, y i32, s u64, fg u32) = "gfx_str_ui"
+extern gfx_str_ui_w(s u64) i32 = "gfx_str_ui_w"
+extern gfx_hit_btn(bx i32, by i32, bw i32, bh i32, mx i32, my i32) i32 = "gfx_hit_btn"
+extern ui_begin(c u64, x i32, y i32, w i32, h i32) = "amni_heui_begin"
+extern ui_end() = "amni_heui_end"
+extern ui_card(c u64, x i32, y i32, w i32, h i32, title u64, accent u32) = "amni_heui_card"
+extern ui_pill(c u64, x i32, y i32, w i32, h i32, label u64, accent u32, active i32) i32 = "amni_heui_pill"
+extern ui_tabs(c u64, x i32, y i32, w i32, csv u64, cur i32, accent u32) i32 = "amni_heui_tabs"
+extern ui_toast(msg u64, kind i32, ttl i32) = "amni_heui_toast_push"
+extern dtb_summary(out u64, cap i32) i32 = "amni_dtb_summary"
+extern conn_wifi_scan() i32 = "amni_conn_wifi_scan"
+extern conn_wifi_count() i32 = "amni_conn_wifi_count"
+extern conn_wifi_info(idx i32, ossid u64, cap i32, orssi u64, osec u64) i32 = "amni_conn_wifi_info"
+extern conn_wifi_connect(ssid u64, psk u64) i32 = "amni_conn_wifi_connect"
+extern conn_wifi_status(ossid u64, cap i32) i32 = "amni_conn_wifi_status"
+extern conn_bt_scan() i32 = "amni_conn_bt_scan"
+extern conn_bt_count() i32 = "amni_conn_bt_count"
+extern conn_bt_info(idx i32, oname u64, cap i32, orssi u64, opaired u64) i32 = "amni_conn_bt_info"
+extern conn_bt_pair(idx i32) i32 = "amni_conn_bt_pair"
+extern conn_cell_cmd(at_cmd u64, out u64, cap i32) i32 = "amni_conn_cell_cmd"
+extern conn_cell_status(obars u64, ocarrier u64, cap i32) i32 = "amni_conn_cell_status"
+extern conn_vpn_toggle(peer_ip u64, port u16) i32 = "amni_conn_vpn_toggle"
+extern conn_vpn_active() i32 = "amni_conn_vpn_active"
+extern conn_usb_tether(enable i32) i32 = "amni_conn_usb_tether"
+extern conn_status_line(out u64, cap i32) i32 = "amni_conn_status_line"
+extern touch_kb_toggle() = "amni_touch_kb_toggle"
+extern touch_kb_visible() i32 = "amni_touch_kb_visible"
+extern comms_my_fp() u64 = "amni_comms_my_fp"
+extern chat_send(conv_idx i32, text u64) i32 = "amni_chat_send"
+extern chat_count() i32 = "amni_chat_count"
+extern chat_get(idx i32, osender u64, scap i32, otext u64, tcap i32) i32 = "amni_chat_get"
+extern sym_set_host(kind i32, addr u64) i32 = "amni_symphony_set_host"
+extern sym_host_kind() i32 = "amni_symphony_host_kind"
+extern sym_post(ch_idx i32, text u64) i32 = "amni_symphony_post"
+extern sym_count(ch_idx i32) i32 = "amni_symphony_count"
+extern sym_get(ch_idx i32, msg_idx i32, out u64, cap i32) i32 = "amni_symphony_get"
+extern haven_linkguard(url u64) i32 = "amni_haven_linkguard"
+extern share_beacon() i32 = "amni_share_beacon"
+extern share_peer_count() i32 = "amni_share_peer_count"
+extern share_peer_info(idx i32, oname u64, cap i32, ocode u64, opaired u64) i32 = "amni_share_peer_info"
+extern share_pair(idx i32) i32 = "amni_share_pair"
+extern share_send_file(idx i32, path u64) i32 = "amni_share_send_file"
+extern connect_host_toggle() i32 = "amni_connect_host_toggle"
+extern connect_join(host_ip u64, port u16, room_code u64) i32 = "amni_connect_join"
+extern connect_status(out u64, cap i32) i32 = "amni_connect_status"
+extern mail_count() i32 = "amni_mail_count"
+extern mail_get(idx i32, ofrom u64, fcap i32, osubj u64, scap i32, obody u64, bcap i32) i32 = "amni_mail_get"
+extern mail_send(to u64, subj u64, body u64) i32 = "amni_mail_send"
+extern phone_dial(digits u64) i32 = "amni_phone_dial"
+extern phone_hangup() i32 = "amni_phone_hangup"
+extern phone_state(onum u64, cap i32) i32 = "amni_phone_state"
+g_tab i32 ~= 0 as! i32
+g_input byte[256] ~= []
+g_input_len i32 ~= 0 as! i32
+g_dial byte[32] ~= []
+g_dial_len i32 ~= 0 as! i32
+g_sym_ch i32 ~= 0 as! i32
+g_mail_sel i32 ~= 0 as! i32
+g_tether i32 ~= 0 as! i32
+g_at_reply byte[96] ~= []
+g_fmt byte[256] ~= []
+g_clip byte[256] ~= []
+g_s1 byte[128] ~= []
+g_s2 byte[256] ~= []
+g_s3 byte[256] ~= []
+g_code byte[32] ~= []
+g_tmp4 byte[16] ~= []
+rgb(r u32, g u32, b u32) u32:
+	(b & (255 as! u32)) | ((g & (255 as! u32)) << (8 as! u32)) | ((r & (255 as! u32)) << (16 as! u32)) | ((255 as! u32) << (24 as! u32))
+theme_accent() u32:
+	th u32 := ld4(gsym(3 as! i32))
+	if (th & (0x00FFFFFF as! u32)) != (0 as! u32): return th
+	rgb(76 as! u32, 158 as! u32, 255 as! u32)
+buf_app_ch(buf u64, pos i32, cap i32, ch u8) i32:
+	if buf == (0 as! u64) || cap <= (0 as! i32): return pos
+	p i32 ~= pos
+	if p < (cap - (1 as! i32)):
+		st1(buf + (p as! u64), ch)
+		p = p + (1 as! i32)
+	st1(buf + (p as! u64), 0 as! u8)
+	p
+buf_app_lit(buf u64, pos i32, cap i32, s str) i32:
+	sp u64 := fptr(s)
+	n i32 := len(s) as! i32
+	p i32 ~= pos
+	i i32 ~= 0 as! i32
+	while i < n:
+		p = buf_app_ch(buf, p, cap, ld1(sp + (i as! u64)))
+		i = i + (1 as! i32)
+	p
+buf_app_cstr(buf u64, pos i32, cap i32, s u64, maxn i32) i32:
+	if s == (0 as! u64): return pos
+	p i32 ~= pos
+	i i32 ~= 0 as! i32
+	while i < maxn:
+		ch u8 := ld1(s + (i as! u64))
+		if ch == (0 as! u8): break
+		p = buf_app_ch(buf, p, cap, ch)
+		i = i + (1 as! i32)
+	p
+buf_app_u64(buf u64, pos i32, cap i32, v_in u64) i32:
+	if v_in == (0 as! u64): return buf_app_ch(buf, pos, cap, 48 as! u8)
+	tmp byte[24] ~= []
+	hzero(bptr(tmp[..]), 24 as! u64)
+	v u64 ~= v_in
+	k i32 ~= 0 as! i32
+	while v > (0 as! u64) && k < (22 as! i32):
+		d u64 := v % (10 as! u64)
+		st1(bptr(tmp[..]) + (k as! u64), ((48 as! u64) + d) as! u8)
+		v = v / (10 as! u64)
+		k = k + (1 as! i32)
+	p i32 ~= pos
+	while k > (0 as! i32):
+		k = k - (1 as! i32)
+		p = buf_app_ch(buf, p, cap, ld1(bptr(tmp[..]) + (k as! u64)))
+	p
+buf_app_i32(buf u64, pos i32, cap i32, v_in i32) i32:
+	p i32 ~= pos
+	if v_in < (0 as! i32):
+		p = buf_app_ch(buf, p, cap, 45 as! u8)
+		av u64 := (0 - (v_in as! int)) as! u64
+		return buf_app_u64(buf, p, cap, av)
+	buf_app_u64(buf, p, cap, v_in as! u64)
+buf_app_hex4(buf u64, pos i32, cap i32, v u64) i32:
+	hx u64 := fptr("0123456789ABCDEF")
+	p i32 ~= pos
+	sh i32 ~= 12 as! i32
+	while sh >= (0 as! i32):
+		nib u64 := (v >> (sh as! u64)) & (15 as! u64)
+		p = buf_app_ch(buf, p, cap, ld1(hx + nib))
+		sh = sh - (4 as! i32)
+	p
+buf_app_fp(buf u64, pos i32, cap i32, fp u64, compact i32) i32:
+	p i32 ~= buf_app_lit(buf, pos, cap, "E2E ")
+	p = buf_app_hex4(buf, p, cap, fp >> (48 as! u64))
+	p = buf_app_ch(buf, p, cap, 45 as! u8)
+	p = buf_app_hex4(buf, p, cap, fp >> (32 as! u64))
+	if compact == (0 as! i32):
+		p = buf_app_ch(buf, p, cap, 45 as! u8)
+		p = buf_app_hex4(buf, p, cap, fp >> (16 as! u64))
+		p = buf_app_ch(buf, p, cap, 45 as! u8)
+		p = buf_app_hex4(buf, p, cap, fp)
+	p
+buf_app_b17(buf u64, pos i32, cap i32, v_in u64) i32:
+	dg u64 := fptr("0123456789ABCDEFG")
+	if v_in == (0 as! u64): return buf_app_ch(buf, pos, cap, 48 as! u8)
+	tmp byte[24] ~= []
+	hzero(bptr(tmp[..]), 24 as! u64)
+	v u64 ~= v_in
+	k i32 ~= 0 as! i32
+	while v > (0 as! u64) && k < (20 as! i32):
+		st1(bptr(tmp[..]) + (k as! u64), ld1(dg + (v % (17 as! u64))))
+		v = v / (17 as! u64)
+		k = k + (1 as! i32)
+	p i32 ~= pos
+	while k > (0 as! i32):
+		k = k - (1 as! i32)
+		p = buf_app_ch(buf, p, cap, ld1(bptr(tmp[..]) + (k as! u64)))
+	p
+is_b17_ascii(ch u8) i32:
+	if ch >= (48 as! u8) && ch <= (57 as! u8): return 1 as! i32
+	if ch >= (65 as! u8) && ch <= (71 as! u8): return 1 as! i32
+	if ch >= (97 as! u8) && ch <= (103 as! u8): return 1 as! i32
+	if ch == (45 as! u8) || ch == (58 as! u8): return 1 as! i32
+	0 as! i32
+buf_app_peer_code(buf u64, pos i32, cap i32, cp u64) i32:
+	ascii_ok i32 ~= 1 as! i32
+	slen i32 ~= 0 as! i32
+	while slen < (24 as! i32):
+		ch u8 := ld1(cp + (slen as! u64))
+		if ch == (0 as! u8): break
+		if is_b17_ascii(ch) == (0 as! i32):
+			ascii_ok = 0 as! i32
+			break
+		slen = slen + (1 as! i32)
+	if ascii_ok != (0 as! i32) && slen >= (4 as! i32):
+		return buf_app_cstr(buf, pos, cap, cp, 20 as! i32)
+	v32 u64 := ld4(cp) as! u64
+	buf_app_b17(buf, pos, cap, v32)
+clip_px(dst u64, cap i32, src u64, max_px i32) u64:
+	if dst == (0 as! u64) || cap <= (2 as! i32): return src
+	st1(dst, 0 as! u8)
+	if src == (0 as! u64) || max_px <= (8 as! i32): return dst
+	n i32 ~= 0 as! i32
+	lim i32 := cap - (4 as! i32)
+	while n < lim:
+		ch u8 := ld1(src + (n as! u64))
+		if ch == (0 as! u8): break
+		st1(dst + (n as! u64), ch)
+		n = n + (1 as! i32)
+	st1(dst + (n as! u64), 0 as! u8)
+	if gfx_str_ui_w(dst) <= max_px: return dst
+	while n > (1 as! i32):
+		n = n - (1 as! i32)
+		st1(dst + (n as! u64), 46 as! u8)
+		st1(dst + ((n + (1 as! i32)) as! u64), 46 as! u8)
+		st1(dst + ((n + (2 as! i32)) as! u64), 0 as! u8)
+		if gfx_str_ui_w(dst) <= max_px: return dst
+	dst
+draw_text_clip(c u64, x i32, y i32, max_px i32, s u64, fg u32):
+	cp u64 := clip_px(bptr(g_clip[..]), 256 as! i32, s, max_px)
+	gfx_str_ui(c, x, y, cp, fg)
+mouse_clicked(c u64, x i32, y i32, w i32, h i32) i32:
+	if c == (0 as! u64): return 0 as! i32
+	mx i32 := ld4(c + (40 as! u64)) as! i32
+	my i32 := ld4(c + (44 as! u64)) as! i32
+	ml i32 := ld1(c + (48 as! u64)) as! i32
+	mlp i32 := ld1(c + (50 as! u64)) as! i32
+	if ml != (0 as! i32) && mlp == (0 as! i32):
+		return gfx_hit_btn(x, y, w, h, mx, my)
+	0 as! i32
+draw_sig_bars(c u64, x i32, y i32, bars_in i32):
+	bars i32 ~= bars_in
+	if bars < (0 as! i32): bars = 0 as! i32
+	if bars > (4 as! i32): bars = 4 as! i32
+	act_cl u32 ~= rgb(48 as! u32, 212 as! u32, 148 as! u32)
+	if bars == (2 as! i32): act_cl = rgb(248 as! u32, 186 as! u32, 62 as! u32)
+	else if bars <= (1 as! i32): act_cl = rgb(236 as! u32, 82 as! u32, 98 as! u32)
+	dim_cl u32 := rgb(48 as! u32, 54 as! u32, 74 as! u32)
+	i i32 ~= 0 as! i32
+	while i < (4 as! i32):
+		bh i32 := (5 as! i32) + (i * (4 as! i32))
+		by i32 := y + ((17 as! i32) - bh)
+		bx i32 := x + (i * (6 as! i32))
+		cl u32 ~= dim_cl
+		if i < bars: cl = act_cl
+		gfx_fill_round(c, bx, by, 4 as! i32, bh, 1 as! i32, cl, 15 as! u8)
+		i = i + (1 as! i32)
+clear_input():
+	g_input_len = 0 as! i32
+	st1(bptr(g_input[..]), 0 as! u8)
+append_input(ch u8):
+	if g_input_len < (220 as! i32):
+		ip u64 := bptr(g_input[..])
+		st1(ip + (g_input_len as! u64), ch)
+		g_input_len = g_input_len + (1 as! i32)
+		st1(ip + (g_input_len as! u64), 0 as! u8)
+pop_input():
+	if g_input_len > (0 as! i32):
+		g_input_len = g_input_len - (1 as! i32)
+		st1(bptr(g_input[..]) + (g_input_len as! u64), 0 as! u8)
+append_dial(ch u8):
+	if g_dial_len < (24 as! i32):
+		dp u64 := bptr(g_dial[..])
+		st1(dp + (g_dial_len as! u64), ch)
+		g_dial_len = g_dial_len + (1 as! i32)
+		st1(dp + (g_dial_len as! u64), 0 as! u8)
+pop_dial():
+	if g_dial_len > (0 as! i32):
+		g_dial_len = g_dial_len - (1 as! i32)
+		st1(bptr(g_dial[..]) + (g_dial_len as! u64), 0 as! u8)
+clear_dial():
+	g_dial_len = 0 as! i32
+	st1(bptr(g_dial[..]), 0 as! u8)
+draw_input_box(c u64, x i32, y i32, w i32, h i32, placeholder u64, ac u32, tick u32):
+	if w < (24 as! i32) || h < (16 as! i32): return
+	gfx_fill_round(c, x, y, w, h, 8 as! i32, rgb(14 as! u32, 17 as! u32, 26 as! u32), 15 as! u8)
+	gfx_rect_round(c, x, y, w, h, 8 as! i32, rgb(66 as! u32, 76 as! u32, 102 as! u32), 15 as! u8)
+	ty i32 := y + ((h - (14 as! i32)) / (2 as! i32))
+	tx i32 := x + (10 as! i32)
+	max_px i32 := w - (22 as! i32)
+	blink u32 := (tick >> (4 as! u32)) & (1 as! u32)
+	if g_input_len > (0 as! i32):
+		ip u64 := bptr(g_input[..])
+		start i32 ~= 0 as! i32
+		while start < g_input_len && gfx_str_ui_w(ip + (start as! u64)) > max_px:
+			start = start + (1 as! i32)
+		view_p u64 := ip + (start as! u64)
+		gfx_str_ui(c, tx, ty, view_p, rgb(244 as! u32, 248 as! u32, 255 as! u32))
+		if blink == (0 as! u32):
+			cw i32 := gfx_str_ui_w(view_p)
+			gfx_fill(c, tx + cw + (2 as! i32), ty - (1 as! i32), 2 as! i32, 15 as! i32, ac)
+	else:
+		draw_text_clip(c, tx, ty, max_px, placeholder, rgb(126 as! u32, 136 as! u32, 160 as! u32))
+		if blink == (0 as! u32):
+			gfx_fill(c, tx - (2 as! i32), ty - (1 as! i32), 2 as! i32, 15 as! i32, ac)
+draw_wrapped_text(c u64, x i32, y i32, w i32, max_h i32, src u64, fg u32):
+	if src == (0 as! u64) || w < (24 as! i32) || max_h < (14 as! i32): return
+	lp u64 := bptr(g_clip[..])
+	cy i32 ~= y
+	i i32 ~= 0 as! i32
+	while (cy + (14 as! i32)) <= (y + max_h):
+		ch u8 := ld1(src + (i as! u64))
+		if ch == (0 as! u8): break
+		k i32 ~= 0 as! i32
+		st1(lp, 0 as! u8)
+		while k < (120 as! i32):
+			cc u8 := ld1(src + (i as! u64))
+			if cc == (0 as! u8): break
+			if cc == (10 as! u8):
+				i = i + (1 as! i32)
+				break
+			if cc == (13 as! u8):
+				i = i + (1 as! i32)
+				continue
+			st1(lp + (k as! u64), cc)
+			st1(lp + ((k + (1 as! i32)) as! u64), 0 as! u8)
+			if k > (4 as! i32) && gfx_str_ui_w(lp) > w:
+				st1(lp + (k as! u64), 0 as! u8)
+				break
+			k = k + (1 as! i32)
+			i = i + (1 as! i32)
+		if k > (0 as! i32): gfx_str_ui(c, x, cy, lp, fg)
+		cy = cy + (16 as! i32)
+draw_tab_chat(c u64, x i32, y i32, w i32, h i32, tick u32, ac u32):
+	ok_cl u32 := rgb(48 as! u32, 212 as! u32, 148 as! u32)
+	ui_card(c, x, y, w, h, fptr("Amni-Chat"), ac)
+	badge_p u64 := fptr("ChaCha20-Poly1305 E2E")
+	bw i32 := gfx_str_ui_w(badge_p) + (22 as! i32)
+	if w > (bw + (120 as! i32)):
+		bx i32 := x + w - bw - (12 as! i32)
+		gfx_fill_round(c, bx, y + (8 as! i32), bw, 20 as! i32, 10 as! i32, rgb(18 as! u32, 42 as! u32, 36 as! u32), 15 as! u8)
+		gfx_rect_round(c, bx, y + (8 as! i32), bw, 20 as! i32, 10 as! i32, ok_cl, 15 as! u8)
+		gfx_fill_round(c, bx + (7 as! i32), y + (15 as! i32), 6 as! i32, 6 as! i32, 3 as! i32, ok_cl, 15 as! u8)
+		gfx_str_ui(c, bx + (17 as! i32), y + (11 as! i32), badge_p, rgb(172 as! u32, 248 as! u32, 216 as! u32))
+	feed_y i32 := y + (40 as! i32)
+	feed_h i32 := h - (84 as! i32)
+	if feed_h < (24 as! i32): feed_h = 24 as! i32
+	cnt i32 := chat_count()
+	row_h i32 := 30 as! i32
+	max_rows i32 := feed_h / row_h
+	if max_rows < (1 as! i32): max_rows = 1 as! i32
+	if cnt <= (0 as! i32):
+		gfx_str_ui(c, x + (16 as! i32), feed_y + (12 as! i32), fptr("No encrypted messages yet. Compose below to start an E2E chat."), rgb(150 as! u32, 162 as! u32, 188 as! u32))
+	else:
+		start i32 ~= cnt - max_rows
+		if start < (0 as! i32): start = 0 as! i32
+		ry i32 ~= feed_y
+		i i32 ~= start
+		while i < cnt && (ry + (26 as! i32)) <= (feed_y + feed_h):
+			s1 u64 := bptr(g_s1[..])
+			s2 u64 := bptr(g_s2[..])
+			hzero(s1, 128 as! u64)
+			hzero(s2, 256 as! u64)
+			chat_get(i, s1, 64 as! i32, s2, 240 as! i32)
+			is_me i32 ~= 0 as! i32
+			c0 u8 := ld1(s1)
+			c1 u8 := ld1(s1 + (1 as! u64))
+			if (c0 == (77 as! u8) && c1 == (101 as! u8)) || (c0 == (89 as! u8) && c1 == (111 as! u8)): is_me = 1 as! i32
+			bub_cl u32 ~= rgb(26 as! u32, 31 as! u32, 46 as! u32)
+			snd_cl u32 ~= rgb(88 as! u32, 206 as! u32, 252 as! u32)
+			if is_me != (0 as! i32):
+				bub_cl = rgb(24 as! u32, 40 as! u32, 54 as! u32)
+				snd_cl = ok_cl
+			gfx_fill_round(c, x + (12 as! i32), ry, w - (24 as! i32), 25 as! i32, 7 as! i32, bub_cl, 15 as! u8)
+			gfx_fill_round(c, x + (16 as! i32), ry + (5 as! i32), 3 as! i32, 15 as! i32, 1 as! i32, snd_cl, 15 as! u8)
+			fp u64 := bptr(g_fmt[..])
+			p i32 ~= 0 as! i32
+			if ld1(s1) != (0 as! u8): p = buf_app_cstr(fp, p, 256 as! i32, s1, 20 as! i32)
+			else: p = buf_app_lit(fp, p, 256 as! i32, "Peer")
+			p = buf_app_lit(fp, p, 256 as! i32, ":")
+			sw i32 := gfx_str_ui_w(fp)
+			gfx_str_ui(c, x + (24 as! i32), ry + (5 as! i32), fp, snd_cl)
+			msg_x i32 := x + (30 as! i32) + sw
+			msg_w i32 := (x + w - (18 as! i32)) - msg_x
+			if msg_w > (16 as! i32):
+				draw_text_clip(c, msg_x, ry + (5 as! i32), msg_w, s2, rgb(238 as! u32, 244 as! u32, 255 as! u32))
+			ry = ry + row_h
+			i = i + (1 as! i32)
+	bar_y i32 := y + h - (38 as! i32)
+	kb_w i32 := 40 as! i32
+	snd_w i32 := 64 as! i32
+	in_w i32 := w - (36 as! i32) - kb_w - snd_w
+	if in_w < (40 as! i32): in_w = 40 as! i32
+	draw_input_box(c, x + (12 as! i32), bar_y, in_w, 28 as! i32, fptr("Type encrypted message..."), ac, tick)
+	kb_x i32 := x + (18 as! i32) + in_w
+	kb_act i32 := touch_kb_visible()
+	if ui_pill(c, kb_x, bar_y, kb_w, 28 as! i32, fptr("KB"), rgb(96 as! u32, 168 as! u32, 255 as! u32), kb_act) != (0 as! i32):
+		touch_kb_toggle()
+	snd_x i32 := kb_x + kb_w + (6 as! i32)
+	if ui_pill(c, snd_x, bar_y, snd_w, 28 as! i32, fptr("Send"), ok_cl, 1 as! i32) != (0 as! i32):
+		if g_input_len > (0 as! i32):
+			chat_send(0 as! i32, bptr(g_input[..]))
+			clear_input()
+			ui_toast(fptr("Encrypted chat sent"), 1 as! i32, 120 as! i32)
+sym_host_label(k i32) u64:
+	if k == (0 as! i32): return fptr("Haven")
+	if k == (1 as! i32): return fptr("Relay")
+	if k == (2 as! i32): return fptr("Phone")
+	if k == (3 as! i32): return fptr("Nostr")
+	fptr("Mesh")
+sym_host_addr(k i32) u64:
+	if k == (0 as! i32): return fptr("haven.amni.local")
+	if k == (1 as! i32): return fptr("relay.amni.net")
+	if k == (2 as! i32): return fptr("phone.amni.local")
+	if k == (3 as! i32): return fptr("wss://relay.amni.nostr")
+	fptr("mesh://gf17.lan")
+sym_ch_label(k i32) u64:
+	if k == (0 as! i32): return fptr("#general")
+	if k == (1 as! i32): return fptr("#dev")
+	fptr("#mesh")
+draw_tab_symphony(c u64, x i32, y i32, w i32, h i32, tick u32, ac u32):
+	vio u32 := rgb(168 as! u32, 128 as! u32, 252 as! u32)
+	ok_cl u32 := rgb(48 as! u32, 212 as! u32, 148 as! u32)
+	err_cl u32 := rgb(236 as! u32, 82 as! u32, 98 as! u32)
+	ui_card(c, x, y, w, h, fptr("Symphony / Haven"), vio)
+	hk i32 := sym_host_kind()
+	row1_y i32 := y + (40 as! i32)
+	pw i32 := (w - (48 as! i32)) / (5 as! i32)
+	if pw < (44 as! i32): pw = 44 as! i32
+	k i32 ~= 0 as! i32
+	while k < (5 as! i32):
+		px i32 := x + (12 as! i32) + (k * (pw + (6 as! i32)))
+		act i32 ~= 0 as! i32
+		if hk == k: act = 1 as! i32
+		if ui_pill(c, px, row1_y, pw, 24 as! i32, sym_host_label(k), vio, act) != (0 as! i32):
+			sym_set_host(k, sym_host_addr(k))
+			fp u64 := bptr(g_fmt[..])
+			p i32 ~= buf_app_lit(fp, 0 as! i32, 256 as! i32, "HostProvider: ")
+			p = buf_app_cstr(fp, p, 256 as! i32, sym_host_label(k), 16 as! i32)
+			ui_toast(fp, 1 as! i32, 130 as! i32)
+		k = k + (1 as! i32)
+	row2_y i32 := row1_y + (30 as! i32)
+	cw i32 := 76 as! i32
+	ch_i i32 ~= 0 as! i32
+	while ch_i < (3 as! i32):
+		cx i32 := x + (12 as! i32) + (ch_i * (cw + (6 as! i32)))
+		cact i32 ~= 0 as! i32
+		if g_sym_ch == ch_i: cact = 1 as! i32
+		if ui_pill(c, cx, row2_y, cw, 22 as! i32, sym_ch_label(ch_i), ac, cact) != (0 as! i32):
+			g_sym_ch = ch_i
+		ch_i = ch_i + (1 as! i32)
+	lg_base i32 := haven_linkguard(fptr("https://haven.amni.os"))
+	lg_alert i32 ~= 0 as! i32
+	if g_input_len > (0 as! i32):
+		lg_cur i32 := haven_linkguard(bptr(g_input[..]))
+		if lg_cur != lg_base: lg_alert = 1 as! i32
+	lg_lbl u64 ~= fptr("LinkGuard: SHIELD")
+	lg_cl u32 ~= ok_cl
+	lg_bg u32 ~= rgb(18 as! u32, 42 as! u32, 36 as! u32)
+	if lg_alert != (0 as! i32):
+		lg_lbl = fptr("LinkGuard: BLOCK")
+		lg_cl = err_cl
+		lg_bg = rgb(52 as! u32, 22 as! u32, 28 as! u32)
+	lg_w i32 := gfx_str_ui_w(lg_lbl) + (20 as! i32)
+	if w > (lg_w + (264 as! i32)):
+		lg_x i32 := x + w - lg_w - (12 as! i32)
+		gfx_fill_round(c, lg_x, row2_y, lg_w, 22 as! i32, 11 as! i32, lg_bg, 15 as! u8)
+		gfx_rect_round(c, lg_x, row2_y, lg_w, 22 as! i32, 11 as! i32, lg_cl, 15 as! u8)
+		gfx_fill_round(c, lg_x + (7 as! i32), row2_y + (8 as! i32), 6 as! i32, 6 as! i32, 3 as! i32, lg_cl, 15 as! u8)
+		gfx_str_ui(c, lg_x + (16 as! i32), row2_y + (4 as! i32), lg_lbl, rgb(242 as! u32, 248 as! u32, 255 as! u32))
+	feed_y i32 := row2_y + (28 as! i32)
+	feed_h i32 := (y + h - (44 as! i32)) - feed_y
+	if feed_h < (20 as! i32): feed_h = 20 as! i32
+	cnt i32 := sym_count(g_sym_ch)
+	row_h i32 := 26 as! i32
+	max_rows i32 := feed_h / row_h
+	if max_rows < (1 as! i32): max_rows = 1 as! i32
+	if cnt <= (0 as! i32):
+		gfx_str_ui(c, x + (16 as! i32), feed_y + (10 as! i32), fptr("Channel quiet. Post a message to sync across peers."), rgb(150 as! u32, 162 as! u32, 188 as! u32))
+	else:
+		start i32 ~= cnt - max_rows
+		if start < (0 as! i32): start = 0 as! i32
+		ry i32 ~= feed_y
+		i i32 ~= start
+		while i < cnt && (ry + (22 as! i32)) <= (feed_y + feed_h):
+			s2 u64 := bptr(g_s2[..])
+			hzero(s2, 256 as! u64)
+			sym_get(g_sym_ch, i, s2, 240 as! i32)
+			gfx_fill_round(c, x + (12 as! i32), ry, w - (24 as! i32), 22 as! i32, 6 as! i32, rgb(24 as! u32, 28 as! u32, 42 as! u32), 15 as! u8)
+			draw_text_clip(c, x + (20 as! i32), ry + (4 as! i32), w - (40 as! i32), s2, rgb(232 as! u32, 238 as! u32, 252 as! u32))
+			ry = ry + row_h
+			i = i + (1 as! i32)
+	bar_y i32 := y + h - (38 as! i32)
+	kb_w i32 := 40 as! i32
+	post_w i32 := 64 as! i32
+	in_w i32 := w - (36 as! i32) - kb_w - post_w
+	if in_w < (40 as! i32): in_w = 40 as! i32
+	draw_input_box(c, x + (12 as! i32), bar_y, in_w, 28 as! i32, fptr("Post to channel..."), vio, tick)
+	kb_x i32 := x + (18 as! i32) + in_w
+	if ui_pill(c, kb_x, bar_y, kb_w, 28 as! i32, fptr("KB"), ac, touch_kb_visible()) != (0 as! i32):
+		touch_kb_toggle()
+	if ui_pill(c, kb_x + kb_w + (6 as! i32), bar_y, post_w, 28 as! i32, fptr("Post"), vio, 1 as! i32) != (0 as! i32):
+		if g_input_len > (0 as! i32):
+			sym_post(g_sym_ch, bptr(g_input[..]))
+			clear_input()
+			ui_toast(fptr("Posted to Symphony channel"), 1 as! i32, 120 as! i32)
+draw_tab_mail(c u64, x i32, y i32, w i32, h i32, tick u32, ac u32):
+	gap i32 := 8 as! i32
+	lw i32 := ((w - gap) * (40 as! i32)) / (100 as! i32)
+	if lw < (136 as! i32): lw = 136 as! i32
+	rw i32 := w - gap - lw
+	if rw < (140 as! i32): rw = 140 as! i32
+	ui_card(c, x, y, lw, h, fptr("Amni-Mail Inbox"), ac)
+	cnt i32 := mail_count()
+	if g_mail_sel >= cnt && cnt > (0 as! i32): g_mail_sel = cnt - (1 as! i32)
+	if g_mail_sel < (0 as! i32): g_mail_sel = 0 as! i32
+	ly i32 ~= y + (40 as! i32)
+	if cnt <= (0 as! i32):
+		gfx_str_ui(c, x + (14 as! i32), ly + (6 as! i32), fptr("Inbox empty"), rgb(150 as! u32, 162 as! u32, 188 as! u32))
+	else:
+		i i32 ~= 0 as! i32
+		while i < cnt && (ly + (36 as! i32)) <= (y + h - (8 as! i32)):
+			s1 u64 := bptr(g_s1[..])
+			s2 u64 := bptr(g_s2[..])
+			s3 u64 := bptr(g_s3[..])
+			hzero(s1, 128 as! u64)
+			hzero(s2, 256 as! u64)
+			hzero(s3, 16 as! u64)
+			mail_get(i, s1, 64 as! i32, s2, 96 as! i32, s3, 12 as! i32)
+			rx i32 := x + (10 as! i32)
+			riw i32 := lw - (20 as! i32)
+			if mouse_clicked(c, rx, ly, riw, 34 as! i32) != (0 as! i32): g_mail_sel = i
+			rbg u32 ~= rgb(24 as! u32, 28 as! u32, 42 as! u32)
+			if i == g_mail_sel: rbg = rgb(34 as! u32, 48 as! u32, 74 as! u32)
+			gfx_fill_round(c, rx, ly, riw, 34 as! i32, 7 as! i32, rbg, 15 as! u8)
+			if i == g_mail_sel:
+				gfx_fill_round(c, rx + (3 as! i32), ly + (6 as! i32), 3 as! i32, 22 as! i32, 1 as! i32, ac, 15 as! u8)
+			draw_text_clip(c, rx + (10 as! i32), ly + (3 as! i32), riw - (16 as! i32), s1, rgb(92 as! u32, 206 as! u32, 250 as! u32))
+			draw_text_clip(c, rx + (10 as! i32), ly + (18 as! i32), riw - (16 as! i32), s2, rgb(228 as! u32, 234 as! u32, 248 as! u32))
+			ly = ly + (38 as! i32)
+			i = i + (1 as! i32)
+	px i32 := x + lw + gap
+	ui_card(c, px, y, rw, h, fptr("Message Preview"), ac)
+	s1 u64 := bptr(g_s1[..])
+	s2 u64 := bptr(g_s2[..])
+	s3 u64 := bptr(g_s3[..])
+	hzero(s1, 128 as! u64)
+	hzero(s2, 256 as! u64)
+	hzero(s3, 256 as! u64)
+	if cnt > (0 as! i32):
+		mail_get(g_mail_sel, s1, 96 as! i32, s2, 128 as! i32, s3, 240 as! i32)
+		fp u64 := bptr(g_fmt[..])
+		p i32 ~= buf_app_lit(fp, 0 as! i32, 256 as! i32, "From: ")
+		p = buf_app_cstr(fp, p, 256 as! i32, s1, 90 as! i32)
+		draw_text_clip(c, px + (14 as! i32), y + (42 as! i32), rw - (28 as! i32), fp, rgb(92 as! u32, 206 as! u32, 250 as! u32))
+		p = buf_app_lit(fp, 0 as! i32, 256 as! i32, "Subj: ")
+		p = buf_app_cstr(fp, p, 256 as! i32, s2, 120 as! i32)
+		draw_text_clip(c, px + (14 as! i32), y + (60 as! i32), rw - (28 as! i32), fp, rgb(244 as! u32, 248 as! u32, 255 as! u32))
+		gfx_fill(c, px + (14 as! i32), y + (78 as! i32), rw - (28 as! i32), 1 as! i32, rgb(58 as! u32, 66 as! u32, 88 as! u32))
+		body_h i32 := h - (128 as! i32)
+		if body_h > (16 as! i32):
+			draw_wrapped_text(c, px + (14 as! i32), y + (86 as! i32), rw - (28 as! i32), body_h, s3, rgb(212 as! u32, 222 as! u32, 240 as! u32))
+	else:
+		gfx_str_ui(c, px + (14 as! i32), y + (46 as! i32), fptr("Select a message or write a quick mail below."), rgb(150 as! u32, 162 as! u32, 188 as! u32))
+	bar_y i32 := y + h - (38 as! i32)
+	kb_w i32 := 38 as! i32
+	rep_w i32 := 62 as! i32
+	in_w i32 := rw - (36 as! i32) - kb_w - rep_w
+	if in_w < (36 as! i32): in_w = 36 as! i32
+	draw_input_box(c, px + (12 as! i32), bar_y, in_w, 28 as! i32, fptr("Quick reply..."), ac, tick)
+	kb_x i32 := px + (18 as! i32) + in_w
+	if ui_pill(c, kb_x, bar_y, kb_w, 28 as! i32, fptr("KB"), ac, touch_kb_visible()) != (0 as! i32):
+		touch_kb_toggle()
+	if ui_pill(c, kb_x + kb_w + (6 as! i32), bar_y, rep_w, 28 as! i32, fptr("Reply"), rgb(48 as! u32, 212 as! u32, 148 as! u32), 1 as! i32) != (0 as! i32):
+		if g_input_len > (0 as! i32):
+			to_p u64 ~= s1
+			if ld1(to_p) == (0 as! u8): to_p = fptr("team@amni.local")
+			sb_p u64 ~= s2
+			if ld1(sb_p) == (0 as! u8): sb_p = fptr("Amni-Mail Quick Note")
+			mail_send(to_p, sb_p, bptr(g_input[..]))
+			clear_input()
+			ui_toast(fptr("Amni-Mail sent"), 1 as! i32, 120 as! i32)
+dial_label(idx i32) u64:
+	if idx == (0 as! i32): return fptr("1")
+	if idx == (1 as! i32): return fptr("2")
+	if idx == (2 as! i32): return fptr("3")
+	if idx == (3 as! i32): return fptr("4")
+	if idx == (4 as! i32): return fptr("5")
+	if idx == (5 as! i32): return fptr("6")
+	if idx == (6 as! i32): return fptr("7")
+	if idx == (7 as! i32): return fptr("8")
+	if idx == (8 as! i32): return fptr("9")
+	if idx == (9 as! i32): return fptr("*")
+	if idx == (10 as! i32): return fptr("0")
+	fptr("#")
+dial_char(idx i32) u8:
+	if idx >= (0 as! i32) && idx <= (8 as! i32): return (49 + (idx as! int)) as! u8
+	if idx == (9 as! i32): return 42 as! u8
+	if idx == (10 as! i32): return 48 as! u8
+	35 as! u8
+draw_tab_phone(c u64, x i32, y i32, w i32, h i32, tick u32, ac u32):
+	ok_cl u32 := rgb(40 as! u32, 202 as! u32, 134 as! u32)
+	err_cl u32 := rgb(232 as! u32, 74 as! u32, 92 as! u32)
+	gap i32 := 10 as! i32
+	lw i32 := ((w - gap) * (54 as! i32)) / (100 as! i32)
+	if lw < (180 as! i32): lw = 180 as! i32
+	rw i32 := w - gap - lw
+	ui_card(c, x, y, lw, h, fptr("Amni-Phone Dialpad"), ac)
+	dx i32 := x + (14 as! i32)
+	dw i32 := lw - (28 as! i32)
+	del_w i32 := 46 as! i32
+	num_w i32 := dw - del_w - (6 as! i32)
+	gfx_fill_round(c, dx, y + (40 as! i32), num_w, 30 as! i32, 8 as! i32, rgb(14 as! u32, 17 as! u32, 26 as! u32), 15 as! u8)
+	gfx_rect_round(c, dx, y + (40 as! i32), num_w, 30 as! i32, 8 as! i32, rgb(64 as! u32, 74 as! u32, 98 as! u32), 15 as! u8)
+	if g_dial_len > (0 as! i32):
+		draw_text_clip(c, dx + (10 as! i32), y + (48 as! i32), num_w - (18 as! i32), bptr(g_dial[..]), rgb(246 as! u32, 250 as! u32, 255 as! u32))
+	else:
+		gfx_str_ui(c, dx + (10 as! i32), y + (48 as! i32), fptr("Enter number..."), rgb(124 as! u32, 134 as! u32, 158 as! u32))
+	if ui_pill(c, dx + num_w + (6 as! i32), y + (40 as! i32), del_w, 30 as! i32, fptr("Del"), rgb(82 as! u32, 90 as! u32, 114 as! u32), 0 as! i32) != (0 as! i32):
+		pop_dial()
+	grid_y i32 := y + (78 as! i32)
+	avail_h i32 := h - (128 as! i32)
+	if avail_h < (96 as! i32): avail_h = 96 as! i32
+	kh i32 := (avail_h - (18 as! i32)) / (4 as! i32)
+	if kh > (40 as! i32): kh = 40 as! i32
+	if kh < (22 as! i32): kh = 22 as! i32
+	kw i32 := (dw - (12 as! i32)) / (3 as! i32)
+	idx i32 ~= 0 as! i32
+	while idx < (12 as! i32):
+		r i32 := idx / (3 as! i32)
+		col_i i32 := idx % (3 as! i32)
+		kx i32 := dx + (col_i * (kw + (6 as! i32)))
+		ky i32 := grid_y + (r * (kh + (6 as! i32)))
+		if ui_pill(c, kx, ky, kw, kh, dial_label(idx), ac, 0 as! i32) != (0 as! i32):
+			append_dial(dial_char(idx))
+		idx = idx + (1 as! i32)
+	act_y i32 := y + h - (40 as! i32)
+	bw i32 := (dw - (8 as! i32)) / (2 as! i32)
+	if ui_pill(c, dx, act_y, bw, 30 as! i32, fptr("CALL"), ok_cl, 1 as! i32) != (0 as! i32):
+		if g_dial_len > (0 as! i32):
+			phone_dial(bptr(g_dial[..]))
+			ui_toast(fptr("Dialing via Amni-Phone..."), 1 as! i32, 140 as! i32)
+		else:
+			ui_toast(fptr("Enter a number first"), 2 as! i32, 120 as! i32)
+	if ui_pill(c, dx + bw + (8 as! i32), act_y, bw, 30 as! i32, fptr("END"), err_cl, 1 as! i32) != (0 as! i32):
+		phone_hangup()
+		ui_toast(fptr("Call ended"), 3 as! i32, 120 as! i32)
+	if rw >= (120 as! i32):
+		rx i32 := x + lw + gap
+		ui_card(c, rx, y, rw, h, fptr("Call & Signal"), ok_cl)
+		s1 u64 := bptr(g_s1[..])
+		hzero(s1, 128 as! u64)
+		pst i32 := phone_state(s1, 64 as! i32)
+		st_lbl u64 ~= fptr("IDLE / READY")
+		st_cl u32 ~= rgb(146 as! u32, 162 as! u32, 192 as! u32)
+		if pst == (1 as! i32):
+			st_lbl = fptr("DIALING...")
+			st_cl = rgb(248 as! u32, 186 as! u32, 62 as! u32)
+		else if pst != (0 as! i32):
+			st_lbl = fptr("ACTIVE CALL")
+			st_cl = ok_cl
+		gfx_fill_round(c, rx + (14 as! i32), y + (44 as! i32), rw - (28 as! i32), 46 as! i32, 8 as! i32, rgb(22 as! u32, 26 as! u32, 38 as! u32), 15 as! u8)
+		dot_on u32 := (tick >> (4 as! u32)) & (1 as! u32)
+		if pst != (0 as! i32) && dot_on == (0 as! u32):
+			gfx_fill_round(c, rx + (22 as! i32), y + (54 as! i32), 8 as! i32, 8 as! i32, 4 as! i32, st_cl, 15 as! u8)
+		gfx_str_ui(c, rx + (36 as! i32), y + (51 as! i32), st_lbl, st_cl)
+		if ld1(s1) != (0 as! u8):
+			draw_text_clip(c, rx + (22 as! i32), y + (70 as! i32), rw - (44 as! i32), s1, rgb(236 as! u32, 242 as! u32, 255 as! u32))
+		else:
+			gfx_str_ui(c, rx + (22 as! i32), y + (70 as! i32), fptr("No active line"), rgb(134 as! u32, 144 as! u32, 168 as! u32))
+		s2 u64 := bptr(g_s2[..])
+		tp u64 := bptr(g_tmp4[..])
+		hzero(s2, 128 as! u64)
+		hzero(tp, 16 as! u64)
+		conn_cell_status(tp, s2, 64 as! i32)
+		bars i32 := ld4(tp) as! i32
+		gfx_str_ui(c, rx + (14 as! i32), y + (104 as! i32), fptr("Cellular Radio"), rgb(176 as! u32, 188 as! u32, 214 as! u32))
+		draw_sig_bars(c, rx + (14 as! i32), y + (124 as! i32), bars)
+		car_p u64 ~= s2
+		if ld1(car_p) == (0 as! u8): car_p = fptr("Amni LTE / Modem")
+		draw_text_clip(c, rx + (46 as! i32), y + (126 as! i32), rw - (60 as! i32), car_p, rgb(236 as! u32, 244 as! u32, 255 as! u32))
+		if ui_pill(c, rx + (14 as! i32), y + h - (40 as! i32), rw - (28 as! i32), 28 as! i32, fptr("Clear Number"), rgb(72 as! u32, 80 as! u32, 102 as! u32), 0 as! i32) != (0 as! i32):
+			clear_dial()
+draw_tab_share(c u64, x i32, y i32, w i32, h i32, tick u32, ac u32):
+	ok_cl u32 := rgb(48 as! u32, 212 as! u32, 148 as! u32)
+	warn_cl u32 := rgb(248 as! u32, 186 as! u32, 62 as! u32)
+	ui_card(c, x, y, w, h, fptr("Amni-Share  (LAN / KDE-Connect)"), ac)
+	cnt i32 := share_peer_count()
+	fp u64 := bptr(g_fmt[..])
+	p i32 ~= buf_app_lit(fp, 0 as! i32, 256 as! i32, "Nearby Peers: ")
+	p = buf_app_u64(fp, p, 256 as! i32, cnt as! u64)
+	gfx_str_ui(c, x + (14 as! i32), y + (44 as! i32), fp, rgb(216 as! u32, 226 as! u32, 246 as! u32))
+	if ui_pill(c, x + w - (124 as! i32), y + (38 as! i32), 112 as! i32, 26 as! i32, fptr("Scan Beacon"), ac, 1 as! i32) != (0 as! i32):
+		share_beacon()
+		ui_toast(fptr("LAN discovery beacon broadcast"), 1 as! i32, 130 as! i32)
+	list_y i32 := y + (72 as! i32)
+	list_end i32 := y + h - (44 as! i32)
+	if cnt <= (0 as! i32):
+		gfx_str_ui(c, x + (16 as! i32), list_y + (12 as! i32), fptr("No nearby devices found. Tap Scan Beacon to discover peers."), rgb(150 as! u32, 162 as! u32, 188 as! u32))
+	else:
+		ry i32 ~= list_y
+		i i32 ~= 0 as! i32
+		while i < cnt && (ry + (34 as! i32)) <= list_end:
+			s1 u64 := bptr(g_s1[..])
+			cp u64 := bptr(g_code[..])
+			tp u64 := bptr(g_tmp4[..])
+			hzero(s1, 128 as! u64)
+			hzero(cp, 32 as! u64)
+			hzero(tp, 16 as! u64)
+			share_peer_info(i, s1, 64 as! i32, cp, tp)
+			paired i32 := ld4(tp) as! i32
+			gfx_fill_round(c, x + (12 as! i32), ry, w - (24 as! i32), 32 as! i32, 8 as! i32, rgb(24 as! u32, 29 as! u32, 44 as! u32), 15 as! u8)
+			dot_cl u32 ~= rgb(104 as! u32, 114 as! u32, 138 as! u32)
+			if paired != (0 as! i32): dot_cl = ok_cl
+			gfx_fill_round(c, x + (20 as! i32), ry + (12 as! i32), 8 as! i32, 8 as! i32, 4 as! i32, dot_cl, 15 as! u8)
+			p_btn_w i32 := 54 as! i32
+			s_btn_w i32 := 54 as! i32
+			btn_x i32 := x + w - (20 as! i32) - p_btn_w - s_btn_w - (6 as! i32)
+			p = buf_app_lit(fp, 0 as! i32, 256 as! i32, "B17:")
+			p = buf_app_peer_code(fp, p, 256 as! i32, cp)
+			code_w i32 := gfx_str_ui_w(fp) + (14 as! i32)
+			code_x i32 := btn_x - code_w - (8 as! i32)
+			nm_w i32 := code_x - (x + (38 as! i32))
+			if nm_w > (24 as! i32):
+				draw_text_clip(c, x + (34 as! i32), ry + (9 as! i32), nm_w, s1, rgb(240 as! u32, 245 as! u32, 255 as! u32))
+			if code_x > (x + (90 as! i32)):
+				gfx_fill_round(c, code_x, ry + (6 as! i32), code_w, 20 as! i32, 6 as! i32, rgb(36 as! u32, 34 as! u32, 24 as! u32), 15 as! u8)
+				gfx_str_ui(c, code_x + (7 as! i32), ry + (9 as! i32), fp, warn_cl)
+			if ui_pill(c, btn_x, ry + (4 as! i32), p_btn_w, 24 as! i32, fptr("Pair"), ok_cl, paired) != (0 as! i32):
+				share_pair(i)
+				ui_toast(fptr("Base-17 peer pairing triggered"), 1 as! i32, 130 as! i32)
+			if ui_pill(c, btn_x + p_btn_w + (6 as! i32), ry + (4 as! i32), s_btn_w, 24 as! i32, fptr("Send"), ac, 1 as! i32) != (0 as! i32):
+				path_p u64 ~= fptr("/amni/shared.txt")
+				if g_input_len > (0 as! i32): path_p = bptr(g_input[..])
+				share_send_file(i, path_p)
+				ui_toast(fptr("File transfer queued"), 1 as! i32, 130 as! i32)
+			ry = ry + (36 as! i32)
+			i = i + (1 as! i32)
+	bar_y i32 := y + h - (38 as! i32)
+	kb_w i32 := 40 as! i32
+	in_w i32 := w - (30 as! i32) - kb_w
+	if in_w > (60 as! i32):
+		draw_input_box(c, x + (12 as! i32), bar_y, in_w, 28 as! i32, fptr("File path to share (default /amni/shared.txt)"), ac, tick)
+		if ui_pill(c, x + (18 as! i32) + in_w, bar_y, kb_w, 28 as! i32, fptr("KB"), ac, touch_kb_visible()) != (0 as! i32):
+			touch_kb_toggle()
+draw_tab_connect(c u64, x i32, y i32, w i32, h i32, tick u32, ac u32):
+	ok_cl u32 := rgb(48 as! u32, 212 as! u32, 148 as! u32)
+	cyan u32 := rgb(68 as! u32, 206 as! u32, 248 as! u32)
+	ui_card(c, x, y, w, h, fptr("Amni-Connect  (Encrypted Remote Desktop)"), ac)
+	s1 u64 := bptr(g_s1[..])
+	hzero(s1, 128 as! u64)
+	connect_status(s1, 120 as! i32)
+	gfx_fill_round(c, x + (14 as! i32), y + (44 as! i32), w - (28 as! i32), 54 as! i32, 9 as! i32, rgb(18 as! u32, 23 as! u32, 36 as! u32), 15 as! u8)
+	gfx_rect_round(c, x + (14 as! i32), y + (44 as! i32), w - (28 as! i32), 54 as! i32, 9 as! i32, rgb(58 as! u32, 74 as! u32, 102 as! u32), 15 as! u8)
+	gfx_str_ui(c, x + (24 as! i32), y + (52 as! i32), fptr("Tunnel Status"), cyan)
+	st_p u64 ~= s1
+	if ld1(st_p) == (0 as! u8): st_p = fptr("Standby -- Ready to Host or Join")
+	draw_text_clip(c, x + (24 as! i32), y + (72 as! i32), w - (48 as! i32), st_p, rgb(242 as! u32, 247 as! u32, 255 as! u32))
+	gfx_str_ui(c, x + (16 as! i32), y + (108 as! i32), fptr("Cipher: X25519 + ChaCha20-Poly1305 + GF(17) Stream"), rgb(156 as! u32, 170 as! u32, 198 as! u32))
+	in_y i32 := y + (132 as! i32)
+	kb_w i32 := 42 as! i32
+	in_w i32 := w - (36 as! i32) - kb_w
+	if in_w < (60 as! i32): in_w = 60 as! i32
+	draw_input_box(c, x + (14 as! i32), in_y, in_w, 30 as! i32, fptr("Room code (default AMNI-17)"), ac, tick)
+	if ui_pill(c, x + (20 as! i32) + in_w, in_y, kb_w, 30 as! i32, fptr("KB"), ac, touch_kb_visible()) != (0 as! i32):
+		touch_kb_toggle()
+	btn_y i32 := in_y + (42 as! i32)
+	bw i32 := (w - (38 as! i32)) / (2 as! i32)
+	if bw < (80 as! i32): bw = 80 as! i32
+	if ui_pill(c, x + (14 as! i32), btn_y, bw, 34 as! i32, fptr("Toggle Host"), ac, 1 as! i32) != (0 as! i32):
+		connect_host_toggle()
+		ui_toast(fptr("Remote desktop host toggled"), 1 as! i32, 140 as! i32)
+	if ui_pill(c, x + (24 as! i32) + bw, btn_y, bw, 34 as! i32, fptr("Quick Join"), ok_cl, 1 as! i32) != (0 as! i32):
+		rm_p u64 ~= fptr("AMNI-17")
+		if g_input_len > (0 as! i32): rm_p = bptr(g_input[..])
+		connect_join(fptr("10.0.2.2"), 5917 as! u16, rm_p)
+		ui_toast(fptr("Joining encrypted remote session"), 1 as! i32, 140 as! i32)
+export "amni_suite_draw" suite_draw(c u64, x i32, y i32, w i32, h i32, tab i32, tick u32) i32:
+	if c == (0 as! u64) || w < (80 as! i32) || h < (80 as! i32): return tab
+	ac u32 := theme_accent()
+	ok_cl u32 := rgb(48 as! u32, 212 as! u32, 148 as! u32)
+	cyan u32 := rgb(78 as! u32, 212 as! u32, 252 as! u32)
+	cur i32 ~= tab
+	if cur < (0 as! i32) || cur > (5 as! i32): cur = 0 as! i32
+	ui_begin(c, x, y, w, h)
+	gfx_fill_round(c, x + (8 as! i32), y + (6 as! i32), w - (16 as! i32), 24 as! i32, 8 as! i32, rgb(18 as! u32, 21 as! u32, 32 as! u32), 15 as! u8)
+	gfx_fill_round(c, x + (16 as! i32), y + (14 as! i32), 8 as! i32, 8 as! i32, 4 as! i32, ok_cl, 15 as! u8)
+	gfx_str_ui(c, x + (30 as! i32), y + (11 as! i32), fptr("Amni Comms Suite"), rgb(242 as! u32, 246 as! u32, 255 as! u32))
+	fp_val u64 := comms_my_fp()
+	fp_buf u64 := bptr(g_fmt[..])
+	compact i32 ~= 0 as! i32
+	if w < (420 as! i32): compact = 1 as! i32
+	buf_app_fp(fp_buf, 0 as! i32, 256 as! i32, fp_val, compact)
+	fp_w i32 := gfx_str_ui_w(fp_buf) + (16 as! i32)
+	if w > (fp_w + (160 as! i32)):
+		fx i32 := x + w - fp_w - (14 as! i32)
+		gfx_fill_round(c, fx, y + (8 as! i32), fp_w, 20 as! i32, 10 as! i32, rgb(24 as! u32, 34 as! u32, 52 as! u32), 15 as! u8)
+		gfx_rect_round(c, fx, y + (8 as! i32), fp_w, 20 as! i32, 10 as! i32, cyan, 15 as! u8)
+		gfx_str_ui(c, fx + (8 as! i32), y + (11 as! i32), fp_buf, cyan)
+	cur = ui_tabs(c, x + (8 as! i32), y + (34 as! i32), w - (16 as! i32), fptr("Chat,Symphony,Mail,Phone,Share,Connect"), cur, ac)
+	g_tab = cur
+	bx i32 := x + (8 as! i32)
+	by i32 := y + (70 as! i32)
+	bw i32 := w - (16 as! i32)
+	bh i32 := h - (76 as! i32)
+	if bh < (80 as! i32): bh = 80 as! i32
+	if cur == (0 as! i32): draw_tab_chat(c, bx, by, bw, bh, tick, ac)
+	else if cur == (1 as! i32): draw_tab_symphony(c, bx, by, bw, bh, tick, ac)
+	else if cur == (2 as! i32): draw_tab_mail(c, bx, by, bw, bh, tick, ac)
+	else if cur == (3 as! i32): draw_tab_phone(c, bx, by, bw, bh, tick, ac)
+	else if cur == (4 as! i32): draw_tab_share(c, bx, by, bw, bh, tick, ac)
+	else: draw_tab_connect(c, bx, by, bw, bh, tick, ac)
+	ui_end()
+	cur
+export "amni_suite_key" suite_key(sc u16, uc u16):
+	if sc == (23 as! u16) || uc == (27 as! u16):
+		if g_tab == (3 as! i32): clear_dial()
+		else: clear_input()
+		return
+	if g_tab == (2 as! i32):
+		if sc == (1 as! u16) && g_mail_sel > (0 as! i32):
+			g_mail_sel = g_mail_sel - (1 as! i32)
+			return
+		if sc == (2 as! u16):
+			mc i32 := mail_count()
+			if (g_mail_sel + (1 as! i32)) < mc: g_mail_sel = g_mail_sel + (1 as! i32)
+			return
+	if g_tab == (3 as! i32):
+		if uc == (8 as! u16) || uc == (127 as! u16):
+			pop_dial()
+			return
+		if uc == (13 as! u16) || uc == (10 as! u16):
+			if g_dial_len > (0 as! i32): phone_dial(bptr(g_dial[..]))
+			return
+		if (uc >= (48 as! u16) && uc <= (57 as! u16)) || uc == (42 as! u16) || uc == (35 as! u16) || uc == (43 as! u16):
+			append_dial(uc as! u8)
+		return
+	if uc == (8 as! u16) || uc == (127 as! u16):
+		pop_input()
+		return
+	if uc == (13 as! u16) || uc == (10 as! u16):
+		if g_input_len > (0 as! i32):
+			if g_tab == (0 as! i32): chat_send(0 as! i32, bptr(g_input[..]))
+			else if g_tab == (1 as! i32): sym_post(g_sym_ch, bptr(g_input[..]))
+			else if g_tab == (2 as! i32): mail_send(fptr("team@amni.local"), fptr("Re: Amni-Mail"), bptr(g_input[..]))
+			else if g_tab == (4 as! i32): share_send_file(0 as! i32, bptr(g_input[..]))
+			else if g_tab == (5 as! i32): connect_join(fptr("10.0.2.2"), 5917 as! u16, bptr(g_input[..]))
+			clear_input()
+		return
+	if uc >= (32 as! u16) && uc < (127 as! u16):
+		append_input(uc as! u8)
+export "amni_conn_shade_draw" conn_shade_draw(c u64, x i32, y i32, w i32, h i32) i32:
+	if c == (0 as! u64) || w < (80 as! i32) || h < (80 as! i32): return 0 as! i32
+	ac u32 := theme_accent()
+	ok_cl u32 := rgb(48 as! u32, 212 as! u32, 148 as! u32)
+	cyan u32 := rgb(72 as! u32, 208 as! u32, 250 as! u32)
+	act i32 ~= 0 as! i32
+	ui_begin(c, x, y, w, h)
+	ui_card(c, x, y, w, h, fptr("Connectivity & Hardware Shade"), ac)
+	ix i32 := x + (12 as! i32)
+	iw i32 := w - (24 as! i32)
+	cy i32 ~= y + (40 as! i32)
+	s1 u64 := bptr(g_s1[..])
+	fp u64 := bptr(g_fmt[..])
+	hzero(s1, 128 as! u64)
+	dtb_summary(s1, 116 as! i32)
+	p i32 ~= buf_app_lit(fp, 0 as! i32, 256 as! i32, "HW: ")
+	if ld1(s1) != (0 as! u8): p = buf_app_cstr(fp, p, 256 as! i32, s1, 110 as! i32)
+	else: p = buf_app_lit(fp, p, 256 as! i32, "UEFI Target (x86-64 / AArch64)")
+	gfx_fill_round(c, ix, cy, iw, 22 as! i32, 7 as! i32, rgb(20 as! u32, 32 as! u32, 46 as! u32), 15 as! u8)
+	gfx_rect_round(c, ix, cy, iw, 22 as! i32, 7 as! i32, cyan, 15 as! u8)
+	draw_text_clip(c, ix + (8 as! i32), cy + (4 as! i32), iw - (16 as! i32), fp, cyan)
+	cy = cy + (28 as! i32)
+	tw i32 := (iw - (12 as! i32)) / (3 as! i32)
+	if tw < (52 as! i32): tw = 52 as! i32
+	vpn_on i32 := conn_vpn_active()
+	if ui_pill(c, ix, cy, tw, 26 as! i32, fptr("VPN GF17"), ok_cl, vpn_on) != (0 as! i32):
+		conn_vpn_toggle(fptr("10.17.0.1"), 51820 as! u16)
+		ui_toast(fptr("WireGuard + GF(17) VPN toggled"), 1 as! i32, 130 as! i32)
+		act = 1 as! i32
+	if ui_pill(c, ix + tw + (6 as! i32), cy, tw, 26 as! i32, fptr("USB-C Tether"), ac, g_tether) != (0 as! i32):
+		if g_tether != (0 as! i32): g_tether = 0 as! i32
+		else: g_tether = 1 as! i32
+		conn_usb_tether(g_tether)
+		ui_toast(fptr("USB-C Tether toggled"), 1 as! i32, 120 as! i32)
+		act = 1 as! i32
+	kb_on i32 := touch_kb_visible()
+	if ui_pill(c, ix + ((tw + (6 as! i32)) * (2 as! i32)), cy, tw, 26 as! i32, fptr("Amni-Type KB"), rgb(168 as! u32, 128 as! u32, 252 as! u32), kb_on) != (0 as! i32):
+		touch_kb_toggle()
+		act = 1 as! i32
+	cy = cy + (34 as! i32)
+	hzero(s1, 128 as! u64)
+	conn_wifi_status(s1, 64 as! i32)
+	p = buf_app_lit(fp, 0 as! i32, 256 as! i32, "Wi-Fi: ")
+	if ld1(s1) != (0 as! u8): p = buf_app_cstr(fp, p, 256 as! i32, s1, 48 as! i32)
+	else: p = buf_app_lit(fp, p, 256 as! i32, "Ready")
+	draw_text_clip(c, ix, cy + (4 as! i32), iw - (64 as! i32), fp, rgb(232 as! u32, 240 as! u32, 255 as! u32))
+	if ui_pill(c, ix + iw - (54 as! i32), cy, 54 as! i32, 22 as! i32, fptr("Scan"), ac, 0 as! i32) != (0 as! i32):
+		conn_wifi_scan()
+		ui_toast(fptr("Wi-Fi scan triggered"), 1 as! i32, 110 as! i32)
+		act = 1 as! i32
+	cy = cy + (26 as! i32)
+	wcnt i32 := conn_wifi_count()
+	wlim i32 ~= wcnt
+	if wlim > (3 as! i32): wlim = 3 as! i32
+	wi i32 ~= 0 as! i32
+	while wi < wlim && (cy + (26 as! i32)) <= (y + h - (88 as! i32)):
+		tp u64 := bptr(g_tmp4[..])
+		hzero(s1, 128 as! u64)
+		hzero(tp, 16 as! u64)
+		conn_wifi_info(wi, s1, 48 as! i32, tp, tp + (4 as! u64))
+		rssi i32 := ld4(tp) as! i32
+		sec i32 := ld4(tp + (4 as! u64)) as! i32
+		gfx_fill_round(c, ix, cy, iw, 24 as! i32, 6 as! i32, rgb(24 as! u32, 28 as! u32, 42 as! u32), 15 as! u8)
+		p = buf_app_cstr(fp, 0 as! i32, 256 as! i32, s1, 28 as! i32)
+		p = buf_app_lit(fp, p, 256 as! i32, "  ")
+		p = buf_app_i32(fp, p, 256 as! i32, rssi)
+		p = buf_app_lit(fp, p, 256 as! i32, "dBm")
+		if sec != (0 as! i32): p = buf_app_lit(fp, p, 256 as! i32, " [WPA]")
+		draw_text_clip(c, ix + (8 as! i32), cy + (5 as! i32), iw - (82 as! i32), fp, rgb(214 as! u32, 224 as! u32, 244 as! u32))
+		if ui_pill(c, ix + iw - (68 as! i32), cy + (2 as! i32), 64 as! i32, 20 as! i32, fptr("Connect"), ok_cl, 0 as! i32) != (0 as! i32):
+			conn_wifi_connect(s1, fptr(""))
+			ui_toast(fptr("Connecting to Wi-Fi..."), 1 as! i32, 120 as! i32)
+			act = 1 as! i32
+		cy = cy + (26 as! i32)
+		wi = wi + (1 as! i32)
+	if (cy + (30 as! i32)) <= (y + h - (44 as! i32)):
+		cy = cy + (4 as! i32)
+		gfx_str_ui(c, ix, cy + (4 as! i32), fptr("Bluetooth / BLE"), rgb(232 as! u32, 240 as! u32, 255 as! u32))
+		if ui_pill(c, ix + iw - (54 as! i32), cy, 54 as! i32, 22 as! i32, fptr("Scan"), ac, 0 as! i32) != (0 as! i32):
+			conn_bt_scan()
+			ui_toast(fptr("Bluetooth / BLE scan started"), 1 as! i32, 110 as! i32)
+			act = 1 as! i32
+		cy = cy + (26 as! i32)
+		bcnt i32 := conn_bt_count()
+		blim i32 ~= bcnt
+		if blim > (3 as! i32): blim = 3 as! i32
+		bi i32 ~= 0 as! i32
+		while bi < blim && (cy + (26 as! i32)) <= (y + h - (48 as! i32)):
+			tp u64 := bptr(g_tmp4[..])
+			hzero(s1, 128 as! u64)
+			hzero(tp, 16 as! u64)
+			conn_bt_info(bi, s1, 48 as! i32, tp, tp + (4 as! u64))
+			brssi i32 := ld4(tp) as! i32
+			bpair i32 := ld4(tp + (4 as! u64)) as! i32
+			gfx_fill_round(c, ix, cy, iw, 24 as! i32, 6 as! i32, rgb(24 as! u32, 28 as! u32, 42 as! u32), 15 as! u8)
+			p = buf_app_cstr(fp, 0 as! i32, 256 as! i32, s1, 28 as! i32)
+			p = buf_app_lit(fp, p, 256 as! i32, "  ")
+			p = buf_app_i32(fp, p, 256 as! i32, brssi)
+			p = buf_app_lit(fp, p, 256 as! i32, "dBm")
+			draw_text_clip(c, ix + (8 as! i32), cy + (5 as! i32), iw - (70 as! i32), fp, rgb(214 as! u32, 224 as! u32, 244 as! u32))
+			if ui_pill(c, ix + iw - (56 as! i32), cy + (2 as! i32), 52 as! i32, 20 as! i32, fptr("Pair"), ok_cl, bpair) != (0 as! i32):
+				conn_bt_pair(bi)
+				ui_toast(fptr("BLE pairing requested"), 1 as! i32, 120 as! i32)
+				act = 1 as! i32
+			cy = cy + (26 as! i32)
+			bi = bi + (1 as! i32)
+	cell_y i32 := y + h - (44 as! i32)
+	if cell_y >= cy:
+		tp u64 := bptr(g_tmp4[..])
+		hzero(s1, 128 as! u64)
+		hzero(tp, 16 as! u64)
+		conn_cell_status(tp, s1, 48 as! i32)
+		bars i32 := ld4(tp) as! i32
+		gfx_fill_round(c, ix, cell_y, iw, 34 as! i32, 8 as! i32, rgb(22 as! u32, 26 as! u32, 38 as! u32), 15 as! u8)
+		draw_sig_bars(c, ix + (8 as! i32), cell_y + (8 as! i32), bars)
+		p = buf_app_lit(fp, 0 as! i32, 256 as! i32, "Cell: ")
+		if ld1(s1) != (0 as! u8): p = buf_app_cstr(fp, p, 256 as! i32, s1, 24 as! i32)
+		else: p = buf_app_lit(fp, p, 256 as! i32, "Modem")
+		if ld1(bptr(g_at_reply[..])) != (0 as! u8):
+			p = buf_app_lit(fp, p, 256 as! i32, " | ")
+			p = buf_app_cstr(fp, p, 256 as! i32, bptr(g_at_reply[..]), 32 as! i32)
+		else:
+			s2 u64 := bptr(g_s2[..])
+			hzero(s2, 128 as! u64)
+			conn_status_line(s2, 64 as! i32)
+			if ld1(s2) != (0 as! u8):
+				p = buf_app_lit(fp, p, 256 as! i32, " | ")
+				p = buf_app_cstr(fp, p, 256 as! i32, s2, 32 as! i32)
+		draw_text_clip(c, ix + (38 as! i32), cell_y + (10 as! i32), iw - (114 as! i32), fp, rgb(226 as! u32, 236 as! u32, 252 as! u32))
+		if ui_pill(c, ix + iw - (68 as! i32), cell_y + (6 as! i32), 62 as! i32, 22 as! i32, fptr("AT Test"), ac, 0 as! i32) != (0 as! i32):
+			atp u64 := bptr(g_at_reply[..])
+			hzero(atp, 96 as! u64)
+			conn_cell_cmd(fptr("AT+CSQ"), atp, 90 as! i32)
+			if ld1(atp) != (0 as! u8): ui_toast(atp, 1 as! i32, 140 as! i32)
+			else: ui_toast(fptr("AT+CSQ sent to modem"), 1 as! i32, 120 as! i32)
+			act = 1 as! i32
+	ui_end()
+	act
+main(): return

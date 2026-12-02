@@ -1,0 +1,117 @@
+extern ld1(p u64) u8 = "hr_ld1"
+extern st2(p u64, v u16) = "hr_st2"
+extern st4(p u64, v u32) = "hr_st4"
+extern ld8(p u64) u64 = "hr_ld8"
+extern st8(p u64, v u64) = "hr_st8"
+extern fptr(s str) u64 = "hr_ffi_ptr"
+eq(p u64, s str) bool:
+	if p == (0 as! u64): return false
+	sp u64 := fptr(s); n := len(s)
+	for i n:
+		if ld1(p + (i as! u64)) != ld1(sp + (i as! u64)): return false
+	ld1(p + (n as! u64)) == (0 as! u8)
+cpw(dst u64, cap u32, s str):
+	if dst == (0 as! u64) || cap == (0 as! u32): return
+	sp u64 := fptr(s); n u32 := len(s) as! u32
+	i u32 ~= 0 as! u32
+	while i < n && i + (1 as! u32) < cap:
+		st2(dst + ((i as! u64) * (2 as! u64)), ld1(sp + (i as! u64)) as! u16)
+		i = i + (1 as! u32)
+	st2(dst + ((i as! u64) * (2 as! u64)), 0 as! u16)
+kk_disk_free(root u64, spc u64, bps u64, fc u64, tc u64) i32:
+	if spc != (0 as! u64): st4(spc, 8 as! u32)
+	if bps != (0 as! u64): st4(bps, 512 as! u32)
+	if fc != (0 as! u64): st4(fc, 2000000 as! u32)
+	if tc != (0 as! u64): st4(tc, 4000000 as! u32)
+	1 as! i32
+kk_disk_free_ex(dir u64, fav u64, tot u64, tfr u64) i32:
+	t u64 := (20 as! u64) * (1073741824 as! u64)
+	f u64 := (10 as! u64) * (1073741824 as! u64)
+	if fav != (0 as! u64): st8(fav, f)
+	if tot != (0 as! u64): st8(tot, t)
+	if tfr != (0 as! u64): st8(tfr, f)
+	1 as! i32
+kk_vol_info(root u64, vn u64, vnsz u32, ser u64, maxc u64, fl u64, fsn u64, fssz u32) i32:
+	cpw(vn, vnsz, "Amni")
+	if ser != (0 as! u64): st4(ser, 0x414D4E49 as! u32)
+	if maxc != (0 as! u64): st4(maxc, 255 as! u32)
+	if fl != (0 as! u64): st4(fl, 0 as! u32)
+	cpw(fsn, fssz, "NTFS")
+	1 as! i32
+kk_drive_type(root u64) u32:
+	3 as! u32
+kk_logical_drives() u32:
+	4 as! u32
+kk_logical_drive_strs(sz u32, buf u64) u32:
+	if buf != (0 as! u64) && sz >= (4 as! u32):
+		st2(buf, 67 as! u16); st2(buf + (2 as! u64), 58 as! u16); st2(buf + (4 as! u64), 92 as! u16); st2(buf + (6 as! u64), 0 as! u16); st2(buf + (8 as! u64), 0 as! u16)
+	4 as! u32
+kk_inv4(a u64, b i32, c u64, d u32) u64:
+	~(0 as! u64)
+kk_inv2(a u32, b u32) u64:
+	~(0 as! u64)
+kk_inv3(a u64, b i32, c u32) u64:
+	~(0 as! u64)
+kk_false2(h u64, d u64) i32:
+	0 as! i32
+kk_false1(h u64) i32:
+	0 as! i32
+kk_true1(h u64) i32:
+	1 as! i32
+kk_true3(a u64, b u64, c u64) i32:
+	1 as! i32
+kk_true5(a u64, b u64, c u64, d u64, f u32) i32:
+	1 as! i32
+kk_true4(h u64, c u64, a u64, w u64) i32:
+	1 as! i32
+kk_ft_to_dos(ft u64, d u64, t u64) i32:
+	if d != (0 as! u64): st2(d, 0x21 as! u16)
+	if t != (0 as! u64): st2(t, 0 as! u16)
+	1 as! i32
+kk_ft_to_local(ft u64, lft u64) i32:
+	if ft != (0 as! u64) && lft != (0 as! u64): st8(lft, ld8(ft))
+	1 as! i32
+kk_set_fp(h u64, lo i32, hi u64, m u32) u32:
+	0 as! u32
+kk_comp_fsize(f u64, hi u64) u32:
+	if hi != (0 as! u64): st4(hi, 0 as! u32)
+	0 as! u32
+kk_lang_id() u16:
+	0x0409 as! u16
+kk_zero1_u64(h u64) u64:
+	0 as! u64
+kk_zero0_u64() u64:
+	0 as! u64
+kk_set_prio(h u64, c u32) i32:
+	1 as! i32
+kk_dev_io(h u64, code u32, ib u64, ibs u32, ob u64, obs u32, ret u64, ov u64) i32:
+	if ret != (0 as! u64): st4(ret, 0 as! u32)
+	0 as! i32
+export "win32_kernel_resolve" win32_kernel_resolve(func u64) u64:
+	if eq(func, "FindFirstStreamW"): return c_callback(kk_inv4)
+	if eq(func, "FindNextStreamW"): return c_callback(kk_false2)
+	if eq(func, "CreateToolhelp32Snapshot"): return c_callback(kk_inv2)
+	if eq(func, "Process32FirstW") || eq(func, "Process32NextW"): return c_callback(kk_false2)
+	if eq(func, "FindFirstChangeNotificationW"): return c_callback(kk_inv3)
+	if eq(func, "FindNextChangeNotification"): return c_callback(kk_false1)
+	if eq(func, "FindCloseChangeNotification"): return c_callback(kk_true1)
+	if eq(func, "CreateHardLinkW"): return c_callback(kk_true3)
+	if eq(func, "MoveFileWithProgressW"): return c_callback(kk_true5)
+	if eq(func, "SetFileTime"): return c_callback(kk_true4)
+	if eq(func, "FileTimeToDosDateTime"): return c_callback(kk_ft_to_dos)
+	if eq(func, "FileTimeToLocalFileTime"): return c_callback(kk_ft_to_local)
+	if eq(func, "SetFilePointer"): return c_callback(kk_set_fp)
+	if eq(func, "GetCompressedFileSizeW"): return c_callback(kk_comp_fsize)
+	if eq(func, "GetSystemDefaultLangID"): return c_callback(kk_lang_id)
+	if eq(func, "GlobalSize"): return c_callback(kk_zero1_u64)
+	if eq(func, "GetLargePageMinimum"): return c_callback(kk_zero0_u64)
+	if eq(func, "SetPriorityClass"): return c_callback(kk_set_prio)
+	if eq(func, "DeviceIoControl"): return c_callback(kk_dev_io)
+	if eq(func, "GetDiskFreeSpaceW"): return c_callback(kk_disk_free)
+	if eq(func, "GetDiskFreeSpaceExW"): return c_callback(kk_disk_free_ex)
+	if eq(func, "GetVolumeInformationW"): return c_callback(kk_vol_info)
+	if eq(func, "GetDriveTypeW"): return c_callback(kk_drive_type)
+	if eq(func, "GetLogicalDrives"): return c_callback(kk_logical_drives)
+	if eq(func, "GetLogicalDriveStringsW"): return c_callback(kk_logical_drive_strs)
+	0 as! u64
+main(): return

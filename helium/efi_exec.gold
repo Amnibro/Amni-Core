@@ -1,0 +1,13 @@
+# efi_exec
+
+Freestanding Helium port of the Amni-Core binary loader, multi-format execution dispatcher, Win32 GUI/PE32 gateway bridge, Wine file cache, and cooperative kernel threading subsystem.
+
+`efi_exec_init()` initializes `gSyscallCtx` and `gKernelApi` from `g_os_state`, wiring UEFI boot services, file system context, terminal and serial output callbacks, TCP/HTTPS/DNS/UDP networking hooks, `esys_fd_populate_api`, the PE32 far-jump gateway descriptor, and the high Wine image arena bounds.
+
+File caching and diagnostics are provided by `amni_lx_cache_real(gp)` (reading files from the EFI program volume into 4 KiB aligned pages carved from `g_ws_pool` and indexing them for reuse) and `amni_wine_score_frames(sp, out)` (scoring valid return-frame addresses and logging kernel thread heartbeat telemetry).
+
+PE32 and Win32 GUI bridging exports `pe32_gateway_c(idx, esp)` for the assembly far-call trampoline in `hw_main.S`, and `amni_win32_iat(f)` backed by an in-kernel window class table, HWND/GDI command recorder, message queue, timer table, and chained `w32_gui_resolve`, `w32_sys_resolve`, and `w32_net_resolve` lookup.
+
+Cooperative kernel threading exports `amni_kth_yield()`, `amni_kth_exit()`, `amni_kth_in_thread()`, `efi_kth_start_live()`, `efi_kth_tick()`, and `efi_kth_demo(term)` built directly on `amni_sub_coro_switch` with six 16 KiB aligned thread stacks and a live heartbeat worker incrementing `gKthHeartbeat`.
+
+High-level execution exports `efi_exec_file(term, path, args)`, `efi_exec_wasm_file(term, path)`, `efi_exec_linux_file(term, path, args)`, and `efi_exec_pe_file(term, path, args)` to auto-detect and execute ELF64, PE64/PE32, WebAssembly (`wasm_parse`/`wasm_instantiate`/`wasm_call`), Mach-O 64-bit, and Helium script files from the EFI volume.

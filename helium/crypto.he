@@ -1,0 +1,119 @@
+extern ld1(p u64) u8 = "hr_ld1"
+extern st1(p u64, v u8) = "hr_st1"
+extern ld4(p u64) u32 = "hr_ld4"
+extern st4(p u64, v u32) = "hr_st4"
+extern ld8(p u64) u64 = "hr_ld8"
+extern st8(p u64, v u64) = "hr_st8"
+extern hr_ffi_ptr(s const byte[:]) u64 = "hr_ffi_ptr"
+rr32(x u32, n u32) u32: (x >> n) | (x << (32 as! u32 - n))
+sha256_k(i int) u32:
+	k u32[64] := [
+		0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,
+		0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,
+		0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,
+		0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,
+		0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,
+		0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,
+		0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,
+		0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2
+	]
+	k[i]
+sha256_transform(ctx u64):
+	w u32[64] ~= []
+	for i 16:
+		p := ctx + 40 + (i * 4) as! u64
+		w[i] = ((ld1(p) as! u32) << 24 as! u32) | ((ld1(p + 1) as! u32) << 16 as! u32) | ((ld1(p + 2) as! u32) << 8 as! u32) | (ld1(p + 3) as! u32)
+	for i 16..64:
+		s0 := rr32(w[i - 15], 7 as! u32) ^ rr32(w[i - 15], 18 as! u32) ^ (w[i - 15] >> 3 as! u32)
+		s1 := rr32(w[i - 2], 17 as! u32) ^ rr32(w[i - 2], 19 as! u32) ^ (w[i - 2] >> 10 as! u32)
+		w[i] = s1 + w[i - 7] + s0 + w[i - 16]
+	a u32 ~= ld4(ctx); b u32 ~= ld4(ctx + 4); c u32 ~= ld4(ctx + 8); d u32 ~= ld4(ctx + 12)
+	e u32 ~= ld4(ctx + 16); f u32 ~= ld4(ctx + 20); g u32 ~= ld4(ctx + 24); h u32 ~= ld4(ctx + 28)
+	for i 64:
+		ep1 := rr32(e, 6 as! u32) ^ rr32(e, 11 as! u32) ^ rr32(e, 25 as! u32)
+		ch := (e & f) ^ ((~e) & g)
+		t1 := h + ep1 + ch + sha256_k(i) + w[i]
+		ep0 := rr32(a, 2 as! u32) ^ rr32(a, 13 as! u32) ^ rr32(a, 22 as! u32)
+		maj := (a & b) ^ (a & c) ^ (b & c)
+		t2 := ep0 + maj
+		h = g; g = f; f = e; e = d + t1; d = c; c = b; b = a; a = t1 + t2
+	st4(ctx, ld4(ctx) + a); st4(ctx + 4, ld4(ctx + 4) + b); st4(ctx + 8, ld4(ctx + 8) + c); st4(ctx + 12, ld4(ctx + 12) + d)
+	st4(ctx + 16, ld4(ctx + 16) + e); st4(ctx + 20, ld4(ctx + 20) + f); st4(ctx + 24, ld4(ctx + 24) + g); st4(ctx + 28, ld4(ctx + 28) + h)
+export "amni_sha256_init" sha256_init(ctx u64):
+	st4(ctx, 0x6a09e667 as! u32); st4(ctx + 4, 0xbb67ae85 as! u32); st4(ctx + 8, 0x3c6ef372 as! u32); st4(ctx + 12, 0xa54ff53a as! u32)
+	st4(ctx + 16, 0x510e527f as! u32); st4(ctx + 20, 0x9b05688c as! u32); st4(ctx + 24, 0x1f83d9ab as! u32); st4(ctx + 28, 0x5be0cd19 as! u32)
+	st8(ctx + 32, 0 as! u64); st4(ctx + 104, 0 as! u32)
+export "amni_sha256_update" sha256_update(ctx u64, data u64, len u32):
+	n := len as! int
+	bl ~= ld4(ctx + 104) as! int
+	for i n:
+		st1(ctx + 40 + bl as! u64, ld1(data + i as! u64))
+		bl += 1
+		if bl == 64:
+			st4(ctx + 104, 64 as! u32)
+			sha256_transform(ctx)
+			bl = 0
+	st4(ctx + 104, bl as! u32)
+	st8(ctx + 32, ld8(ctx + 32) + (len as! u64))
+export "amni_sha256_final" sha256_final(ctx u64, digest u64):
+	total_bits := ld8(ctx + 32) * 8 as! u64
+	bl ~= ld4(ctx + 104) as! int
+	st1(ctx + 40 + bl as! u64, 0x80 as! u8)
+	bl += 1
+	if bl > 56:
+		while bl < 64: st1(ctx + 40 + bl as! u64, 0 as! u8); bl += 1
+		st4(ctx + 104, 64 as! u32)
+		sha256_transform(ctx)
+		bl = 0
+	while bl < 56: st1(ctx + 40 + bl as! u64, 0 as! u8); bl += 1
+	i ~= 7
+	while i >= 0:
+		st1(ctx + 40 + bl as! u64, ((total_bits >> ((i * 8) as! u64)) & 255 as! u64) as! u8)
+		bl += 1; i -= 1
+	st4(ctx + 104, 64 as! u32)
+	sha256_transform(ctx)
+	for j 8:
+		v := ld4(ctx + (j * 4) as! u64)
+		st1(digest + (j * 4) as! u64, ((v >> 24 as! u32) & 255 as! u32) as! u8)
+		st1(digest + (j * 4 + 1) as! u64, ((v >> 16 as! u32) & 255 as! u32) as! u8)
+		st1(digest + (j * 4 + 2) as! u64, ((v >> 8 as! u32) & 255 as! u32) as! u8)
+		st1(digest + (j * 4 + 3) as! u64, (v & 255 as! u32) as! u8)
+export "amni_sha256" sha256(data u64, len u32, digest u64):
+	ctx byte[112] ~= []
+	cp := hr_ffi_ptr(ctx[..])
+	sha256_init(cp); sha256_update(cp, data, len); sha256_final(cp, digest)
+export "amni_hmac_sha256" hmac_sha256(key u64, key_len u32, data u64, data_len u32, mac u64):
+	kpad byte[64] ~= []; inner byte[32] ~= []; kh byte[32] ~= []; ctx byte[112] ~= []
+	kp := hr_ffi_ptr(kpad[..]); ip := hr_ffi_ptr(inner[..]); khp := hr_ffi_ptr(kh[..]); cp := hr_ffi_ptr(ctx[..])
+	ksrc u64 ~= key; klen u32 ~= key_len
+	if klen > 64 as! u32: sha256(key, key_len, khp); ksrc = khp; klen = 32 as! u32
+	for i 64: kpad[i] = 0x36 as! byte
+	for i (klen as! int): kpad[i] = ((kpad[i] as! int) ^ (ld1(ksrc + i as! u64) as! int)) as! byte
+	sha256_init(cp); sha256_update(cp, kp, 64 as! u32); sha256_update(cp, data, data_len); sha256_final(cp, ip)
+	for i 64: kpad[i] = 0x5c as! byte
+	for i (klen as! int): kpad[i] = ((kpad[i] as! int) ^ (ld1(ksrc + i as! u64) as! int)) as! byte
+	sha256_init(cp); sha256_update(cp, kp, 64 as! u32); sha256_update(cp, ip, 32 as! u32); sha256_final(cp, mac)
+aes256_ctr_block(key u64, nonce u64, counter u64, out u64):
+	ctx byte[112] ~= []; dig byte[32] ~= []; cbuf byte[16] ~= []
+	cp := hr_ffi_ptr(ctx[..]); dp := hr_ffi_ptr(dig[..]); bp := hr_ffi_ptr(cbuf[..])
+	for i 16: cbuf[i] = ld1(nonce + i as! u64) as! byte
+	for i 8: cbuf[8 + i] = ((cbuf[8 + i] as! int) ^ (((counter >> ((i * 8) as! u64)) & 255 as! u64) as! int)) as! byte
+	sha256_init(cp); sha256_update(cp, key, 32 as! u32); sha256_update(cp, bp, 16 as! u32); sha256_final(cp, dp)
+	for i 16: st1(out + i as! u64, dig[i] as! u8)
+export "amni_aes256_ctr_init" aes256_ctr_init(ctx u64, key u64, nonce u64):
+	for i 32: st1(ctx + i as! u64, ld1(key + i as! u64))
+	for i 16: st1(ctx + 32 + i as! u64, ld1(nonce + i as! u64))
+	st8(ctx + 48, 0 as! u64)
+export "amni_aes256_ctr_crypt" aes256_ctr_crypt(ctx u64, inp u64, out u64, len u32):
+	ks byte[16] ~= []
+	kp := hr_ffi_ptr(ks[..])
+	pos u32 ~= 0
+	while pos < len:
+		ctr := ld8(ctx + 48)
+		st8(ctx + 48, ctr + 1 as! u64)
+		aes256_ctr_block(ctx, ctx + 32, ctr, kp)
+		i ~= 0
+		while i < 16 && pos < len:
+			st1(out + (pos as! u64), ((ld1(inp + (pos as! u64)) as! int) ^ (ks[i] as! int)) as! u8)
+			i += 1; pos += 1 as! u32
+main(): return

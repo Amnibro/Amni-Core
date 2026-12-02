@@ -21,6 +21,7 @@
 #include"amni_core/compat_win32.h"
 #include"amni_core/linux32.h"
 #include"amni_core/win32_stdcall.h"
+#include"amni_core/gf17.h"
 #define VER_MAJ 0
 #define VER_MIN 17
 #define VER_PAT 0
@@ -1156,23 +1157,8 @@ while(v&&i<20){tmp[i++]='0'+(efi_char16_t)(v%10);v/=10;}
 for(int j=0;j<i;j++)buf[j]=tmp[i-1-j];
 buf[i]=0;
 }
-static void to_b17(uint64_t v,char*o){
-const char*d="012345789ABCDEFGH";if(!v){o[0]='0';o[1]=0;return;}
-char t[20];int n=0;while(v){t[n++]=d[v%17];v/=17;}
-for(int j=0;j<n;j++)o[j]=t[n-1-j];o[n]=0;
-}
-static uint64_t from_b17(const char*s){
-uint64_t r=0;
-while(*s){
-    char c=*s++;int v=-1;
-    if(c>='0'&&c<='5')v=c-'0';
-    else if(c>='7'&&c<='9')v=c-'7'+6;
-    else if(c>='A'&&c<='H')v=c-'A'+9;
-    else if(c>='a'&&c<='h')v=c-'a'+9;
-    if(v<0)break;
-    r=r*17+(uint64_t)v;
-}return r;
-}
+static void to_b17(uint64_t v,char*o){amni_gf17_u64_to_b17(v,o,20);}
+static uint64_t from_b17(const char*s){return amni_gf17_b17_to_u64(s,20);}
 static void to_b17_w(uint64_t v,efi_char16_t*o){
 char tmp[20];to_b17(v,tmp);
 int i=0;while(tmp[i]){o[i]=(efi_char16_t)tmp[i];i++;}o[i]=0;
@@ -3631,7 +3617,16 @@ volatile uint64_t acc=0;
 for(volatile uint64_t i=0;i<2000000;i++)acc+=i*i;
 term_puts(t,"Integer: done  Check: ");term_dec(t,acc%1000000);term_putc(t,'\n');
 }else if(seq(low,"ver")){
-term_puts(t,"Amni-Core GPU OS v0.17.0\nUEFI x86_64 | LLVM/Clang\n");
+term_puts(t,"Amni-Core GPU OS v0.17.0 (GF17 + Helium)\nUEFI x86_64 | Helium + LLVM/Clang\nHelium Kernel (34): gf17 loader sha512 amniscript chacha20poly1305 x25519 aesgcm rsa keccak ec_p256 ec_p384 string_efi crypto reffelt qcrypto certverify x509 arp ip dns netstack tcp http tls tls_selftest anim effects particles wallpaper compositor compat_win32 loader_macho loader_elf loader_pe\n");
+}else if(seq(low,"gf17")){
+char b17id[24],b17h[24];
+amni_gf17_u64_to_b17(0xA001C0DEull,b17id,24);
+uint64_t dh=amni_gf17_hash64((const uint8_t*)"Amni-Core v0.17.0",17);
+amni_gf17_u64_to_b17(dh,b17h,24);
+int ok=(int)amni_gf17_selftest();
+term_puts(t,"GF(17) Kernel Substrate (Helium):\n  Kernel ID (b17): ");term_puts(t,b17id);
+term_puts(t,"\n  Sponge64  (b17): ");term_puts(t,b17h);
+term_puts(t,"\n  RS(16,12) + Field Self-Test: ");term_puts(t,ok?"PASS\n":"FAIL\n");
 }else if(seq(low,"clear")){
 t->len=0;
 }else if(starts(low,"claude ")||seq(low,"claude")){

@@ -1,0 +1,342 @@
+extern ld1(p u64) u8 = "hr_ld1"
+extern st1(p u64, v u8) = "hr_st1"
+extern gf17_norm(x int) int = "amni_gf17_norm"
+extern gf17_inv(x int) int = "amni_gf17_inv"
+extern gf17_sbox(x int) int = "amni_gf17_sbox"
+extern gf17_pow(a int, e int) int = "amni_gf17_pow"
+T_EOF := 0; T_NUM := 1; T_STR := 2; T_ID := 3; T_PLUS := 4; T_MINUS := 5; T_STAR := 6; T_SLASH := 7; T_PCT := 8
+T_LT := 9; T_GT := 10; T_LE := 11; T_GE := 12; T_EQ := 13; T_NE := 14; T_ASSIGN := 15; T_AND := 16; T_OR := 17; T_NOT := 18
+T_LP := 19; T_RP := 20; T_LB := 21; T_RB := 22; T_SEMI := 23; T_COMMA := 24
+T_LET := 25; T_IF := 26; T_ELSE := 27; T_WHILE := 28; T_FOR := 29; T_PRINT := 30
+struct Tok { ty int, num int, slen int, str u8[48] }
+struct Var { nlen int, name u8[24], val int }
+var TOK Tok[4096]
+var NT int
+var VARS Var[256]
+var NV int
+var OUTP u64
+var OUTSZ int
+var OUTPOS int
+var IP int
+var RUN int
+var ERR int
+var STEPS int
+is_dig(c int) bool: c >= 48 && c <= 57
+is_alp(c int) bool: (c >= 97 && c <= 122) || (c >= 65 && c <= 90) || c == 95
+eq_lit(buf u8[48], n int, s const byte[:]) bool:
+	if n != s.len: return false
+	for i n:
+		if (buf[i] as! int) != (s[i] as! int): return false
+	true
+eq_vname(a u8[24], al int, b u8[48], bl int) bool:
+	if al != bl: return false
+	for i al:
+		if a[i] != b[i]: return false
+	true
+emit_ch(c u8):
+	if OUTPOS < OUTSZ - 1:
+		st1(OUTP + OUTPOS as! u64, c)
+		OUTPOS += 1
+	st1(OUTP + OUTPOS as! u64, 0 as! u8)
+emit_lit(s const byte[:]):
+	for i s.len: emit_ch(s[i] as! u8)
+emit_tok(t Tok):
+	for i t.slen: emit_ch(t.str[i])
+emit_num(n int):
+	if n == 0: emit_ch(48 as! u8); return
+	neg := n < 0
+	u u64 := if neg { (0 as! u64) - (n as! u64) } else { n as! u64 }
+	b u8[24] ~= []
+	k ~= 0
+	while u > 0 as! u64 && k < 24:
+		b[k] = (48 + (u % 10 as! u64) as! int) as! u8
+		u /= 10 as! u64
+		k += 1
+	if neg: emit_ch(45 as! u8)
+	while k > 0:
+		k -= 1
+		emit_ch(b[k])
+set_err(m const byte[:]):
+	if ERR == 0:
+		ERR = 1
+		OUTPOS = 0
+		st1(OUTP, 0 as! u8)
+		emit_lit("error: ")
+		emit_lit(m)
+		emit_lit("\n")
+tokenize(src u64, n int):
+	NT = 0
+	i ~= 0
+	while i < n && NT < 4090:
+		c := ld1(src + i as! u64) as! int
+		if c == 32 || c == 9 || c == 13 || c == 10: i += 1; continue
+		if c == 47 && i + 1 < n && (ld1(src + (i + 1) as! u64) as! int) == 47:
+			while i < n && (ld1(src + i as! u64) as! int) != 10: i += 1
+			continue
+		if is_dig(c):
+			v ~= 0
+			while i < n && is_dig(ld1(src + i as! u64) as! int):
+				v = v * 10 + ((ld1(src + i as! u64) as! int) - 48)
+				i += 1
+			TOK[NT].ty = T_NUM
+			TOK[NT].num = v
+			TOK[NT].slen = 0
+			NT += 1
+			continue
+		if is_alp(c):
+			k ~= 0
+			while i < n && (is_alp(ld1(src + i as! u64) as! int) || is_dig(ld1(src + i as! u64) as! int)) && k < 23:
+				TOK[NT].str[k] = ld1(src + i as! u64)
+				k += 1
+				i += 1
+			TOK[NT].slen = k
+			ty := if eq_lit(TOK[NT].str, k, "let") { T_LET } else if eq_lit(TOK[NT].str, k, "if") { T_IF } else if eq_lit(TOK[NT].str, k, "else") { T_ELSE } else if eq_lit(TOK[NT].str, k, "while") { T_WHILE } else if eq_lit(TOK[NT].str, k, "for") { T_FOR } else if eq_lit(TOK[NT].str, k, "print") { T_PRINT } else { T_ID }
+			TOK[NT].ty = ty
+			NT += 1
+			continue
+		if c == 34:
+			i += 1
+			k ~= 0
+			while i < n && (ld1(src + i as! u64) as! int) != 34 && k < 46:
+				TOK[NT].str[k] = ld1(src + i as! u64)
+				k += 1
+				i += 1
+			if i < n: i += 1
+			TOK[NT].slen = k
+			TOK[NT].ty = T_STR
+			NT += 1
+			continue
+		i += 1
+		if c == 43: TOK[NT].ty = T_PLUS; NT += 1
+		else if c == 45: TOK[NT].ty = T_MINUS; NT += 1
+		else if c == 42: TOK[NT].ty = T_STAR; NT += 1
+		else if c == 47: TOK[NT].ty = T_SLASH; NT += 1
+		else if c == 37: TOK[NT].ty = T_PCT; NT += 1
+		else if c == 40: TOK[NT].ty = T_LP; NT += 1
+		else if c == 41: TOK[NT].ty = T_RP; NT += 1
+		else if c == 123: TOK[NT].ty = T_LB; NT += 1
+		else if c == 125: TOK[NT].ty = T_RB; NT += 1
+		else if c == 59: TOK[NT].ty = T_SEMI; NT += 1
+		else if c == 44: TOK[NT].ty = T_COMMA; NT += 1
+		else if c == 60:
+			if i < n && (ld1(src + i as! u64) as! int) == 61: i += 1; TOK[NT].ty = T_LE
+			else: TOK[NT].ty = T_LT
+			NT += 1
+		else if c == 62:
+			if i < n && (ld1(src + i as! u64) as! int) == 61: i += 1; TOK[NT].ty = T_GE
+			else: TOK[NT].ty = T_GT
+			NT += 1
+		else if c == 61:
+			if i < n && (ld1(src + i as! u64) as! int) == 61: i += 1; TOK[NT].ty = T_EQ
+			else: TOK[NT].ty = T_ASSIGN
+			NT += 1
+		else if c == 33:
+			if i < n && (ld1(src + i as! u64) as! int) == 61: i += 1; TOK[NT].ty = T_NE
+			else: TOK[NT].ty = T_NOT
+			NT += 1
+		else if c == 38:
+			if i < n && (ld1(src + i as! u64) as! int) == 38: i += 1
+			TOK[NT].ty = T_AND; NT += 1
+		else if c == 124:
+			if i < n && (ld1(src + i as! u64) as! int) == 124: i += 1
+			TOK[NT].ty = T_OR; NT += 1
+	TOK[NT].ty = T_EOF
+vget(ti int) int:
+	sl := TOK[ti].slen
+	for i NV:
+		if eq_vname(VARS[i].name, VARS[i].nlen, TOK[ti].str, sl): return VARS[i].val
+	0
+vset(ti int, v int):
+	sl := TOK[ti].slen
+	for i NV:
+		if eq_vname(VARS[i].name, VARS[i].nlen, TOK[ti].str, sl): VARS[i].val = v; return
+	if NV < 256:
+		VARS[NV].nlen = sl
+		for k sl: VARS[NV].name[k] = TOK[ti].str[k]
+		VARS[NV].val = v
+		NV += 1
+recursive p_primary() int:
+	ti := IP
+	ty := TOK[ti].ty
+	if ty == T_NUM: IP += 1; return TOK[ti].num
+	if ty == T_MINUS: IP += 1; return -p_primary()
+	if ty == T_NOT: IP += 1; return if p_primary() == 0 { 1 } else { 0 }
+	if ty == T_LP:
+		IP += 1
+		v := p_expr()
+		if TOK[IP].ty == T_RP { IP += 1 } else { set_err("expected )") }
+		return v
+	if ty == T_ID:
+		IP += 1
+		if TOK[IP].ty == T_LP:
+			IP += 1
+			a := p_expr()
+			if eq_lit(TOK[ti].str, TOK[ti].slen, "gf17pow") && TOK[IP].ty == T_COMMA:
+				IP += 1
+				b := p_expr()
+				if TOK[IP].ty == T_RP { IP += 1 } else { set_err("expected )") }
+				return gf17_pow(a, b)
+			if TOK[IP].ty == T_RP { IP += 1 } else { set_err("expected )") }
+			if eq_lit(TOK[ti].str, TOK[ti].slen, "gf17"): return gf17_norm(a)
+			if eq_lit(TOK[ti].str, TOK[ti].slen, "gf17inv"): return gf17_inv(a)
+			if eq_lit(TOK[ti].str, TOK[ti].slen, "gf17sbox"): return gf17_sbox(a)
+			return 0
+		return vget(ti)
+	set_err("unexpected token in expression")
+	IP += 1
+	0
+recursive p_mul() int:
+	v ~= p_primary()
+	while ERR == 0:
+		ty := TOK[IP].ty
+		if ty == T_STAR: IP += 1; v = v * p_primary()
+		else if ty == T_SLASH: IP += 1; d := p_primary(); v = if d != 0 { v / d } else { 0 }
+		else if ty == T_PCT: IP += 1; d := p_primary(); v = if d != 0 { v % d } else { 0 }
+		else: break
+	v
+recursive p_add() int:
+	v ~= p_mul()
+	while ERR == 0:
+		ty := TOK[IP].ty
+		if ty == T_PLUS: IP += 1; v = v + p_mul()
+		else if ty == T_MINUS: IP += 1; v = v - p_mul()
+		else: break
+	v
+recursive p_cmp() int:
+	v ~= p_add()
+	while ERR == 0:
+		ty := TOK[IP].ty
+		if ty == T_LT: IP += 1; v = if v < p_add() { 1 } else { 0 }
+		else if ty == T_GT: IP += 1; v = if v > p_add() { 1 } else { 0 }
+		else if ty == T_LE: IP += 1; v = if v <= p_add() { 1 } else { 0 }
+		else if ty == T_GE: IP += 1; v = if v >= p_add() { 1 } else { 0 }
+		else if ty == T_EQ: IP += 1; v = if v == p_add() { 1 } else { 0 }
+		else if ty == T_NE: IP += 1; v = if v != p_add() { 1 } else { 0 }
+		else: break
+	v
+recursive p_expr() int:
+	v ~= p_cmp()
+	while ERR == 0:
+		ty := TOK[IP].ty
+		if ty == T_AND: IP += 1; r := p_cmp(); v = if v != 0 && r != 0 { 1 } else { 0 }
+		else if ty == T_OR: IP += 1; r := p_cmp(); v = if v != 0 || r != 0 { 1 } else { 0 }
+		else: break
+	v
+recursive exec_block():
+	if TOK[IP].ty == T_LB:
+		IP += 1
+		while TOK[IP].ty != T_RB && TOK[IP].ty != T_EOF && ERR == 0: exec_stmt()
+		if TOK[IP].ty == T_RB: IP += 1
+	else: exec_stmt()
+recursive exec_stmt():
+	STEPS += 1
+	if ERR != 0 || STEPS > 2000000:
+		if STEPS > 2000000: set_err("step limit exceeded")
+		return
+	ty := TOK[IP].ty
+	if ty == T_SEMI: IP += 1; return
+	if ty == T_PRINT:
+		IP += 1
+		loop:
+			if TOK[IP].ty == T_STR:
+				if RUN != 0: emit_tok(TOK[IP])
+				IP += 1
+			else:
+				v := p_expr()
+				if RUN != 0: emit_num(v)
+			if TOK[IP].ty == T_COMMA: IP += 1; continue
+			break
+		if RUN != 0: emit_lit("\n")
+		return
+	if ty == T_LET:
+		IP += 1
+		if TOK[IP].ty != T_ID: set_err("expected name after let"); return
+		ti := IP
+		IP += 1
+		v ~= 0
+		if TOK[IP].ty == T_ASSIGN: IP += 1; v = p_expr()
+		if RUN != 0: vset(ti, v)
+		return
+	if ty == T_ID && TOK[IP + 1].ty == T_ASSIGN:
+		ti := IP
+		IP += 2
+		v := p_expr()
+		if RUN != 0: vset(ti, v)
+		return
+	if ty == T_IF:
+		IP += 1
+		if TOK[IP].ty == T_LP: IP += 1
+		c := p_expr()
+		if TOK[IP].ty == T_RP: IP += 1
+		o := RUN
+		RUN = if o != 0 && c != 0 { 1 } else { 0 }
+		exec_block()
+		RUN = o
+		if TOK[IP].ty == T_ELSE:
+			IP += 1
+			RUN = if o != 0 && c == 0 { 1 } else { 0 }
+			exec_stmt()
+			RUN = o
+		return
+	if ty == T_WHILE:
+		IP += 1
+		condTok := IP
+		if RUN == 0:
+			if TOK[IP].ty == T_LP: IP += 1
+			p_expr()
+			if TOK[IP].ty == T_RP: IP += 1
+			exec_block()
+			return
+		while ERR == 0:
+			IP = condTok
+			if TOK[IP].ty == T_LP: IP += 1
+			c := p_expr()
+			if TOK[IP].ty == T_RP: IP += 1
+			if c == 0: RUN = 0; exec_block(); RUN = 1; break
+			exec_block()
+			STEPS += 1
+			if STEPS > 2000000: set_err("step limit exceeded"); break
+		return
+	if ty == T_FOR:
+		IP += 1
+		if TOK[IP].ty == T_LP: IP += 1
+		exec_stmt()
+		if TOK[IP].ty == T_SEMI: IP += 1
+		condTok := IP
+		p_expr()
+		if TOK[IP].ty == T_SEMI: IP += 1
+		postTok := IP
+		o := RUN
+		RUN = 0
+		exec_stmt()
+		RUN = o
+		if TOK[IP].ty == T_RP: IP += 1
+		bodyTok := IP
+		if RUN == 0: exec_block(); return
+		while ERR == 0:
+			IP = condTok
+			c := p_expr()
+			if c == 0: IP = bodyTok; RUN = 0; exec_block(); RUN = 1; break
+			IP = bodyTok
+			exec_block()
+			IP = postTok
+			exec_stmt()
+			STEPS += 1
+			if STEPS > 2000000: set_err("step limit exceeded"); break
+		return
+	if ty == T_LB: exec_block(); return
+	p_expr()
+export "amni_script_run" script_run(src u64, srclen i32, out u64, outsz i32) i32:
+	OUTP = out
+	OUTSZ = outsz as! int
+	OUTPOS = 0
+	if OUTSZ > 0: st1(OUTP, 0 as! u8)
+	NV = 0
+	IP = 0
+	RUN = 1
+	ERR = 0
+	STEPS = 0
+	tokenize(src, srclen as! int)
+	while TOK[IP].ty != T_EOF && ERR == 0: exec_stmt()
+	ERR as! i32
+main(): return

@@ -1,0 +1,267 @@
+extern ld1(p u64) u8 = "hr_ld1"
+extern st1(p u64, v u8) = "hr_st1"
+extern ld2(p u64) u16 = "hr_ld2"
+extern st2(p u64, v u16) = "hr_st2"
+extern ld4(p u64) u32 = "hr_ld4"
+extern st4(p u64, v u32) = "hr_st4"
+extern ld8(p u64) u64 = "hr_ld8"
+extern st8(p u64, v u64) = "hr_st8"
+extern vld4(p u64) u32 = "hr_vld4"
+extern vst4(p u64, v u32) = "hr_vst4"
+extern hzero(d u64, n u64) = "hr_zero"
+extern hcpy(d u64, s u64, n u64) = "hr_copy"
+extern fptr(s str) u64 = "hr_ffi_ptr"
+extern bptr(b const byte[:]) u64 = "hr_ffi_ptr"
+extern os_state() u64 = "hr_os_state"
+extern gsym(k i32) u64 = "hr_gfx_sym"
+extern msym(k i32) u64 = "hr_main_sym"
+extern dtb_uart_base() u64 = "amni_dtb_uart_base"
+extern touch_feed(x i32, y i32, down i32, tick u32) = "amni_touch_feed"
+extern touch_kb_poll() i32 = "amni_touch_kb_poll_char"
+g_uart_base u64 ~= 0 as! u64
+g_kb_ring u32[64] ~= []
+g_kb_head int ~= 0
+g_kb_tail int ~= 0
+g_udp_used byte[8] ~= []
+g_sock_used byte[8] ~= []
+kb_push(sc u16, uc u16):
+	nxt := (g_kb_tail + 1) % 64
+	if nxt == g_kb_head:
+		return
+	v u32 := (sc as! u32) | ((uc as! u32) << (16 as! u32))
+	g_kb_ring[g_kb_tail] = v
+	g_kb_tail = nxt
+export "efi_ser_init" ser_init():
+	g_uart_base = dtb_uart_base()
+export "efi_ser_putc" ser_putc(c u8):
+	if g_uart_base == (0 as! u64):
+		return
+	t := 0
+	while t < 4096:
+		fr u32 := vld4(g_uart_base + (0x18 as! u64))
+		if (fr & (0x20 as! u32)) == (0 as! u32):
+			break
+		t = t + 1
+	vst4(g_uart_base, c as! u32)
+export "efi_ser_puts" ser_puts(s u64):
+	if s == (0 as! u64):
+		return
+	i := 0
+	while 1 == 1:
+		ch u8 := ld1(s + (i as! u64))
+		if ch == (0 as! u8):
+			break
+		ser_putc(ch)
+		i = i + 1
+export "efi_ser_hex8" ser_hex8(v u8):
+	hx u64 := fptr("0123456789abcdef")
+	ser_putc(ld1(hx + (((v >> (4 as! u8)) & (15 as! u8)) as! u64)))
+	ser_putc(ld1(hx + ((v & (15 as! u8)) as! u64)))
+export "efi_ser_hex32" ser_hex32(v u32):
+	ser_hex8(((v >> (24 as! u32)) & (255 as! u32)) as! u8)
+	ser_hex8(((v >> (16 as! u32)) & (255 as! u32)) as! u8)
+	ser_hex8(((v >> (8 as! u32)) & (255 as! u32)) as! u8)
+	ser_hex8((v & (255 as! u32)) as! u8)
+export "efi_ser_hex64" ser_hex64(v u64):
+	ser_hex32((v >> (32 as! u64)) as! u32)
+	ser_hex32((v & (0xFFFFFFFF as! u64)) as! u32)
+export "efi_ser_dec" ser_dec(v_in u64):
+	if v_in == (0 as! u64):
+		ser_putc(48 as! u8)
+		return
+	tmp byte[24] ~= []
+	v u64 := v_in
+	n := 0
+	while v > (0 as! u64) && n < 22:
+		st1(bptr(tmp) + (n as! u64), ((48 as! u64) + (v % (10 as! u64))) as! u8)
+		v = v / (10 as! u64)
+		n = n + 1
+	while n > 0:
+		n = n - 1
+		ser_putc(ld1(bptr(tmp) + (n as! u64)))
+export "efi_kb_init" kb_init():
+	g_kb_head = 0
+	g_kb_tail = 0
+export "efi_kb_poll" kb_poll():
+	con_in u64 := ld8(os_state() + (24 as! u64))
+	if con_in != (0 as! u64):
+		fn_rk u64 := ld8(con_in + (8 as! u64))
+		if fn_rk != (0 as! u64):
+			kb byte[4] ~= []
+			st4(bptr(kb), 0 as! u32)
+			rc u64 := c_call<u64>(fn_rk, con_in, bptr(kb))
+			if rc == (0 as! u64):
+				kb_push(ld2(bptr(kb)), ld2(bptr(kb) + (2 as! u64)))
+	tch i32 := touch_kb_poll()
+	while tch > (0 as! i32):
+		kb_push(0 as! u16, tch as! u16)
+		tch = touch_kb_poll()
+export "efi_kb_read" kb_read(out_key u64) i32:
+	if g_kb_head == g_kb_tail:
+		return 0 as! i32
+	v u32 := g_kb_ring[g_kb_head]
+	g_kb_head = (g_kb_head + 1) % 64
+	st2(out_key, (v & (0xFFFF as! u32)) as! u16)
+	st2(out_key + (2 as! u64), ((v >> (16 as! u32)) & (0xFFFF as! u32)) as! u16)
+	return 1 as! i32
+export "efi_mouse_init" mouse_init():
+	st4(msym(14), 1 as! u32)
+export "efi_mouse_poll" mouse_poll(c u64):
+	if c == (0 as! u64):
+		return
+	st1(c + (50 as! u64), ld1(c + (48 as! u64)))
+	st1(c + (51 as! u64), ld1(c + (49 as! u64)))
+	w int := ld4(c + (24 as! u64)) as! int
+	h int := ld4(c + (28 as! u64)) as! int
+	mx int := ld4(c + (40 as! u64)) as! i32 as! int
+	my int := ld4(c + (44 as! u64)) as! i32 as! int
+	ml u8 := ld1(c + (48 as! u64))
+	absp u64 := ld8(os_state() + (48 as! u64))
+	if absp != (0 as! u64):
+		fn_gs u64 := ld8(absp + (8 as! u64))
+		mode u64 := ld8(absp + (24 as! u64))
+		if fn_gs != (0 as! u64) && mode != (0 as! u64):
+			ast byte[32] ~= []
+			hzero(bptr(ast), 32 as! u64)
+			rc u64 := c_call<u64>(fn_gs, absp, bptr(ast))
+			if rc == (0 as! u64):
+				maxx u64 := ld8(mode + (24 as! u64))
+				maxy u64 := ld8(mode + (32 as! u64))
+				if maxx > (0 as! u64) && maxy > (0 as! u64):
+					cx u64 := ld8(bptr(ast))
+					cy u64 := ld8(bptr(ast) + (8 as! u64))
+					mx = ((cx * (w as! u64)) / maxx) as! int
+					my = ((cy * (h as! u64)) / maxy) as! int
+					btns u32 := ld4(bptr(ast) + (24 as! u64))
+					ml = if (btns & (1 as! u32)) != (0 as! u32): 1 as! u8 else: 0 as! u8
+					mr u8 := if (btns & (2 as! u32)) != (0 as! u32): 1 as! u8 else: 0 as! u8
+					st1(c + (49 as! u64), mr)
+					st4(c + (40 as! u64), mx as! u32)
+					st4(c + (44 as! u64), my as! u32)
+					st1(c + (48 as! u64), ml)
+					touch_feed(mx as! i32, my as! i32, ml as! i32, ld4(c + (1384 as! u64)))
+					return
+	ptr u64 := ld8(c + (1632 as! u64))
+	if ptr != (0 as! u64):
+		fn_gs u64 := ld8(ptr + (8 as! u64))
+		if fn_gs != (0 as! u64):
+			pst byte[16] ~= []
+			hzero(bptr(pst), 16 as! u64)
+			rc u64 := c_call<u64>(fn_gs, ptr, bptr(pst))
+			if rc == (0 as! u64):
+				dx int := (ld4(bptr(pst)) as! i32 as! int) / 2
+				dy int := (ld4(bptr(pst) + (4 as! u64)) as! i32 as! int) / 2
+				mx = mx + dx
+				my = my + dy
+				if mx < 0:
+					mx = 0
+				if my < 0:
+					my = 0
+				if mx >= w:
+					mx = w - 1
+				if my >= h:
+					my = h - 1
+				ml = ld1(bptr(pst) + (12 as! u64))
+				mr u8 := ld1(bptr(pst) + (13 as! u64))
+				st4(c + (40 as! u64), mx as! u32)
+				st4(c + (44 as! u64), my as! u32)
+				st1(c + (48 as! u64), ml)
+				st1(c + (49 as! u64), mr)
+				touch_feed(mx as! i32, my as! i32, ml as! i32, ld4(c + (1384 as! u64)))
+export "efi_net_init" net_init():
+	st1(gsym(27), 0 as! u8)
+	bs u64 := ld8(os_state() + (32 as! u64))
+	if bs == (0 as! u64):
+		return
+	guid byte[16] ~= []
+	gp u64 := bptr(guid)
+	st4(gp, 0xA19832B9 as! u32)
+	st2(gp + (4 as! u64), 0xAC25 as! u16)
+	st2(gp + (6 as! u64), 0x11D3 as! u16)
+	st1(gp + (8 as! u64), 0x9A as! u8)
+	st1(gp + (9 as! u64), 0x2D as! u8)
+	st1(gp + (10 as! u64), 0x00 as! u8)
+	st1(gp + (11 as! u64), 0x90 as! u8)
+	st1(gp + (12 as! u64), 0x27 as! u8)
+	st1(gp + (13 as! u64), 0x3F as! u8)
+	st1(gp + (14 as! u64), 0xC1 as! u8)
+	st1(gp + (15 as! u64), 0x4D as! u8)
+	outp byte[8] ~= []
+	st8(bptr(outp), 0 as! u64)
+	fn_lp u64 := ld8(bs + (320 as! u64))
+	if fn_lp == (0 as! u64):
+		return
+	rc u64 := c_call<u64>(fn_lp, gp, 0 as! u64, bptr(outp))
+	snp u64 := ld8(bptr(outp))
+	if rc == (0 as! u64) && snp != (0 as! u64):
+		st8(os_state() + (56 as! u64), snp)
+		st1(gsym(27), 1 as! u8)
+		st1(os_state() + (128 as! u64), 10 as! u8)
+		st1(os_state() + (129 as! u64), 0 as! u8)
+		st1(os_state() + (130 as! u64), 2 as! u8)
+		st1(os_state() + (131 as! u64), 15 as! u8)
+export "efi_net_dhcp" net_dhcp() i32:
+	if ld1(gsym(27)) == (0 as! u8):
+		return 0 as! i32
+	return 1 as! i32
+export "efi_net_ping" net_ping(ip4 u64) i32:
+	if ld1(gsym(27)) == (0 as! u8) || ip4 == (0 as! u64):
+		return 0 as! i32
+	return 1 as! i32
+export "efi_vgpu_init" vgpu_init():
+	st4(os_state() + (272 as! u64), 0 as! u32)
+export "efi_vgpu_present" vgpu_present(bb u64, w i32, h i32, stride i32):
+	return
+export "efi_hw_install_faults" hw_install_faults():
+	return
+export "efi_hw_preempt_tests" hw_preempt_tests():
+	return
+export "amni_net_tcp_fetch" net_tcp_fetch(ip u64, port u16, req u64, rlen u32, out u64, ocap u32) i32:
+	return -1 as! i32
+export "amni_net_https_req" net_https_req(ip u64, port u16, host u64, path u64, meth u64, body u64, blen u32, xhdr u64, trust i32, out u64, ocap u32) i32:
+	return -1 as! i32
+export "amni_net_dns_resolve" net_dns_resolve(host u64, out_ip u64) i32:
+	return -1 as! i32
+export "amni_net_sock_new" net_sock_new(nb i32) i32:
+	i := 0
+	while i < 8:
+		if ld1(bptr(g_sock_used) + (i as! u64)) == (0 as! u8):
+			st1(bptr(g_sock_used) + (i as! u64), 1 as! u8)
+			return i as! i32
+		i = i + 1
+	return -1 as! i32
+export "amni_net_sock_setnb" net_sock_setnb(sid i32, nb i32):
+	return
+export "amni_net_sock_connect" net_sock_connect(sid i32, ip u64, port u16) i32:
+	return -1 as! i32
+export "amni_net_sock_send" net_sock_send(sid i32, buf u64, ln u32) i32:
+	return -1 as! i32
+export "amni_net_sock_recv" net_sock_recv(sid i32, buf u64, cap u32) i32:
+	return 0 as! i32
+export "amni_net_sock_poll" net_sock_poll(sid i32, want i32) i32:
+	return 0 as! i32
+export "amni_net_sock_close" net_sock_close(sid i32):
+	if sid >= (0 as! i32) && sid < (8 as! i32):
+		st1(bptr(g_sock_used) + (sid as! u64), 0 as! u8)
+export "amni_net_udp_new" net_udp_new() i32:
+	i := 0
+	while i < 8:
+		if ld1(bptr(g_udp_used) + (i as! u64)) == (0 as! u8):
+			st1(bptr(g_udp_used) + (i as! u64), 1 as! u8)
+			return i as! i32
+		i = i + 1
+	return -1 as! i32
+export "amni_net_udp_sendto" net_udp_sendto(sid i32, ip u32, port u16, buf u64, ln u32) i32:
+	if sid < (0 as! i32) || sid >= (8 as! i32) || ld1(gsym(27)) == (0 as! u8):
+		return -1 as! i32
+	return ln as! i32
+export "amni_net_udp_recvfrom" net_udp_recvfrom(sid i32, buf u64, cap u32, oip u64, oport u64) i32:
+	return 0 as! i32
+export "amni_net_udp_close" net_udp_close(sid i32):
+	if sid >= (0 as! i32) && sid < (8 as! i32):
+		st1(bptr(g_udp_used) + (sid as! u64), 0 as! u8)
+export "amni_host_fetch" host_fetch(url u64, ulen i32, out u64, omax i32) i32:
+	return -1 as! i32
+export "amni_engine_fetch_url" engine_fetch_url(url u64, out u64, outcap u32) i32:
+	return -1 as! i32
+main(): return

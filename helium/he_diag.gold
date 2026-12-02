@@ -1,0 +1,11 @@
+# Amni-Core Privacy-Safe Diagnostic Logger and Bug Report Exporter
+
+This module provides a freestanding structured debug logger and user-submittable diagnostic report exporter across x86-64 UEFI, ARM64 UEFI, and bare-metal Raspberry Pi or mobile targets.
+
+## Structured Event Ring Buffer
+
+Kernel subsystems record timestamped informational, warning, and error events tagged by subsystem name into a fixed circular buffer in static memory. Each event captures a monotonic cycle counter, severity level, subsystem label, and short message without dynamic allocation.
+
+## Privacy-Safe Report Generation
+
+Export routines assemble a plain-text report containing operating system version, Device Tree or firmware hardware summary, memory capacity, display geometry, Helium GPU tile counters, connectivity status summary, communication engine health counts, and chronological ring-buffer events. User credentials, private keys, chat payloads, and phone numbers are excluded by design. Reports can be inspected directly in the terminal, dumped with clear boundary markers over the serial console, or saved to the EFI partition for submission to the Amni-Core issue tracker.

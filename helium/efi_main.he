@@ -1,0 +1,897 @@
+extern ld1(p u64) u8 = "hr_ld1"
+extern st1(p u64, v u8) = "hr_st1"
+extern ld2(p u64) u16 = "hr_ld2"
+extern st2(p u64, v u16) = "hr_st2"
+extern ld4(p u64) u32 = "hr_ld4"
+extern st4(p u64, v u32) = "hr_st4"
+extern ld8(p u64) u64 = "hr_ld8"
+extern st8(p u64, v u64) = "hr_st8"
+extern hzero(d u64, n u64) = "hr_zero"
+extern hcpy(d u64, s u64, n u64) = "hr_cpy"
+extern fptr(s str) u64 = "hr_ffi_ptr"
+extern bptr(b const byte[:]) u64 = "hr_ffi_ptr"
+extern os_state() u64 = "hr_os_state"
+extern gsym(k i32) u64 = "hr_gfx_sym"
+extern lxsym(k i32) u64 = "hr_lx_sym"
+extern rdcr3() u64 = "hr_rdcr3"
+extern ser_init() = "efi_ser_init"
+extern ser_puts(s u64) = "efi_ser_puts"
+extern ser_dec(v u64) = "efi_ser_dec"
+extern kb_init() = "efi_kb_init"
+extern kb_poll() = "efi_kb_poll"
+extern kb_read(out_key u64) i32 = "efi_kb_read"
+extern mouse_init() = "efi_mouse_init"
+extern mouse_poll(c u64) = "efi_mouse_poll"
+extern net_init() = "efi_net_init"
+extern vgpu_init() = "efi_vgpu_init"
+extern vgpu_present(bb u64, w i32, h i32, stride i32) = "efi_vgpu_present"
+extern hw_install_faults() = "efi_hw_install_faults"
+extern hw_preempt_tests() = "efi_hw_preempt_tests"
+extern exec_init() = "efi_exec_init"
+extern exec_file(term u64, path u64, args u64) i32 = "efi_exec_file"
+extern kth_start_live() = "efi_kth_start_live"
+extern kth_tick() = "efi_kth_tick"
+extern apps_init() = "efi_apps_init"
+extern apps_render(c u64, idx i32) = "efi_apps_render"
+extern apps_key(c u64, focus_idx i32, sc u16, uc u16) = "efi_apps_key"
+extern apps_click(c u64, idx i32, mx i32, my i32) = "efi_apps_click"
+extern apps_open(c u64, app_id i32) = "efi_apps_open"
+extern apps_close(c u64, idx i32) = "efi_apps_close"
+extern apps_coop_tick() = "efi_apps_coop_tick"
+extern apps_get_term() u64 = "efi_apps_get_term"
+extern term_puts(t u64, s u64) = "efi_term_puts"
+extern term_run_line(t u64, cmd u64) = "efi_term_run_line"
+extern gfx_init(c u64, gop u64, ptr u64, bs u64, inp u64, rt u64) = "gfx_init"
+extern gfx_set_theme(id i32) = "gfx_set_theme"
+extern gfx_desktop(c u64) = "gfx_desktop"
+extern gfx_taskbar(c u64, t u64) = "gfx_taskbar"
+extern gfx_win_draw_all(c u64) = "gfx_win_draw_all"
+extern gfx_start_menu(c u64) = "gfx_start_menu"
+extern gfx_ctx_menu(c u64) = "gfx_ctx_menu"
+extern gfx_win_ctx_menu(c u64) = "gfx_win_ctx_menu"
+extern gfx_cursor(c u64) = "gfx_cursor"
+extern gfx_flip(c u64) = "gfx_flip"
+extern gfx_bring_front(c u64, idx i32) = "gfx_bring_front"
+extern gfx_hit_test(c u64, x i32, y i32) i32 = "gfx_hit_test"
+extern gfx_hit_close(w u64, x i32, y i32) i32 = "gfx_hit_close"
+extern gfx_hit_max(w u64, x i32, y i32) i32 = "gfx_hit_max"
+extern gfx_hit_min(w u64, x i32, y i32) i32 = "gfx_hit_min"
+extern gfx_hit_resize(w u64, x i32, y i32) i32 = "gfx_hit_resize"
+extern gfx_hit_titlebar(w u64, x i32, y i32) i32 = "gfx_hit_titlebar"
+extern evt_push(c u64, tp u8, data u8, t u64) = "evt_push"
+extern anim_init(ctx u64) = "amni_anim_init"
+extern anim_tick(ctx u64) = "amni_anim_tick"
+extern particles_init(ctx u64) = "amni_particles_init"
+extern emitter_create(ctx u64, etype u32, x i32, y i32, rate u8, c1 u32, c2 u32, lmin u16, lmax u16) u32 = "amni_emitter_create"
+extern particles_tick(ctx u64, sw u32, sh u32) = "amni_particles_tick"
+extern particles_render(ctx u64, buf u64, w u32, h u32, stride u32) = "amni_particles_render"
+extern wallpaper_init(ctx u64, w u32, h u32, buf u64) = "amni_wallpaper_init"
+extern wallpaper_tick(ctx u64) = "amni_wallpaper_tick"
+extern wallpaper_render(ctx u64) = "amni_wallpaper_render"
+extern file_init(ctx u64, bs u64, img u64) i32 = "amni_efi_file_init"
+extern file_read(ctx u64, path u64, odata u64, osz u64) i32 = "amni_efi_file_read"
+extern file_free(ctx u64, data u64) = "amni_efi_file_free"
+extern wm_blit(bb u64, stride u32, w u32, h u32) = "amni_wm_blit"
+extern hegpu_init(fb u64, bb u64, w i32, h i32, stride i32, has_vgpu i32) i32 = "amni_hegpu_init"
+extern hegpu_mark_all() = "amni_hegpu_mark_all"
+extern hegpu_flush() i32 = "amni_hegpu_flush"
+extern hegpu_present_tiles() i32 = "amni_hegpu_present_tiles"
+extern he_set_canvas(fb u64, w i32, h i32, stride i32) = "amni_he_set_canvas"
+extern heui_toast_push(msg u64, kind i32, ttl i32) = "amni_heui_toast_push"
+extern heui_toast_draw(c u64) = "amni_heui_toast_draw"
+extern heui_palette_draw(c u64, query u64, sel i32) i32 = "amni_heui_palette_draw"
+extern hehub_exec_cmd(cmd u64, clen i32, out u64, ocap i32) i32 = "amni_hehub_exec_cmd"
+extern conn_init() = "amni_conn_init"
+extern conn_tick() = "amni_conn_tick"
+extern touch_init() = "amni_touch_init"
+extern touch_kb_toggle() = "amni_touch_kb_toggle"
+extern touch_kb_draw(c u64) i32 = "amni_touch_kb_draw"
+extern touch_kb_poll() i32 = "amni_touch_kb_poll_char"
+extern touch_gesture() i32 = "amni_touch_gesture"
+extern comms_init() = "amni_comms_init"
+extern comms_tick() = "amni_comms_tick"
+extern conn_shade_draw(c u64, x i32, y i32, w i32, h i32) i32 = "amni_conn_shade_draw"
+extern diag_init() = "amni_diag_init"
+extern diag_log(lvl i32, tag u64, msg u64) = "amni_diag_log"
+extern diag_log_u64(lvl i32, tag u64, msg u64, val u64) = "amni_diag_log_u64"
+g_gfx byte[1664] ~= []
+g_anim byte[3768] ~= []
+g_parts byte[14752] ~= []
+g_wp byte[3904] ~= []
+g_files byte[32] ~= []
+g_sysctx byte[224] ~= []
+g_kapi byte[368] ~= []
+g_memmap byte[8192] ~= []
+g_modes u32[8] ~= []
+g_mode_cnt int ~= 0
+g_icon_ox int ~= 0
+g_icon_oy int ~= 0
+g_pal_len int ~= 0
+g_pal_out byte[512] ~= []
+g_shade_open int ~= 0
+uefi_out_str(con_out u64, ascii_s u64):
+	if con_out == (0 as! u64):
+		return
+	wbuf byte[256] ~= []
+	hzero(bptr(wbuf), 256 as! u64)
+	i := 0
+	while i < 125:
+		ch u8 := ld1(ascii_s + (i as! u64))
+		if ch == (0 as! u8):
+			break
+		st2(bptr(wbuf) + ((i * 2) as! u64), ch as! u16)
+		i = i + 1
+	st2(bptr(wbuf) + ((i * 2) as! u64), 0 as! u16)
+	fn_out u64 := ld8(con_out + (8 as! u64))
+	if fn_out != (0 as! u64):
+		_ := c_call<u64>(fn_out, con_out, bptr(wbuf))
+uefi_set_attr(con_out u64, attr u64):
+	if con_out == (0 as! u64):
+		return
+	fn_attr u64 := ld8(con_out + (40 as! u64))
+	if fn_attr != (0 as! u64):
+		_ := c_call<u64>(fn_attr, con_out, attr)
+uefi_clear(con_out u64):
+	if con_out == (0 as! u64):
+		return
+	fn_clr u64 := ld8(con_out + (48 as! u64))
+	if fn_clr != (0 as! u64):
+		_ := c_call<u64>(fn_clr, con_out)
+bs_stall(bs u64, us u64):
+	if bs == (0 as! u64):
+		return
+	fn_st u64 := ld8(bs + (248 as! u64))
+	if fn_st != (0 as! u64):
+		_ := c_call<u64>(fn_st, us)
+bs_locate_proto(bs u64, g0 u32, g1 u16, g2 u16, b0 u8, b1 u8, b2 u8, b3 u8, b4 u8, b5 u8, b6 u8, b7 u8) u64:
+	if bs == (0 as! u64):
+		return 0 as! u64
+	guid byte[16] ~= []
+	gp u64 := bptr(guid)
+	st4(gp, g0)
+	st2(gp + (4 as! u64), g1)
+	st2(gp + (6 as! u64), g2)
+	st1(gp + (8 as! u64), b0)
+	st1(gp + (9 as! u64), b1)
+	st1(gp + (10 as! u64), b2)
+	st1(gp + (11 as! u64), b3)
+	st1(gp + (12 as! u64), b4)
+	st1(gp + (13 as! u64), b5)
+	st1(gp + (14 as! u64), b6)
+	st1(gp + (15 as! u64), b7)
+	out_p byte[8] ~= []
+	st8(bptr(out_p), 0 as! u64)
+	fn_lp u64 := ld8(bs + (320 as! u64))
+	if fn_lp == (0 as! u64):
+		return 0 as! u64
+	st u64 := c_call<u64>(fn_lp, gp, 0 as! u64, bptr(out_p))
+	if st != (0 as! u64):
+		return 0 as! u64
+	return ld8(bptr(out_p))
+probe_memory(bs u64) u64:
+	if bs == (0 as! u64):
+		return 512 as! u64
+	fn_mm u64 := ld8(bs + (56 as! u64))
+	if fn_mm == (0 as! u64):
+		return 512 as! u64
+	msz byte[8] ~= []
+	mkey byte[8] ~= []
+	dsz byte[8] ~= []
+	dver byte[4] ~= []
+	st8(bptr(msz), 8192 as! u64)
+	st8(bptr(mkey), 0 as! u64)
+	st8(bptr(dsz), 0 as! u64)
+	st4(bptr(dver), 0 as! u32)
+	st u64 := c_call<u64>(fn_mm, bptr(msz), bptr(g_memmap), bptr(mkey), bptr(dsz), bptr(dver))
+	if st != (0 as! u64):
+		return 512 as! u64
+	tot u64 := ld8(bptr(msz))
+	step u64 := ld8(bptr(dsz))
+	if step < (40 as! u64):
+		return 512 as! u64
+	pages u64 := 0 as! u64
+	off u64 := 0 as! u64
+	while off + step <= tot:
+		ty u32 := ld4(bptr(g_memmap) + off)
+		if ty == (7 as! u32) || ty == (1 as! u32) || ty == (2 as! u32) || ty == (3 as! u32) || ty == (4 as! u32):
+			pages = pages + ld8(bptr(g_memmap) + off + (24 as! u64))
+		off = off + step
+	mb u64 := (pages * (4 as! u64)) / (1024 as! u64)
+	res u64 := if mb > (0 as! u64): mb else: 512 as! u64
+	return res
+init_gop(bs u64) u64:
+	gop u64 := bs_locate_proto(bs, 0x9042A9DE as! u32, 0x23DC as! u16, 0x4A38 as! u16, 0x96 as! u8, 0xFB as! u8, 0x7A as! u8, 0xDE as! u8, 0xD0 as! u8, 0x80 as! u8, 0x51 as! u8, 0x6A as! u8)
+	if gop == (0 as! u64):
+		return 0 as! u64
+	mode_p u64 := ld8(gop + (24 as! u64))
+	if mode_p == (0 as! u64):
+		return gop
+	max_m int := ld4(mode_p) as! int
+	fn_qm u64 := ld8(gop)
+	fn_sm u64 := ld8(gop + (8 as! u64))
+	best int := -1
+	best_area int := 0
+	g_mode_cnt = 0
+	i := 0
+	while i < max_m && i < 64:
+		isz byte[8] ~= []
+		ip byte[8] ~= []
+		st8(bptr(isz), 0 as! u64)
+		st8(bptr(ip), 0 as! u64)
+		rc u64 := c_call<u64>(fn_qm, gop, i as! u32, bptr(isz), bptr(ip))
+		if rc == (0 as! u64):
+			inf u64 := ld8(bptr(ip))
+			if inf != (0 as! u64):
+				hr int := ld4(inf + (4 as! u64)) as! int
+				vr int := ld4(inf + (8 as! u64)) as! int
+				pf u32 := ld4(inf + (12 as! u64))
+				if pf <= (1 as! u32) && hr >= 800 && vr >= 600:
+					if g_mode_cnt < 4:
+						g_modes[g_mode_cnt] = i as! u32
+						g_mode_cnt = g_mode_cnt + 1
+					area := hr * vr
+					if hr == 1280 && vr == 720:
+						best = i
+						best_area = 99999999
+					elif hr <= 1920 && vr <= 1080 && area > best_area:
+						best = i
+						best_area = area
+		i = i + 1
+	if best >= 0 && fn_sm != (0 as! u64):
+		_ := c_call<u64>(fn_sm, gop, best as! u32)
+	return gop
+export "efi_apply_resolution" efi_apply_res(idx i32):
+	m := idx as! int
+	if m < 0 || m >= g_mode_cnt:
+		return
+	c u64 := bptr(g_gfx)
+	gop u64 := ld8(c + (1624 as! u64))
+	if gop == (0 as! u64):
+		return
+	fn_sm u64 := ld8(gop + (8 as! u64))
+	if fn_sm == (0 as! u64):
+		return
+	rc u64 := c_call<u64>(fn_sm, gop, g_modes[m])
+	if rc != (0 as! u64):
+		return
+	ptr u64 := ld8(c + (1632 as! u64))
+	bs u64 := ld8(c + (1640 as! u64))
+	inp u64 := ld8(c + (1648 as! u64))
+	rt u64 := ld8(c + (1656 as! u64))
+	gfx_init(c, gop, ptr, bs, inp, rt)
+	fb u64 := ld8(c)
+	bb u64 := ld8(c + (8 as! u64))
+	w i32 := ld4(c + (24 as! u64)) as! i32
+	h i32 := ld4(c + (28 as! u64)) as! i32
+	stride i32 := ld4(c + (32 as! u64)) as! i32
+	has_v i32 := ld4(os_state() + (272 as! u64)) as! i32
+	_ := hegpu_init(fb, bb, w, h, stride, has_v)
+	he_set_canvas(bb, w, h, stride)
+	heui_toast_push(fptr("Display mode updated"), 1 as! i32, 120 as! i32)
+connect_all(bs u64):
+	if bs == (0 as! u64):
+		return
+	fn_lhb u64 := ld8(bs + (312 as! u64))
+	fn_cc u64 := ld8(bs + (264 as! u64))
+	fn_fp u64 := ld8(bs + (72 as! u64))
+	if fn_lhb == (0 as! u64) || fn_cc == (0 as! u64):
+		return
+	cnt_b byte[8] ~= []
+	hb_b byte[8] ~= []
+	st8(bptr(cnt_b), 0 as! u64)
+	st8(bptr(hb_b), 0 as! u64)
+	rc u64 := c_call<u64>(fn_lhb, 0 as! i32, 0 as! u64, 0 as! u64, bptr(cnt_b), bptr(hb_b))
+	if rc != (0 as! u64):
+		return
+	cnt u64 := ld8(bptr(cnt_b))
+	hb u64 := ld8(bptr(hb_b))
+	if hb == (0 as! u64):
+		return
+	i u64 := 0 as! u64
+	while i < cnt && i < (256 as! u64):
+		h u64 := ld8(hb + i * (8 as! u64))
+		if h != (0 as! u64):
+			_ := c_call<u64>(fn_cc, h, 0 as! u64, 0 as! u64, 1 as! u8)
+		i = i + (1 as! u64)
+	if fn_fp != (0 as! u64):
+		_ := c_call<u64>(fn_fp, hb)
+win_ptr(c u64, idx int) u64:
+	return c + (56 as! u64) + ((idx * 72) as! u64)
+hit_icon(c u64, mx int, my int) int:
+	i := 0
+	while i < 15:
+		ix int := ld4(c + (1252 as! u64) + ((i * 4) as! u64)) as! i32 as! int
+		iy int := ld4(c + (1312 as! u64) + ((i * 4) as! u64)) as! i32 as! int
+		if mx >= ix && mx < ix + 56 && my >= iy && my < iy + 72:
+			return i
+		i = i + 1
+	return -1
+hit_start(c u64, mx int, my int) int:
+	h int := ld4(c + (28 as! u64)) as! int
+	ty := h - 50
+	sx int := ld4(gsym(14)) as! i32 as! int
+	sw int := ld4(gsym(15)) as! i32 as! int
+	if sw < 20:
+		sw = 72
+	if mx >= sx && mx < sx + sw && my >= ty && my < h:
+		return 1
+	return 0
+autorun_boot():
+	if ld4(bptr(g_files)) == (0 as! u32):
+		return
+	wp byte[48] ~= []
+	hzero(bptr(wp), 48 as! u64)
+	ap u64 := fptr("\\EFI\\amni\\autorun.txt")
+	ai := 0
+	while ai < 22:
+		ch u8 := ld1(ap + (ai as! u64))
+		st2(bptr(wp) + ((ai * 2) as! u64), ch as! u16)
+		if ch == (0 as! u8):
+			break
+		ai = ai + 1
+	od byte[8] ~= []
+	os byte[8] ~= []
+	st8(bptr(od), 0 as! u64)
+	st8(bptr(os), 0 as! u64)
+	if file_read(bptr(g_files), bptr(wp), bptr(od), bptr(os)) == (0 as! i32):
+		return
+	ad u64 := ld8(bptr(od))
+	asz u64 := ld8(bptr(os))
+	if ad == (0 as! u64):
+		return
+	apps_open(bptr(g_gfx), 0 as! i32)
+	term u64 := apps_get_term()
+	ser_puts(fptr("AUTORUN: start\r\n"))
+	line byte[128] ~= []
+	i u64 := 0 as! u64
+	ran := 0
+	while i < asz && ran < 16:
+		n := 0
+		while i < asz:
+			b u8 := ld1(ad + i)
+			if b == (10 as! u8) || b == (13 as! u8):
+				break
+			if n < 127:
+				st1(bptr(line) + (n as! u64), b)
+				n = n + 1
+			i = i + (1 as! u64)
+		while i < asz:
+			b u8 := ld1(ad + i)
+			if b != (10 as! u8) && b != (13 as! u8):
+				break
+			i = i + (1 as! u64)
+		st1(bptr(line) + (n as! u64), 0 as! u8)
+		if n > 0 && ld1(bptr(line)) != (35 as! u8):
+			term_run_line(term, bptr(line))
+			ran = ran + 1
+	file_free(bptr(g_files), ad)
+	ser_puts(fptr("AUTORUN: done\r\n"))
+pal_exec_sel(c u64, sel int):
+	if sel == 0:
+		apps_open(c, 0 as! i32)
+	elif sel == 1:
+		apps_open(c, 1 as! i32)
+	elif sel == 2:
+		apps_open(c, 2 as! i32)
+	elif sel == 3:
+		apps_open(c, 5 as! i32)
+	elif sel == 4:
+		apps_open(c, 4 as! i32)
+	elif sel == 5:
+		apps_open(c, 3 as! i32)
+	elif sel == 6:
+		apps_open(c, 7 as! i32)
+	elif sel == 7:
+		apps_open(c, 12 as! i32)
+	elif sel == 8:
+		cur u32 := ld4(os_state() + (184 as! u64))
+		nxt u32 := (cur + (1 as! u32)) % (3 as! u32)
+		st4(os_state() + (184 as! u64), nxt)
+		gfx_set_theme(nxt as! i32)
+		heui_toast_push(fptr("Theme switched"), 1 as! i32, 120 as! i32)
+	else:
+		q u64 := os_state() + (200 as! u64)
+		if g_pal_len > 0:
+			rc i32 := hehub_exec_cmd(q, g_pal_len as! i32, bptr(g_pal_out), 511 as! i32)
+			if rc > (0 as! i32):
+				heui_toast_push(bptr(g_pal_out), 1 as! i32, 180 as! i32)
+			else:
+				apps_open(c, 0 as! i32)
+				term_run_line(apps_get_term(), q)
+		else:
+			apps_open(c, 1 as! i32)
+export "efi_main_frame" main_frame():
+	cs u64 := ld8(os_state() + (64 as! u64))
+	c u64 := if cs != (0 as! u64): cs else: bptr(g_gfx)
+	tm byte[16] ~= []
+	hzero(bptr(tm), 16 as! u64)
+	rt u64 := ld8(c + (1656 as! u64))
+	if rt != (0 as! u64):
+		fn_gt u64 := ld8(rt + (24 as! u64))
+		if fn_gt != (0 as! u64):
+			_ := c_call<u64>(fn_gt, bptr(tm), 0 as! u64)
+	anim_tick(bptr(g_anim))
+	wp_d u64 := ld8(c + (1560 as! u64))
+	if wp_d != (0 as! u64):
+		wallpaper_tick(bptr(g_wp))
+		wallpaper_render(bptr(g_wp))
+	w u32 := ld4(c + (24 as! u64))
+	h u32 := ld4(c + (28 as! u64))
+	stride u32 := ld4(c + (32 as! u64))
+	bb u64 := ld8(c + (8 as! u64))
+	particles_tick(bptr(g_parts), w, h)
+	gfx_desktop(c)
+	gfx_taskbar(c, bptr(tm))
+	gfx_win_draw_all(c)
+	wc int := ld4(c + (1224 as! u64)) as! i32 as! int
+	zi := 0
+	while zi < wc:
+		idx int := ld1(c + (1208 as! u64) + (zi as! u64)) as! i8 as! int
+		if idx >= 0 && idx < wc:
+			wp u64 := win_ptr(c, idx)
+			if ld1(wp) != (0 as! u8) && ld1(wp + (3 as! u64)) == (0 as! u8):
+				apps_render(c, idx as! i32)
+		zi = zi + 1
+	particles_render(bptr(g_parts), bb, w, h, stride)
+	gfx_start_menu(c)
+	gfx_ctx_menu(c)
+	gfx_win_ctx_menu(c)
+	if g_shade_open != 0:
+		sw int := w as! int
+		shw := 440
+		if shw > sw - 24:
+			shw = sw - 24
+		_ := conn_shade_draw(c, (sw - shw - 14) as! i32, 16 as! i32, shw as! i32, 380 as! i32)
+	_ := touch_kb_draw(c)
+	heui_toast_draw(c)
+	if ld4(os_state() + (192 as! u64)) != (0 as! u32):
+		sel i32 := ld4(os_state() + (196 as! u64)) as! i32
+		act i32 := heui_palette_draw(c, os_state() + (200 as! u64), sel)
+		if act >= (0 as! i32):
+			st4(os_state() + (192 as! u64), 0 as! u32)
+			pal_exec_sel(c, act as! int)
+	gfx_cursor(c)
+	wm_blit(bb, stride, w, h)
+	_ := hegpu_flush()
+	gfx_flip(c)
+	_ := hegpu_present_tiles()
+	if ld4(os_state() + (272 as! u64)) != (0 as! u32) && ld4(os_state() + (276 as! u64)) != (0 as! u32):
+		vgpu_present(bb, w as! i32, h as! i32, stride as! i32)
+	fc u32 := ld4(c + (1384 as! u64))
+	st4(c + (1384 as! u64), fc + (1 as! u32))
+handle_key(c u64, sc u16, uc u16):
+	pal_on u32 := ld4(os_state() + (192 as! u64))
+	if sc == (12 as! u16) || uc == (11 as! u16):
+		nxt u32 := if pal_on != (0 as! u32): 0 as! u32 else: 1 as! u32
+		st4(os_state() + (192 as! u64), nxt)
+		st4(os_state() + (196 as! u64), 0 as! u32)
+		st1(os_state() + (200 as! u64), 0 as! u8)
+		g_pal_len = 0
+		return
+	if sc == (13 as! u16):
+		g_shade_open = if g_shade_open != 0: 0 else: 1
+		return
+	if sc == (14 as! u16):
+		touch_kb_toggle()
+		return
+	if sc == (15 as! u16):
+		apps_open(c, 13 as! i32)
+		return
+	if pal_on != (0 as! u32):
+		sel int := ld4(os_state() + (196 as! u64)) as! i32 as! int
+		if sc == (23 as! u16) || uc == (27 as! u16):
+			st4(os_state() + (192 as! u64), 0 as! u32)
+			return
+		if sc == (1 as! u16):
+			if sel > 0:
+				sel = sel - 1
+			st4(os_state() + (196 as! u64), sel as! u32)
+			return
+		if sc == (2 as! u16):
+			if sel < 9:
+				sel = sel + 1
+			st4(os_state() + (196 as! u64), sel as! u32)
+			return
+		if uc == (13 as! u16) || uc == (10 as! u16):
+			st4(os_state() + (192 as! u64), 0 as! u32)
+			pal_exec_sel(c, sel)
+			return
+		if uc == (8 as! u16):
+			if g_pal_len > 0:
+				g_pal_len = g_pal_len - 1
+				st1(os_state() + (200 as! u64) + (g_pal_len as! u64), 0 as! u8)
+			return
+		if uc >= (32 as! u16) && uc < (127 as! u16) && g_pal_len < 62:
+			st1(os_state() + (200 as! u64) + (g_pal_len as! u64), uc as! u8)
+			g_pal_len = g_pal_len + 1
+			st1(os_state() + (200 as! u64) + (g_pal_len as! u64), 0 as! u8)
+		return
+	if sc == (11 as! u16):
+		apps_open(c, 1 as! i32)
+		return
+	if sc == (23 as! u16):
+		st1(c + (1233 as! u64), 0 as! u8)
+		g_shade_open = 0
+		return
+	fidx i32 := ld4(c + (1228 as! u64)) as! i32
+	if fidx >= (0 as! i32):
+		apps_key(c, fidx, sc, uc)
+handle_mouse(c u64):
+	mx int := ld4(c + (40 as! u64)) as! i32 as! int
+	my int := ld4(c + (44 as! u64)) as! i32 as! int
+	ml u8 := ld1(c + (48 as! u64))
+	mr u8 := ld1(c + (49 as! u64))
+	mlp u8 := ld1(c + (50 as! u64))
+	mrp u8 := ld1(c + (51 as! u64))
+	sw int := ld4(c + (24 as! u64)) as! int
+	sh int := ld4(c + (28 as! u64)) as! int
+	wc int := ld4(c + (1224 as! u64)) as! i32 as! int
+	st1(c + (1248 as! u64), (hit_icon(c, mx, my) as! i8) as! u8)
+	if mr != (0 as! u8) && mrp == (0 as! u8):
+		hit i32 := gfx_hit_test(c, mx as! i32, my as! i32)
+		st4(c + (1236 as! u64), mx as! u32)
+		st4(c + (1240 as! u64), my as! u32)
+		if hit >= (0 as! i32):
+			st4(c + (1244 as! u64), hit as! u32)
+			st1(c + (1233 as! u64), 3 as! u8)
+		else:
+			st1(c + (1233 as! u64), 2 as! u8)
+	if ml != (0 as! u8) && mlp == (0 as! u8):
+		mo u8 := ld1(c + (1233 as! u64))
+		if mo == (1 as! u8):
+			mh := 34 + 15 * 34 + 12
+			sx int := ld4(gsym(14)) as! i32 as! int
+			sy := sh - 50 - mh
+			if mx >= sx && mx < sx + 248 && my >= sy + 34 && my < sy + mh:
+				ii := (my - (sy + 34)) / 34
+				if ii >= 0 && ii < 15:
+					apps_open(c, ii as! i32)
+			st1(c + (1233 as! u64), 0 as! u8)
+		elif mo == (2 as! u8):
+			cmx int := ld4(c + (1236 as! u64)) as! i32 as! int
+			cmy int := ld4(c + (1240 as! u64)) as! i32 as! int
+			if cmx + 180 > sw:
+				cmx = sw - 180
+			if cmy + 128 > sh - 50:
+				cmy = sh - 50 - 128
+			if mx >= cmx && mx < cmx + 180 && my >= cmy + 4 && my < cmy + 124:
+				ci := (my - (cmy + 4)) / 24
+				if ci == 0:
+					apps_open(c, 0 as! i32)
+				elif ci == 1:
+					apps_open(c, 2 as! i32)
+				elif ci == 2:
+					apps_open(c, 4 as! i32)
+				elif ci == 3:
+					apps_open(c, 1 as! i32)
+				else:
+					hegpu_mark_all()
+			st1(c + (1233 as! u64), 0 as! u8)
+		elif mo == (3 as! u8):
+			wi int := ld4(c + (1244 as! u64)) as! i32 as! int
+			cmx int := ld4(c + (1236 as! u64)) as! i32 as! int
+			cmy int := ld4(c + (1240 as! u64)) as! i32 as! int
+			if cmx + 180 > sw:
+				cmx = sw - 180
+			if cmy + 128 > sh - 50:
+				cmy = sh - 50 - 128
+			if wi >= 0 && wi < wc && mx >= cmx && mx < cmx + 180 && my >= cmy + 4 && my < cmy + 124:
+				ci := (my - (cmy + 4)) / 24
+				wp u64 := win_ptr(c, wi)
+				if ci == 0:
+					apps_close(c, wi as! i32)
+				elif ci == 1:
+					st1(wp + (3 as! u64), 1 as! u8)
+				elif ci == 2:
+					if ld1(wp + (4 as! u64)) != (0 as! u8):
+						st4(wp + (8 as! u64), ld4(wp + (24 as! u64)))
+						st4(wp + (12 as! u64), ld4(wp + (28 as! u64)))
+						st4(wp + (16 as! u64), ld4(wp + (32 as! u64)))
+						st4(wp + (20 as! u64), ld4(wp + (36 as! u64)))
+						st1(wp + (4 as! u64), 0 as! u8)
+					else:
+						st4(wp + (24 as! u64), ld4(wp + (8 as! u64)))
+						st4(wp + (28 as! u64), ld4(wp + (12 as! u64)))
+						st4(wp + (32 as! u64), ld4(wp + (16 as! u64)))
+						st4(wp + (36 as! u64), ld4(wp + (20 as! u64)))
+						st4(wp + (8 as! u64), 0 as! u32)
+						st4(wp + (12 as! u64), 0 as! u32)
+						st4(wp + (16 as! u64), sw as! u32)
+						st4(wp + (20 as! u64), (sh - 50) as! u32)
+						st1(wp + (4 as! u64), 1 as! u8)
+				elif ci == 3:
+					st4(wp + (8 as! u64), 0 as! u32)
+					st4(wp + (12 as! u64), 0 as! u32)
+					st4(wp + (16 as! u64), (sw / 2) as! u32)
+					st4(wp + (20 as! u64), (sh - 50) as! u32)
+					st1(wp + (4 as! u64), 0 as! u8)
+				elif ci == 4:
+					st4(wp + (8 as! u64), (sw / 2) as! u32)
+					st4(wp + (12 as! u64), 0 as! u32)
+					st4(wp + (16 as! u64), (sw / 2) as! u32)
+					st4(wp + (20 as! u64), (sh - 50) as! u32)
+					st1(wp + (4 as! u64), 0 as! u8)
+			st1(c + (1233 as! u64), 0 as! u8)
+		else:
+			hit i32 := gfx_hit_test(c, mx as! i32, my as! i32)
+			if hit >= (0 as! i32):
+				hi := hit as! int
+				gfx_bring_front(c, hit)
+				fi := 0
+				while fi < wc:
+					st1(win_ptr(c, fi) + (1 as! u64), 0 as! u8)
+					fi = fi + 1
+				wp u64 := win_ptr(c, hi)
+				st1(wp + (1 as! u64), 1 as! u8)
+				st4(c + (1228 as! u64), hit as! u32)
+				if gfx_hit_close(wp, mx as! i32, my as! i32) != (0 as! i32):
+					apps_close(c, hit)
+				elif gfx_hit_min(wp, mx as! i32, my as! i32) != (0 as! i32):
+					st1(wp + (3 as! u64), 1 as! u8)
+					st1(wp + (1 as! u64), 0 as! u8)
+					st4(c + (1228 as! u64), (-1 as! i32) as! u32)
+				elif gfx_hit_max(wp, mx as! i32, my as! i32) != (0 as! i32):
+					if ld1(wp + (4 as! u64)) != (0 as! u8):
+						st4(wp + (8 as! u64), ld4(wp + (24 as! u64)))
+						st4(wp + (12 as! u64), ld4(wp + (28 as! u64)))
+						st4(wp + (16 as! u64), ld4(wp + (32 as! u64)))
+						st4(wp + (20 as! u64), ld4(wp + (36 as! u64)))
+						st1(wp + (4 as! u64), 0 as! u8)
+					else:
+						st4(wp + (24 as! u64), ld4(wp + (8 as! u64)))
+						st4(wp + (28 as! u64), ld4(wp + (12 as! u64)))
+						st4(wp + (32 as! u64), ld4(wp + (16 as! u64)))
+						st4(wp + (36 as! u64), ld4(wp + (20 as! u64)))
+						st4(wp + (8 as! u64), 0 as! u32)
+						st4(wp + (12 as! u64), 0 as! u32)
+						st4(wp + (16 as! u64), sw as! u32)
+						st4(wp + (20 as! u64), (sh - 50) as! u32)
+						st1(wp + (4 as! u64), 1 as! u8)
+				elif gfx_hit_resize(wp, mx as! i32, my as! i32) != (0 as! i32):
+					st1(wp + (5 as! u64), 1 as! u8)
+					st4(wp + (40 as! u64), mx as! u32)
+					st4(wp + (44 as! u64), my as! u32)
+				elif gfx_hit_titlebar(wp, mx as! i32, my as! i32) != (0 as! i32):
+					st1(wp + (2 as! u64), 1 as! u8)
+					wx int := ld4(wp + (8 as! u64)) as! i32 as! int
+					wy int := ld4(wp + (12 as! u64)) as! i32 as! int
+					st4(wp + (40 as! u64), (mx - wx) as! u32)
+					st4(wp + (44 as! u64), (my - wy) as! u32)
+				else:
+					apps_click(c, hit, mx as! i32, my as! i32)
+			elif my >= sh - 50:
+				if hit_start(c, mx, my) != 0:
+					curm u8 := ld1(c + (1233 as! u64))
+					nm u8 := if curm == (1 as! u8): 0 as! u8 else: 1 as! u8
+					st1(c + (1233 as! u64), nm)
+				else:
+					twx int := ld4(gsym(16)) as! i32 as! int
+					twsp int := ld4(gsym(17)) as! i32 as! int
+					tww int := ld4(gsym(18)) as! i32 as! int
+					ti := 0
+					while ti < wc:
+						wp u64 := win_ptr(c, ti)
+						if ld1(wp) != (0 as! u8):
+							if mx >= twx && mx < twx + tww:
+								st1(wp + (3 as! u64), 0 as! u8)
+								fj := 0
+								while fj < wc:
+									st1(win_ptr(c, fj) + (1 as! u64), 0 as! u8)
+									fj = fj + 1
+								st1(wp + (1 as! u64), 1 as! u8)
+								st4(c + (1228 as! u64), ti as! u32)
+								gfx_bring_front(c, ti as! i32)
+								break
+							twx = twx + twsp
+						ti = ti + 1
+			else:
+				ic := hit_icon(c, mx, my)
+				if ic >= 0:
+					ix int := ld4(c + (1252 as! u64) + ((ic * 4) as! u64)) as! i32 as! int
+					iy int := ld4(c + (1312 as! u64) + ((ic * 4) as! u64)) as! i32 as! int
+					st1(c + (1372 as! u64), (ic as! i8) as! u8)
+					st4(c + (1376 as! u64), (mx - ix) as! u32)
+					st4(c + (1380 as! u64), (my - iy) as! u32)
+					g_icon_ox = ix
+					g_icon_oy = iy
+				st1(c + (1233 as! u64), 0 as! u8)
+	if ml != (0 as! u8):
+		di := 0
+		while di < wc:
+			wp u64 := win_ptr(c, di)
+			if ld1(wp + (2 as! u64)) != (0 as! u8):
+				dx int := ld4(wp + (40 as! u64)) as! i32 as! int
+				dy int := ld4(wp + (44 as! u64)) as! i32 as! int
+				st4(wp + (8 as! u64), (mx - dx) as! u32)
+				st4(wp + (12 as! u64), (my - dy) as! u32)
+			if ld1(wp + (5 as! u64)) != (0 as! u8):
+				dx int := ld4(wp + (40 as! u64)) as! i32 as! int
+				dy int := ld4(wp + (44 as! u64)) as! i32 as! int
+				nw int := (ld4(wp + (16 as! u64)) as! i32 as! int) + (mx - dx)
+				nh int := (ld4(wp + (20 as! u64)) as! i32 as! int) + (my - dy)
+				if nw >= 220:
+					st4(wp + (16 as! u64), nw as! u32)
+				if nh >= 160:
+					st4(wp + (20 as! u64), nh as! u32)
+				st4(wp + (40 as! u64), mx as! u32)
+				st4(wp + (44 as! u64), my as! u32)
+			di = di + 1
+		idrag int := ld1(c + (1372 as! u64)) as! i8 as! int
+		if idrag >= 0 && idrag < 15:
+			ox int := ld4(c + (1376 as! u64)) as! i32 as! int
+			oy int := ld4(c + (1380 as! u64)) as! i32 as! int
+			st4(c + (1252 as! u64) + ((idrag * 4) as! u64), (mx - ox) as! u32)
+			st4(c + (1312 as! u64) + ((idrag * 4) as! u64), (my - oy) as! u32)
+	if ml == (0 as! u8) && mlp != (0 as! u8):
+		idrag int := ld1(c + (1372 as! u64)) as! i8 as! int
+		if idrag >= 0 && idrag < 15:
+			st1(c + (1372 as! u64), (-1 as! i8) as! u8)
+			cx int := ld4(c + (1252 as! u64) + ((idrag * 4) as! u64)) as! i32 as! int
+			cy int := ld4(c + (1312 as! u64) + ((idrag * 4) as! u64)) as! i32 as! int
+			ddx := cx - g_icon_ox
+			ddy := cy - g_icon_oy
+			if ddx < 0:
+				ddx = -ddx
+			if ddy < 0:
+				ddy = -ddy
+			if ddx < 8 && ddy < 8:
+				st4(c + (1252 as! u64) + ((idrag * 4) as! u64), g_icon_ox as! u32)
+				st4(c + (1312 as! u64) + ((idrag * 4) as! u64), g_icon_oy as! u32)
+				apps_open(c, idrag as! i32)
+		ri := 0
+		while ri < wc:
+			wp u64 := win_ptr(c, ri)
+			if ld1(wp + (2 as! u64)) != (0 as! u8) && ld1(wp + (4 as! u64)) == (0 as! u8):
+				if my <= 2:
+					st4(wp + (24 as! u64), ld4(wp + (8 as! u64)))
+					st4(wp + (28 as! u64), ld4(wp + (12 as! u64)))
+					st4(wp + (32 as! u64), ld4(wp + (16 as! u64)))
+					st4(wp + (36 as! u64), ld4(wp + (20 as! u64)))
+					st4(wp + (8 as! u64), 0 as! u32)
+					st4(wp + (12 as! u64), 0 as! u32)
+					st4(wp + (16 as! u64), sw as! u32)
+					st4(wp + (20 as! u64), (sh - 50) as! u32)
+					st1(wp + (4 as! u64), 1 as! u8)
+				elif mx <= 2:
+					st4(wp + (8 as! u64), 0 as! u32)
+					st4(wp + (12 as! u64), 0 as! u32)
+					st4(wp + (16 as! u64), (sw / 2) as! u32)
+					st4(wp + (20 as! u64), (sh - 50) as! u32)
+				elif mx >= sw - 3:
+					st4(wp + (8 as! u64), (sw / 2) as! u32)
+					st4(wp + (12 as! u64), 0 as! u32)
+					st4(wp + (16 as! u64), (sw / 2) as! u32)
+					st4(wp + (20 as! u64), (sh - 50) as! u32)
+			st1(wp + (2 as! u64), 0 as! u8)
+			st1(wp + (5 as! u64), 0 as! u8)
+			ri = ri + 1
+export "efi_main" amni_efi_main(img u64, sys u64) u64:
+	st u64 := os_state()
+	hzero(st, 1024 as! u64)
+	con_in u64 := ld8(sys + (48 as! u64))
+	con_out u64 := ld8(sys + (64 as! u64))
+	rt u64 := ld8(sys + (88 as! u64))
+	bs u64 := ld8(sys + (96 as! u64))
+	st8(st, sys)
+	st8(st + (8 as! u64), img)
+	st8(st + (16 as! u64), con_out)
+	st8(st + (24 as! u64), con_in)
+	st8(st + (32 as! u64), bs)
+	st8(st + (40 as! u64), rt)
+	st8(st + (64 as! u64), bptr(g_gfx))
+	st8(st + (72 as! u64), bptr(g_files))
+	st8(st + (80 as! u64), bptr(g_sysctx))
+	st8(st + (88 as! u64), bptr(g_kapi))
+	st8(st + (96 as! u64), bptr(g_anim))
+	st8(st + (104 as! u64), bptr(g_parts))
+	st8(st + (112 as! u64), bptr(g_wp))
+	st8(st + (312 as! u64), c_callback(efi_apply_res))
+	st8(lxsym(13), rdcr3())
+	ser_init()
+	ser_puts(fptr("AMNI-CORE PURE HELIUM OS BOOT\r\n"))
+	uefi_clear(con_out)
+	uefi_set_attr(con_out, 0x0B as! u64)
+	uefi_out_str(con_out, fptr("\r\n  AMNI-CORE OS  --  100% Pure Freestanding Helium + GF(17) + GPU-Assisted\r\n"))
+	uefi_set_attr(con_out, 0x07 as! u64)
+	uefi_out_str(con_out, fptr("  Direct OS -> GPU -> Screen  |  Zero C Runtime  |  Zero Shims\r\n\r\n"))
+	mem_mb u64 := probe_memory(bs)
+	st8(st + (120 as! u64), mem_mb)
+	ser_puts(fptr("RAM MB: "))
+	ser_dec(mem_mb)
+	ser_puts(fptr("\r\n"))
+	fn_wd u64 := ld8(bs + (256 as! u64))
+	if fn_wd != (0 as! u64):
+		_ := c_call<u64>(fn_wd, 0 as! u64, 0 as! u64, 0 as! u64, 0 as! u64)
+	gop u64 := init_gop(bs)
+	if gop == (0 as! u64):
+		uefi_set_attr(con_out, 0x0C as! u64)
+		uefi_out_str(con_out, fptr("  [FAIL] UEFI GOP not available.\r\n"))
+		while 1 == 1:
+			bs_stall(bs, 1000000 as! u64)
+	connect_all(bs)
+	ptr u64 := bs_locate_proto(bs, 0x31878C87 as! u32, 0x0B75 as! u16, 0x11D5 as! u16, 0x9A as! u8, 0x4F as! u8, 0x00 as! u8, 0x90 as! u8, 0x27 as! u8, 0x3F as! u8, 0xC1 as! u8, 0x4D as! u8)
+	absp u64 := bs_locate_proto(bs, 0x8D59D32B as! u32, 0xC655 as! u16, 0x4AE9 as! u16, 0x9B as! u8, 0x15 as! u8, 0xF2 as! u8, 0x59 as! u8, 0x04 as! u8, 0x99 as! u8, 0x2A as! u8, 0x43 as! u8)
+	st8(st + (48 as! u64), absp)
+	c u64 := bptr(g_gfx)
+	gfx_init(c, gop, ptr, bs, con_in, rt)
+	anim_init(bptr(g_anim))
+	particles_init(bptr(g_parts))
+	w u32 := ld4(c + (24 as! u64))
+	h u32 := ld4(c + (28 as! u64))
+	stride u32 := ld4(c + (32 as! u64))
+	fb u64 := ld8(c)
+	bb u64 := ld8(c + (8 as! u64))
+	_ := emitter_create(bptr(g_parts), 0 as! u32, (w / (2 as! u32)) as! i32, ((h - (50 as! u32)) / (2 as! u32)) as! i32, 2 as! u8, 0xFF6090FF as! u32, 0xFFB0D0FF as! u32, 40 as! u16, 120 as! u16)
+	wp_d u64 := ld8(c + (1560 as! u64))
+	if wp_d != (0 as! u64):
+		wp_w u32 := ld4(c + (1568 as! u64))
+		wp_h u32 := ld4(c + (1572 as! u64))
+		wallpaper_init(bptr(g_wp), wp_w, wp_h, wp_d)
+	_ := file_init(bptr(g_files), bs, img)
+	net_init()
+	vgpu_init()
+	has_v i32 := ld4(st + (272 as! u64)) as! i32
+	_ := hegpu_init(fb, bb, w as! i32, h as! i32, stride as! i32, has_v)
+	he_set_canvas(bb, w as! i32, h as! i32, stride as! i32)
+	kb_init()
+	mouse_init()
+	diag_init()
+	diag_log(0 as! i32, fptr("BOOT"), fptr("UEFI pure-Helium kernel entry"))
+	diag_log_u64(0 as! i32, fptr("MEM"), fptr("ram_mb"), mem_mb)
+	diag_log_u64(0 as! i32, fptr("GFX"), fptr("display_width"), w as! u64)
+	diag_log_u64(0 as! i32, fptr("GFX"), fptr("display_height"), h as! u64)
+	conn_init()
+	touch_init()
+	comms_init()
+	exec_init()
+	apps_init()
+	kth_start_live()
+	hw_install_faults()
+	hw_preempt_tests()
+	diag_log(0 as! i32, fptr("BOOT"), fptr("All subsystems online (GPU, Conn, Touch, Comms)"))
+	tm byte[16] ~= []
+	hzero(bptr(tm), 16 as! u64)
+	if rt != (0 as! u64):
+		fn_gt u64 := ld8(rt + (24 as! u64))
+		if fn_gt != (0 as! u64):
+			_ := c_call<u64>(fn_gt, bptr(tm), 0 as! u64)
+	evt_push(c, 3 as! u8, 0 as! u8, bptr(tm))
+	heui_toast_push(fptr("Amni-Core Helium OS Ready  (F2:Palette F3:Conn F4:KB F5:Comms)"), 1 as! i32, 260 as! i32)
+	apps_open(c, 1 as! i32)
+	main_frame()
+	autorun_boot()
+	key_buf byte[4] ~= []
+	while 1 == 1:
+		if ld4(st + (264 as! u64)) != (0 as! u32) || ld4(st + (268 as! u64)) != (0 as! u32):
+			if rt != (0 as! u64):
+				fn_rs u64 := ld8(rt + (104 as! u64))
+				if fn_rs != (0 as! u64):
+					rtype u32 := if ld4(st + (268 as! u64)) != (0 as! u32): 0 as! u32 else: 2 as! u32
+					_ := c_call<u64>(fn_rs, rtype, 0 as! u64, 0 as! u64, 0 as! u64)
+			break
+		mouse_poll(c)
+		kb_poll()
+		st4(bptr(key_buf), 0 as! u32)
+		while kb_read(bptr(key_buf)) != (0 as! i32):
+			sc u16 := ld2(bptr(key_buf))
+			uc u16 := ld2(bptr(key_buf) + (2 as! u64))
+			handle_key(c, sc, uc)
+			st4(bptr(key_buf), 0 as! u32)
+		tch i32 := touch_kb_poll()
+		while tch > (0 as! i32):
+			handle_key(c, 0 as! u16, tch as! u16)
+			tch = touch_kb_poll()
+		gest i32 := touch_gesture()
+		if gest == (1 as! i32):
+			st4(st + (192 as! u64), 1 as! u32)
+		elif gest == (2 as! i32):
+			g_shade_open = if g_shade_open != 0: 0 else: 1
+		handle_mouse(c)
+		conn_tick()
+		comms_tick()
+		apps_coop_tick()
+		kth_tick()
+		main_frame()
+		bs_stall(bs, 16000 as! u64)
+	return 0 as! u64
+main(): return

@@ -1,0 +1,9 @@
+# he_hub
+
+Native Amni-Core Helium Hub combining the Control Center, live 3D Helium Graphics viewport, and interactive Helium Lab script studio into a single glass desktop module.
+
+Exports two C-ABI entry points. `amni_hehub_draw(c, x, y, w, h, tick)` renders a three-tab Helium UI experience (`Overview`, `3D GPU`, `Helium Lab`) inside any window client rectangle and returns a quick-launch action code (`0` for none, `1` for Terminal, `2` for Files, `3` for DHCP). `amni_hehub_exec_cmd(cmd, clen, out, ocap)` provides unified shell execution, running a live 16x16 GF(17) GPU matrix benchmark and telemetry report when invoked with `gpu`, or evaluating arbitrary Helium scripts through `amni_he_run` otherwise.
+
+The Overview tab presents a glass System Status card with live GPU tile count, a 32-sample rolling telemetry sparkline, a GPU activity progress bar, and GF(17) benchmark cycles alongside a Quick Actions card featuring one-click `Slate`, `Azure`, and `Mauve` theme pills, a live glass opacity slider, visual FX and centered taskbar toggles, a 16x16 GF(17) GPU benchmark trigger with toast feedback, and quick-launch buttons.
+
+The 3D GPU tab drives `amni_hegfx_demo_frame` directly onto the compositor backbuffer with a live command and dirty-tile telemetry overlay. The Helium Lab tab provides `GF17`, `Fib`, and `Art` presets executed via `amni_he_set_canvas` and `amni_he_run`, displaying the live 200x160 Helium Graphics canvas output on the left and formatted script stdout on the right.

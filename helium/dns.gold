@@ -1,0 +1,3 @@
+DNS resolver cache and wire-format A-record query/response codec for Amni-Core OS.
+Maintains up to 64 cached domain-to-IPv4 mappings with TTL expiration, builds RFC 1035 recursive A queries with monotonically increasing transaction IDs, and parses Type-A answer records including name compression pointers.
+Exports C-ABI symbols amni_dns_init, amni_dns_cache_insert, amni_dns_cache_lookup, amni_dns_build_query, amni_dns_parse_response, and amni_dns_cache_expire matching include/amni_core/dns.h.

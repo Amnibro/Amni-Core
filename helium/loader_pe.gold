@@ -1,0 +1,4 @@
+PE32 and PE32+ executable parser, memory loader, base relocator, import resolver, and export lookup for Amni-Core OS.
+Parses DOS/COFF/Optional headers and up to 32 sections into amni_loaded_binary_t.
+Loads sections with bounds clamping, applies DIR64 and HIGHLOW base relocations, binds regular and delay-load import address tables via caller resolver callback, enumerates raw import DLL names, and resolves named exports.
+Exports C-ABI symbols amni_loader_parse_pe, amni_pe_load, amni_pe_resolve_imports, amni_pe_get_export, amni_pe_export_count, and amni_pe_import_dlls matching include/amni_core/loader.h.

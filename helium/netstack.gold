@@ -1,0 +1,3 @@
+Socket table and buffered network stack interface for Amni-Core OS.
+Manages up to 16 sockets with per-socket 1500-byte RX/TX buffers, local/remote IPv4 endpoints, state transitions, and byte accounting.
+Exports C-ABI symbols netstack_init, netstack_socket, netstack_bind, netstack_connect, netstack_send, netstack_recv, netstack_close, netstack_get_socket, and netstack_socket_count matching include/amni_core/netstack.h.

@@ -1,0 +1,740 @@
+extern ld1(p u64) u8 = "hr_ld1"
+extern st1(p u64, v u8) = "hr_st1"
+extern ld2(p u64) u16 = "hr_ld2"
+extern st2(p u64, v u16) = "hr_st2"
+extern ld4(p u64) u32 = "hr_ld4"
+extern st4(p u64, v u32) = "hr_st4"
+extern ld8(p u64) u64 = "hr_ld8"
+extern st8(p u64, v u64) = "hr_st8"
+extern hzero(d u64, n u64) = "hr_zero"
+extern hcpy(d u64, s u64, n u64) = "hr_copy"
+extern fptr(s str) u64 = "hr_ffi_ptr"
+extern bptr(b const byte[:]) u64 = "hr_ffi_ptr"
+extern os_state() u64 = "hr_os_state"
+extern gsym(k i32) u64 = "hr_gfx_sym"
+extern gfx_fill(c u64, x i32, y i32, w i32, h i32, cl u32) = "gfx_fill"
+extern gfx_char_mono(c u64, x i32, y i32, ch u8, fg u32) = "gfx_char_mono"
+extern gfx_mono_w() i32 = "gfx_mono_w"
+extern gfx_mono_lh() i32 = "gfx_mono_lh"
+extern gfx_set_theme(id i32) = "gfx_set_theme"
+extern file_read(ctx u64, path u64, odata u64, osz u64) i32 = "amni_efi_file_read"
+extern file_free(ctx u64, data u64) = "amni_efi_file_free"
+extern file_list(ctx u64, dir u64, ents u64, max i32) i32 = "amni_efi_file_list"
+extern file_write(ctx u64, path u64, data u64, sz u64) i32 = "amni_efi_file_write"
+extern dir_create(ctx u64, path u64) i32 = "amni_efi_dir_create"
+extern file_delete(ctx u64, path u64) i32 = "amni_efi_file_delete"
+extern net_dhcp() i32 = "efi_net_dhcp"
+extern net_ping(ip4 u64) i32 = "efi_net_ping"
+extern net_dns(host u64, oip u64) i32 = "amni_net_dns_resolve"
+extern host_fetch(url u64, ulen i32, out u64, omax i32) i32 = "amni_host_fetch"
+extern exec_file(term u64, path u64, args u64) i32 = "efi_exec_file"
+extern exec_wasm(term u64, path u64) i32 = "efi_exec_wasm_file"
+extern exec_linux(term u64, path u64, args u64) i32 = "efi_exec_linux_file"
+extern exec_pe(term u64, path u64, args u64) i32 = "efi_exec_pe_file"
+extern kth_demo(term u64) = "efi_kth_demo"
+extern apply_res(idx i32) = "efi_apply_resolution"
+extern apps_open(c u64, app_id i32) = "efi_apps_open"
+extern gf17_inv(x i64) i64 = "amni_gf17_inv"
+extern gf17_sbox(x i64) i64 = "amni_gf17_sbox"
+extern gf17_pow(a i64, e i64) i64 = "amni_gf17_pow"
+extern he_run(src u64, slen i32, out u64, ocap i32) i32 = "amni_he_run"
+extern hehub_exec(cmd u64, clen i32, out u64, ocap i32) i32 = "amni_hehub_exec_cmd"
+extern hegpu_dot(a u64, b u64, n i32) u32 = "amni_hegpu_gf17_dot"
+extern hegpu_stats(cmds u64, tiles u64, frames u64, hw u64) = "amni_hegpu_stats"
+extern toast_push(msg u64, kind i32, ttl i32) = "amni_heui_toast_push"
+extern dtb_summary(out u64, cap i32) i32 = "amni_dtb_summary"
+extern conn_status(out u64, cap i32) i32 = "amni_conn_status_line"
+extern wifi_scan() i32 = "amni_conn_wifi_scan"
+extern bt_scan() i32 = "amni_conn_bt_scan"
+extern vpn_toggle(peer u64, port u16) i32 = "amni_conn_vpn_toggle"
+extern touch_kb_toggle() = "amni_touch_kb_toggle"
+extern comms_exec(cmd u64, clen i32, out u64, ocap i32) i32 = "amni_comms_exec_cmd"
+extern diag_export(out u64, cap i32) i32 = "amni_diag_export"
+extern diag_save_efi() i32 = "amni_diag_save_efi"
+extern diag_dump_serial() i32 = "amni_diag_dump_serial"
+extern diag_clear() = "amni_diag_clear"
+g_io_buf byte[2048] ~= []
+g_ls_buf byte[16384] ~= []
+g_wpath byte[256] ~= []
+c_len(s u64) int:
+	n := 0
+	while ld1(s + (n as! u64)) != (0 as! u8):
+		n = n + 1
+	return n
+c_eq(a u64, b u64) int:
+	i := 0
+	while 1 == 1:
+		ca u8 := ld1(a + (i as! u64))
+		cb u8 := ld1(b + (i as! u64))
+		if ca != cb:
+			return 0
+		if ca == (0 as! u8):
+			return 1
+		i = i + 1
+	return 0
+c_starts(s u64, pfx u64) int:
+	i := 0
+	while 1 == 1:
+		cb u8 := ld1(pfx + (i as! u64))
+		if cb == (0 as! u8):
+			return 1
+		if ld1(s + (i as! u64)) != cb:
+			return 0
+		i = i + 1
+	return 0
+parse_u64(s u64) u64:
+	v u64 := 0 as! u64
+	i := 0
+	while 1 == 1:
+		ch u8 := ld1(s + (i as! u64))
+		if ch < (48 as! u8) || ch > (57 as! u8):
+			break
+		v = v * (10 as! u64) + ((ch - (48 as! u8)) as! u64)
+		i = i + 1
+	return v
+parse_ip4(s u64, out u64) int:
+	o := 0
+	v := 0
+	d := 0
+	i := 0
+	while o < 4:
+		ch u8 := ld1(s + (i as! u64))
+		if ch >= (48 as! u8) && ch <= (57 as! u8):
+			v = v * 10 + ((ch - (48 as! u8)) as! int)
+			d = 1
+		elif ch == (46 as! u8):
+			if d == 0 || v > 255:
+				return 0
+			st1(out + (o as! u64), v as! u8)
+			o = o + 1
+			v = 0
+			d = 0
+		else:
+			break
+		i = i + 1
+	if d != 0 && o == 3 && v <= 255:
+		st1(out + (3 as! u64), v as! u8)
+		return 1
+	return 0
+build_wpath(t u64, arg u64):
+	hzero(bptr(g_wpath), 256 as! u64)
+	wp u64 := bptr(g_wpath)
+	o := 0
+	if ld1(arg) != (92 as! u8) && ld1(arg) != (47 as! u8):
+		cwd u64 := t + (4376 as! u64)
+		ci := 0
+		while o < 120:
+			ch u8 := ld1(cwd + (ci as! u64))
+			if ch == (0 as! u8):
+				break
+			st2(wp + ((o * 2) as! u64), ch as! u16)
+			o = o + 1
+			ci = ci + 1
+		if o > 1 && ld2(wp + (((o - 1) * 2) as! u64)) != (92 as! u16):
+			st2(wp + ((o * 2) as! u64), 92 as! u16)
+			o = o + 1
+	ai := 0
+	while o < 125:
+		ch u8 := ld1(arg + (ai as! u64))
+		if ch == (0 as! u8) || ch == (32 as! u8):
+			break
+		wc u16 := if ch == (47 as! u8): 92 as! u16 else: ch as! u16
+		st2(wp + ((o * 2) as! u64), wc)
+		o = o + 1
+		ai = ai + 1
+	st2(wp + ((o * 2) as! u64), 0 as! u16)
+export "efi_term_putc" term_putc(t u64, ch u8):
+	if t == (0 as! u64):
+		return
+	ln int := ld4(t + (4096 as! u64)) as! int
+	if ch == (8 as! u8):
+		if ln > 0:
+			ln = ln - 1
+			st1(t + (ln as! u64), 0 as! u8)
+			st4(t + (4096 as! u64), ln as! u32)
+		return
+	if ln >= 4090:
+		hcpy(t, t + (1024 as! u64), (ln - 1024) as! u64)
+		ln = ln - 1024
+	st1(t + (ln as! u64), ch)
+	ln = ln + 1
+	st1(t + (ln as! u64), 0 as! u8)
+	st4(t + (4096 as! u64), ln as! u32)
+export "efi_term_puts" term_puts(t u64, s u64):
+	if t == (0 as! u64) || s == (0 as! u64):
+		return
+	i := 0
+	while 1 == 1:
+		ch u8 := ld1(s + (i as! u64))
+		if ch == (0 as! u8):
+			break
+		term_putc(t, ch)
+		i = i + 1
+export "efi_term_dec" term_dec(t u64, v_in u64):
+	if v_in == (0 as! u64):
+		term_putc(t, 48 as! u8)
+		return
+	tmp byte[24] ~= []
+	v u64 := v_in
+	n := 0
+	while v > (0 as! u64) && n < 22:
+		d u8 := (v % (10 as! u64)) as! u8
+		st1(bptr(tmp) + (n as! u64), (48 as! u8) + d)
+		v = v / (10 as! u64)
+		n = n + 1
+	while n > 0:
+		n = n - 1
+		term_putc(t, ld1(bptr(tmp) + (n as! u64)))
+export "efi_term_hex" term_hex(t u64, v u64):
+	hx u64 := fptr("0123456789ABCDEF")
+	term_puts(t, fptr("0x"))
+	sh := 60
+	started := 0
+	while sh >= 0:
+		nib u64 := (v >> (sh as! u64)) & (15 as! u64)
+		if nib != (0 as! u64) || started != 0 || sh == 0:
+			term_putc(t, ld1(hx + nib))
+			started = 1
+		sh = sh - 4
+term_b17(t u64, v_in u64):
+	dg u64 := fptr("0123456789ABCDEFG")
+	if v_in == (0 as! u64):
+		term_putc(t, 48 as! u8)
+		return
+	tmp byte[24] ~= []
+	v u64 := v_in
+	n := 0
+	while v > (0 as! u64) && n < 22:
+		r u64 := v % (17 as! u64)
+		st1(bptr(tmp) + (n as! u64), ld1(dg + r))
+		v = v / (17 as! u64)
+		n = n + 1
+	while n > 0:
+		n = n - 1
+		term_putc(t, ld1(bptr(tmp) + (n as! u64)))
+term_prompt(t u64):
+	term_puts(t, fptr("amni:"))
+	term_puts(t, t + (4376 as! u64))
+	term_puts(t, fptr("> "))
+export "efi_term_init" term_init(t u64):
+	if t == (0 as! u64):
+		return
+	hzero(t, 6700 as! u64)
+	cwd u64 := fptr("\\EFI\\amni")
+	hcpy(t + (4376 as! u64), cwd, 10 as! u64)
+	st4(t + (4116 as! u64), 1 as! u32)
+	term_puts(t, fptr("Amni-Core OS -- Pure Freestanding Helium Shell\n"))
+	term_puts(t, fptr("GF(17) Native | Direct GPU Tiles | Type 'help' or 'he <expr>'\n"))
+	term_prompt(t)
+export "efi_term_run_line" term_run_line(t u64, cmd u64):
+	if t == (0 as! u64) || cmd == (0 as! u64):
+		return
+	p u64 := cmd
+	while ld1(p) == (32 as! u8):
+		p = p + (1 as! u64)
+	if ld1(p) == (0 as! u8):
+		return
+	if c_eq(p, fptr("help")) != 0:
+		term_puts(t, fptr("System:  help clear uname sysinfo mem kth theme <0-2> glass <40-160> res <0-3> reboot shutdown\n"))
+		term_puts(t, fptr("Files:   pwd cd <dir> ls [dir] cat <file> mkdir <dir> rm <file> write <file> <text>\n"))
+		term_puts(t, fptr("Helium:  he <code>  hegpu  hegfx  gf17  b17 <num>\n"))
+		term_puts(t, fptr("Net:     net  dhcp  ping <ip>  dns <host>  fetch <url>\n"))
+		term_puts(t, fptr("Exec:    run <file>  elf <file>  pe <file>  wine <file>  wasm <file>\n"))
+		return
+	if c_eq(p, fptr("clear")) != 0 || c_eq(p, fptr("cls")) != 0:
+		st4(t + (4096 as! u64), 0 as! u32)
+		st1(t, 0 as! u8)
+		st4(t + (4100 as! u64), 0 as! u32)
+		return
+	if c_eq(p, fptr("uname")) != 0 || c_eq(p, fptr("sysinfo")) != 0 || c_eq(p, fptr("ver")) != 0:
+		term_puts(t, fptr("Amni-Core OS v0.17 (100% Pure Freestanding Helium, x86-64 UEFI)\n"))
+		term_puts(t, fptr("RAM: "))
+		term_dec(t, ld8(os_state() + (120 as! u64)))
+		term_puts(t, fptr(" MB  |  Substrate: GF(17)  |  GPU Tiles: Active\n"))
+		return
+	if c_eq(p, fptr("mem")) != 0 || c_eq(p, fptr("hegpu")) != 0:
+		s0 byte[8] ~= []
+		s1 byte[8] ~= []
+		s2 byte[8] ~= []
+		s3 byte[8] ~= []
+		st8(bptr(s0), 0 as! u64)
+		st8(bptr(s1), 0 as! u64)
+		st8(bptr(s2), 0 as! u64)
+		st8(bptr(s3), 0 as! u64)
+		hegpu_stats(bptr(s0), bptr(s1), bptr(s2), bptr(s3))
+		va byte[32] ~= []
+		vb byte[32] ~= []
+		vi := 0
+		while vi < 32:
+			st1(bptr(va) + (vi as! u64), ((vi + 1) % 17) as! u8)
+			st1(bptr(vb) + (vi as! u64), ((vi * 3 + 2) % 17) as! u8)
+			vi = vi + 1
+		dot u32 := hegpu_dot(bptr(va), bptr(vb), 32 as! i32)
+		term_puts(t, fptr("RAM="))
+		term_dec(t, ld8(os_state() + (120 as! u64)))
+		term_puts(t, fptr("MB  GPU cmds="))
+		term_dec(t, ld8(bptr(s0)))
+		term_puts(t, fptr(" tiles="))
+		term_dec(t, ld8(bptr(s1)))
+		term_puts(t, fptr(" frames="))
+		term_dec(t, ld8(bptr(s2)))
+		term_puts(t, fptr(" GF17dot="))
+		term_dec(t, dot as! u64)
+		term_putc(t, 10 as! u8)
+		return
+	if c_eq(p, fptr("hegfx")) != 0:
+		apps_open(ld8(os_state() + (64 as! u64)), 1 as! i32)
+		term_puts(t, fptr("Opened Helium Hub + 3D GPU Showcase.\n"))
+		return
+	if c_eq(p, fptr("gf17")) != 0:
+		inv i64 := gf17_inv(5 as! i64)
+		sb i64 := gf17_sbox(7 as! i64)
+		pw i64 := gf17_pow(3 as! i64, 8 as! i64)
+		term_puts(t, fptr("GF(17): inv(5)="))
+		term_dec(t, inv as! u64)
+		term_puts(t, fptr(" sbox(7)="))
+		term_dec(t, sb as! u64)
+		term_puts(t, fptr(" pow(3,8)="))
+		term_dec(t, pw as! u64)
+		term_puts(t, fptr(" b17(289)="))
+		term_b17(t, 289 as! u64)
+		term_putc(t, 10 as! u8)
+		return
+	if c_starts(p, fptr("b17 ")) != 0:
+		v u64 := parse_u64(p + (4 as! u64))
+		term_dec(t, v)
+		term_puts(t, fptr(" (base-17) = "))
+		term_b17(t, v)
+		term_putc(t, 10 as! u8)
+		return
+	if c_starts(p, fptr("echo ")) != 0:
+		term_puts(t, p + (5 as! u64))
+		term_putc(t, 10 as! u8)
+		return
+	if c_eq(p, fptr("pwd")) != 0:
+		term_puts(t, t + (4376 as! u64))
+		term_putc(t, 10 as! u8)
+		return
+	if c_starts(p, fptr("cd ")) != 0:
+		arg u64 := p + (3 as! u64)
+		if c_eq(arg, fptr("/")) != 0 || c_eq(arg, fptr("\\")) != 0:
+			st1(t + (4376 as! u64), 92 as! u8)
+			st1(t + (4377 as! u64), 0 as! u8)
+		else:
+			ci := 0
+			while ci < 250:
+				ch u8 := ld1(arg + (ci as! u64))
+				if ch == (0 as! u8):
+					break
+				nc u8 := if ch == (47 as! u8): 92 as! u8 else: ch
+				st1(t + (4376 as! u64) + (ci as! u64), nc)
+				ci = ci + 1
+			st1(t + (4376 as! u64) + (ci as! u64), 0 as! u8)
+		return
+	if c_eq(p, fptr("ls")) != 0 || c_starts(p, fptr("ls ")) != 0:
+		fs u64 := ld8(os_state() + (72 as! u64))
+		if fs == (0 as! u64) || ld4(fs) == (0 as! u32):
+			term_puts(t, fptr("EFI filesystem not mounted.\n"))
+			return
+		arg u64 := if c_starts(p, fptr("ls ")) != 0: p + (3 as! u64) else: t + (4376 as! u64)
+		build_wpath(t, arg)
+		cnt i32 := file_list(fs, bptr(g_wpath), bptr(g_ls_buf), 64 as! i32)
+		if cnt <= (0 as! i32):
+			term_puts(t, fptr("(empty or not found)\n"))
+			return
+		ei := 0
+		while ei < (cnt as! int):
+			ep u64 := bptr(g_ls_buf) + ((ei * 272) as! u64)
+			is_d u8 := ld1(ep + (264 as! u64))
+			tag u64 := if is_d != (0 as! u8): fptr("[DIR]  ") else: fptr("       ")
+			term_puts(t, tag)
+			ni := 0
+			while ni < 60:
+				wc u16 := ld2(ep + ((ni * 2) as! u64))
+				if wc == (0 as! u16):
+					break
+				term_putc(t, wc as! u8)
+				ni = ni + 1
+			if is_d == (0 as! u8):
+				term_puts(t, fptr("  ("))
+				term_dec(t, ld8(ep + (256 as! u64)))
+				term_puts(t, fptr(" B)"))
+			term_putc(t, 10 as! u8)
+			ei = ei + 1
+		return
+	if c_starts(p, fptr("cat ")) != 0:
+		fs u64 := ld8(os_state() + (72 as! u64))
+		build_wpath(t, p + (4 as! u64))
+		od byte[8] ~= []
+		os byte[8] ~= []
+		st8(bptr(od), 0 as! u64)
+		st8(bptr(os), 0 as! u64)
+		if file_read(fs, bptr(g_wpath), bptr(od), bptr(os)) == (0 as! i32):
+			term_puts(t, fptr("cat: file not found\n"))
+			return
+		dp u64 := ld8(bptr(od))
+		ds u64 := ld8(bptr(os))
+		bi u64 := 0 as! u64
+		while bi < ds && bi < (2048 as! u64):
+			term_putc(t, ld1(dp + bi))
+			bi = bi + (1 as! u64)
+		term_putc(t, 10 as! u8)
+		file_free(fs, dp)
+		return
+	if c_starts(p, fptr("mkdir ")) != 0:
+		fs u64 := ld8(os_state() + (72 as! u64))
+		build_wpath(t, p + (6 as! u64))
+		rc i32 := dir_create(fs, bptr(g_wpath))
+		m1 u64 := if rc != (0 as! i32): fptr("mkdir: ok\n") else: fptr("mkdir: failed\n")
+		term_puts(t, m1)
+		return
+	if c_starts(p, fptr("rm ")) != 0:
+		fs u64 := ld8(os_state() + (72 as! u64))
+		build_wpath(t, p + (3 as! u64))
+		rc i32 := file_delete(fs, bptr(g_wpath))
+		m2 u64 := if rc != (0 as! i32): fptr("rm: ok\n") else: fptr("rm: failed\n")
+		term_puts(t, m2)
+		return
+	if c_starts(p, fptr("write ")) != 0:
+		fs u64 := ld8(os_state() + (72 as! u64))
+		arg u64 := p + (6 as! u64)
+		sp := 0
+		while ld1(arg + (sp as! u64)) != (0 as! u8) && ld1(arg + (sp as! u64)) != (32 as! u8):
+			sp = sp + 1
+		if ld1(arg + (sp as! u64)) != (32 as! u8):
+			term_puts(t, fptr("usage: write <file> <text>\n"))
+			return
+		build_wpath(t, arg)
+		txt u64 := arg + ((sp + 1) as! u64)
+		rc i32 := file_write(fs, bptr(g_wpath), txt, c_len(txt) as! u64)
+		m3 u64 := if rc != (0 as! i32): fptr("write: ok\n") else: fptr("write: failed\n")
+		term_puts(t, m3)
+		return
+	if c_starts(p, fptr("theme ")) != 0:
+		tid int := (parse_u64(p + (6 as! u64)) as! int) % 3
+		st4(os_state() + (184 as! u64), tid as! u32)
+		gfx_set_theme(tid as! i32)
+		toast_push(fptr("Theme updated"), 1 as! i32, 120 as! i32)
+		term_puts(t, fptr("Theme set.\n"))
+		return
+	if c_starts(p, fptr("glass ")) != 0:
+		gv int := parse_u64(p + (6 as! u64)) as! int
+		if gv < 40:
+			gv = 40
+		if gv > 160:
+			gv = 160
+		st4(gsym(2), gv as! u32)
+		term_puts(t, fptr("Glass translucency updated.\n"))
+		return
+	if c_starts(p, fptr("res ")) != 0:
+		ri int := parse_u64(p + (4 as! u64)) as! int
+		apply_res(ri as! i32)
+		term_puts(t, fptr("Display mode applied.\n"))
+		return
+	if c_eq(p, fptr("net")) != 0:
+		up u8 := ld1(gsym(27))
+		m4 u64 := if up != (0 as! u8): fptr("NET: UP  IP=") else: fptr("NET: DOWN  IP=")
+		term_puts(t, m4)
+		ip u64 := os_state() + (128 as! u64)
+		term_dec(t, ld1(ip) as! u64)
+		term_putc(t, 46 as! u8)
+		term_dec(t, ld1(ip + (1 as! u64)) as! u64)
+		term_putc(t, 46 as! u8)
+		term_dec(t, ld1(ip + (2 as! u64)) as! u64)
+		term_putc(t, 46 as! u8)
+		term_dec(t, ld1(ip + (3 as! u64)) as! u64)
+		term_putc(t, 10 as! u8)
+		return
+	if c_eq(p, fptr("dhcp")) != 0:
+		rc i32 := net_dhcp()
+		m5 u64 := if rc != (0 as! i32): fptr("DHCP: lease acquired\n") else: fptr("DHCP: timeout\n")
+		term_puts(t, m5)
+		return
+	if c_starts(p, fptr("ping ")) != 0:
+		ip4 byte[4] ~= []
+		if parse_ip4(p + (5 as! u64), bptr(ip4)) == 0:
+			term_puts(t, fptr("usage: ping a.b.c.d\n"))
+			return
+		rc i32 := net_ping(bptr(ip4))
+		m6 u64 := if rc != (0 as! i32): fptr("ping: reply received\n") else: fptr("ping: timeout\n")
+		term_puts(t, m6)
+		return
+	if c_starts(p, fptr("dns ")) != 0:
+		ip4 byte[4] ~= []
+		hzero(bptr(ip4), 4 as! u64)
+		rc i32 := net_dns(p + (4 as! u64), bptr(ip4))
+		if rc == (0 as! i32):
+			term_dec(t, ld1(bptr(ip4)) as! u64)
+			term_putc(t, 46 as! u8)
+			term_dec(t, ld1(bptr(ip4) + (1 as! u64)) as! u64)
+			term_putc(t, 46 as! u8)
+			term_dec(t, ld1(bptr(ip4) + (2 as! u64)) as! u64)
+			term_putc(t, 46 as! u8)
+			term_dec(t, ld1(bptr(ip4) + (3 as! u64)) as! u64)
+			term_putc(t, 10 as! u8)
+		else:
+			term_puts(t, fptr("dns: failed\n"))
+		return
+	if c_starts(p, fptr("fetch ")) != 0:
+		url u64 := p + (6 as! u64)
+		hzero(bptr(g_io_buf), 2048 as! u64)
+		n i32 := host_fetch(url, c_len(url) as! i32, bptr(g_io_buf), 2040 as! i32)
+		if n > (0 as! i32):
+			st1(bptr(g_io_buf) + (n as! u64), 0 as! u8)
+			term_puts(t, bptr(g_io_buf))
+			term_putc(t, 10 as! u8)
+		else:
+			term_puts(t, fptr("fetch: failed\n"))
+		return
+	if c_starts(p, fptr("he ")) != 0 || c_starts(p, fptr("helium ")) != 0:
+		src u64 := if c_starts(p, fptr("he ")) != 0: p + (3 as! u64) else: p + (7 as! u64)
+		hzero(bptr(g_io_buf), 2048 as! u64)
+		n i32 := he_run(src, c_len(src) as! i32, bptr(g_io_buf), 2040 as! i32)
+		if n > (0 as! i32):
+			term_puts(t, bptr(g_io_buf))
+			if ld1(bptr(g_io_buf) + ((n - (1 as! i32)) as! u64)) != (10 as! u8):
+				term_putc(t, 10 as! u8)
+		else:
+			term_puts(t, fptr("(ok)\n"))
+		return
+	if c_starts(p, fptr("run ")) != 0 || c_starts(p, fptr("exec ")) != 0:
+		arg u64 := if c_starts(p, fptr("run ")) != 0: p + (4 as! u64) else: p + (5 as! u64)
+		_ := exec_file(t, arg, fptr(""))
+		return
+	if c_starts(p, fptr("elf ")) != 0 || c_starts(p, fptr("linux ")) != 0:
+		arg u64 := if c_starts(p, fptr("elf ")) != 0: p + (4 as! u64) else: p + (6 as! u64)
+		_ := exec_linux(t, arg, fptr(""))
+		return
+	if c_starts(p, fptr("pe ")) != 0 || c_starts(p, fptr("wine ")) != 0:
+		arg u64 := if c_starts(p, fptr("pe ")) != 0: p + (3 as! u64) else: p + (5 as! u64)
+		_ := exec_pe(t, arg, fptr(""))
+		return
+	if c_starts(p, fptr("wasm ")) != 0:
+		_ := exec_wasm(t, p + (5 as! u64))
+		return
+	if c_eq(p, fptr("kth")) != 0:
+		kth_demo(t)
+		return
+	if c_eq(p, fptr("dtb")) != 0:
+		hzero(bptr(g_io_buf), 2048 as! u64)
+		_ := dtb_summary(bptr(g_io_buf), 2000 as! i32)
+		term_puts(t, bptr(g_io_buf))
+		term_putc(t, 10 as! u8)
+		return
+	if c_eq(p, fptr("conn")) != 0:
+		hzero(bptr(g_io_buf), 2048 as! u64)
+		_ := conn_status(bptr(g_io_buf), 2000 as! i32)
+		term_puts(t, bptr(g_io_buf))
+		term_putc(t, 10 as! u8)
+		return
+	if c_eq(p, fptr("wifi")) != 0:
+		n i32 := wifi_scan()
+		term_puts(t, fptr("Wi-Fi scan found "))
+		term_dec(t, n as! u64)
+		term_puts(t, fptr(" networks (press F3 for Connectivity Shade).\n"))
+		return
+	if c_eq(p, fptr("bt")) != 0:
+		n i32 := bt_scan()
+		term_puts(t, fptr("Bluetooth/BLE scan found "))
+		term_dec(t, n as! u64)
+		term_puts(t, fptr(" devices (press F3 to pair).\n"))
+		return
+	if c_eq(p, fptr("vpn")) != 0:
+		ip4 byte[4] ~= []
+		st1(bptr(ip4), 10 as! u8)
+		st1(bptr(ip4) + (1 as! u64), 17 as! u8)
+		st1(bptr(ip4) + (2 as! u64), 0 as! u8)
+		st1(bptr(ip4) + (3 as! u64), 1 as! u8)
+		on i32 := vpn_toggle(bptr(ip4), 51820 as! u16)
+		vm u64 := if on != (0 as! i32): fptr("WireGuard+GF(17) VPN: UP\n") else: fptr("WireGuard+GF(17) VPN: OFF\n")
+		term_puts(t, vm)
+		return
+	if c_eq(p, fptr("kb")) != 0 || c_eq(p, fptr("touch")) != 0:
+		touch_kb_toggle()
+		term_puts(t, fptr("Toggled Amni-Type On-Screen Swipe Keyboard.\n"))
+		return
+	if c_eq(p, fptr("comms")) != 0:
+		apps_open(ld8(os_state() + (64 as! u64)), 13 as! i32)
+		term_puts(t, fptr("Opened Amni Comms Suite (Chat/Symphony/Mail/Phone/Share/Connect).\n"))
+		return
+	if c_eq(p, fptr("diag")) != 0 || c_eq(p, fptr("log")) != 0:
+		hzero(bptr(g_io_buf), 2048 as! u64)
+		_ := diag_export(bptr(g_io_buf), 2040 as! i32)
+		term_puts(t, bptr(g_io_buf))
+		return
+	if c_eq(p, fptr("bugreport")) != 0 || c_eq(p, fptr("diag save")) != 0:
+		bw i32 := diag_save_efi()
+		if bw > (0 as! i32):
+			term_puts(t, fptr("Saved privacy-safe debug report to \\EFI\\amni\\amni_debug_report.txt ("))
+			term_dec(t, bw as! u64)
+			term_puts(t, fptr(" bytes) + mirrored to serial.\nSubmit at https://github.com/Amnibro/Amni-Core/issues\n"))
+		else:
+			_ := diag_dump_serial()
+			term_puts(t, fptr("EFI storage unavailable -- dumped debug report to serial UART.\n"))
+		return
+	if c_eq(p, fptr("diag serial")) != 0:
+		_ := diag_dump_serial()
+		term_puts(t, fptr("Dumped debug report to serial UART.\n"))
+		return
+	if c_eq(p, fptr("diag clear")) != 0:
+		diag_clear()
+		term_puts(t, fptr("Diagnostic log ring cleared.\n"))
+		return
+	if c_eq(p, fptr("reboot")) != 0:
+		st4(os_state() + (268 as! u64), 1 as! u32)
+		term_puts(t, fptr("Rebooting...\n"))
+		return
+	if c_eq(p, fptr("shutdown")) != 0 || c_eq(p, fptr("exit")) != 0:
+		st4(os_state() + (264 as! u64), 1 as! u32)
+		term_puts(t, fptr("Shutting down...\n"))
+		return
+	hzero(bptr(g_io_buf), 2048 as! u64)
+	cr i32 := comms_exec(p, c_len(p) as! i32, bptr(g_io_buf), 2040 as! i32)
+	if cr > (0 as! i32):
+		term_puts(t, bptr(g_io_buf))
+		term_putc(t, 10 as! u8)
+		return
+	hzero(bptr(g_io_buf), 2048 as! u64)
+	hr i32 := hehub_exec(p, c_len(p) as! i32, bptr(g_io_buf), 2040 as! i32)
+	if hr > (0 as! i32):
+		term_puts(t, bptr(g_io_buf))
+		term_putc(t, 10 as! u8)
+		return
+	term_puts(t, fptr("Unknown command: "))
+	term_puts(t, p)
+	term_puts(t, fptr(" (type 'help')\n"))
+export "efi_term_key" term_key(t u64, sc u16, uc u16):
+	if t == (0 as! u64):
+		return
+	if ld4(t + (4116 as! u64)) == (0 as! u32):
+		term_init(t)
+	clen int := ld4(t + (4104 as! u64)) as! i32 as! int
+	hcnt int := ld4(t + (4108 as! u64)) as! i32 as! int
+	hpos int := ld4(t + (4112 as! u64)) as! i32 as! int
+	if sc == (1 as! u16):
+		if hcnt > 0 && hpos > 0:
+			hpos = hpos - 1
+			st4(t + (4112 as! u64), hpos as! u32)
+			slot u64 := t + (4632 as! u64) + (((hpos % 16) * 128) as! u64)
+			hl := c_len(slot)
+			hcpy(t + (4120 as! u64), slot, (hl + 1) as! u64)
+			st4(t + (4104 as! u64), hl as! u32)
+		return
+	if sc == (2 as! u16):
+		if hpos < hcnt:
+			hpos = hpos + 1
+			st4(t + (4112 as! u64), hpos as! u32)
+			if hpos < hcnt:
+				slot u64 := t + (4632 as! u64) + (((hpos % 16) * 128) as! u64)
+				hl := c_len(slot)
+				hcpy(t + (4120 as! u64), slot, (hl + 1) as! u64)
+				st4(t + (4104 as! u64), hl as! u32)
+			else:
+				st1(t + (4120 as! u64), 0 as! u8)
+				st4(t + (4104 as! u64), 0 as! u32)
+		return
+	if sc == (9 as! u16):
+		so int := (ld4(t + (4100 as! u64)) as! i32 as! int) + 4
+		st4(t + (4100 as! u64), so as! u32)
+		return
+	if sc == (10 as! u16):
+		so int := (ld4(t + (4100 as! u64)) as! i32 as! int) - 4
+		if so < 0:
+			so = 0
+		st4(t + (4100 as! u64), so as! u32)
+		return
+	if uc == (13 as! u16) || uc == (10 as! u16):
+		st1(t + (4120 as! u64) + (clen as! u64), 0 as! u8)
+		term_puts(t, t + (4120 as! u64))
+		term_putc(t, 10 as! u8)
+		if clen > 0:
+			slot u64 := t + (4632 as! u64) + (((hcnt % 16) * 128) as! u64)
+			cp := if clen < 127: clen else: 127
+			hcpy(slot, t + (4120 as! u64), cp as! u64)
+			st1(slot + (cp as! u64), 0 as! u8)
+			hcnt = hcnt + 1
+			st4(t + (4108 as! u64), hcnt as! u32)
+			st4(t + (4112 as! u64), hcnt as! u32)
+		term_run_line(t, t + (4120 as! u64))
+		st1(t + (4120 as! u64), 0 as! u8)
+		st4(t + (4104 as! u64), 0 as! u32)
+		st4(t + (4100 as! u64), 0 as! u32)
+		term_prompt(t)
+		return
+	if uc == (8 as! u16):
+		if clen > 0:
+			clen = clen - 1
+			st1(t + (4120 as! u64) + (clen as! u64), 0 as! u8)
+			st4(t + (4104 as! u64), clen as! u32)
+		return
+	if uc >= (32 as! u16) && uc < (127 as! u16) && clen < 250:
+		st1(t + (4120 as! u64) + (clen as! u64), uc as! u8)
+		clen = clen + 1
+		st1(t + (4120 as! u64) + (clen as! u64), 0 as! u8)
+		st4(t + (4104 as! u64), clen as! u32)
+export "efi_term_render" term_render(c u64, w u64, t u64):
+	if c == (0 as! u64) || w == (0 as! u64) || t == (0 as! u64):
+		return
+	if ld4(t + (4116 as! u64)) == (0 as! u32):
+		term_init(t)
+	wx int := ld4(w + (8 as! u64)) as! i32 as! int
+	wy int := ld4(w + (12 as! u64)) as! i32 as! int
+	ww int := ld4(w + (16 as! u64)) as! i32 as! int
+	wh int := ld4(w + (20 as! u64)) as! i32 as! int
+	bx := wx + 4
+	by := wy + 30
+	bw := ww - 8
+	bh := wh - 34
+	if bw < 20 || bh < 20:
+		return
+	gfx_fill(c, bx as! i32, by as! i32, bw as! i32, bh as! i32, 0xFF10131C as! u32)
+	cw int := gfx_mono_w() as! int
+	ch int := gfx_mono_lh() as! int
+	if cw < 6:
+		cw = 8
+	if ch < 10:
+		ch = 16
+	cols := (bw - 12) / cw
+	rows := (bh - 10) / ch
+	if cols < 4 || rows < 2:
+		return
+	ln int := ld4(t + (4096 as! u64)) as! int
+	clen int := ld4(t + (4104 as! u64)) as! i32 as! int
+	tot := ln + clen
+	lines := 1
+	cc := 0
+	i := 0
+	while i < tot:
+		b u8 := if i < ln: ld1(t + (i as! u64)) else: ld1(t + (4120 as! u64) + ((i - ln) as! u64))
+		if b == (10 as! u8) || cc >= cols:
+			lines = lines + 1
+			cc = 0
+		if b != (10 as! u8):
+			cc = cc + 1
+		i = i + 1
+	so int := ld4(t + (4100 as! u64)) as! i32 as! int
+	start_line := lines - rows - so
+	if start_line < 0:
+		start_line = 0
+	cur_line := 0
+	cc = 0
+	i = 0
+	while i < tot:
+		b u8 := if i < ln: ld1(t + (i as! u64)) else: ld1(t + (4120 as! u64) + ((i - ln) as! u64))
+		if b == (10 as! u8):
+			cur_line = cur_line + 1
+			cc = 0
+		else:
+			if cc >= cols:
+				cur_line = cur_line + 1
+				cc = 0
+			vr := cur_line - start_line
+			if vr >= 0 && vr < rows:
+				fg u32 := if i >= ln: 0xFF70F0FF as! u32 else: 0xFFD8E4F8 as! u32
+				gfx_char_mono(c, (bx + 6 + cc * cw) as! i32, (by + 4 + vr * ch) as! i32, b, fg)
+			cc = cc + 1
+		i = i + 1
+	vr := cur_line - start_line
+	if vr >= 0 && vr < rows && cc < cols:
+		gfx_fill(c, (bx + 6 + cc * cw) as! i32, (by + 4 + vr * ch) as! i32, cw as! i32, (ch - 2) as! i32, 0xFF60D0FF as! u32)
+main(): return

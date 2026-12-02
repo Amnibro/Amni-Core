@@ -1,0 +1,7 @@
+# linux32
+
+32-bit x86 (i386) compatibility-mode Linux `int 0x80` and Win32-PE32 guest execution runtime for Amni-Core.
+
+Manages up to 64 cooperative 32-bit threads/processes with per-thread CR3 page tables, GS TLS descriptors (`set_thread_area`), fd-table cloning, blocking read/recvmsg restart, futex wait/wake, SysV IPC semaphores (`semget`/`semctl`/`semop`), 32-bit `socketcall`/`sendmsg`/`recvmsg` marshaling, `stat64`/`statfs64` translation, `fork`/`clone`/`execve`, and nested 32-bit Win32 window-procedure callbacks (`amni_linux32_callback`).
+
+`amni_linux32_run` builds the 32-bit initial stack (argv, envp, auxv), constructs an extended GDT with 32-bit code/data, 8 TLS slots, and a 64-bit TSS with IST1 stack, installs all exception ISRs and `int 0x80` in a private IDT, enters compatibility mode via `hr_l32_enter_compat`, and cleanly restores firmware GDT/IDT/CR3/segments upon exit or fault via `amni_setjmp`/`amni_longjmp`.

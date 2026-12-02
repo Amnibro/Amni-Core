@@ -1,0 +1,3 @@
+Quantum crypto orchestration layer for Amni-Core OS.
+Combines PBKDF2-HMAC-SHA256 key derivation, Reffelt-256 SPN encryption, and SHAKE-256 authentication tags in an encrypt-then-MAC construction with constant-time tag verification.
+Exports C-ABI symbols amni_qcrypto_init, amni_qcrypto_seal, amni_qcrypto_open, and amni_qcrypto_hash matching include/amni_core/qcrypto.h layout (cipher at 0, derived_key at 416, salt at 480, initialized at 496, size 504).

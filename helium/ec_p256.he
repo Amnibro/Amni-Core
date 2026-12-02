@@ -1,0 +1,175 @@
+extern ld1(p u64) u8 = "hr_ld1"
+struct Jac256 { x u32[8], y u32[8], z u32[8] }
+p256_p(o u32[8]&):
+	o[0] = 0xFFFFFFFF as! u32; o[1] = 0xFFFFFFFF as! u32; o[2] = 0xFFFFFFFF as! u32; o[3] = 0 as! u32
+	o[4] = 0 as! u32; o[5] = 0 as! u32; o[6] = 1 as! u32; o[7] = 0xFFFFFFFF as! u32
+p256_n(o u32[8]&):
+	o[0] = 0xFC632551 as! u32; o[1] = 0xF3B9CAC2 as! u32; o[2] = 0xA7179E84 as! u32; o[3] = 0xBCE6FAAD as! u32
+	o[4] = 0xFFFFFFFF as! u32; o[5] = 0xFFFFFFFF as! u32; o[6] = 0 as! u32; o[7] = 0xFFFFFFFF as! u32
+p256_gx(o u32[8]&):
+	o[0] = 0xD898C296 as! u32; o[1] = 0xF4A13945 as! u32; o[2] = 0x2DEB33A0 as! u32; o[3] = 0x77037D81 as! u32
+	o[4] = 0x63A440F2 as! u32; o[5] = 0xF8BCE6E5 as! u32; o[6] = 0xE12C4247 as! u32; o[7] = 0x6B17D1F2 as! u32
+p256_gy(o u32[8]&):
+	o[0] = 0x37BF51F5 as! u32; o[1] = 0xCBB64068 as! u32; o[2] = 0x6B315ECE as! u32; o[3] = 0x2BCE3357 as! u32
+	o[4] = 0x7C0F9E16 as! u32; o[5] = 0x8EE7EB4A as! u32; o[6] = 0xFE1A7F9B as! u32; o[7] = 0x4FE342E2 as! u32
+fe_zero(a u32[8]) bool:
+	x u32 ~= 0
+	for i 8: x |= a[i]
+	x == 0 as! u32
+fe_cmp(a u32[8], b u32[8]) int:
+	i ~= 7
+	while i >= 0:
+		if a[i] != b[i]: return if a[i] > b[i] { 1 } else { -1 }
+		i -= 1
+	0
+add8(a u32[8], b u32[8], o u32[8]&) u32:
+	c u64 ~= 0
+	for i 8:
+		t := (a[i] as! u64) + (b[i] as! u64) + c
+		o[i] = t as! u32
+		c = t >> 32 as! u64
+	c as! u32
+sub8(a u32[8], b u32[8], o u32[8]&) u32:
+	br u64 ~= 0
+	for i 8:
+		t := (a[i] as! u64) - (b[i] as! u64) - br
+		o[i] = t as! u32
+		br = (t >> 63 as! u64) & 1 as! u64
+	br as! u32
+addmod(a u32[8], b u32[8], m u32[8], o u32[8]&):
+	t u32[8] ~= []
+	c := add8(a, b, t)
+	if c != 0 as! u32 || fe_cmp(t, m) >= 0: sub8(t, m, o)
+	else:
+		for i 8: o[i] = t[i]
+submod(a u32[8], b u32[8], m u32[8], o u32[8]&):
+	t u32[8] ~= []
+	br := sub8(a, b, t)
+	if br != 0 as! u32: add8(t, m, o)
+	else:
+		for i 8: o[i] = t[i]
+mulmod(a u32[8], b u32[8], m u32[8], o u32[8]&):
+	p u32[16] ~= []; r u32[9] ~= []
+	for i 16: p[i] = 0 as! u32
+	for i 8:
+		c u64 ~= 0
+		ai := a[i] as! u64
+		for j 8:
+			t := ai * (b[j] as! u64) + (p[i + j] as! u64) + c
+			p[i + j] = t as! u32
+			c = t >> 32 as! u64
+		p[i + 8] = c as! u32
+	for i 9: r[i] = 0 as! u32
+	bit ~= 511
+	while bit >= 0:
+		carry u32 ~= 0
+		for i 9:
+			nv := (r[i] << 1 as! u32) | carry
+			carry = r[i] >> 31 as! u32
+			r[i] = nv
+		r[0] |= (p[bit >> 5] >> ((bit & 31) as! u32)) & 1 as! u32
+		ge ~= true
+		if r[8] == 0 as! u32:
+			i ~= 7
+			while i >= 0:
+				if r[i] != m[i]: ge = r[i] > m[i]; break
+				i -= 1
+		if ge:
+			br u64 ~= 0
+			for i 8:
+				t := (r[i] as! u64) - (m[i] as! u64) - br
+				r[i] = t as! u32
+				br = (t >> 63 as! u64) & 1 as! u64
+			r[8] -= br as! u32
+		bit -= 1
+	for i 8: o[i] = r[i]
+sqrmod(a u32[8], m u32[8], o u32[8]&): mulmod(a, a, m, o)
+modexp(a u32[8], e u32[8], m u32[8], o u32[8]&):
+	r u32[8] ~= []; t u32[8] ~= []
+	for i 8: r[i] = 0 as! u32
+	r[0] = 1 as! u32
+	bit ~= 255
+	while bit >= 0:
+		mulmod(r, r, m, t)
+		for i 8: r[i] = t[i]
+		if ((e[bit >> 5] >> ((bit & 31) as! u32)) & 1 as! u32) != 0 as! u32:
+			mulmod(r, a, m, t)
+			for i 8: r[i] = t[i]
+		bit -= 1
+	for i 8: o[i] = r[i]
+invmod(a u32[8], m u32[8], o u32[8]&):
+	two u32[8] ~= []; e u32[8] ~= []
+	for i 8: two[i] = 0 as! u32
+	two[0] = 2 as! u32
+	sub8(m, two, e)
+	modexp(a, e, m, o)
+jdbl(pt Jac256, r Jac256&, pm u32[8]):
+	if fe_zero(pt.z): r = pt; return
+	d u32[8] ~= []; g u32[8] ~= []; b u32[8] ~= []; xmd u32[8] ~= []; xpd u32[8] ~= []; pr u32[8] ~= []
+	a u32[8] ~= []; a2 u32[8] ~= []; asq u32[8] ~= []; b2 u32[8] ~= []; b4 u32[8] ~= []; b8 u32[8] ~= []
+	x3 u32[8] ~= []; ypz u32[8] ~= []; ypz2 u32[8] ~= []; t u32[8] ~= []; z3 u32[8] ~= []; fbx u32[8] ~= []
+	am u32[8] ~= []; gsq u32[8] ~= []; g2 u32[8] ~= []; g4 u32[8] ~= []; g8 u32[8] ~= []; y3 u32[8] ~= []
+	sqrmod(pt.z, pm, d); sqrmod(pt.y, pm, g); mulmod(pt.x, g, pm, b)
+	submod(pt.x, d, pm, xmd); addmod(pt.x, d, pm, xpd); mulmod(xmd, xpd, pm, pr)
+	addmod(pr, pr, pm, a2); addmod(a2, pr, pm, a)
+	sqrmod(a, pm, asq); addmod(b, b, pm, b2); addmod(b2, b2, pm, b4); addmod(b4, b4, pm, b8)
+	submod(asq, b8, pm, x3)
+	addmod(pt.y, pt.z, pm, ypz); sqrmod(ypz, pm, ypz2); submod(ypz2, g, pm, t); submod(t, d, pm, z3)
+	submod(b4, x3, pm, fbx); mulmod(a, fbx, pm, am)
+	sqrmod(g, pm, gsq); addmod(gsq, gsq, pm, g2); addmod(g2, g2, pm, g4); addmod(g4, g4, pm, g8)
+	submod(am, g8, pm, y3)
+	for i 8: r.x[i] = x3[i]; r.y[i] = y3[i]; r.z[i] = z3[i]
+jadd(pt Jac256, q Jac256, r Jac256&, pm u32[8]):
+	if fe_zero(pt.z): r = q; return
+	if fe_zero(q.z): r = pt; return
+	z1z1 u32[8] ~= []; z2z2 u32[8] ~= []; u1 u32[8] ~= []; u2 u32[8] ~= []; s1 u32[8] ~= []; s2 u32[8] ~= []; t u32[8] ~= []
+	sqrmod(pt.z, pm, z1z1); sqrmod(q.z, pm, z2z2)
+	mulmod(pt.x, z2z2, pm, u1); mulmod(q.x, z1z1, pm, u2)
+	mulmod(q.z, z2z2, pm, t); mulmod(pt.y, t, pm, s1)
+	mulmod(pt.z, z1z1, pm, t); mulmod(q.y, t, pm, s2)
+	if fe_cmp(u1, u2) == 0:
+		if fe_cmp(s1, s2) == 0: jdbl(pt, r, pm); return
+		for i 8: r.x[i] = 0 as! u32; r.y[i] = 0 as! u32; r.z[i] = 0 as! u32
+		return
+	h u32[8] ~= []; twoh u32[8] ~= []; ii u32[8] ~= []; jj u32[8] ~= []; r2 u32[8] ~= []; s2ms1 u32[8] ~= []
+	v u32[8] ~= []; rsq u32[8] ~= []; twov u32[8] ~= []; x3 u32[8] ~= []; vmx u32[8] ~= []; s1j u32[8] ~= []
+	s1j2 u32[8] ~= []; y3 u32[8] ~= []; zs u32[8] ~= []; zs2 u32[8] ~= []; z3 u32[8] ~= []
+	submod(u2, u1, pm, h); addmod(h, h, pm, twoh); sqrmod(twoh, pm, ii); mulmod(h, ii, pm, jj)
+	submod(s2, s1, pm, s2ms1); addmod(s2ms1, s2ms1, pm, r2); mulmod(u1, ii, pm, v)
+	sqrmod(r2, pm, rsq); addmod(v, v, pm, twov); submod(rsq, jj, pm, t); submod(t, twov, pm, x3)
+	submod(v, x3, pm, vmx); mulmod(r2, vmx, pm, t); mulmod(s1, jj, pm, s1j); addmod(s1j, s1j, pm, s1j2); submod(t, s1j2, pm, y3)
+	addmod(pt.z, q.z, pm, zs); sqrmod(zs, pm, zs2); submod(zs2, z1z1, pm, t); submod(t, z2z2, pm, zs); mulmod(zs, h, pm, z3)
+	for i 8: r.x[i] = x3[i]; r.y[i] = y3[i]; r.z[i] = z3[i]
+scalarmul(bx u32[8], by u32[8], k u32[8], r Jac256&, pm u32[8]):
+	base Jac256 ~= Jac256{[], [], []}; acc Jac256 ~= Jac256{[], [], []}; t Jac256 ~= Jac256{[], [], []}; t2 Jac256 ~= Jac256{[], [], []}
+	for i 8: base.x[i] = bx[i]; base.y[i] = by[i]; base.z[i] = 0 as! u32; acc.x[i] = 0 as! u32; acc.y[i] = 0 as! u32; acc.z[i] = 0 as! u32
+	base.z[0] = 1 as! u32
+	bit ~= 255
+	while bit >= 0:
+		jdbl(acc, t, pm); acc = t
+		if ((k[bit >> 5] >> ((bit & 31) as! u32)) & 1 as! u32) != 0 as! u32: jadd(acc, base, t2, pm); acc = t2
+		bit -= 1
+	r = acc
+be_to_fe(b u64, o u32[8]&):
+	for i 8:
+		j := (7 - i) * 4
+		o[i] = ((ld1(b + j as! u64) as! u32) << 24 as! u32) | ((ld1(b + (j + 1) as! u64) as! u32) << 16 as! u32) | ((ld1(b + (j + 2) as! u64) as! u32) << 8 as! u32) | (ld1(b + (j + 3) as! u64) as! u32)
+export "amni_ecdsa_p256_verify" ecdsa_p256_verify(qx_p u64, qy_p u64, hash_p u64, r_p u64, s_p u64) i32:
+	pm u32[8] ~= []; nm u32[8] ~= []; gx u32[8] ~= []; gy u32[8] ~= []
+	p256_p(pm); p256_n(nm); p256_gx(gx); p256_gy(gy)
+	qx u32[8] ~= []; qy u32[8] ~= []; z u32[8] ~= []; fr u32[8] ~= []; fs u32[8] ~= []
+	be_to_fe(qx_p, qx); be_to_fe(qy_p, qy); be_to_fe(hash_p, z); be_to_fe(r_p, fr); be_to_fe(s_p, fs)
+	if fe_zero(fr) || fe_zero(fs): return 0 as! i32
+	if fe_cmp(fr, nm) >= 0 || fe_cmp(fs, nm) >= 0: return 0 as! i32
+	w u32[8] ~= []; u1 u32[8] ~= []; u2 u32[8] ~= []
+	invmod(fs, nm, w); mulmod(z, w, nm, u1); mulmod(fr, w, nm, u2)
+	t1 Jac256 ~= Jac256{[], [], []}; t2 Jac256 ~= Jac256{[], [], []}; rj Jac256 ~= Jac256{[], [], []}
+	scalarmul(gx, gy, u1, t1, pm); scalarmul(qx, qy, u2, t2, pm); jadd(t1, t2, rj, pm)
+	if fe_zero(rj.z): return 0 as! i32
+	z2 u32[8] ~= []; z2i u32[8] ~= []; x u32[8] ~= []; t u32[8] ~= []
+	sqrmod(rj.z, pm, z2); invmod(z2, pm, z2i); mulmod(rj.x, z2i, pm, x)
+	if fe_cmp(x, nm) >= 0:
+		sub8(x, nm, t)
+		for i 8: x[i] = t[i]
+	if fe_cmp(x, fr) == 0 { 1 as! i32 } else { 0 as! i32 }
+main(): return

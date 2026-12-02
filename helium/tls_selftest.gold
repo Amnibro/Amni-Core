@@ -1,0 +1,3 @@
+In-memory TLS 1.3 loopback handshake and bidirectional AEAD selftest for Amni-Core OS.
+Drives a full ChaCha20-Poly1305 TLS 1.3 handshake between a Helium client context and an in-memory server flight generator, validating handshake completion, matched client/server application traffic secrets, server-side Client Finished verification, and bidirectional application-data wrap/unwrap.
+Exports C-ABI symbol amni_tls_selftest returning bitmask 0x1F (31) when all five checks pass.

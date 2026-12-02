@@ -1,0 +1,13 @@
+use std
+into helium/crypto.he
+lang he
+
+This module implements FIPS 180-4 SHA-256, RFC 2104 HMAC-SHA-256 and Amni-Core's SHA-256-backed CTR stream cipher in freestanding Helium.
+
+The SHA-256 context layout matches amni_sha256_ctx_t with eight 32-bit state words at offset 0, a 64-bit total byte length at offset 32, a 64-byte block buffer at offset 40 and a 32-bit buffer length at offset 104.
+
+`amni_sha256_init(ctx)`, `amni_sha256_update(ctx, data, len)`, `amni_sha256_final(ctx, digest)` and `amni_sha256(data, len, digest)` compute standard FIPS 180-4 SHA-256 hashes writing a 32-byte big-endian digest.
+
+`amni_hmac_sha256(key, key_len, data, data_len, mac)` hashes keys longer than 64 bytes, computes the inner SHA-256 over key xored with 0x36 followed by data, and computes the outer SHA-256 over key xored with 0x5c followed by the inner hash.
+
+`amni_aes256_ctr_init(ctx, key, nonce)` stores the 32-byte key at offset 0, 16-byte nonce at offset 32 and zeroes the 64-bit counter at offset 48, and `amni_aes256_ctr_crypt(ctx, in, out, len)` generates 16-byte keystream blocks by SHA-256 hashing key and counter-xored nonce, xoring into out and incrementing the counter.

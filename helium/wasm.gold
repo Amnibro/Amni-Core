@@ -1,0 +1,7 @@
+# wasm
+
+Compact in-kernel WebAssembly 1.0 MVP interpreter hosting embedded Rust-to-WASM modules (`hello.wasm` and `coreexplore.wasm`) on Amni-Core.
+
+`amni_wasm_selftest()` decodes the embedded 550-byte `hello.wasm` module, executes its exported `amni_main` function against a 4 MiB module-level linear memory with `host_log` serial output, and returns the exit integer (expected `17`).
+
+`amni_wasm_render(ctx, ox, oy, ow, oh)` decodes the embedded 1,643-byte `coreexplore.wasm` module, binds graphics and HTTP fetch host imports (`host_draw_rect`, `host_draw_text`, `host_text_sz`, `host_measure`, `host_fetch`) offset by `(ox, oy)` on `ctx`, and invokes its exported `render(ow, oh)` entry point.

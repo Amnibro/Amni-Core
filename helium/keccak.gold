@@ -1,0 +1,17 @@
+use std
+into helium/keccak.he
+lang he
+
+This module implements FIPS 202 Keccak-f[1600] and SHAKE-256 extendable-output sponge in freestanding Helium for Amni-Core's post-quantum crypto, Reffelt-256 shadow stream and ASLR PRNG.
+
+Context layout matches the C amni_keccak_ctx_t structure: 25 little-endian 64-bit state lanes at byte offset 0, a 136-byte rate buffer at offset 200, a 32-bit buffer position at offset 336 and a 1-byte finalized flag at offset 340.
+
+`amni_keccak_init(ctx)` zeroes all 344 bytes of the context.
+
+`amni_keccak_absorb(ctx, data, len)` appends len bytes into the rate buffer, xoring into the state and running the 24-round Keccak-f[1600] permutation whenever 136 bytes accumulate, doing nothing if ctx is null or finalized.
+
+`amni_keccak_finalize(ctx)` xors remaining buffered bytes into the state, applies the SHAKE-256 domain separator 0x1F at buf_pos and 0x80 at byte 135, runs Keccak-f[1600], resets buf_pos to 0 and marks finalized.
+
+`amni_keccak_squeeze(ctx, out, len)` finalizes if needed and reads len bytes from the state rate window, permuting whenever 136 bytes have been read.
+
+`amni_shake256(data, data_len, out, out_len)` runs one-shot init, absorb, finalize and squeeze into out.

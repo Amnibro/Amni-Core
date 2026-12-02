@@ -1,0 +1,3 @@
+Multi-layer z-ordered 2D software compositor for Amni-Core OS.
+Supports up to 8 layers with alpha blending, additive blending, multiply blending, optional per-layer separable box blur using a scratch buffer, visibility toggles, and bounds clipping into a 32-bit ARGB output framebuffer.
+Exports C-ABI symbols amni_comp_init, amni_comp_set_scratch, amni_comp_layer_add, amni_comp_layer_remove, amni_comp_layer_set_alpha, amni_comp_layer_set_visible, amni_comp_layer_set_blur, amni_comp_layer_set_glow, amni_comp_layer_set_pos, amni_comp_composite, and amni_comp_layer_count matching include/amni_core/compositor.h.

@@ -1,0 +1,7 @@
+# ntdll
+
+NT bottom-layer service shims for loaded Windows PE images on Amni-Core.
+
+`ntdll_resolve(func)` matches the NUL-terminated ASCII function name against the supported NT native, feature-configuration, condition-variable, telemetry, DWM composition probe, and Zw/Nt object/registry/file/section query exports, returning the Win64 callable function address or zero when unmatched so the PE import resolver chain continues.
+
+Registry, feature-configuration, file, section, and DWM surface probes return `STATUS_OBJECT_NAME_NOT_FOUND` so real DLLs fall back cleanly to their compiled-in defaults. Notification registration, heap disown, WER flags, handle close, section unmap, and version verification return success (`0`). Shutdown and desktop-composition boolean queries return `0`. Condition-variable sleep returns `1` immediately without blocking, and wake, init, and WIL telemetry hooks are no-ops.

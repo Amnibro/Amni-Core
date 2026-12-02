@@ -1,0 +1,7 @@
+# crt_string
+
+Win32 UCRT string and numeric conversion thunks (`api-ms-win-crt-string` and `api-ms-win-crt-convert`) for Amni-Core's PE loader.
+
+`crt_string_resolve(func)` resolves `strtol`, `strtoul`, `strtoll`, `_strtoi64`, `strtoull`, `_strtoui64`, `strtod`, `wcstol`, `wcstoul`, `mbstowcs`, `wcstombs`, `_ultow_s`, `_itoa_s`, `tolower`, `toupper`, `isalpha`, `isdigit`, and `isspace` to Win64 callable function pointers, returning zero when unmatched.
+
+Integer parsers support bases 0 and 2 through 36, optional sign, `0x`/`0` prefixes for base 0, `endptr` tracking, and signed/unsigned saturation to 32-bit `long` or 64-bit `long long` bounds. `strtod` handles sign, `inf`/`infinity`/`nan`, decimal mantissa, and `e`/`E` scientific exponents. `_ultow_s` and `_itoa_s` validate radix (2..36) and buffer capacity, returning `EINVAL` (`22`) or `ERANGE` (`34`) on error.

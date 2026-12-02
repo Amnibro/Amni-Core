@@ -1,0 +1,4 @@
+ARP neighbor cache module for Amni-Core OS.
+Maintains up to 32 IPv4-to-MAC entries with 300-second expiration timestamps.
+Supports initialization, upsert, lookup, removal, timeout expiration, and active entry counting.
+Exports C-ABI symbols amni_arp_init, amni_arp_insert, amni_arp_lookup, amni_arp_remove, amni_arp_expire, and amni_arp_count matching include/amni_core/arp.h.

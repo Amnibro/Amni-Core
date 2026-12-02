@@ -1,0 +1,910 @@
+extern ld1(p u64) u8 = "hr_ld1"
+extern st1(p u64, v u8) = "hr_st1"
+extern st2(p u64, v u16) = "hr_st2"
+extern ld4(p u64) u32 = "hr_ld4"
+extern st4(p u64, v u32) = "hr_st4"
+extern ld8(p u64) u64 = "hr_ld8"
+extern st8(p u64, v u64) = "hr_st8"
+extern vld1(p u64) u8 = "hr_vld1"
+extern vld4(p u64) u32 = "hr_vld4"
+extern vld8(p u64) u64 = "hr_vld8"
+extern vst4(p u64, v u32) = "hr_vst4"
+extern vst8(p u64, v u64) = "hr_vst8"
+extern hcopy(d u64, s u64, n u64) = "hr_copy"
+extern hzero(d u64, n u64) = "hr_zero"
+extern inb(p u16) u8 = "hr_inb"
+extern outb(p u16, v u8) = "hr_outb"
+extern rdcs() u64 = "hr_rdcs"
+extern rdcr0() u64 = "hr_rdcr0"
+extern wrcr0(v u64) = "hr_wrcr0"
+extern rdcr2() u64 = "hr_rdcr2"
+extern rdcr3() u64 = "hr_rdcr3"
+extern wrcr3(v u64) = "hr_wrcr3"
+extern cli() = "hr_cli"
+extern sti() = "hr_sti"
+extern pause_hw() = "hr_pause"
+extern invlpg(a u64) = "hr_invlpg"
+extern sgdt(p u64) = "hr_sgdt"
+extern sidt(p u64) = "hr_sidt"
+extern lidt(p u64) = "hr_lidt"
+extern fxsave(p u64) = "hr_fxsave"
+extern fxrstor(p u64) = "hr_fxrstor"
+extern cpuid_1gib() i32 = "hr_cpuid_1gib"
+extern p_gdt() u64 = "hr_ptr_sub_gdt"
+extern p_newgdtr() u64 = "hr_ptr_sub_newgdtr"
+extern p_oldgdtr() u64 = "hr_ptr_sub_oldgdtr"
+extern p_idt() u64 = "hr_ptr_sub_idt"
+extern p_newidtr() u64 = "hr_ptr_sub_newidtr"
+extern p_oldidtr() u64 = "hr_ptr_sub_oldidtr"
+extern get_cs_seen() u64 = "hr_get_sub_cs_seen"
+extern set_cs_seen(v u64) = "hr_set_sub_cs_seen"
+extern a_isr_bp() u64 = "hr_addr_sub_isr_bp"
+extern a_isr_def() u64 = "hr_addr_sub_isr_def"
+extern a_isr_tmr() u64 = "hr_addr_sub_isr_timer"
+extern a_isr_pf() u64 = "hr_addr_sub_isr_pf"
+extern a_isr_pre() u64 = "hr_addr_sub_isr_timer_preempt"
+extern a_forkkid() u64 = "hr_addr_sub_forkkid"
+extern sw_ctx(sr u64, lr u64) = "amni_sub_switch"
+extern sw_coro(sr u64, lr u64, cr3 u64) = "amni_sub_coro_switch"
+extern gdt_probe_asm(csb u64) = "hr_sub_gdt_probe_asm"
+extern idt_probe_asm() = "hr_sub_idt_probe_asm"
+extern takeover_asm(cr3 u64) = "hr_sub_takeover_asm"
+extern get_sourced(ib u64, isz u64, stk u64, mlo u64, mhi u64) = "amni_efi_get_sourced"
+extern bptr(b const byte[:]) u64 = "hr_ffi_ptr"
+g_trap_cnt u32 ~= 0 as! u32
+g_trap_vec u32 ~= 0 as! u32
+g_tick u32 ~= 0 as! u32
+g_pt_sub byte[77824] ~= []
+g_pt_w2 byte[77824] ~= []
+g_pt_w3 byte[77824] ~= []
+g_pt_w4 byte[77824] ~= []
+g_cow2pool byte[446464] ~= []
+g_cow2n i32 ~= 0 as! i32
+g_split_pt byte[8192] ~= []
+g_pf_buf byte[6295552] ~= []
+g_pf_pool byte[33558528] ~= []
+g_pf_pd_ent u64 ~= 0 as! u64
+g_pf_cr2 u64 ~= 0 as! u64
+g_pf_handled i32 ~= 0 as! i32
+g_pf_newphys u64 ~= 0 as! u64
+g_pf_mode i32 ~= 0 as! i32
+g_pf_pool_base u64 ~= 0 as! u64
+g_pf_next i32 ~= 0 as! i32
+g_pf_copy_base i32 ~= 3 as! i32
+g_pf_live_pte u64 ~= 0 as! u64
+g_pf_live_copy u64 ~= 0 as! u64
+g_proc byte[128] ~= []
+g_coro_rsp byte[24] ~= []
+g_coro_cr3 byte[24] ~= []
+g_coro_order byte[64] ~= []
+g_coro_oi i32 ~= 0 as! i32
+g_coro_sa byte[16400] ~= []
+g_coro_sb byte[16400] ~= []
+g_kt byte[24] ~= []
+g_cur i32 ~= 0 as! i32
+g_slog byte[256] ~= []
+g_slogn i32 ~= 0 as! i32
+g_sa byte[16400] ~= []
+g_sb byte[16400] ~= []
+g_pt byte[32] ~= []
+g_pcur i32 ~= 0 as! i32
+g_pn i32 ~= 0 as! i32
+g_ptick u32 ~= 0 as! u32
+g_psa byte[16400] ~= []
+g_psb byte[16400] ~= []
+g_pfpu byte[1552] ~= []
+al4k(p u64) u64:
+	(p + (4095 as! u64)) & (~(4095 as! u64))
+al16(p u64) u64:
+	(p + (15 as! u64)) & (~(15 as! u64))
+pt_pml4(base u64) u64:
+	base
+pt_pdpt(base u64) u64:
+	base + (4096 as! u64)
+pt_pd(base u64, i u64) u64:
+	base + (8192 as! u64) + (i * (4096 as! u64))
+sub_pt() u64:
+	al4k(bptr(g_pt_sub[..]))
+w2_pt() u64:
+	al4k(bptr(g_pt_w2[..]))
+w3_pt() u64:
+	al4k(bptr(g_pt_w3[..]))
+w4_pt() u64:
+	al4k(bptr(g_pt_w4[..]))
+export "amni_sub_pte" amni_sub_pte(addr u64, fl u64) u64:
+	(addr & (0x000FFFFFFFFFF000 as! u64)) | fl
+export "amni_sub_build_gdt" amni_sub_build_gdt(gdt u64):
+	st8(gdt, 0 as! u64)
+	st8(gdt + (8 as! u64), 0x00AF9A000000FFFF as! u64)
+	st8(gdt + (16 as! u64), 0x00CF92000000FFFF as! u64)
+export "amni_sub_gdt_probe" amni_sub_gdt_probe(cs_before u64, cs_during u64) i32:
+	csb u64 := rdcs()
+	if cs_before != (0 as! u64): st8(cs_before, csb)
+	amni_sub_build_gdt(p_gdt())
+	sgdt(p_oldgdtr())
+	st2(p_newgdtr(), 23 as! u16); st8(p_newgdtr() + (2 as! u64), p_gdt())
+	set_cs_seen(0 as! u64)
+	gdt_probe_asm(csb)
+	seen u64 := get_cs_seen()
+	if cs_during != (0 as! u64): st8(cs_during, seen)
+	if seen == (8 as! u64): 1 as! i32 else: 0 as! i32
+export "amni_sub_make_idt_gate" make_idt_gate(e u64, h u64, sel u16, tp u8):
+	st2(e, h as! u16); st2(e + (2 as! u64), sel)
+	st1(e + (4 as! u64), 0 as! u8); st1(e + (5 as! u64), tp)
+	st2(e + (6 as! u64), (h >> (16 as! u64)) as! u16)
+	st4(e + (8 as! u64), (h >> (32 as! u64)) as! u32)
+	st4(e + (12 as! u64), 0 as! u32)
+export "amni_sub_isr_dispatch" isr_dispatch(vec u32):
+	g_trap_vec = vec; g_trap_cnt = g_trap_cnt + (1 as! u32)
+export "amni_sub_timer_dispatch" timer_dispatch():
+	g_tick = g_tick + (1 as! u32)
+build_our_idt(sel u16):
+	idt u64 := p_idt()
+	for i 256: make_idt_gate(idt + ((i as! u64) * (16 as! u64)), a_isr_def(), sel, 0x8E as! u8)
+	make_idt_gate(idt + (48 as! u64), a_isr_bp(), sel, 0x8E as! u8)
+	make_idt_gate(idt + (512 as! u64), a_isr_tmr(), sel, 0x8E as! u8)
+setup_pf_idt():
+	sel u16 := rdcs() as! u16; idt u64 := p_idt()
+	for i 256: make_idt_gate(idt + ((i as! u64) * (16 as! u64)), a_isr_def(), sel, 0x8E as! u8)
+	make_idt_gate(idt + (48 as! u64), a_isr_bp(), sel, 0x8E as! u8)
+	make_idt_gate(idt + (224 as! u64), a_isr_pf(), sel, 0x8E as! u8)
+	sidt(p_oldidtr())
+	st2(p_newidtr(), 4095 as! u16); st8(p_newidtr() + (2 as! u64), idt)
+	g_trap_cnt = 0 as! u32; g_trap_vec = 0 as! u32; g_pf_handled = 0 as! i32; g_pf_cr2 = 0 as! u64
+export "amni_sub_idt_probe" idt_probe(tvec u64, tcnt u64) i32:
+	build_our_idt(rdcs() as! u16)
+	sidt(p_oldidtr())
+	st2(p_newidtr(), 4095 as! u16); st8(p_newidtr() + (2 as! u64), p_idt())
+	g_trap_cnt = 0 as! u32; g_trap_vec = 0 as! u32
+	idt_probe_asm()
+	if tvec != (0 as! u64): st4(tvec, g_trap_vec)
+	if tcnt != (0 as! u64): st4(tcnt, g_trap_cnt)
+	if g_trap_cnt == (1 as! u32) && g_trap_vec == (3 as! u32): 1 as! i32 else: 0 as! i32
+export "amni_sub_pf_dispatch" pf_dispatch():
+	cr2 u64 := rdcr2(); g_trap_vec = 14 as! u32; g_trap_cnt = g_trap_cnt + (1 as! u32); g_pf_cr2 = cr2
+	if g_pf_mode == (2 as! i32):
+		if g_pf_live_pte != (0 as! u64):
+			cur u64 := vld8(g_pf_live_pte) & (0x000FFFFFFFFFF000 as! u64); nc u64 := g_pf_live_copy
+			o u64 ~= 0 as! u64
+			while o < (0x1000 as! u64):
+				vst8(nc + o, vld8(cur + o)); o = o + (8 as! u64)
+			vst8(g_pf_live_pte, amni_sub_pte(nc, 3 as! u64))
+			invlpg(cr2); g_pf_handled = g_pf_handled + (1 as! i32)
+		return
+	if g_pf_mode == (1 as! i32):
+		wi u64 := (cr2 >> (30 as! u64)) & (0x1FF as! u64); wj u64 := (cr2 >> (21 as! u64)) & (0x1FF as! u64)
+		ent u64 := pt_pd(sub_pt(), wi) + (wj * (8 as! u64))
+		orig u64 := vld8(ent) & (0x000FFFFFFFE00000 as! u64)
+		np u64 := g_pf_pool_base + (((g_pf_copy_base + g_pf_next) as! u64) * (0x200000 as! u64))
+		g_pf_next = g_pf_next + (1 as! i32)
+		o u64 ~= 0 as! u64
+		while o < (0x200000 as! u64):
+			vst8(np + o, vld8(orig + o)); o = o + (8 as! u64)
+		vst8(ent, amni_sub_pte(np, 0x83 as! u64))
+		invlpg(cr2); g_pf_handled = g_pf_handled + (1 as! i32); return
+	if g_pf_pd_ent != (0 as! u64):
+		vst8(g_pf_pd_ent, amni_sub_pte(g_pf_newphys, 0x83 as! u64))
+		invlpg(cr2); g_pf_handled = g_pf_handled + (1 as! i32)
+init_id2m(base u64):
+	pml4 u64 := pt_pml4(base); pdpt u64 := pt_pdpt(base)
+	hzero(pml4, 4096 as! u64); st8(pml4, amni_sub_pte(pdpt, 3 as! u64))
+	hzero(pdpt, 4096 as! u64)
+	for i 16:
+		pd u64 := pt_pd(base, i as! u64)
+		st8(pdpt + ((i as! u64) * (8 as! u64)), amni_sub_pte(pd, 3 as! u64))
+		for j 512:
+			v u64 := ((i as! u64) << (30 as! u64)) | ((j as! u64) << (21 as! u64))
+			st8(pd + ((j as! u64) * (8 as! u64)), amni_sub_pte(v, 0x83 as! u64))
+set_pd2m(base u64, va u64, phys u64, fl u64):
+	st8(pt_pd(base, (va >> (30 as! u64)) & (0x1FF as! u64)) + (((va >> (21 as! u64)) & (0x1FF as! u64)) * (8 as! u64)), amni_sub_pte(phys, fl))
+get_pd2m(base u64, va u64) u64:
+	ld8(pt_pd(base, (va >> (30 as! u64)) & (0x1FF as! u64)) + (((va >> (21 as! u64)) & (0x1FF as! u64)) * (8 as! u64)))
+zero2m(p u64):
+	o u64 ~= 0 as! u64
+	while o < (0x200000 as! u64):
+		vst8(p + o, 0 as! u64); o = o + (8 as! u64)
+copy2m(d u64, s u64):
+	o u64 ~= 0 as! u64
+	while o < (0x200000 as! u64):
+		vst8(d + o, vld8(s + o)); o = o + (8 as! u64)
+cow_build(base u64, vb u64, pb u64):
+	init_id2m(base)
+	set_pd2m(base, vb, pb, 0x83 as! u64)
+cow_build2(base u64, vb1 u64, pb1 u64, vb2 u64, pb2 u64):
+	init_id2m(base)
+	set_pd2m(base, vb1, pb1, 0x83 as! u64)
+	set_pd2m(base, vb2, pb2, 0x83 as! u64)
+export "amni_sub_cowfault_probe" cowfault_probe(tvec u64, cr2o u64) i32:
+	va u64 := 0x40000000 as! u64
+	pp u64 := (bptr(g_pf_buf[..]) + (0x1FFFFF as! u64)) & (~(0x1FFFFF as! u64)); cp u64 := pp + (0x200000 as! u64)
+	zero2m(pp); zero2m(cp); vst8(pp + (8 as! u64), 0x1717171717171717 as! u64)
+	pt u64 := sub_pt(); init_id2m(pt); set_pd2m(pt, va, pp, 0x81 as! u64)
+	copy2m(cp, pp)
+	g_pf_pd_ent = pt_pd(pt, (va >> (30 as! u64)) & (0x1FF as! u64)) + (((va >> (21 as! u64)) & (0x1FF as! u64)) * (8 as! u64))
+	g_pf_newphys = cp; g_pf_mode = 0 as! i32; setup_pf_idt()
+	saved u64 := rdcr3(); cr0 u64 := rdcr0()
+	cli(); wrcr0(cr0 | ((1 as! u64) << (16 as! u64))); lidt(p_newidtr()); wrcr3(pt)
+	vst8(va, 0xC0FFEE17 as! u64); rb u64 := vld8(va)
+	wrcr3(saved); lidt(p_oldidtr()); wrcr0(cr0); sti()
+	if tvec != (0 as! u64): st4(tvec, g_trap_vec)
+	if cr2o != (0 as! u64): st8(cr2o, g_pf_cr2)
+	if g_trap_cnt == (1 as! u32) && g_trap_vec == (14 as! u32) && g_pf_handled == (1 as! i32) && rb == (0xC0FFEE17 as! u64) && vld8(cp) == (0xC0FFEE17 as! u64) && vld8(cp + (8 as! u64)) == (0x1717171717171717 as! u64) && vld8(pp) == (0 as! u64): 1 as! i32 else: 0 as! i32
+export "amni_sub_cowfaultn_probe" cowfaultn_probe(tvec u64, nh u64) i32:
+	pbase u64 := (bptr(g_pf_pool[..]) + (0x1FFFFF as! u64)) & (~(0x1FFFFF as! u64))
+	pt u64 := sub_pt(); init_id2m(pt)
+	for k 3:
+		ok u64 := pbase + ((k as! u64) * (0x200000 as! u64)); zero2m(ok)
+		vst8(ok + (8 as! u64), (0x1010101010101011 as! u64) + (k as! u64))
+		set_pd2m(pt, ((k + 1) as! u64) * (0x40000000 as! u64), ok, 0x81 as! u64)
+	g_pf_mode = 1 as! i32; g_pf_pool_base = pbase; g_pf_next = 0 as! i32; g_pf_pd_ent = 0 as! u64; g_pf_copy_base = 3 as! i32; setup_pf_idt()
+	saved u64 := rdcr3(); cr0 u64 := rdcr0()
+	cli(); wrcr0(cr0 | ((1 as! u64) << (16 as! u64))); lidt(p_newidtr()); wrcr3(pt)
+	vst8(0x40000000 as! u64, 0xC0DE0001 as! u64); r0 u64 := vld8(0x40000000 as! u64)
+	vst8(0x80000000 as! u64, 0xC0DE0002 as! u64); r1 u64 := vld8(0x80000000 as! u64)
+	vst8(0xC0000000 as! u64, 0xC0DE0003 as! u64); r2 u64 := vld8(0xC0000000 as! u64)
+	wrcr3(saved); lidt(p_oldidtr()); wrcr0(cr0); sti()
+	if tvec != (0 as! u64): st4(tvec, g_trap_vec)
+	if nh != (0 as! u64): st4(nh, g_pf_handled as! u32)
+	ok ~= g_trap_cnt == (3 as! u32) && g_trap_vec == (14 as! u32) && g_pf_handled == (3 as! i32) && g_pf_next == (3 as! i32) && r0 == (0xC0DE0001 as! u64) && r1 == (0xC0DE0002 as! u64) && r2 == (0xC0DE0003 as! u64)
+	for k 3:
+		cpk u64 := pbase + (((3 + k) as! u64) * (0x200000 as! u64)); ork u64 := pbase + ((k as! u64) * (0x200000 as! u64))
+		pat u64 := (0x1010101010101011 as! u64) + (k as! u64); sen u64 := (0xC0DE0001 as! u64) + (k as! u64)
+		if vld8(cpk) != sen || vld8(cpk + (8 as! u64)) != pat || vld8(ork) != (0 as! u64) || vld8(ork + (8 as! u64)) != pat: ok = false
+	if ok: 1 as! i32 else: 0 as! i32
+export "amni_sub_nodecow_probe" nodecow_probe(tvec u64, nh u64) i32:
+	pbase u64 := (bptr(g_pf_pool[..]) + (0x1FFFFF as! u64)) & (~(0x1FFFFF as! u64))
+	pt u64 := sub_pt(); init_id2m(pt)
+	for k 4:
+		ok u64 := pbase + ((k as! u64) * (0x200000 as! u64)); zero2m(ok)
+		pv u64 := (0xA5A5000000000011 as! u64) + (k as! u64); vst8(ok, pv); vst8(ok + (8 as! u64), pv)
+		set_pd2m(pt, (0x40000000 as! u64) + ((k as! u64) * (0x200000 as! u64)), ok, 0x81 as! u64)
+	g_pf_mode = 1 as! i32; g_pf_pool_base = pbase; g_pf_next = 0 as! i32; g_pf_pd_ent = 0 as! u64; g_pf_copy_base = 4 as! i32; setup_pf_idt()
+	saved u64 := rdcr3(); cr0 u64 := rdcr0()
+	cli(); wrcr0(cr0 | ((1 as! u64) << (16 as! u64))); lidt(p_newidtr()); wrcr3(pt)
+	vst8(0x40000000 as! u64, 0xC0DEF00D00000011 as! u64); rd0 u64 := vld8(0x40000000 as! u64)
+	rd1 u64 := vld8(0x40200000 as! u64)
+	vst8(0x40400000 as! u64, 0xC0DEF00D00000013 as! u64); rd2 u64 := vld8(0x40400000 as! u64)
+	rd3 u64 := vld8(0x40600000 as! u64)
+	wrcr3(saved); lidt(p_oldidtr()); wrcr0(cr0); sti()
+	if tvec != (0 as! u64): st4(tvec, g_trap_vec)
+	if nh != (0 as! u64): st4(nh, g_pf_handled as! u32)
+	ok ~= g_trap_cnt == (2 as! u32) && g_trap_vec == (14 as! u32) && g_pf_handled == (2 as! i32) && g_pf_next == (2 as! i32)
+	ok = ok && rd0 == (0xC0DEF00D00000011 as! u64) && rd1 == (0xA5A5000000000012 as! u64) && rd2 == (0xC0DEF00D00000013 as! u64) && rd3 == (0xA5A5000000000014 as! u64)
+	if ok: 1 as! i32 else: 0 as! i32
+export "amni_sub_noderegions_probe" noderegions_probe(tvec u64, nh u64) i32:
+	pbase u64 := (bptr(g_pf_pool[..]) + (0x1FFFFF as! u64)) & (~(0x1FFFFF as! u64))
+	pt u64 := sub_pt(); init_id2m(pt)
+	for k 5:
+		cp u64 := pbase + ((k as! u64) * (0x200000 as! u64)); zero2m(cp)
+		cv u64 := (0xC0DE0000000000A1 as! u64) + (k as! u64); vst8(cp, cv); vst8(cp + (8 as! u64), cv)
+		set_pd2m(pt, (0x40000000 as! u64) + ((k as! u64) * (0x200000 as! u64)), cp, 0x81 as! u64)
+	for k 3:
+		hp u64 := pbase + (((5 + k) as! u64) * (0x200000 as! u64)); zero2m(hp)
+		hv u64 := (0x4EA9000000000051 as! u64) + (k as! u64); vst8(hp, hv); vst8(hp + (8 as! u64), hv)
+		set_pd2m(pt, (0x40A00000 as! u64) + ((k as! u64) * (0x200000 as! u64)), hp, 0x81 as! u64)
+	set_pd2m(pt, 0x41000000 as! u64, 0 as! u64, 0 as! u64)
+	g_pf_mode = 1 as! i32; g_pf_pool_base = pbase; g_pf_next = 0 as! i32; g_pf_pd_ent = 0 as! u64; g_pf_copy_base = 8 as! i32; setup_pf_idt()
+	saved u64 := rdcr3(); cr0 u64 := rdcr0()
+	cli(); wrcr0(cr0 | ((1 as! u64) << (16 as! u64))); lidt(p_newidtr()); wrcr3(pt)
+	ok ~= true
+	for k 5:
+		if vld8((0x40000000 as! u64) + ((k as! u64) * (0x200000 as! u64))) != ((0xC0DE0000000000A1 as! u64) + (k as! u64)): ok = false
+	vst8(0x40A00000 as! u64, 0x5EED000000000071 as! u64); h0 u64 := vld8(0x40A00000 as! u64)
+	h1 u64 := vld8(0x40C00000 as! u64)
+	vst8(0x40E00000 as! u64, 0x5EED000000000073 as! u64); h2 u64 := vld8(0x40E00000 as! u64)
+	wrcr3(saved); lidt(p_oldidtr()); wrcr0(cr0); sti()
+	if tvec != (0 as! u64): st4(tvec, g_trap_vec)
+	if nh != (0 as! u64): st4(nh, g_pf_handled as! u32)
+	ok = ok && g_trap_cnt == (2 as! u32) && g_trap_vec == (14 as! u32) && g_pf_handled == (2 as! i32) && g_pf_next == (2 as! i32) && h0 == (0x5EED000000000071 as! u64) && h1 == (0x4EA9000000000052 as! u64) && h2 == (0x5EED000000000073 as! u64) && get_pd2m(pt, 0x41000000 as! u64) == (0 as! u64)
+	if ok: 1 as! i32 else: 0 as! i32
+export "amni_sub_livecow_probe" livecow_probe(tvec u64, nh u64) i32:
+	pbase u64 := (bptr(g_pf_pool[..]) + (0x1FFFFF as! u64)) & (~(0x1FFFFF as! u64))
+	pt u64 := sub_pt(); init_id2m(pt)
+	for k 4:
+		ok u64 := pbase + ((k as! u64) * (0x200000 as! u64)); zero2m(ok)
+		vst8(ok + (8 as! u64), (0xB10C0000000000A1 as! u64) + (k as! u64))
+		set_pd2m(pt, (0x40000000 as! u64) + ((k as! u64) * (0x200000 as! u64)), ok, 0x81 as! u64)
+	g_pf_mode = 1 as! i32; g_pf_pool_base = pbase; g_pf_next = 0 as! i32; g_pf_pd_ent = 0 as! u64; g_pf_copy_base = 4 as! i32
+	sel u16 := rdcs() as! u16; idtr byte[10] ~= []; idtrp u64 := bptr(idtr[..]); sidt(idtrp)
+	e14 u64 := ld8(idtrp + (2 as! u64)) + (224 as! u64); old14 byte[16] ~= []; o14p u64 := bptr(old14[..])
+	g_trap_cnt = 0 as! u32; g_trap_vec = 0 as! u32; g_pf_handled = 0 as! i32; g_pf_cr2 = 0 as! u64
+	saved u64 := rdcr3(); cr0 u64 := rdcr0()
+	cli(); hcopy(o14p, e14, 16 as! u64); make_idt_gate(e14, a_isr_pf(), sel, 0x8E as! u8)
+	wrcr0(cr0 | ((1 as! u64) << (16 as! u64))); wrcr3(pt)
+	for k 4: vst8((0x40000000 as! u64) + ((k as! u64) * (0x200000 as! u64)), (0xC0FFEE00 as! u64) + (k as! u64))
+	wrcr3(saved); wrcr0(cr0); hcopy(e14, o14p, 16 as! u64); sti()
+	if tvec != (0 as! u64): st4(tvec, g_trap_vec)
+	if nh != (0 as! u64): st4(nh, g_pf_handled as! u32)
+	ok ~= g_trap_cnt == (4 as! u32) && g_trap_vec == (14 as! u32) && g_pf_handled == (4 as! i32) && g_pf_next == (4 as! i32)
+	for k 4:
+		cpk u64 := pbase + (((4 + k) as! u64) * (0x200000 as! u64)); ork u64 := pbase + ((k as! u64) * (0x200000 as! u64))
+		if vld8(cpk) != ((0xC0FFEE00 as! u64) + (k as! u64)) || vld8(cpk + (8 as! u64)) != ((0xB10C0000000000A1 as! u64) + (k as! u64)) || vld8(ork) != (0 as! u64): ok = false
+	if ok: 1 as! i32 else: 0 as! i32
+export "amni_sub_livecow2_probe" livecow2_probe(tvec u64, lout u64) i32:
+	pm u64 := 0x000FFFFFFFFFF000 as! u64
+	pbase u64 := (bptr(g_pf_pool[..]) + (0x1FFFFF as! u64)) & (~(0x1FFFFF as! u64))
+	blk u64 := pbase; tva u64 := blk + (0x10000 as! u64); copy u64 := pbase + (0x800000 as! u64)
+	o u64 ~= 0 as! u64
+	while o < (0x1000 as! u64):
+		vst8(tva + o, 0 as! u64); o = o + (8 as! u64)
+	vst8(tva, 0xABCD17 as! u64); vst8(tva + (8 as! u64), 0x1717171717171717 as! u64)
+	pml4e u64 := ld8((rdcr3() & pm) + (((tva >> (39 as! u64)) & (0x1FF as! u64)) * (8 as! u64)))
+	if (pml4e & (1 as! u64)) == (0 as! u64):
+		if lout != (0 as! u64): st4(lout, 0 as! u32)
+		return -4 as! i32
+	pdpte u64 := ld8((pml4e & pm) + (((tva >> (30 as! u64)) & (0x1FF as! u64)) * (8 as! u64)))
+	if (pdpte & (1 as! u64)) == (0 as! u64):
+		if lout != (0 as! u64): st4(lout, 0 as! u32)
+		return -5 as! i32
+	if (pdpte & (0x80 as! u64)) != (0 as! u64):
+		if lout != (0 as! u64): st4(lout, 1 as! u32)
+		return -6 as! i32
+	pdep u64 := (pdpte & pm) + (((tva >> (21 as! u64)) & (0x1FF as! u64)) * (8 as! u64))
+	old_pde u64 := vld8(pdep)
+	if (old_pde & (0x80 as! u64)) == (0 as! u64):
+		if lout != (0 as! u64): st4(lout, 3 as! u32)
+		return -7 as! i32
+	if lout != (0 as! u64): st4(lout, 2 as! u32)
+	bfl u64 := (old_pde & (0xFFF as! u64)) & (~(0x80 as! u64))
+	spt u64 := al4k(bptr(g_split_pt[..]))
+	for i 512: st8(spt + ((i as! u64) * (8 as! u64)), amni_sub_pte(blk + ((i as! u64) * (0x1000 as! u64)), bfl | (3 as! u64)))
+	st8(spt + (128 as! u64), amni_sub_pte(tva, (bfl | (1 as! u64)) & (~(2 as! u64))))
+	sel u16 := rdcs() as! u16; idtr byte[10] ~= []; idtrp u64 := bptr(idtr[..]); sidt(idtrp)
+	e14 u64 := ld8(idtrp + (2 as! u64)) + (224 as! u64); old14 byte[16] ~= []; o14p u64 := bptr(old14[..])
+	g_pf_mode = 2 as! i32; g_pf_live_pte = spt + (128 as! u64); g_pf_live_copy = copy
+	g_pf_handled = 0 as! i32; g_trap_cnt = 0 as! u32; g_trap_vec = 0 as! u32; g_pf_cr2 = 0 as! u64
+	cr0 u64 := rdcr0(); splitpde u64 := amni_sub_pte(spt, 3 as! u64)
+	cli(); hcopy(o14p, e14, 16 as! u64); make_idt_gate(e14, a_isr_pf(), sel, 0x8E as! u8)
+	vst8(pdep, splitpde); invlpg(tva); wrcr0(cr0 | ((1 as! u64) << (16 as! u64)))
+	vst8(tva, 0xC0FFEE17 as! u64); rb u64 := vld8(tva)
+	wrcr0(cr0); vst8(pdep, old_pde); invlpg(tva); hcopy(e14, o14p, 16 as! u64); sti()
+	if tvec != (0 as! u64): st4(tvec, g_trap_vec)
+	if g_trap_cnt == (1 as! u32) && g_trap_vec == (14 as! u32) && g_pf_handled == (1 as! i32) && rb == (0xC0FFEE17 as! u64) && vld8(copy) == (0xC0FFEE17 as! u64) && vld8(copy + (8 as! u64)) == (0x1717171717171717 as! u64) && vld8(tva) == (0xABCD17 as! u64): 1 as! i32 else: 0 as! i32
+export "amni_sub_forkcow4k_probe" forkcow4k_probe(tvec u64, nh u64) i32:
+	pbase u64 := (bptr(g_pf_pool[..]) + (0x1FFFFF as! u64)) & (~(0x1FFFFF as! u64))
+	blk u64 := pbase; orig4k u64 := blk + (0x10000 as! u64); copy4k u64 := pbase + (0x800000 as! u64); cva u64 := 0x40010000 as! u64
+	v0 u64 := 0x4B0000000000017 as! u64; pat u64 := 0x1717171717171717 as! u64; vc u64 := 0xC0FFEE4B as! u64
+	o u64 ~= 0 as! u64
+	while o < (0x1000 as! u64):
+		vst8(orig4k + o, 0 as! u64); o = o + (8 as! u64)
+	vst8(orig4k, v0); vst8(orig4k + (8 as! u64), pat)
+	pt u64 := sub_pt(); init_id2m(pt); spt u64 := al4k(bptr(g_split_pt[..]))
+	for i 512: st8(spt + ((i as! u64) * (8 as! u64)), amni_sub_pte(blk + ((i as! u64) * (0x1000 as! u64)), 3 as! u64))
+	st8(spt + (128 as! u64), amni_sub_pte(orig4k, 1 as! u64))
+	set_pd2m(pt, 0x40000000 as! u64, spt, 3 as! u64)
+	g_pf_mode = 2 as! i32; g_pf_live_pte = spt + (128 as! u64); g_pf_live_copy = copy4k; setup_pf_idt()
+	saved u64 := rdcr3(); cr0 u64 := rdcr0()
+	cli(); wrcr0(cr0 | ((1 as! u64) << (16 as! u64))); lidt(p_newidtr()); wrcr3(pt)
+	vst8(cva, vc); cread u64 := vld8(cva)
+	wrcr3(saved); lidt(p_oldidtr()); wrcr0(cr0); sti()
+	pread u64 := vld8(orig4k)
+	if tvec != (0 as! u64): st4(tvec, g_trap_vec)
+	if nh != (0 as! u64): st4(nh, g_pf_handled as! u32)
+	lep u64 := vld8(g_pf_live_pte) & (0x000FFFFFFFFFF000 as! u64)
+	if g_trap_cnt == (1 as! u32) && g_trap_vec == (14 as! u32) && g_pf_handled == (1 as! i32) && cread == vc && pread == v0 && vld8(copy4k) == vc && vld8(copy4k + (8 as! u64)) == pat && lep != orig4k && vld8(orig4k) == v0: 1 as! i32 else: 0 as! i32
+export "amni_sub_forkcowlazyn_probe" forkcowlazyn_probe(tvec u64, nh u64) i32:
+	pbase u64 := (bptr(g_pf_pool[..]) + (0x1FFFFF as! u64)) & (~(0x1FFFFF as! u64))
+	pt u64 := sub_pt(); init_id2m(pt)
+	for k 4:
+		ok u64 := pbase + ((k as! u64) * (0x200000 as! u64)); zero2m(ok)
+		v0 u64 := (0x9A9E000000000061 as! u64) + (k as! u64); vst8(ok, v0); vst8(ok + (8 as! u64), v0)
+		set_pd2m(pt, (0x40000000 as! u64) + ((k as! u64) * (0x200000 as! u64)), ok, 0x81 as! u64)
+	g_pf_mode = 1 as! i32; g_pf_pool_base = pbase; g_pf_next = 0 as! i32; g_pf_pd_ent = 0 as! u64; g_pf_copy_base = 4 as! i32; setup_pf_idt()
+	saved u64 := rdcr3(); cr0 u64 := rdcr0()
+	cli(); wrcr0(cr0 | ((1 as! u64) << (16 as! u64))); lidt(p_newidtr()); wrcr3(pt)
+	vst8(0x40000000 as! u64, 0xC0FFEE0000000071 as! u64); c0 u64 := vld8(0x40000000 as! u64)
+	c1 u64 := vld8(0x40200000 as! u64)
+	vst8(0x40400000 as! u64, 0xC0FFEE0000000073 as! u64); c2 u64 := vld8(0x40400000 as! u64)
+	c3 u64 := vld8(0x40600000 as! u64)
+	wrcr3(saved); lidt(p_oldidtr()); wrcr0(cr0); sti()
+	if tvec != (0 as! u64): st4(tvec, g_trap_vec)
+	if nh != (0 as! u64): st4(nh, g_pf_handled as! u32)
+	ok := g_trap_cnt == (2 as! u32) && g_trap_vec == (14 as! u32) && g_pf_handled == (2 as! i32) && g_pf_next == (2 as! i32) && c0 == (0xC0FFEE0000000071 as! u64) && c1 == (0x9A9E000000000062 as! u64) && c2 == (0xC0FFEE0000000073 as! u64) && c3 == (0x9A9E000000000064 as! u64) && vld8(pbase) == (0x9A9E000000000061 as! u64)
+	if ok: 1 as! i32 else: 0 as! i32
+export "amni_sub_forkcowlazy_probe" forkcowlazy_probe(tvec u64, nh u64) i32:
+	pbase u64 := (bptr(g_pf_pool[..]) + (0x1FFFFF as! u64)) & (~(0x1FFFFF as! u64))
+	orig u64 := pbase; cva u64 := 0x40000000 as! u64; pat u64 := 0x1717171717171717 as! u64
+	v0 u64 := 0x9A9E000000000017 as! u64; vc u64 := 0xC0FFEE17 as! u64
+	zero2m(orig); vst8(orig, v0); vst8(orig + (8 as! u64), pat)
+	pt u64 := sub_pt(); init_id2m(pt); set_pd2m(pt, cva, orig, 0x81 as! u64)
+	g_pf_mode = 1 as! i32; g_pf_pool_base = pbase; g_pf_next = 0 as! i32; g_pf_pd_ent = 0 as! u64; g_pf_copy_base = 2 as! i32; setup_pf_idt()
+	saved u64 := rdcr3(); cr0 u64 := rdcr0()
+	cli(); wrcr0(cr0 | ((1 as! u64) << (16 as! u64))); lidt(p_newidtr()); wrcr3(pt)
+	vst8(cva, vc); cread u64 := vld8(cva)
+	wrcr3(saved); lidt(p_oldidtr()); wrcr0(cr0); sti()
+	if tvec != (0 as! u64): st4(tvec, g_trap_vec)
+	if nh != (0 as! u64): st4(nh, g_pf_handled as! u32)
+	cpk u64 := pbase + (0x400000 as! u64)
+	if g_trap_cnt == (1 as! u32) && g_trap_vec == (14 as! u32) && g_pf_handled == (1 as! i32) && cread == vc && vld8(orig) == v0 && vld8(cpk) == vc && vld8(cpk + (8 as! u64)) == pat: 1 as! i32 else: 0 as! i32
+export "amni_sub_noderealfork_probe" noderealfork_probe(tvec u64, nh u64) i32:
+	sb byte[40] ~= []; sbp u64 := bptr(sb[..]); hzero(sbp, 40 as! u64)
+	get_sourced(sbp, sbp + (8 as! u64), sbp + (16 as! u64), sbp + (24 as! u64), sbp + (32 as! u64))
+	ib u64 := ld8(sbp); isz u64 := ld8(sbp + (8 as! u64))
+	if ib == (0 as! u64) || isz == (0 as! u64): return -3 as! i32
+	ba u64 := ib & (~(0x1FFFFF as! u64))
+	k0 u64 := vld8(ba); k1 u64 := vld8(ba + (0x200000 as! u64)); k2 u64 := vld8(ba + (0x400000 as! u64))
+	pbase u64 := (bptr(g_pf_pool[..]) + (0x1FFFFF as! u64)) & (~(0x1FFFFF as! u64))
+	pt u64 := sub_pt(); init_id2m(pt)
+	for k 2:
+		hp u64 := pbase + ((k as! u64) * (0x200000 as! u64)); zero2m(hp)
+		hv u64 := (0x9A9E000000000081 as! u64) + (k as! u64); vst8(hp, hv); vst8(hp + (8 as! u64), hv)
+		set_pd2m(pt, (0x80000000 as! u64) + ((k as! u64) * (0x200000 as! u64)), hp, 0x81 as! u64)
+	for k 3: set_pd2m(pt, (0x40000000 as! u64) + ((k as! u64) * (0x200000 as! u64)), ba + ((k as! u64) * (0x200000 as! u64)), 0x81 as! u64)
+	g_pf_mode = 1 as! i32; g_pf_pool_base = pbase; g_pf_next = 0 as! i32; g_pf_pd_ent = 0 as! u64; g_pf_copy_base = 2 as! i32; setup_pf_idt()
+	saved u64 := rdcr3(); cr0 u64 := rdcr0()
+	cli(); wrcr0(cr0 | ((1 as! u64) << (16 as! u64))); lidt(p_newidtr()); wrcr3(pt)
+	c0 u64 := vld8(0x40000000 as! u64); c1 u64 := vld8(0x40200000 as! u64); c2 u64 := vld8(0x40400000 as! u64)
+	vst8(0x80000000 as! u64, 0xC0FFEE0000000091 as! u64); hr0 u64 := vld8(0x80000000 as! u64)
+	vst8(0x80200000 as! u64, 0xC0FFEE0000000092 as! u64); hr1 u64 := vld8(0x80200000 as! u64)
+	wrcr3(saved); lidt(p_oldidtr()); wrcr0(cr0); sti()
+	if tvec != (0 as! u64): st4(tvec, g_trap_vec)
+	if nh != (0 as! u64): st4(nh, g_pf_handled as! u32)
+	ok := g_trap_cnt == (2 as! u32) && g_trap_vec == (14 as! u32) && g_pf_handled == (2 as! i32) && g_pf_next == (2 as! i32) && c0 == k0 && c1 == k1 && c2 == k2 && hr0 == (0xC0FFEE0000000091 as! u64) && hr1 == (0xC0FFEE0000000092 as! u64) && vld8(pbase) == (0x9A9E000000000081 as! u64)
+	if ok: 1 as! i32 else: 0 as! i32
+export "amni_sub_noderealcow_probe" noderealcow_probe(tvec u64, nh u64) i32:
+	sb byte[40] ~= []; sbp u64 := bptr(sb[..]); hzero(sbp, 40 as! u64)
+	get_sourced(sbp, sbp + (8 as! u64), sbp + (16 as! u64), sbp + (24 as! u64), sbp + (32 as! u64))
+	ib u64 := ld8(sbp); isz u64 := ld8(sbp + (8 as! u64))
+	if ib == (0 as! u64) || isz == (0 as! u64): return -3 as! i32
+	ba u64 := ib & (~(0x1FFFFF as! u64)); off u64 := ib & (0x1FFFFF as! u64); kref u64 := vld8(ib)
+	pbase u64 := (bptr(g_pf_pool[..]) + (0x1FFFFF as! u64)) & (~(0x1FFFFF as! u64))
+	pt u64 := sub_pt(); init_id2m(pt); set_pd2m(pt, 0x40000000 as! u64, ba, 0x81 as! u64)
+	for k 2:
+		hp u64 := pbase + ((k as! u64) * (0x200000 as! u64)); zero2m(hp)
+		hv u64 := (0x4EA9000000000061 as! u64) + (k as! u64); vst8(hp, hv); vst8(hp + (8 as! u64), hv)
+		set_pd2m(pt, (0x80000000 as! u64) + ((k as! u64) * (0x200000 as! u64)), hp, 0x81 as! u64)
+	g_pf_mode = 1 as! i32; g_pf_pool_base = pbase; g_pf_next = 0 as! i32; g_pf_pd_ent = 0 as! u64; g_pf_copy_base = 2 as! i32; setup_pf_idt()
+	saved u64 := rdcr3(); cr0 u64 := rdcr0()
+	cli(); wrcr0(cr0 | ((1 as! u64) << (16 as! u64))); lidt(p_newidtr()); wrcr3(pt)
+	ci u64 := vld8((0x40000000 as! u64) + off)
+	vst8(0x80000000 as! u64, 0x5EED000000000091 as! u64); hr0 u64 := vld8(0x80000000 as! u64)
+	vst8(0x80200000 as! u64, 0x5EED000000000092 as! u64); hr1 u64 := vld8(0x80200000 as! u64)
+	wrcr3(saved); lidt(p_oldidtr()); wrcr0(cr0); sti()
+	if tvec != (0 as! u64): st4(tvec, g_trap_vec)
+	if nh != (0 as! u64): st4(nh, g_pf_handled as! u32)
+	ok := g_trap_cnt == (2 as! u32) && g_trap_vec == (14 as! u32) && g_pf_handled == (2 as! i32) && g_pf_next == (2 as! i32) && ci == kref && hr0 == (0x5EED000000000091 as! u64) && hr1 == (0x5EED000000000092 as! u64) && vld8(pbase) == (0x4EA9000000000061 as! u64)
+	if ok: 1 as! i32 else: 0 as! i32
+build_paging() i32:
+	pt u64 := sub_pt(); pml4 u64 := pt_pml4(pt); pdpt u64 := pt_pdpt(pt)
+	hzero(pml4, 4096 as! u64); st8(pml4, amni_sub_pte(pdpt, 3 as! u64))
+	gib i32 := cpuid_1gib()
+	if gib != (0 as! i32):
+		for i 512: st8(pdpt + ((i as! u64) * (8 as! u64)), amni_sub_pte((i as! u64) << (30 as! u64), 0x83 as! u64))
+	else: init_id2m(pt)
+	gib
+export "amni_sub_paging_probe" paging_probe(our_cr3 u64, using_1gib u64, fb_base u64) i32:
+	gib i32 := build_paging()
+	if using_1gib != (0 as! u64): st4(using_1gib, gib as! u32)
+	cr3 u64 := sub_pt()
+	if our_cr3 != (0 as! u64): st8(our_cr3, cr3)
+	saved u64 := rdcr3(); tv byte[4] ~= []; tvp u64 := bptr(tv[..]); vst4(tvp, 0 as! u32)
+	cli(); wrcr3(cr3); vst4(tvp, 0xA5A5A5A5 as! u32); rb u32 := vld4(tvp)
+	if fb_base != (0 as! u64): fb u8 := vld1(fb_base)
+	wrcr3(saved); sti()
+	if rb == (0xA5A5A5A5 as! u32): 1 as! i32 else: 0 as! i32
+export "amni_sub_map_window_probe" map_win_probe(va u64, phys u64) i32:
+	if (va & (0x1FFFFF as! u64)) != (0 as! u64) || (phys & (0x1FFFFF as! u64)) != (0 as! u64): return -2 as! i32
+	if ((va >> (30 as! u64)) & (0x1FF as! u64)) >= (16 as! u64): return -3 as! i32
+	pt u64 := sub_pt(); cow_build(pt, va, phys)
+	saved u64 := rdcr3(); cli(); wrcr3(pt)
+	vst4(va, 0xCAFEBABE as! u32); a u32 := vld4(phys)
+	vst4(phys, 0x12345678 as! u32); b u32 := vld4(va)
+	wrcr3(saved); sti()
+	if a == (0xCAFEBABE as! u32) && b == (0x12345678 as! u32): 1 as! i32 else: 0 as! i32
+export "amni_sub_map_window" map_window(vb u64, sz u64, pb u64) u64:
+	if (vb & (0x1FFFFF as! u64)) != (0 as! u64) || (pb & (0x1FFFFF as! u64)) != (0 as! u64) || sz == (0 as! u64): return 0 as! u64
+	vend u64 := vb + ((sz + (0x1FFFFF as! u64)) & (~(0x1FFFFF as! u64)))
+	if vend > ((16 as! u64) << (30 as! u64)): return 0 as! u64
+	pt u64 := w2_pt(); init_id2m(pt)
+	v u64 ~= vb
+	while v < vend:
+		set_pd2m(pt, v, pb + (v - vb), 0x83 as! u64); v = v + (0x200000 as! u64)
+	pt
+export "amni_sub_cow2_pt_reset" cow2_reset():
+	g_cow2n = 0 as! i32
+dup_into(pt u64, vb u64, pp u64, cp u64) u64:
+	if (vb & (0x1FFFFF as! u64)) != (0 as! u64) || (pp & (0x1FFFFF as! u64)) != (0 as! u64) || (cp & (0x1FFFFF as! u64)) != (0 as! u64) || vb >= ((16 as! u64) << (30 as! u64)): return 0 as! u64
+	copy2m(cp, pp); cow_build(pt, vb, cp); pt
+export "amni_sub_dup_window" dup_window(vb u64, pp u64, cp u64) u64:
+	dup_into(w3_pt(), vb, pp, cp)
+export "amni_sub_fork2_cr3n" fork2_cr3n(idx i32, vb1 u64, pp1 u64, cp1 u64, vb2 u64, pp2 u64, cp2 u64) u64:
+	m u64 := 0x1FFFFF as! u64; lim u64 := (16 as! u64) << (30 as! u64)
+	if (vb1 & m) != (0 as! u64) || (vb2 & m) != (0 as! u64) || (pp1 & m) != (0 as! u64) || (pp2 & m) != (0 as! u64) || (cp1 & m) != (0 as! u64) || (cp2 & m) != (0 as! u64) || vb1 >= lim || vb2 >= lim || idx < (0 as! i32): return 0 as! u64
+	copy2m(cp1, pp1); copy2m(cp2, pp2)
+	pt u64 ~= 0 as! u64
+	if idx == (0 as! i32): pt = w3_pt()
+	else if idx == (1 as! i32): pt = w4_pt()
+	else:
+		if g_cow2n >= (6 as! i32): return 0 as! u64
+		pt = al4k(bptr(g_cow2pool[..])) + ((g_cow2n as! u64) * (73728 as! u64))
+		g_cow2n = g_cow2n + (1 as! i32)
+	cow_build2(pt, vb1, cp1, vb2, cp2); pt
+export "amni_sub_fork2_cr3" fork2_cr3(vb1 u64, pp1 u64, cp1 u64, vb2 u64, pp2 u64, cp2 u64) u64:
+	fork2_cr3n(0 as! i32, vb1, pp1, cp1, vb2, pp2, cp2)
+export "amni_sub_cow_probe" cow_probe(va u64, pp u64, cp u64) i32:
+	m u64 := 0x1FFFFF as! u64
+	if (va & m) != (0 as! u64) || (pp & m) != (0 as! u64) || (cp & m) != (0 as! u64) || va >= ((16 as! u64) << (30 as! u64)): return -2 as! i32
+	pcr3 u64 := sub_pt(); ccr3 u64 := w2_pt(); cow_build(pcr3, va, pp); cow_build(ccr3, va, cp)
+	saved u64 := rdcr3(); cli(); wrcr3(pcr3); vst4(va, 0xAAAAAAAA as! u32)
+	wrcr3(saved); copy2m(cp, pp)
+	wrcr3(ccr3); cs u32 := vld4(va); vst4(va, 0xBBBBBBBB as! u32)
+	wrcr3(pcr3); pa u32 := vld4(va); wrcr3(saved); sti()
+	if cs == (0xAAAAAAAA as! u32) && pa == (0xAAAAAAAA as! u32): 1 as! i32 else: 0 as! i32
+write_inc_stub(pp u64):
+	st1(pp, 0x8B as! u8); st1(pp + (1 as! u64), 0x01 as! u8); st1(pp + (2 as! u64), 0x83 as! u8); st1(pp + (3 as! u64), 0xC0 as! u8)
+	st1(pp + (4 as! u64), 0x01 as! u8); st1(pp + (5 as! u64), 0x89 as! u8); st1(pp + (6 as! u64), 0x01 as! u8); st1(pp + (7 as! u64), 0xC3 as! u8)
+export "amni_sub_fork_probe" fork_probe(va u64, pp u64, cp u64) i32:
+	m u64 := 0x1FFFFF as! u64
+	if (va & m) != (0 as! u64) || (pp & m) != (0 as! u64) || (cp & m) != (0 as! u64) || va >= ((16 as! u64) << (30 as! u64)): return -2 as! i32
+	write_inc_stub(pp); vst4(pp + (0x100000 as! u64), 1 as! u32)
+	pcr3 u64 := w2_pt(); cow_build(pcr3, va, pp); saved u64 := rdcr3()
+	cli(); wrcr3(pcr3); pr i32 := c_call<i32>(va, va + (0x100000 as! u64))
+	wrcr3(saved); ccr3 u64 := dup_window(va, pp, cp)
+	wrcr3(ccr3); cr i32 := c_call<i32>(va, va + (0x100000 as! u64))
+	wrcr3(pcr3); pf u32 := vld4(va + (0x100000 as! u64)); wrcr3(saved); sti()
+	if pr == (2 as! i32) && cr == (3 as! i32) && pf == (2 as! u32): 1 as! i32 else: 0 as! i32
+export "amni_sub_sched_fork_probe" sched_fork_probe(va u64, pp u64, cp u64) i32:
+	m u64 := 0x1FFFFF as! u64
+	if (va & m) != (0 as! u64) || (pp & m) != (0 as! u64) || (cp & m) != (0 as! u64) || va >= ((16 as! u64) << (30 as! u64)): return -2 as! i32
+	write_inc_stub(pp); vst4(pp + (0x100000 as! u64), 100 as! u32)
+	pcr3 u64 := w2_pt(); cow_build(pcr3, va, pp); saved u64 := rdcr3(); g u64 := va + (0x100000 as! u64)
+	cli(); wrcr3(pcr3); r0 i32 := c_call<i32>(va, g); wrcr3(saved)
+	ccr3 u64 := dup_window(va, pp, cp); pd ~= 0; cd ~= 0
+	while pd < 3 || cd < 7:
+		if pd < 3:
+			wrcr3(pcr3); r1 i32 := c_call<i32>(va, g); wrcr3(saved); pd += 1
+		if cd < 7:
+			wrcr3(ccr3); r2 i32 := c_call<i32>(va, g); wrcr3(saved); cd += 1
+	wrcr3(pcr3); pg u32 := vld4(g); wrcr3(ccr3); cg u32 := vld4(g); wrcr3(saved); sti()
+	if pg == (104 as! u32) && cg == (108 as! u32): 1 as! i32 else: 0 as! i32
+proc_at(i int) u64:
+	bptr(g_proc[..]) + ((i as! u64) * (32 as! u64))
+export "amni_sub_proc_probe" proc_probe(va u64, pp u64, cp u64, po u64, co u64, ro u64) i32:
+	m u64 := 0x1FFFFF as! u64
+	if (va & m) != (0 as! u64) || (pp & m) != (0 as! u64) || (cp & m) != (0 as! u64) || va >= ((16 as! u64) << (30 as! u64)): return -2 as! i32
+	write_inc_stub(pp); vst4(pp + (0x100000 as! u64), 100 as! u32)
+	pcr3 u64 := w2_pt(); cow_build(pcr3, va, pp); saved u64 := rdcr3(); g u64 := va + (0x100000 as! u64)
+	cli(); ccr3 u64 := dup_window(va, pp, cp)
+	hzero(bptr(g_proc[..]), 128 as! u64)
+	p0 u64 := proc_at(0); st4(p0, 1 as! u32); st4(p0 + (8 as! u64), 1 as! u32); st4(p0 + (12 as! u64), 3 as! u32); st8(p0 + (24 as! u64), pcr3)
+	p1 u64 := proc_at(1); st4(p1, 2 as! u32); st4(p1 + (4 as! u64), 1 as! u32); st4(p1 + (8 as! u64), 1 as! u32); st4(p1 + (12 as! u64), 7 as! u32); st8(p1 + (24 as! u64), ccr3)
+	act ~= 2
+	while act > 0:
+		for i 2:
+			pi u64 := proc_at(i)
+			if ld4(pi + (8 as! u64)) == (1 as! u32):
+				wrcr3(ld8(pi + (24 as! u64))); r i32 := c_call<i32>(va, g)
+				rem u32 := ld4(pi + (12 as! u64)) - (1 as! u32); st4(pi + (12 as! u64), rem)
+				if rem == (0 as! u32):
+					st4(pi + (16 as! u64), vld4(g)); st4(pi + (8 as! u64), 3 as! u32); act -= 1
+				wrcr3(saved)
+	reaped u32 ~= 0 as! u32
+	for i 2:
+		pi u64 := proc_at(i)
+		if ld4(pi + (8 as! u64)) == (3 as! u32) && ld4(pi + (4 as! u64)) == (1 as! u32):
+			reaped = ld4(pi + (16 as! u64)); st4(pi + (8 as! u64), 4 as! u32)
+	sti()
+	e0 u32 := ld4(p0 + (16 as! u64)); e1 u32 := ld4(p1 + (16 as! u64))
+	if po != (0 as! u64): st4(po, e0)
+	if co != (0 as! u64): st4(co, e1)
+	if ro != (0 as! u64): st4(ro, reaped)
+	if e0 == (103 as! u32) && e1 == (107 as! u32) && reaped == (107 as! u32): 1 as! i32 else: 0 as! i32
+export "amni_sub_exec_probe" exec_probe(va u64, pp u64, cp u64, cp2 u64, e1p u64, e2p u64, e3p u64, r2p u64, r3p u64) i32:
+	m u64 := 0x1FFFFF as! u64
+	if (va & m) != (0 as! u64) || (pp & m) != (0 as! u64) || (cp & m) != (0 as! u64) || (cp2 & m) != (0 as! u64) || va >= ((16 as! u64) << (30 as! u64)): return -2 as! i32
+	hcopy(pp, a_forkkid(), 64 as! u64)
+	cb byte[4] ~= []; cbp u64 := bptr(cb[..]); st4(cbp, 200 as! u32)
+	if c_call<i32>(a_forkkid(), cbp) != (245 as! i32) || ld4(cbp) != (245 as! u32): return -5 as! i32
+	vst4(pp + (0x100000 as! u64), 200 as! u32)
+	pcr3 u64 := w2_pt(); cow_build(pcr3, va, pp); saved u64 := rdcr3(); g u64 := va + (0x100000 as! u64)
+	cli(); c2 u64 := dup_into(w3_pt(), va, pp, cp); c3 u64 := dup_into(w4_pt(), va, pp, cp2)
+	hzero(bptr(g_proc[..]), 128 as! u64)
+	p0 u64 := proc_at(0); st4(p0, 1 as! u32); st4(p0 + (8 as! u64), 1 as! u32); st4(p0 + (12 as! u64), 1 as! u32); st8(p0 + (24 as! u64), pcr3)
+	p1 u64 := proc_at(1); st4(p1, 2 as! u32); st4(p1 + (4 as! u64), 1 as! u32); st4(p1 + (8 as! u64), 1 as! u32); st4(p1 + (12 as! u64), 2 as! u32); st8(p1 + (24 as! u64), c2)
+	p2 u64 := proc_at(2); st4(p2, 3 as! u32); st4(p2 + (4 as! u64), 1 as! u32); st4(p2 + (8 as! u64), 1 as! u32); st4(p2 + (12 as! u64), 3 as! u32); st8(p2 + (24 as! u64), c3)
+	act ~= 3
+	while act > 0:
+		for i 3:
+			pi u64 := proc_at(i)
+			if ld4(pi + (8 as! u64)) == (1 as! u32):
+				wrcr3(ld8(pi + (24 as! u64))); r i32 := c_call<i32>(va, g)
+				rem u32 := ld4(pi + (12 as! u64)) - (1 as! u32); st4(pi + (12 as! u64), rem)
+				if rem == (0 as! u32):
+					st4(pi + (16 as! u64), vld4(g)); st4(pi + (8 as! u64), 3 as! u32); act -= 1
+				wrcr3(saved)
+	r2 u32 := ld4(p1 + (16 as! u64)); r3 u32 := ld4(p2 + (16 as! u64)); st4(p1 + (8 as! u64), 4 as! u32); st4(p2 + (8 as! u64), 4 as! u32)
+	sti()
+	v0 u32 := ld4(p0 + (16 as! u64))
+	if e1p != (0 as! u64): st4(e1p, v0)
+	if e2p != (0 as! u64): st4(e2p, r2)
+	if e3p != (0 as! u64): st4(e3p, r3)
+	if r2p != (0 as! u64): st4(r2p, r2)
+	if r3p != (0 as! u64): st4(r3p, r3)
+	if v0 == (245 as! u32) && r2 == (290 as! u32) && r3 == (335 as! u32): 1 as! i32 else: 0 as! i32
+coro_log(c u8):
+	if g_coro_oi < (60 as! i32):
+		op u64 := bptr(g_coro_order[..])
+		st1(op + (g_coro_oi as! u64), c); g_coro_oi = g_coro_oi + (1 as! i32); st1(op + (g_coro_oi as! u64), 0 as! u8)
+coro_a():
+	rp u64 := bptr(g_coro_rsp[..]); cp u64 := bptr(g_coro_cr3[..])
+	for i 4:
+		vst4(0x100100000 as! u64, vld4(0x100100000 as! u64) + (1 as! u32))
+		coro_log(65 as! u8); sw_coro(rp + (8 as! u64), ld8(rp + (16 as! u64)), ld8(cp + (16 as! u64)))
+	sw_coro(rp + (8 as! u64), ld8(rp), ld8(cp))
+coro_b():
+	rp u64 := bptr(g_coro_rsp[..]); cp u64 := bptr(g_coro_cr3[..])
+	for i 4:
+		vst4(0x100100000 as! u64, vld4(0x100100000 as! u64) + (1 as! u32))
+		coro_log(66 as! u8)
+		lr u64 := if i == 3: ld8(rp) else: ld8(rp + (8 as! u64))
+		lc u64 := if i == 3: ld8(cp) else: ld8(cp + (8 as! u64))
+		sw_coro(rp + (16 as! u64), lr, lc)
+export "amni_sub_seed_stack" seed_stack(stk u64, sz u32, entry u64) u64:
+	top u64 := ((stk + (sz as! u64)) & (~(15 as! u64))) - (8 as! u64)
+	sp u64 ~= top - (8 as! u64); st8(sp, entry)
+	for i 8:
+		sp = sp - (8 as! u64); st8(sp, 0 as! u64)
+	sp
+export "amni_sub_coro_probe" coro_probe(va u64, ppa u64, ppb u64, ga u64, gb u64, oout u64, olen u64) i32:
+	m u64 := 0x1FFFFF as! u64
+	if (va & m) != (0 as! u64) || (ppa & m) != (0 as! u64) || (ppb & m) != (0 as! u64) || va >= ((16 as! u64) << (30 as! u64)): return -2 as! i32
+	cow_build(w2_pt(), va, ppa); cow_build(w3_pt(), va, ppb)
+	vst4(ppa + (0x100000 as! u64), 0 as! u32); vst4(ppb + (0x100000 as! u64), 0 as! u32)
+	g_coro_oi = 0 as! i32; st1(bptr(g_coro_order[..]), 0 as! u8)
+	rp u64 := bptr(g_coro_rsp[..]); cp u64 := bptr(g_coro_cr3[..])
+	st8(cp, rdcr3()); st8(cp + (8 as! u64), w2_pt()); st8(cp + (16 as! u64), w3_pt())
+	st8(rp + (8 as! u64), seed_stack(al16(bptr(g_coro_sa[..])), 16384 as! u32, c_callback(coro_a)))
+	st8(rp + (16 as! u64), seed_stack(al16(bptr(g_coro_sb[..])), 16384 as! u32, c_callback(coro_b)))
+	cli(); sw_coro(rp, ld8(rp + (8 as! u64)), ld8(cp + (8 as! u64))); sti()
+	a u32 := vld4(ppa + (0x100000 as! u64)); b u32 := vld4(ppb + (0x100000 as! u64))
+	if ga != (0 as! u64): st4(ga, a)
+	if gb != (0 as! u64): st4(gb, b)
+	if oout != (0 as! u64): st8(oout, bptr(g_coro_order[..]))
+	if olen != (0 as! u64): st4(olen, g_coro_oi as! u32)
+	alt ~= g_coro_oi == (8 as! i32)
+	for i (g_coro_oi as! int):
+		exp u8 := if (i & 1) != 0: 66 as! u8 else: 65 as! u8
+		if ld1(bptr(g_coro_order[..]) + (i as! u64)) != exp: alt = false
+	if a == (4 as! u32) && b == (4 as! u32) && alt: 1 as! i32 else: 0 as! i32
+concur_p():
+	rp u64 := bptr(g_coro_rsp[..]); cp u64 := bptr(g_coro_cr3[..])
+	for i 3:
+		vst4(0x100100000 as! u64, vld4(0x100100000 as! u64) + (10 as! u32))
+		coro_log(80 as! u8); sw_coro(rp + (8 as! u64), ld8(rp + (16 as! u64)), ld8(cp + (16 as! u64)))
+	sw_coro(rp + (8 as! u64), ld8(rp), ld8(cp))
+concur_c():
+	rp u64 := bptr(g_coro_rsp[..]); cp u64 := bptr(g_coro_cr3[..])
+	for i 3:
+		vst4(0x100100000 as! u64, vld4(0x100100000 as! u64) + (1 as! u32))
+		coro_log(67 as! u8)
+		if i == 2:
+			st4(proc_at(1) + (16 as! u64), vld4(0x100100000 as! u64)); st4(proc_at(1) + (8 as! u64), 3 as! u32)
+		sw_coro(rp + (16 as! u64), ld8(rp + (8 as! u64)), ld8(cp + (8 as! u64)))
+export "amni_sub_concur_fork_probe" concur_fork_probe(va u64, ppp u64, ppc u64, gp u64, gc u64, oout u64, olen u64, reap u64) i32:
+	m u64 := 0x1FFFFF as! u64
+	if (va & m) != (0 as! u64) || (ppp & m) != (0 as! u64) || (ppc & m) != (0 as! u64) || va >= ((16 as! u64) << (30 as! u64)): return -2 as! i32
+	cow_build(w2_pt(), va, ppp); vst4(ppp + (0x100000 as! u64), 50 as! u32)
+	ccr3 u64 := dup_into(w3_pt(), va, ppp, ppc)
+	hzero(bptr(g_proc[..]), 128 as! u64)
+	st4(proc_at(1), 2 as! u32); st4(proc_at(1) + (4 as! u64), 1 as! u32); st4(proc_at(1) + (8 as! u64), 1 as! u32); st8(proc_at(1) + (24 as! u64), ccr3)
+	g_coro_oi = 0 as! i32; st1(bptr(g_coro_order[..]), 0 as! u8)
+	rp u64 := bptr(g_coro_rsp[..]); cp u64 := bptr(g_coro_cr3[..])
+	st8(cp, rdcr3()); st8(cp + (8 as! u64), w2_pt()); st8(cp + (16 as! u64), ccr3)
+	st8(rp + (8 as! u64), seed_stack(al16(bptr(g_coro_sa[..])), 16384 as! u32, c_callback(concur_p)))
+	st8(rp + (16 as! u64), seed_stack(al16(bptr(g_coro_sb[..])), 16384 as! u32, c_callback(concur_c)))
+	cli(); sw_coro(rp, ld8(rp + (8 as! u64)), ld8(cp + (8 as! u64))); sti()
+	a u32 := vld4(ppp + (0x100000 as! u64)); b u32 := vld4(ppc + (0x100000 as! u64))
+	rpu u32 := if ld4(proc_at(1) + (8 as! u64)) == (3 as! u32): ld4(proc_at(1) + (16 as! u64)) else: 0 as! u32
+	if ld4(proc_at(1) + (8 as! u64)) == (3 as! u32): st4(proc_at(1) + (8 as! u64), 4 as! u32)
+	if gp != (0 as! u64): st4(gp, a)
+	if gc != (0 as! u64): st4(gc, b)
+	if oout != (0 as! u64): st8(oout, bptr(g_coro_order[..]))
+	if olen != (0 as! u64): st4(olen, g_coro_oi as! u32)
+	if reap != (0 as! u64): st4(reap, rpu)
+	pc ~= g_coro_oi == (6 as! i32)
+	for i (g_coro_oi as! int):
+		exp u8 := if (i & 1) != 0: 67 as! u8 else: 80 as! u8
+		if ld1(bptr(g_coro_order[..]) + (i as! u64)) != exp: pc = false
+	if a == (80 as! u32) && b == (53 as! u32) && rpu == (53 as! u32) && pc: 1 as! i32 else: 0 as! i32
+concur_dp():
+	rp u64 := bptr(g_coro_rsp[..]); cp u64 := bptr(g_coro_cr3[..])
+	for i 3:
+		vst4(0x100100000 as! u64, vld4(0x100100000 as! u64) + (10 as! u32))
+		vst4(0x140100000 as! u64, vld4(0x140100000 as! u64) + (100 as! u32))
+		coro_log(80 as! u8); sw_coro(rp + (8 as! u64), ld8(rp + (16 as! u64)), ld8(cp + (16 as! u64)))
+	sw_coro(rp + (8 as! u64), ld8(rp), ld8(cp))
+concur_dc():
+	rp u64 := bptr(g_coro_rsp[..]); cp u64 := bptr(g_coro_cr3[..])
+	for i 3:
+		vst4(0x100100000 as! u64, vld4(0x100100000 as! u64) + (1 as! u32))
+		vst4(0x140100000 as! u64, vld4(0x140100000 as! u64) + (2 as! u32))
+		coro_log(67 as! u8)
+		if i == 2:
+			st4(proc_at(1) + (16 as! u64), vld4(0x100100000 as! u64)); st4(proc_at(1) + (8 as! u64), 3 as! u32)
+		sw_coro(rp + (16 as! u64), ld8(rp + (8 as! u64)), ld8(cp + (8 as! u64)))
+export "amni_sub_concur_dual_probe" concur_dual_probe(vb1 u64, vb2 u64, pp1 u64, pp2 u64, cp1 u64, cp2 u64, gp1 u64, gp2 u64, gc1 u64, gc2 u64, oout u64, olen u64, reap u64) i32:
+	m u64 := 0x1FFFFF as! u64; lim u64 := (16 as! u64) << (30 as! u64)
+	if (vb1 & m) != (0 as! u64) || (vb2 & m) != (0 as! u64) || (pp1 & m) != (0 as! u64) || (pp2 & m) != (0 as! u64) || (cp1 & m) != (0 as! u64) || (cp2 & m) != (0 as! u64) || vb1 >= lim || vb2 >= lim: return -2 as! i32
+	cow_build2(w2_pt(), vb1, pp1, vb2, pp2)
+	vst4(pp1 + (0x100000 as! u64), 50 as! u32); vst4(pp2 + (0x100000 as! u64), 500 as! u32)
+	copy2m(cp1, pp1); copy2m(cp2, pp2); cow_build2(w4_pt(), vb1, cp1, vb2, cp2)
+	hzero(bptr(g_proc[..]), 128 as! u64)
+	st4(proc_at(1), 2 as! u32); st4(proc_at(1) + (4 as! u64), 1 as! u32); st4(proc_at(1) + (8 as! u64), 1 as! u32); st8(proc_at(1) + (24 as! u64), w4_pt())
+	g_coro_oi = 0 as! i32; st1(bptr(g_coro_order[..]), 0 as! u8)
+	rp u64 := bptr(g_coro_rsp[..]); cp u64 := bptr(g_coro_cr3[..])
+	st8(cp, rdcr3()); st8(cp + (8 as! u64), w2_pt()); st8(cp + (16 as! u64), w4_pt())
+	st8(rp + (8 as! u64), seed_stack(al16(bptr(g_coro_sa[..])), 16384 as! u32, c_callback(concur_dp)))
+	st8(rp + (16 as! u64), seed_stack(al16(bptr(g_coro_sb[..])), 16384 as! u32, c_callback(concur_dc)))
+	cli(); sw_coro(rp, ld8(rp + (8 as! u64)), ld8(cp + (8 as! u64))); sti()
+	a1 u32 := vld4(pp1 + (0x100000 as! u64)); a2 u32 := vld4(pp2 + (0x100000 as! u64)); b1 u32 := vld4(cp1 + (0x100000 as! u64)); b2 u32 := vld4(cp2 + (0x100000 as! u64))
+	rpu u32 := if ld4(proc_at(1) + (8 as! u64)) == (3 as! u32): ld4(proc_at(1) + (16 as! u64)) else: 0 as! u32
+	if ld4(proc_at(1) + (8 as! u64)) == (3 as! u32): st4(proc_at(1) + (8 as! u64), 4 as! u32)
+	if gp1 != (0 as! u64): st4(gp1, a1)
+	if gp2 != (0 as! u64): st4(gp2, a2)
+	if gc1 != (0 as! u64): st4(gc1, b1)
+	if gc2 != (0 as! u64): st4(gc2, b2)
+	if oout != (0 as! u64): st8(oout, bptr(g_coro_order[..]))
+	if olen != (0 as! u64): st4(olen, g_coro_oi as! u32)
+	if reap != (0 as! u64): st4(reap, rpu)
+	pc ~= g_coro_oi == (6 as! i32)
+	for i (g_coro_oi as! int):
+		exp u8 := if (i & 1) != 0: 67 as! u8 else: 80 as! u8
+		if ld1(bptr(g_coro_order[..]) + (i as! u64)) != exp: pc = false
+	if a1 == (80 as! u32) && a2 == (800 as! u32) && b1 == (53 as! u32) && b2 == (506 as! u32) && rpu == (53 as! u32) && pc: 1 as! i32 else: 0 as! i32
+export "amni_sub_forkcow_run" forkcow_run(va u64, pp u64, cp u64, seed i32, cout u64, pout u64) i32:
+	m u64 := 0x1FFFFF as! u64
+	if (va & m) != (0 as! u64) || (pp & m) != (0 as! u64) || (cp & m) != (0 as! u64) || va >= ((16 as! u64) << (30 as! u64)): return -2 as! i32
+	hcopy(pp, a_forkkid(), 64 as! u64)
+	cb byte[4] ~= []; cbp u64 := bptr(cb[..]); st4(cbp, seed as! u32)
+	if c_call<i32>(a_forkkid(), cbp) != seed + (45 as! i32) || (ld4(cbp) as! i32) != seed + (45 as! i32): return -5 as! i32
+	vst4(pp + (0x100000 as! u64), seed as! u32)
+	pcr3 u64 := w2_pt(); cow_build(pcr3, va, pp); saved u64 := rdcr3(); g u64 := va + (0x100000 as! u64)
+	cli(); ccr3 u64 := dup_into(w3_pt(), va, pp, cp)
+	wrcr3(ccr3); r i32 := c_call<i32>(va, g)
+	wrcr3(pcr3); pv u32 := vld4(g); wrcr3(ccr3); cv u32 := vld4(g); wrcr3(saved); sti()
+	if cout != (0 as! u64): st4(cout, cv)
+	if pout != (0 as! u64): st4(pout, pv)
+	if pv == (seed as! u32) && cv == ((seed + (45 as! i32)) as! u32): 1 as! i32 else: 0 as! i32
+export "amni_sub_fkcov_probe" fkcov_probe(mapped u64, rwc u64) i32:
+	pm u64 := 0x000FFFFFFFFFF000 as! u64
+	pbase u64 := (bptr(g_pf_pool[..]) + (0x1FFFFF as! u64)) & (~(0x1FFFFF as! u64))
+	pt u64 := sub_pt(); cow_build2(pt, 0x40000000 as! u64, pbase, 0x60000000 as! u64, pbase + (0x200000 as! u64))
+	tgs byte[24] ~= []; tp u64 := bptr(tgs[..])
+	st8(tp, bptr(g_pf_pool[..])); st8(tp + (8 as! u64), al4k(bptr(g_split_pt[..]))); st8(tp + (16 as! u64), a_isr_pf())
+	pres ~= 0; rw ~= 0
+	for k 3:
+		va u64 := ld8(tp + ((k as! u64) * (8 as! u64)))
+		e4 u64 := ld8(pt + (((va >> (39 as! u64)) & (0x1FF as! u64)) * (8 as! u64)))
+		if (e4 & (1 as! u64)) == (0 as! u64): continue
+		e3 u64 := ld8((e4 & pm) + (((va >> (30 as! u64)) & (0x1FF as! u64)) * (8 as! u64)))
+		if (e3 & (1 as! u64)) == (0 as! u64): continue
+		if (e3 & (0x80 as! u64)) != (0 as! u64):
+			pres += 1; if (e3 & (2 as! u64)) != (0 as! u64): rw += 1
+			continue
+		e2 u64 := ld8((e3 & pm) + (((va >> (21 as! u64)) & (0x1FF as! u64)) * (8 as! u64)))
+		if (e2 & (1 as! u64)) == (0 as! u64): continue
+		if (e2 & (0x80 as! u64)) != (0 as! u64):
+			pres += 1; if (e2 & (2 as! u64)) != (0 as! u64): rw += 1
+			continue
+		e1 u64 := ld8((e2 & pm) + (((va >> (12 as! u64)) & (0x1FF as! u64)) * (8 as! u64)))
+		if (e1 & (1 as! u64)) == (0 as! u64): continue
+		pres += 1; if (e1 & (2 as! u64)) != (0 as! u64): rw += 1
+	if mapped != (0 as! u64): st4(mapped, pres as! u32)
+	if rwc != (0 as! u64): st4(rwc, rw as! u32)
+	if pres == 3 && rw == 3: 1 as! i32 else: 0 as! i32
+export "amni_sub_dual_cow_probe" dual_cow_probe(vb1 u64, vb2 u64, pp1 u64, pp2 u64, cp1 u64, cp2 u64, o1 u64, o2 u64) i32:
+	m u64 := 0x1FFFFF as! u64; lim u64 := (16 as! u64) << (30 as! u64)
+	if (vb1 & m) != (0 as! u64) || (vb2 & m) != (0 as! u64) || (pp1 & m) != (0 as! u64) || (pp2 & m) != (0 as! u64) || (cp1 & m) != (0 as! u64) || (cp2 & m) != (0 as! u64) || vb1 >= lim || vb2 >= lim: return -2 as! i32
+	pcr3 u64 := w2_pt(); ccr3 u64 := w3_pt(); cow_build2(pcr3, vb1, pp1, vb2, pp2); cow_build2(ccr3, vb1, cp1, vb2, cp2)
+	saved u64 := rdcr3(); cli(); wrcr3(pcr3); vst4(vb1, 0xA1A1A1A1 as! u32); vst4(vb2, 0xA2A2A2A2 as! u32)
+	wrcr3(saved); copy2m(cp1, pp1); copy2m(cp2, pp2)
+	wrcr3(ccr3); c1 u32 := vld4(vb1); c2 u32 := vld4(vb2); vst4(vb1, 0xB1B1B1B1 as! u32); vst4(vb2, 0xB2B2B2B2 as! u32)
+	wrcr3(pcr3); p1 u32 := vld4(vb1); p2 u32 := vld4(vb2); wrcr3(saved); sti()
+	ok1 := c1 == (0xA1A1A1A1 as! u32) && p1 == (0xA1A1A1A1 as! u32)
+	ok2 := c2 == (0xA2A2A2A2 as! u32) && p2 == (0xA2A2A2A2 as! u32)
+	v1 u32 := if ok1: 1 as! u32 else: 0 as! u32
+	v2 u32 := if ok2: 1 as! u32 else: 0 as! u32
+	if o1 != (0 as! u64): st4(o1, v1)
+	if o2 != (0 as! u64): st4(o2, v2)
+	if ok1 && ok2: 1 as! i32 else: 0 as! i32
+export "amni_sub_run_window_probe" run_win_probe(va u64, phys u64) i32:
+	if (va & (0x1FFFFF as! u64)) != (0 as! u64) || (phys & (0x1FFFFF as! u64)) != (0 as! u64): return -2 as! i32
+	write_inc_stub(phys)
+	s1b byte[4] ~= []; s1p u64 := bptr(s1b[..]); vst4(s1p, 16 as! u32)
+	if c_call<i32>(phys, s1p) != (17 as! i32) || vld4(s1p) != (17 as! u32): return -10 as! i32
+	cr3 u64 := map_window(va, 0x200000 as! u64, phys)
+	if cr3 == (0 as! u64): return -3 as! i32
+	s2b byte[4] ~= []; s2p u64 := bptr(s2b[..]); vst4(s2p, 16 as! u32)
+	saved u64 := rdcr3(); cli(); wrcr3(cr3); r2 i32 := c_call<i32>(va, s2p); wrcr3(saved); sti()
+	if r2 == (17 as! i32) && vld4(s2p) == (17 as! u32): return 1 as! i32
+	if r2 == (0 as! i32): -20 as! i32 else: -21 as! i32
+export "amni_sub_pit_divisor" pit_divisor(hz u32) u32:
+	if hz != (0 as! u32): (1193182 as! u32) / hz else: 0 as! u32
+pic_remap():
+	outb(0x20 as! u16, 0x11 as! u8); outb(0xA0 as! u16, 0x11 as! u8)
+	outb(0x21 as! u16, 0x20 as! u8); outb(0xA1 as! u16, 0x28 as! u8)
+	outb(0x21 as! u16, 0x04 as! u8); outb(0xA1 as! u16, 0x02 as! u8)
+	outb(0x21 as! u16, 0x01 as! u8); outb(0xA1 as! u16, 0x01 as! u8)
+pit_init(hz u32):
+	d u32 := pit_divisor(hz)
+	outb(0x43 as! u16, 0x34 as! u8); outb(0x40 as! u16, d as! u8); outb(0x40 as! u16, (d >> (8 as! u32)) as! u8)
+export "amni_sub_timer_probe" timer_probe(ticks u64) i32:
+	build_our_idt(rdcs() as! u16); sidt(p_oldidtr())
+	st2(p_newidtr(), 4095 as! u16); st8(p_newidtr() + (2 as! u64), p_idt())
+	m0 u8 := inb(0x21 as! u16); m1 u8 := inb(0xA1 as! u16); g_tick = 0 as! u32
+	cli(); lidt(p_newidtr()); pic_remap(); outb(0x21 as! u16, 0xFE as! u8); outb(0xA1 as! u16, 0xFF as! u8); pit_init(1000 as! u32); sti()
+	sp u32 ~= 0 as! u32
+	while g_tick < (3 as! u32) && sp < (200000000 as! u32):
+		pause_hw(); sp = sp + (1 as! u32)
+	cli(); outb(0x21 as! u16, 0xFF as! u8); outb(0xA1 as! u16, 0xFF as! u8)
+	lidt(p_oldidtr()); outb(0x21 as! u16, m0); outb(0xA1 as! u16, m1); sti()
+	if ticks != (0 as! u64): st4(ticks, g_tick)
+	if g_tick >= (3 as! u32): 1 as! i32 else: 0 as! i32
+export "amni_sub_pack_pixel" pack_pixel(r u8, g u8, b u8, bgr i32) u32:
+	if bgr != (0 as! i32): (b as! u32) | ((g as! u32) << (8 as! u32)) | ((r as! u32) << (16 as! u32)) | (0xFF000000 as! u32)
+	else: (r as! u32) | ((g as! u32) << (8 as! u32)) | ((b as! u32) << (16 as! u32)) | (0xFF000000 as! u32)
+export "amni_sub_tick" sub_tick() u32:
+	g_tick
+export "amni_sub_prepare" sub_prepare():
+	amni_sub_build_gdt(p_gdt()); build_our_idt(8 as! u16); g i32 := build_paging()
+export "amni_sub_takeover_install" takeover_install():
+	st2(p_newgdtr(), 23 as! u16); st8(p_newgdtr() + (2 as! u64), p_gdt())
+	st2(p_newidtr(), 4095 as! u16); st8(p_newidtr() + (2 as! u64), p_idt())
+	takeover_asm(sub_pt())
+	pic_remap(); outb(0x21 as! u16, 0xFE as! u8); outb(0xA1 as! u16, 0xFF as! u8); pit_init(1000 as! u32)
+sched_emit(c u8, n int):
+	if g_slogn < (250 as! i32):
+		sp u64 := bptr(g_slog[..]); o u64 := g_slogn as! u64
+		st1(sp + o, c); st1(sp + o + (1 as! u64), (48 + n) as! u8); st1(sp + o + (2 as! u64), 32 as! u8); st1(sp + o + (3 as! u64), 0 as! u8)
+		g_slogn = g_slogn + (3 as! i32)
+yield_to(nxt i32):
+	prev i32 := g_cur; g_cur = nxt; kp u64 := bptr(g_kt[..])
+	sw_ctx(kp + ((prev as! u64) * (8 as! u64)), ld8(kp + ((nxt as! u64) * (8 as! u64))))
+thread_a():
+	for i 5:
+		sched_emit(65 as! u8, i); yield_to(2 as! i32)
+	yield_to(0 as! i32)
+thread_b():
+	for i 5:
+		sched_emit(66 as! u8, i); yield_to(1 as! i32)
+	yield_to(0 as! i32)
+export "amni_sub_sched_demo" sched_demo(out_log u64) i32:
+	g_slogn = 0 as! i32; st1(bptr(g_slog[..]), 0 as! u8); kp u64 := bptr(g_kt[..])
+	st8(kp + (8 as! u64), seed_stack(al16(bptr(g_sa[..])), 16384 as! u32, c_callback(thread_a)))
+	st8(kp + (16 as! u64), seed_stack(al16(bptr(g_sb[..])), 16384 as! u32, c_callback(thread_b)))
+	g_cur = 0 as! i32; yield_to(1 as! i32)
+	if out_log != (0 as! u64): st8(out_log, bptr(g_slog[..]))
+	g_slogn
+export "amni_sub_seed_preempt" seed_preempt(stk u64, sz u32, entry u64, cs u64, ss u64) u64:
+	rt u64 := ((stk + (sz as! u64)) & (~(15 as! u64))) - (8 as! u64)
+	p u64 ~= rt
+	p = p - (8 as! u64); st8(p, ss)
+	p = p - (8 as! u64); st8(p, rt)
+	p = p - (8 as! u64); st8(p, 0x202 as! u64)
+	p = p - (8 as! u64); st8(p, cs)
+	p = p - (8 as! u64); st8(p, entry)
+	for i 15:
+		p = p - (8 as! u64); st8(p, 0 as! u64)
+	p
+export "amni_sub_preempt" sub_preempt(ftop u64) u64:
+	g_ptick = g_ptick + (1 as! u32)
+	pp u64 := bptr(g_pt[..]); fp u64 := al16(bptr(g_pfpu[..]))
+	st8(pp + ((g_pcur as! u64) * (8 as! u64)), ftop)
+	fxsave(fp + ((g_pcur as! u64) * (512 as! u64)))
+	g_pcur = (g_pcur + (1 as! i32)) % g_pn
+	fxrstor(fp + ((g_pcur as! u64) * (512 as! u64)))
+	ld8(pp + ((g_pcur as! u64) * (8 as! u64)))
+export "amni_sub_start_preempt" start_preempt(tb u64, tc u64):
+	make_idt_gate(p_idt() + (512 as! u64), a_isr_pre(), rdcs() as! u16, 0x8E as! u8)
+	pp u64 := bptr(g_pt[..]); fp u64 := al16(bptr(g_pfpu[..]))
+	st8(pp + (8 as! u64), seed_preempt(al16(bptr(g_psa[..])), 16384 as! u32, tb, 8 as! u64, 16 as! u64))
+	st8(pp + (16 as! u64), seed_preempt(al16(bptr(g_psb[..])), 16384 as! u32, tc, 8 as! u64, 16 as! u64))
+	fxsave(fp); fxsave(fp + (512 as! u64)); fxsave(fp + (1024 as! u64))
+	g_pn = 3 as! i32; g_pcur = 0 as! i32; g_ptick = 0 as! u32
+export "amni_pci_cfg_addr" pci_cfg_addr(bus u8, dev u8, f u8, reg u8) u32:
+	(0x80000000 as! u32) | ((bus as! u32) << (16 as! u32)) | ((dev as! u32) << (11 as! u32)) | ((f as! u32) << (8 as! u32)) | ((reg as! u32) & (0xFC as! u32))
+export "amni_pci_bar_base" pci_bar_base(bar u32) u64:
+	(bar & (0xFFFFFFF0 as! u32)) as! u64
+export "amni_pci_bar_is_mem64" pci_bar_is_mem64(bar u32) i32:
+	if (bar & (1 as! u32)) == (0 as! u32) && ((bar >> (1 as! u32)) & (3 as! u32)) == (2 as! u32): 1 as! i32 else: 0 as! i32
+main(): return

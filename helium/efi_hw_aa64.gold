@@ -1,0 +1,15 @@
+# Amni-Core AArch64 Hardware Abstraction, Input, and Network Driver
+
+This module provides the freestanding ARM64 hardware layer shared by both ARM64 UEFI firmware images and raw Device-Tree kernels for Raspberry Pi and unlocked mobile devices.
+
+## MMIO Serial Console
+
+Serial diagnostics write directly to the platform PL011 or NS16550 UART memory-mapped register base discovered by the Flattened Device Tree parser, safely omitting hardware writes when no validated UART base is present.
+
+## Pointer, Touchscreen, and Keyboard Polling
+
+Input routines poll UEFI Simple Text Input, Simple Pointer, and Absolute Pointer touchscreens alongside the native Helium Amni-Type on-screen keyboard character queue so touch-only phones and tablets operate smoothly without an external keyboard.
+
+## Portable Networking
+
+Network initialization binds UEFI Simple Network Protocol when present and exposes portable ARP, DHCP, ICMP ping, DNS resolution, non-blocking TCP sockets, UDP sockets, TLS-backed HTTP requests, and host URL fetching for the terminal, browser, and Amni communication suite.

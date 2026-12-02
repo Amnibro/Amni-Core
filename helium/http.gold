@@ -1,0 +1,4 @@
+HTTP/1.1 request serializer and response parser for Amni-Core OS.
+Constructs GET, POST, PUT, DELETE, and HEAD requests with Host, custom headers, automatic Content-Length for non-empty bodies, and CRLF framing.
+Parses HTTP/1.x status lines, up to 16 response headers including Content-Length, and up to 4096-byte response bodies.
+Exports C-ABI symbols amni_http_request_init, amni_http_add_header, amni_http_serialize, and amni_http_parse_response matching include/amni_core/http.h.

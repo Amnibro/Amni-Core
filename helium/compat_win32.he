@@ -1,0 +1,147 @@
+extern ld1(p u64) u8 = "hr_ld1"
+extern st1(p u64, v u8) = "hr_st1"
+extern ld4(p u64) u32 = "hr_ld4"
+extern st4(p u64, v u32) = "hr_st4"
+extern st8(p u64, v u64) = "hr_st8"
+extern hcopy(d u64, s u64, n u64) = "hr_copy"
+extern hzero(d u64, n u64) = "hr_zero"
+streq_n(a u64, b u64, n int) int:
+	for i n:
+		ca u8 := ld1(a + (i as! u64)); cb u8 := ld1(b + (i as! u64))
+		if ca != cb: return 0
+		if ca == (0 as! u8): return 1
+	1
+strcpy_n(dst u64, src u64, cap int):
+	i ~= 0
+	while i < cap - 1:
+		c u8 := ld1(src + (i as! u64))
+		if c == (0 as! u8): break
+		st1(dst + (i as! u64), c)
+		i += 1
+	st1(dst + (i as! u64), 0 as! u8)
+export "amni_nt_init" nt_init(ctx u64, pid u32, ibase u64):
+	hzero(ctx, 72744 as! u64)
+	st4(ctx + (4112 as! u64), pid)
+	st8(ctx + (4104 as! u64), ibase)
+	st4(ctx + (4120 as! u64), 0 as! u32)
+export "amni_nt_handle_alloc" nt_handle_alloc(ctx u64, htype u32, iid u32, acc u32) u32:
+	if ctx == (0 as! u64): return 0xFFFFFFFF as! u32
+	for i 256:
+		e u64 := ctx + ((i * 16) as! u64)
+		if ld1(e + (12 as! u64)) == (0 as! u8):
+			st4(e, htype); st4(e + (4 as! u64), iid); st4(e + (8 as! u64), acc); st1(e + (12 as! u64), 1 as! u8)
+			hc u32 := ld4(ctx + (4096 as! u64)) + (1 as! u32)
+			st4(ctx + (4096 as! u64), hc)
+			return i as! u32
+	st4(ctx + (4120 as! u64), 8 as! u32)
+	0xFFFFFFFF as! u32
+export "amni_nt_handle_close" nt_handle_close(ctx u64, h u32) i32:
+	if ctx == (0 as! u64) || h >= (256 as! u32) || ld1(ctx + ((h * (16 as! u32)) as! u64) + (12 as! u64)) == (0 as! u8):
+		if ctx != (0 as! u64): st4(ctx + (4120 as! u64), 6 as! u32)
+		return 0 as! i32
+	e u64 := ctx + ((h * (16 as! u32)) as! u64)
+	st1(e + (12 as! u64), 0 as! u8); st4(e, 0 as! u32)
+	hc u32 := ld4(ctx + (4096 as! u64)) - (1 as! u32)
+	st4(ctx + (4096 as! u64), hc)
+	st4(ctx + (4120 as! u64), 0 as! u32)
+	1 as! i32
+export "amni_nt_handle_get" nt_handle_get(ctx u64, h u32) u64:
+	if ctx == (0 as! u64) || h >= (256 as! u32): return 0 as! u64
+	e u64 := ctx + ((h * (16 as! u32)) as! u64)
+	if ld1(e + (12 as! u64)) == (0 as! u8): return 0 as! u64
+	e
+export "amni_nt_CreateFileW" nt_CreateFileW(ctx u64, path u64, acc u32, share u32, create u32) u32:
+	if ctx == (0 as! u64) || path == (0 as! u64):
+		if ctx != (0 as! u64): st4(ctx + (4120 as! u64), 87 as! u32)
+		return 0xFFFFFFFF as! u32
+	hv u32 ~= 0 as! u32
+	p u64 ~= path
+	while ld1(p) != (0 as! u8):
+		c i8 := ld1(p) as! i8
+		hv = hv * (31 as! u32) + ((c as! i32) as! u32)
+		p += 1 as! u64
+	h u32 := nt_handle_alloc(ctx, 1 as! u32, hv & (0xFFFF as! u32), acc)
+	if h != (0xFFFFFFFF as! u32): st4(ctx + (4120 as! u64), 0 as! u32)
+	h
+export "amni_nt_ReadFile" nt_ReadFile(ctx u64, handle u32, buf u64, len u32, bread u64) i32:
+	if ctx == (0 as! u64) || buf == (0 as! u64): return 0 as! i32
+	h u64 := nt_handle_get(ctx, handle)
+	if h == (0 as! u64) || ld4(h) != (1 as! u32): st4(ctx + (4120 as! u64), 6 as! u32); return 0 as! i32
+	hzero(buf, len as! u64)
+	if bread != (0 as! u64): st4(bread, len)
+	st4(ctx + (4120 as! u64), 0 as! u32)
+	1 as! i32
+export "amni_nt_WriteFile" nt_WriteFile(ctx u64, handle u32, buf u64, len u32, bwr u64) i32:
+	if ctx == (0 as! u64) || buf == (0 as! u64): return 0 as! i32
+	h u64 := nt_handle_get(ctx, handle)
+	if h == (0 as! u64) || ld4(h) != (1 as! u32): st4(ctx + (4120 as! u64), 6 as! u32); return 0 as! i32
+	if bwr != (0 as! u64): st4(bwr, len)
+	st4(ctx + (4120 as! u64), 0 as! u32)
+	1 as! i32
+export "amni_nt_CloseHandle" nt_CloseHandle(ctx u64, h u32) i32: nt_handle_close(ctx, h)
+export "amni_nt_GetLastError" nt_GetLastError(ctx u64) u32:
+	if ctx != (0 as! u64): return ld4(ctx + (4120 as! u64))
+	87 as! u32
+export "amni_nt_SetLastError" nt_SetLastError(ctx u64, err u32):
+	if ctx != (0 as! u64): st4(ctx + (4120 as! u64), err)
+export "amni_nt_VirtualAlloc" nt_VirtualAlloc(ctx u64, addr u64, sz u32, atype u32, prot u32) u64:
+	if ctx == (0 as! u64) || sz == (0 as! u32):
+		if ctx != (0 as! u64): st4(ctx + (4120 as! u64), 87 as! u32)
+		return 0 as! u64
+	st4(ctx + (4120 as! u64), 0 as! u32)
+	(0x10000000 as! u64) + (sz as! u64)
+export "amni_nt_VirtualFree" nt_VirtualFree(ctx u64, addr u64, sz u32, ftype u32) i32:
+	if ctx == (0 as! u64): return 0 as! i32
+	st4(ctx + (4120 as! u64), 0 as! u32)
+	1 as! i32
+export "amni_nt_RegSetValue" nt_RegSetValue(ctx u64, path u64, name u64, rtype u32, data u64, len u32) i32:
+	if ctx == (0 as! u64) || path == (0 as! u64) || name == (0 as! u64) || data == (0 as! u64): return 0 as! i32
+	cl u32 ~= len
+	if cl > (128 as! u32): cl = 128 as! u32
+	rc u32 := ld4(ctx + (72736 as! u64))
+	i u32 ~= 0 as! u32
+	while i < rc:
+		k u64 := ctx + (4128 as! u64) + ((i * (268 as! u32)) as! u64)
+		if ld1(k + (264 as! u64)) != (0 as! u8) && streq_n(k, path, 64) != 0 && streq_n(k + (64 as! u64), name, 64) != 0:
+			hcopy(k + (128 as! u64), data, cl as! u64)
+			st4(k + (256 as! u64), cl); st4(k + (260 as! u64), rtype)
+			return 1 as! i32
+		i += 1 as! u32
+	if rc >= (256 as! u32): return 0 as! i32
+	k u64 := ctx + (4128 as! u64) + ((rc * (268 as! u32)) as! u64)
+	nrc u32 := rc + (1 as! u32)
+	st4(ctx + (72736 as! u64), nrc)
+	strcpy_n(k, path, 64); strcpy_n(k + (64 as! u64), name, 64)
+	hcopy(k + (128 as! u64), data, cl as! u64)
+	st4(k + (256 as! u64), cl); st4(k + (260 as! u64), rtype); st1(k + (264 as! u64), 1 as! u8)
+	1 as! i32
+export "amni_nt_RegGetValue" nt_RegGetValue(ctx u64, path u64, name u64, data u64, lenp u64) i32:
+	if ctx == (0 as! u64) || path == (0 as! u64) || name == (0 as! u64) || data == (0 as! u64) || lenp == (0 as! u64): return 0 as! i32
+	rc u32 := ld4(ctx + (72736 as! u64))
+	i u32 ~= 0 as! u32
+	while i < rc:
+		k u64 := ctx + (4128 as! u64) + ((i * (268 as! u32)) as! u64)
+		if ld1(k + (264 as! u64)) != (0 as! u8) && streq_n(k, path, 64) != 0 && streq_n(k + (64 as! u64), name, 64) != 0:
+			cl u32 ~= ld4(k + (256 as! u64))
+			ml u32 := ld4(lenp)
+			if cl > ml: cl = ml
+			hcopy(data, k + (128 as! u64), cl as! u64)
+			st4(lenp, cl)
+			return 1 as! i32
+		i += 1 as! u32
+	st4(ctx + (4120 as! u64), 259 as! u32)
+	0 as! i32
+export "amni_nt_syscall_dispatch" nt_syscall_dispatch(ctx u64, snum u32, a1 u64, a2 u64, a3 u64, a4 u64, a5 u64, a6 u64) u64:
+	neg1 u64 := (0 as! u64) - (1 as! u64)
+	if ctx == (0 as! u64): return neg1
+	if snum == (0x0055 as! u32): return nt_CreateFileW(ctx, a1, a2 as! u32, a3 as! u32, a4 as! u32) as! u64
+	if snum == (0x000F as! u32):
+		if nt_CloseHandle(ctx, a1 as! u32) != (0 as! i32): return 0 as! u64
+		return neg1
+	if snum == (0x0018 as! u32): return nt_VirtualAlloc(ctx, a1, a2 as! u32, a3 as! u32, a4 as! u32)
+	if snum == (0x001E as! u32):
+		if nt_VirtualFree(ctx, a1, a2 as! u32, a3 as! u32) != (0 as! i32): return 0 as! u64
+		return neg1
+	st4(ctx + (4120 as! u64), 87 as! u32)
+	neg1
+main(): return

@@ -1,0 +1,395 @@
+extern ld1(p u64) u8 = "hr_ld1"
+extern st1(p u64, v u8) = "hr_st1"
+extern ld2(p u64) u16 = "hr_ld2"
+extern st2(p u64, v u16) = "hr_st2"
+extern ld4(p u64) u32 = "hr_ld4"
+extern st4(p u64, v u32) = "hr_st4"
+extern ld8(p u64) u64 = "hr_ld8"
+extern st8(p u64, v u64) = "hr_st8"
+extern hcopy(d u64, s u64, n u64) = "hr_copy"
+extern hzero(d u64, n u64) = "hr_zero"
+extern fptr(s const byte[:]) u64 = "hr_ffi_ptr"
+extern call_io3(cb u64, io u64, buf u64, len u32) i32 = "hr_call_io3"
+extern s256_init(ctx u64) = "amni_sha256_init"
+extern s256_upd(ctx u64, data u64, len u32) = "amni_sha256_update"
+extern s256_fin(ctx u64, digest u64) = "amni_sha256_final"
+extern s256_one(data u64, len u32, digest u64) = "amni_sha256"
+extern hmac256(key u64, kl u32, data u64, dl u32, mac u64) = "amni_hmac_sha256"
+extern x25519(out u64, sc u64, u u64) i32 = "amni_x25519"
+extern x25519_base(out u64, sc u64) i32 = "amni_x25519_base"
+extern gcm_enc(key u64, iv u64, aad u64, al u32, pt u64, len u32, ct u64, tag u64) = "amni_aes128_gcm_encrypt"
+extern gcm_dec(key u64, iv u64, aad u64, al u32, ct u64, len u32, tag u64, pt u64) i32 = "amni_aes128_gcm_decrypt"
+extern cc_seal(key u64, n u64, aad u64, al u32, pt u64, pl u32, ct u64, tag u64) = "amni_aead_chacha20poly1305_seal"
+extern cc_open(key u64, n u64, aad u64, al u32, ct u64, cl u32, tag u64, pt u64) i32 = "amni_aead_chacha20poly1305_open"
+g_tls_rec byte[16700] ~= []
+g_tls_pt byte[16700] ~= []
+g_tls_hs byte[36864] ~= []
+wr_u8(b u64, p u32&, v u8):
+	st1(b + (p as! u64), v); p += 1 as! u32
+wr_u16(b u64, p u32&, v u16):
+	st1(b + (p as! u64), (((v as! u32) >> (8 as! u32)) & (0xFF as! u32)) as! u8)
+	st1(b + ((p + (1 as! u32)) as! u64), ((v as! u32) & (0xFF as! u32)) as! u8)
+	p += 2 as! u32
+wr_u24(b u64, p u32&, v u32):
+	st1(b + (p as! u64), ((v >> (16 as! u32)) & (0xFF as! u32)) as! u8)
+	st1(b + ((p + (1 as! u32)) as! u64), ((v >> (8 as! u32)) & (0xFF as! u32)) as! u8)
+	st1(b + ((p + (2 as! u32)) as! u64), (v & (0xFF as! u32)) as! u8)
+	p += 3 as! u32
+rd_u16(b u64) u16:
+	(((ld1(b) as! u32) << (8 as! u32)) | (ld1(b + (1 as! u64)) as! u32)) as! u16
+memeq(a u64, b u64, n int) int:
+	for i n:
+		if ld1(a + (i as! u64)) != ld1(b + (i as! u64)): return 0
+	1
+export "amni_hkdf_extract" hkdf_extract(salt u64, slen u32, ikm u64, ilen u32, prk u64):
+	zeros byte[32] ~= []
+	hzero(fptr(zeros[..]), 32 as! u64)
+	s u64 ~= salt; sl u32 ~= slen
+	if salt == (0 as! u64) || slen == (0 as! u32): s = fptr(zeros[..]); sl = 32 as! u32
+	hmac256(s, sl, ikm, ilen, prk)
+export "amni_hkdf_expand" hkdf_expand(prk u64, info u64, ilen u32, out u64, olen u32):
+	t byte[32] ~= []
+	buf byte[289] ~= []
+	tp u64 := fptr(t[..]); bp u64 := fptr(buf[..])
+	tlen u32 ~= 0 as! u32; done u32 ~= 0 as! u32; ctr u8 ~= 1 as! u8
+	while done < olen:
+		p u32 ~= 0 as! u32
+		if tlen > (0 as! u32): hcopy(bp, tp, tlen as! u64); p = tlen
+		il u32 ~= ilen
+		if il > (256 as! u32): il = 256 as! u32
+		if il > (0 as! u32) && info != (0 as! u64): hcopy(bp + (p as! u64), info, il as! u64); p += il
+		st1(bp + (p as! u64), ctr); p += 1 as! u32
+		hmac256(prk, 32 as! u32, bp, p, tp)
+		tlen = 32 as! u32
+		n u32 ~= olen - done
+		if n > (32 as! u32): n = 32 as! u32
+		hcopy(out + (done as! u64), tp, n as! u64)
+		done += n
+		ctr = ((ctr as! u32) + (1 as! u32)) as! u8
+export "amni_tls_expand_label" tls_expand_label(secret u64, label u64, ctx u64, ctx_len u32, out u64, olen u16):
+	info byte[514] ~= []
+	ip u64 := fptr(info[..])
+	p u32 ~= 0 as! u32
+	wr_u16(ip, p, olen)
+	ll u32 ~= 0 as! u32
+	while ld1(label + (ll as! u64)) != (0 as! u8): ll += 1 as! u32
+	wr_u8(ip, p, ((6 as! u32) + ll) as! u8)
+	pfx := "tls13 "
+	hcopy(ip + (p as! u64), fptr(pfx), 6 as! u64); p += 6 as! u32
+	if ll > (0 as! u32): hcopy(ip + (p as! u64), label, ll as! u64); p += ll
+	wr_u8(ip, p, (ctx_len & (0xFF as! u32)) as! u8)
+	if ctx_len > (0 as! u32) && ctx != (0 as! u64): hcopy(ip + (p as! u64), ctx, ctx_len as! u64); p += ctx_len
+	hkdf_expand(secret, ip, p, out, olen as! u32)
+expand_lit(secret u64, lbl const byte[:], ctx u64, ctx_len u32, out u64, olen u16):
+	lb byte[32] ~= []
+	n := len(lbl)
+	for i n: lb[i] = lbl[i]
+	lb[n] = 0 as! u8
+	tls_expand_label(secret, fptr(lb[..]), ctx, ctx_len, out, olen)
+export "amni_tls_derive_secret" tls_derive_secret(secret u64, label u64, msgs u64, mlen u32, out u64):
+	h byte[32] ~= []
+	hp u64 := fptr(h[..])
+	s256_one(msgs, mlen, hp)
+	tls_expand_label(secret, label, hp, 32 as! u32, out, 32 as! u16)
+export "amni_tls_key_schedule" tls_key_schedule(ecdhe u64, hello_hash u64, early u64, hs u64, c_hs u64, s_hs u64):
+	psk byte[32] ~= []
+	eh byte[32] ~= []
+	der byte[32] ~= []
+	pskp u64 := fptr(psk[..]); ehp u64 := fptr(eh[..]); derp u64 := fptr(der[..])
+	hzero(pskp, 32 as! u64)
+	s256_one(pskp, 0 as! u32, ehp)
+	hkdf_extract(0 as! u64, 0 as! u32, pskp, 32 as! u32, early)
+	expand_lit(early, "derived", ehp, 32 as! u32, derp, 32 as! u16)
+	hkdf_extract(derp, 32 as! u32, ecdhe, 32 as! u32, hs)
+	expand_lit(hs, "c hs traffic", hello_hash, 32 as! u32, c_hs, 32 as! u16)
+	expand_lit(hs, "s hs traffic", hello_hash, 32 as! u32, s_hs, 32 as! u16)
+tls_nonce(iv u64, seq u64, nonce u64):
+	hcopy(nonce, iv, 12 as! u64)
+	for i 8:
+		sh u64 := ((7 - i) * 8) as! u64
+		b u8 := ((seq >> sh) & (0xFF as! u64)) as! u8
+		p u64 := nonce + ((4 + i) as! u64)
+		st1(p, ((ld1(p) as! int) ^ (b as! int)) as! u8)
+export "amni_tls_init" tls_init(ctx u64):
+	if ctx == (0 as! u64): return
+	hzero(ctx, 12984 as! u64)
+	st4(ctx, 0 as! u32)
+	st2(ctx + (104 as! u64), 0x1301 as! u16)
+export "amni_tls_set_client_random" tls_set_client_random(ctx u64, rnd u64) i32:
+	if ctx == (0 as! u64) || rnd == (0 as! u64): return 0 as! i32
+	hcopy(ctx + (4 as! u64), rnd, 32 as! u64)
+	1 as! i32
+export "amni_tls_build_client_hello" tls_build_client_hello(ctx u64, sni u64, out u64, out_cap u32, out_len u64) i32:
+	if ctx == (0 as! u64) || out == (0 as! u64) || out_len == (0 as! u64) || out_cap < (128 as! u32): return 0 as! i32
+	sni_len u32 ~= 0 as! u32
+	if sni != (0 as! u64):
+		while sni_len < (255 as! u32) && ld1(sni + (sni_len as! u64)) != (0 as! u8): sni_len += 1 as! u32
+	p u32 ~= 0 as! u32
+	wr_u8(out, p, 22 as! u8); wr_u16(out, p, 0x0303 as! u16)
+	rec_len_pos u32 := p; wr_u16(out, p, 0 as! u16)
+	rec_start u32 := p
+	wr_u8(out, p, 1 as! u8)
+	hs_len_pos u32 := p; wr_u24(out, p, 0 as! u32)
+	hs_start u32 := p
+	wr_u16(out, p, 0x0303 as! u16)
+	hcopy(out + (p as! u64), ctx + (4 as! u64), 32 as! u64); p += 32 as! u32
+	wr_u8(out, p, 0 as! u8)
+	wr_u16(out, p, 4 as! u16)
+	wr_u16(out, p, 0x1301 as! u16); wr_u16(out, p, 0x1303 as! u16)
+	wr_u8(out, p, 1 as! u8); wr_u8(out, p, 0 as! u8)
+	ext_len_pos u32 := p; wr_u16(out, p, 0 as! u16)
+	ext_start u32 := p
+	wr_u16(out, p, 0x002B as! u16); wr_u16(out, p, 3 as! u16); wr_u8(out, p, 2 as! u8); wr_u16(out, p, 0x0304 as! u16)
+	wr_u16(out, p, 0x000A as! u16); wr_u16(out, p, 4 as! u16); wr_u16(out, p, 2 as! u16); wr_u16(out, p, 0x001D as! u16)
+	wr_u16(out, p, 0x000D as! u16); wr_u16(out, p, 8 as! u16); wr_u16(out, p, 6 as! u16)
+	wr_u16(out, p, 0x0403 as! u16); wr_u16(out, p, 0x0804 as! u16); wr_u16(out, p, 0x0401 as! u16)
+	wr_u16(out, p, 0x0033 as! u16); wr_u16(out, p, 38 as! u16); wr_u16(out, p, 36 as! u16); wr_u16(out, p, 0x001D as! u16); wr_u16(out, p, 32 as! u16)
+	hcopy(out + (p as! u64), ctx + (192 as! u64), 32 as! u64); p += 32 as! u32
+	if sni_len > (0 as! u32):
+		wr_u16(out, p, 0 as! u16)
+		wr_u16(out, p, (sni_len + (5 as! u32)) as! u16)
+		wr_u16(out, p, (sni_len + (3 as! u32)) as! u16)
+		wr_u8(out, p, 0 as! u8)
+		wr_u16(out, p, sni_len as! u16)
+		hcopy(out + (p as! u64), sni, sni_len as! u64); p += sni_len
+	ext_bytes u32 := p - ext_start
+	st1(out + (ext_len_pos as! u64), ((ext_bytes >> (8 as! u32)) & (0xFF as! u32)) as! u8)
+	st1(out + ((ext_len_pos + (1 as! u32)) as! u64), (ext_bytes & (0xFF as! u32)) as! u8)
+	hs_bytes u32 := p - hs_start
+	st1(out + (hs_len_pos as! u64), ((hs_bytes >> (16 as! u32)) & (0xFF as! u32)) as! u8)
+	st1(out + ((hs_len_pos + (1 as! u32)) as! u64), ((hs_bytes >> (8 as! u32)) & (0xFF as! u32)) as! u8)
+	st1(out + ((hs_len_pos + (2 as! u32)) as! u64), (hs_bytes & (0xFF as! u32)) as! u8)
+	rec_bytes u32 := p - rec_start
+	st1(out + (rec_len_pos as! u64), ((rec_bytes >> (8 as! u32)) & (0xFF as! u32)) as! u8)
+	st1(out + ((rec_len_pos + (1 as! u32)) as! u64), (rec_bytes & (0xFF as! u32)) as! u8)
+	st4(out_len, p)
+	st4(ctx, 1 as! u32)
+	1 as! i32
+export "amni_tls_parse_server_hello" tls_parse_server_hello(ctx u64, inp u64, in_len u32) i32:
+	if ctx == (0 as! u64) || inp == (0 as! u64) || in_len < (44 as! u32): return 0 as! i32
+	if ld1(inp) != (22 as! u8) || ld1(inp + (5 as! u64)) != (2 as! u8): return 0 as! i32
+	hcopy(ctx + (36 as! u64), inp + (11 as! u64), 32 as! u64)
+	sid_len u32 := ld1(inp + (43 as! u64)) as! u32
+	off u32 ~= (44 as! u32) + sid_len
+	if off + (2 as! u32) > in_len: return 0 as! i32
+	st2(ctx + (104 as! u64), rd_u16(inp + (off as! u64))); off += 2 as! u32
+	if off + (1 as! u32) > in_len: return 0 as! i32
+	off += 1 as! u32
+	if off + (2 as! u32) > in_len: st4(ctx, 2 as! u32); return 1 as! i32
+	ext_total u32 := rd_u16(inp + (off as! u64)) as! u32; off += 2 as! u32
+	ext_end u32 ~= off + ext_total
+	if ext_end > in_len: ext_end = in_len
+	while off + (4 as! u32) <= ext_end:
+		et u16 := rd_u16(inp + (off as! u64)); el u32 := rd_u16(inp + ((off + (2 as! u32)) as! u64)) as! u32
+		off += 4 as! u32
+		if off + el > ext_end: break
+		if et == (0x0033 as! u16) && el >= (36 as! u32):
+			grp u16 := rd_u16(inp + (off as! u64)); klen u16 := rd_u16(inp + ((off + (2 as! u32)) as! u64))
+			if grp == (0x001D as! u16) && klen == (32 as! u16):
+				hcopy(ctx + (224 as! u64), inp + ((off + (4 as! u32)) as! u64), 32 as! u64)
+				st1(ctx + (256 as! u64), 1 as! u8)
+		off += el
+	st4(ctx, 2 as! u32)
+	1 as! i32
+export "amni_tls_set_x25519_priv" tls_set_x25519_priv(ctx u64, priv u64) i32:
+	if ctx == (0 as! u64) || priv == (0 as! u64): return 0 as! i32
+	hcopy(ctx + (160 as! u64), priv, 32 as! u64)
+	x25519_base(ctx + (192 as! u64), ctx + (160 as! u64))
+	1 as! i32
+export "amni_tls_handshake_secrets" tls_handshake_secrets(ctx u64, hello_hash u64) i32:
+	if ctx == (0 as! u64) || ld1(ctx + (256 as! u64)) == (0 as! u8): return 0 as! i32
+	ecdhe byte[32] ~= []; early byte[32] ~= []
+	ep u64 := fptr(ecdhe[..])
+	x25519(ep, ctx + (160 as! u64), ctx + (224 as! u64))
+	tls_key_schedule(ep, hello_hash, fptr(early[..]), ctx + (321 as! u64), ctx + (257 as! u64), ctx + (289 as! u64))
+	1 as! i32
+export "amni_tls_traffic_key_iv" tls_traffic_key_iv(ts u64, key u64, iv u64):
+	expand_lit(ts, "key", 0 as! u64, 0 as! u32, key, 16 as! u16)
+	expand_lit(ts, "iv", 0 as! u64, 0 as! u32, iv, 12 as! u16)
+export "amni_tls_transcript_init" tls_transcript_init(ctx u64): s256_init(ctx + (544 as! u64))
+export "amni_tls_transcript_update" tls_transcript_update(ctx u64, msg u64, len u32): s256_upd(ctx + (544 as! u64), msg, len)
+export "amni_tls_transcript_hash" tls_transcript_hash(ctx u64, out u64):
+	t byte[112] ~= []
+	tp u64 := fptr(t[..])
+	hcopy(tp, ctx + (544 as! u64), 112 as! u64)
+	s256_fin(tp, out)
+export "amni_tls_finished_key" tls_finished_key(ts u64, fk u64): expand_lit(ts, "finished", 0 as! u64, 0 as! u32, fk, 32 as! u16)
+export "amni_tls_finished_verify_data" tls_finished_verify_data(ts u64, th u64, out u64):
+	fk byte[32] ~= []
+	fkp u64 := fptr(fk[..])
+	tls_finished_key(ts, fkp)
+	hmac256(fkp, 32 as! u32, th, 32 as! u32, out)
+export "amni_tls_master_secret" tls_master_secret(hs u64, ms u64):
+	eh byte[32] ~= []; der byte[32] ~= []; zeros byte[32] ~= []
+	ehp u64 := fptr(eh[..]); derp u64 := fptr(der[..]); zp u64 := fptr(zeros[..])
+	hzero(zp, 32 as! u64)
+	s256_one(zp, 0 as! u32, ehp)
+	expand_lit(hs, "derived", ehp, 32 as! u32, derp, 32 as! u16)
+	hkdf_extract(derp, 32 as! u32, zp, 32 as! u32, ms)
+export "amni_tls_app_traffic_secrets" tls_app_traffic_secrets(ms u64, th u64, c_ap u64, s_ap u64):
+	expand_lit(ms, "c ap traffic", th, 32 as! u32, c_ap, 32 as! u16)
+	expand_lit(ms, "s ap traffic", th, 32 as! u32, s_ap, 32 as! u16)
+export "amni_tls_application_secrets" tls_application_secrets(ctx u64, th u64) i32:
+	if ctx == (0 as! u64): return 0 as! i32
+	tls_master_secret(ctx + (321 as! u64), ctx + (353 as! u64))
+	tls_app_traffic_secrets(ctx + (353 as! u64), th, ctx + (385 as! u64), ctx + (417 as! u64))
+	1 as! i32
+export "amni_tls_set_traffic_keys" tls_set_traffic_keys(ctx u64, ssec u64, rsec u64):
+	if ctx == (0 as! u64): return
+	klen u16 ~= 32 as! u16
+	if ld2(ctx + (104 as! u64)) == (0x1301 as! u16): klen = 16 as! u16
+	expand_lit(ssec, "key", 0 as! u64, 0 as! u32, ctx + (449 as! u64), klen)
+	expand_lit(ssec, "iv", 0 as! u64, 0 as! u32, ctx + (481 as! u64), 12 as! u16)
+	expand_lit(rsec, "key", 0 as! u64, 0 as! u32, ctx + (493 as! u64), klen)
+	expand_lit(rsec, "iv", 0 as! u64, 0 as! u32, ctx + (525 as! u64), 12 as! u16)
+	st8(ctx + (112 as! u64), 0 as! u64); st8(ctx + (120 as! u64), 0 as! u64)
+export "amni_tls_wrap" tls_wrap(ctx u64, ct u8, plain u64, plen u32, out u64, cap u32, out_len u64) i32:
+	if ctx == (0 as! u64) || plain == (0 as! u64) || out == (0 as! u64) || out_len == (0 as! u64) || plen > (16384 as! u32): return 0 as! i32
+	inner u32 := plen + (1 as! u32)
+	rec_len u32 := inner + (16 as! u32)
+	if cap < (5 as! u32) + rec_len: return 0 as! i32
+	p u32 ~= 0 as! u32
+	wr_u8(out, p, 23 as! u8); wr_u16(out, p, 0x0303 as! u16); wr_u16(out, p, rec_len as! u16)
+	if plen > (0 as! u32): hcopy(out + (5 as! u64), plain, plen as! u64)
+	st1(out + ((5 as! u32 + plen) as! u64), ct)
+	nonce byte[12] ~= []
+	np u64 := fptr(nonce[..])
+	seq u64 := ld8(ctx + (112 as! u64))
+	tls_nonce(ctx + (481 as! u64), seq, np)
+	if ld2(ctx + (104 as! u64)) == (0x1301 as! u16):
+		gcm_enc(ctx + (449 as! u64), np, out, 5 as! u32, out + (5 as! u64), inner, out + (5 as! u64), out + ((5 as! u32 + inner) as! u64))
+	else:
+		cc_seal(ctx + (449 as! u64), np, out, 5 as! u32, out + (5 as! u64), inner, out + (5 as! u64), out + ((5 as! u32 + inner) as! u64))
+	fl u32 := (5 as! u32) + rec_len
+	st4(out_len, fl)
+	nseq u64 := seq + (1 as! u64)
+	st8(ctx + (112 as! u64), nseq)
+	1 as! i32
+export "amni_tls_unwrap" tls_unwrap(ctx u64, inp u64, ilen u32, out u64, cap u32, out_len u64, out_ct u64) i32:
+	if ctx == (0 as! u64) || inp == (0 as! u64) || ilen < (5 as! u32) || out == (0 as! u64) || out_len == (0 as! u64) || out_ct == (0 as! u64): return 0 as! i32
+	rec_len u32 := rd_u16(inp + (3 as! u64)) as! u32
+	if (5 as! u32) + rec_len > ilen || rec_len < (17 as! u32): return 0 as! i32
+	inner u32 := rec_len - (16 as! u32)
+	if inner > cap: return 0 as! i32
+	nonce byte[12] ~= []
+	np u64 := fptr(nonce[..])
+	seq u64 := ld8(ctx + (120 as! u64))
+	tls_nonce(ctx + (525 as! u64), seq, np)
+	ok i32 ~= 0 as! i32
+	if ld2(ctx + (104 as! u64)) == (0x1301 as! u16):
+		ok = gcm_dec(ctx + (493 as! u64), np, inp, 5 as! u32, inp + (5 as! u64), inner, inp + ((5 as! u32 + inner) as! u64), out)
+	else:
+		ok = cc_open(ctx + (493 as! u64), np, inp, 5 as! u32, inp + (5 as! u64), inner, inp + ((5 as! u32 + inner) as! u64), out)
+	if ok == (0 as! i32): return 0 as! i32
+	st1(out_ct, ld1(out + ((inner - (1 as! u32)) as! u64)))
+	ol u32 := inner - (1 as! u32)
+	st4(out_len, ol)
+	nseq u64 := seq + (1 as! u64)
+	st8(ctx + (120 as! u64), nseq)
+	1 as! i32
+tls_read_rec(io u64, rfn u64, rec u64, cap u32, ct u8&, rlen u32&) int:
+	if call_io3(rfn, io, rec, 5 as! u32) == (0 as! i32): return 0
+	ct = ld1(rec)
+	bl u32 := ((ld1(rec + (3 as! u64)) as! u32) << (8 as! u32)) | (ld1(rec + (4 as! u64)) as! u32)
+	if (5 as! u32) + bl > cap: return 0
+	if bl > (0 as! u32) && call_io3(rfn, io, rec + (5 as! u64), bl) == (0 as! i32): return 0
+	rlen = (5 as! u32) + bl
+	1
+tls_pull_hs(ctx u64, io u64, rfn u64, hslen u32&) int:
+	recp u64 := fptr(g_tls_rec[..]); ptp u64 := fptr(g_tls_pt[..]); hsp u64 := fptr(g_tls_hs[..])
+	ct u8 ~= 0 as! u8; rl u32 ~= 0 as! u32
+	if tls_read_rec(io, rfn, recp, 16700 as! u32, ct, rl) == 0: return 0
+	if ct == (21 as! u8): return 0
+	if ct != (23 as! u8): return 2
+	pl_b byte[4] ~= []; ict_b byte[1] ~= []
+	if tls_unwrap(ctx, recp, rl, ptp, 16700 as! u32, fptr(pl_b[..]), fptr(ict_b[..])) == (0 as! i32): return 0
+	pl u32 := ld4(fptr(pl_b[..])); ict u8 := ld1(fptr(ict_b[..]))
+	if ict != (22 as! u8): return 0
+	if hslen + pl > (36864 as! u32): return 0
+	if pl > (0 as! u32): hcopy(hsp + (hslen as! u64), ptp, pl as! u64)
+	hslen += pl
+	1
+export "amni_tls_client_handshake" tls_client_handshake(ctx u64, sni u64, io u64, sfn u64, rfn u64) i32:
+	if ctx == (0 as! u64) || sfn == (0 as! u64) || rfn == (0 as! u64): return 0 as! i32
+	ch byte[512] ~= []; chl_b byte[4] ~= []
+	chp u64 := fptr(ch[..])
+	if tls_build_client_hello(ctx, sni, chp, 512 as! u32, fptr(chl_b[..])) == (0 as! i32): return 0 as! i32
+	chl u32 := ld4(fptr(chl_b[..]))
+	tls_transcript_init(ctx)
+	tls_transcript_update(ctx, chp + (5 as! u64), chl - (5 as! u32))
+	if call_io3(sfn, io, chp, chl) == (0 as! i32): return 0 as! i32
+	recp u64 := fptr(g_tls_rec[..]); hsp u64 := fptr(g_tls_hs[..])
+	ct u8 ~= 0 as! u8; rl u32 ~= 0 as! u32
+	if tls_read_rec(io, rfn, recp, 16700 as! u32, ct, rl) == 0: return 0 as! i32
+	if ct != (22 as! u8): return 0 as! i32
+	if tls_parse_server_hello(ctx, recp, rl) == (0 as! i32): return 0 as! i32
+	tls_transcript_update(ctx, recp + (5 as! u64), rl - (5 as! u32))
+	hh byte[32] ~= []
+	tls_transcript_hash(ctx, fptr(hh[..]))
+	if tls_handshake_secrets(ctx, fptr(hh[..])) == (0 as! i32): return 0 as! i32
+	tls_set_traffic_keys(ctx, ctx + (257 as! u64), ctx + (289 as! u64))
+	hslen u32 ~= 0 as! u32; got_fin ~= 0
+	while got_fin == 0:
+		while hslen < (4 as! u32):
+			if tls_pull_hs(ctx, io, rfn, hslen) == 0: return 0 as! i32
+		mlen u32 := ((ld1(hsp + (1 as! u64)) as! u32) << (16 as! u32)) | ((ld1(hsp + (2 as! u64)) as! u32) << (8 as! u32)) | (ld1(hsp + (3 as! u64)) as! u32)
+		full u32 := (4 as! u32) + mlen
+		if full > (36864 as! u32): return 0 as! i32
+		while hslen < full:
+			if tls_pull_hs(ctx, io, rfn, hslen) == 0: return 0 as! i32
+		ht u8 := ld1(hsp)
+		if ht == (20 as! u8):
+			if mlen != (32 as! u32): return 0 as! i32
+			th byte[32] ~= []; exp byte[32] ~= []
+			tls_transcript_hash(ctx, fptr(th[..]))
+			tls_finished_verify_data(ctx + (289 as! u64), fptr(th[..]), fptr(exp[..]))
+			if memeq(fptr(exp[..]), hsp + (4 as! u64), 32) == 0: return 0 as! i32
+			tls_transcript_update(ctx, hsp, full)
+			got_fin = 1
+		else:
+			if ht == (11 as! u8):
+				o u32 ~= 4 as! u32
+				cctx u32 := ld1(hsp + (o as! u64)) as! u32
+				o += (1 as! u32) + cctx + (3 as! u32)
+				st4(ctx + (12980 as! u64), 0 as! u32)
+				wo u32 ~= 0 as! u32
+				while o + (3 as! u32) <= full && ld4(ctx + (12980 as! u64)) < (4 as! u32):
+					cl u32 := ((ld1(hsp + (o as! u64)) as! u32) << (16 as! u32)) | ((ld1(hsp + ((o + (1 as! u32)) as! u64)) as! u32) << (8 as! u32)) | (ld1(hsp + ((o + (2 as! u32)) as! u64)) as! u32)
+					o += 3 as! u32
+					if cl == (0 as! u32) || o + cl > full: break
+					if wo + cl <= (8192 as! u32):
+						cc u32 := ld4(ctx + (12980 as! u64))
+						hcopy(ctx + (4756 as! u64) + (wo as! u64), hsp + (o as! u64), cl as! u64)
+						st4(ctx + (12948 as! u64) + ((cc * (4 as! u32)) as! u64), wo)
+						st4(ctx + (12964 as! u64) + ((cc * (4 as! u32)) as! u64), cl)
+						ncc u32 := cc + (1 as! u32)
+						st4(ctx + (12980 as! u64), ncc)
+						wo += cl
+					o += cl
+					if o + (2 as! u32) > full: break
+					el u32 := ((ld1(hsp + (o as! u64)) as! u32) << (8 as! u32)) | (ld1(hsp + ((o + (1 as! u32)) as! u64)) as! u32)
+					o += (2 as! u32) + el
+				cc0 u32 := ld4(ctx + (12980 as! u64))
+				cl0 u32 := ld4(ctx + (12964 as! u64))
+				if cc0 > (0 as! u32) && cl0 <= (4096 as! u32):
+					co0 u32 := ld4(ctx + (12948 as! u64))
+					hcopy(ctx + (656 as! u64), ctx + (4756 as! u64) + (co0 as! u64), cl0 as! u64)
+					st4(ctx + (4752 as! u64), cl0)
+			tls_transcript_update(ctx, hsp, full)
+		rem u32 := hslen - full
+		i u32 ~= 0 as! u32
+		while i < rem: st1(hsp + (i as! u64), ld1(hsp + ((full + i) as! u64))); i += 1 as! u32
+		hslen = rem
+	th_sf byte[32] ~= []; cvd byte[32] ~= []; fin byte[36] ~= []; frec byte[128] ~= []; fl_b byte[4] ~= []
+	tls_transcript_hash(ctx, fptr(th_sf[..]))
+	tls_application_secrets(ctx, fptr(th_sf[..]))
+	tls_finished_verify_data(ctx + (257 as! u64), fptr(th_sf[..]), fptr(cvd[..]))
+	fin[0] = 20 as! u8; fin[1] = 0 as! u8; fin[2] = 0 as! u8; fin[3] = 32 as! u8
+	for i 32: fin[4 + i] = cvd[i]
+	if tls_wrap(ctx, 22 as! u8, fptr(fin[..]), 36 as! u32, fptr(frec[..]), 128 as! u32, fptr(fl_b[..])) == (0 as! i32): return 0 as! i32
+	fl u32 := ld4(fptr(fl_b[..]))
+	if call_io3(sfn, io, fptr(frec[..]), fl) == (0 as! i32): return 0 as! i32
+	tls_set_traffic_keys(ctx, ctx + (385 as! u64), ctx + (417 as! u64))
+	st4(ctx, 3 as! u32)
+	1 as! i32
+main(): return

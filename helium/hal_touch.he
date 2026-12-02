@@ -1,0 +1,1014 @@
+extern ld1(p u64) u8 = "hr_ld1"
+extern st1(p u64, v u8) = "hr_st1"
+extern ld4(p u64) u32 = "hr_ld4"
+extern st4(p u64, v u32) = "hr_st4"
+extern hzero(d u64, n u64) = "hr_zero"
+extern fptr(s str) u64 = "hr_ffi_ptr"
+extern bptr(b const byte[:]) u64 = "hr_ffi_ptr"
+extern gfx_fill_round(c u64, x i32, y i32, w i32, h i32, r i32, cl u32, cm u8) = "gfx_fill_round"
+extern gfx_rect_round(c u64, x i32, y i32, w i32, h i32, r i32, cl u32, cm u8) = "gfx_rect_round"
+extern gfx_str_ui(c u64, x i32, y i32, s u64, cl u32) = "gfx_str_ui"
+extern gfx_str_ui_w(s u64) i32 = "gfx_str_ui_w"
+extern gfx_line(c u64, x0 i32, y0 i32, x1 i32, y1 i32, cl u32) = "gfx_line"
+extern toast_push(msg u64, kind i32, ttl i32) = "amni_heui_toast_push"
+g_scr_w i32 ~= 0 as! i32
+g_scr_h i32 ~= 0 as! i32
+g_scr_known i32 ~= 0 as! i32
+g_t_down i32 ~= 0 as! i32
+g_t_sx i32 ~= 0 as! i32
+g_t_sy i32 ~= 0 as! i32
+g_t_cx i32 ~= 0 as! i32
+g_t_cy i32 ~= 0 as! i32
+g_t_px i32 ~= 0 as! i32
+g_t_py i32 ~= 0 as! i32
+g_t_stick u32 ~= 0 as! u32
+g_t_ptick u32 ~= 0 as! u32
+g_t_maxd i32 ~= 0 as! i32
+g_t_vx i32 ~= 0 as! i32
+g_t_vy i32 ~= 0 as! i32
+g_t_long i32 ~= 0 as! i32
+g_t_path_x byte[256] ~= []
+g_t_path_y byte[256] ~= []
+g_t_path_n i32 ~= 0 as! i32
+g_gesture i32 ~= 0 as! i32
+g_kb_vis i32 ~= 0 as! i32
+g_kb_shift i32 ~= 0 as! i32
+g_kb_sym i32 ~= 0 as! i32
+g_kb_tick u32 ~= 0 as! u32
+g_kb_down i32 ~= 0 as! i32
+g_kb_prev_ml i32 ~= 0 as! i32
+g_kb_dx i32 ~= 0 as! i32
+g_kb_dy i32 ~= 0 as! i32
+g_kb_dtick u32 ~= 0 as! u32
+g_kb_down_chip i32 ~= 0 as! i32
+g_kb_long_done i32 ~= 0 as! i32
+g_kb_is_swipe i32 ~= 0 as! i32
+g_kb_down_key i32 ~= 0 as! i32
+g_kb_trail_x byte[256] ~= []
+g_kb_trail_y byte[256] ~= []
+g_kb_trail_n i32 ~= 0 as! i32
+g_kb_skeys byte[64] ~= []
+g_kb_skey_n i32 ~= 0 as! i32
+g_q byte[128] ~= []
+g_q_head i32 ~= 0 as! i32
+g_q_tail i32 ~= 0 as! i32
+g_cur_w byte[48] ~= []
+g_cur_n i32 ~= 0 as! i32
+g_sug byte[96] ~= []
+g_sug_n i32 ~= 0 as! i32
+g_sug_ready i32 ~= 0 as! i32
+g_blocked byte[1024] ~= []
+g_blocked_n i32 ~= 0 as! i32
+g_blocked_wr i32 ~= 0 as! i32
+g_lbl byte[16] ~= []
+g_toast_buf byte[96] ~= []
+col(r int, g int, b int) u32:
+	((b & 255) as! u32) | (((g & 255) as! u32) << (8 as! u32)) | (((r & 255) as! u32) << (16 as! u32)) | ((255 as! u32) << (24 as! u32))
+iabs(v int) int:
+	if v < 0: return -v
+	v
+to_lo(ch u8) u8:
+	if ch >= (65 as! u8) && ch <= (90 as! u8): return ch + (32 as! u8)
+	ch
+to_hi(ch u8) u8:
+	if ch >= (97 as! u8) && ch <= (122 as! u8): return ch - (32 as! u8)
+	ch
+is_alpha(ch u8) bool:
+	c u8 := to_lo(ch)
+	c >= (97 as! u8) && c <= (122 as! u8)
+scr_w() int:
+	if g_scr_w > (0 as! i32): return g_scr_w as! int
+	1280
+scr_h() int:
+	if g_scr_h > (0 as! i32): return g_scr_h as! int
+	720
+kb_w(cw int) int:
+	w ~= cw - 32
+	if w > 820: w = 820
+	if w < 300: w = 300
+	w
+kb_h() int:
+	242
+kb_x(cw int) int:
+	w := kb_w(cw)
+	x ~= (cw - w) / 2
+	if x < 4: x = 4
+	x
+kb_y(ch int) int:
+	y ~= ch - 50 - kb_h() - 6
+	if y < 8: y = 8
+	y
+in_rect(px int, py int, rx int, ry int, rw int, rh int) bool:
+	px >= rx && py >= ry && px < rx + rw && py < ry + rh
+arr_ld_i32(base u64, idx int) int:
+	(ld4(base + ((idx * 4) as! u64)) as! i32) as! int
+arr_st_i32(base u64, idx int, v int):
+	st4(base + ((idx * 4) as! u64), v as! u32)
+q_push(ch u8):
+	head := g_q_head as! int
+	tail := g_q_tail as! int
+	nxt := (head + 1) & 127
+	if nxt == tail: return
+	qp u64 := bptr(g_q[..])
+	st1(qp + (head as! u64), ch)
+	g_q_head = nxt as! i32
+q_push_str(s u64, slen int, cap_first bool):
+	i ~= 0
+	while i < slen:
+		ch u8 ~= ld1(s + (i as! u64))
+		if i == 0 && cap_first: ch = to_hi(ch)
+		q_push(ch)
+		i = i + 1
+dict_chunk(k int) u64:
+	if k == 0: return fptr("hello amni helium chat haven symphony mail phone share connect wifi bluetooth terminal settings system reboot thanks meeting tomorrow today kernel shell files browser notepad calc theme dhcp ping network status help clear exit build run test code gold screen")
+	if k == 1: return fptr("the and that have with this from they will would there their what about which when make like time just know take people into year your good some could them other than then look only come over think also back")
+	if k == 2: return fptr("thank tonight morning please sorry great awesome working update project ready check send sent message call email schedule later soon here where need want work home done start stop open close save search find show next touch swipe keyboard window")
+	fptr("world welcome music video photo note notes file folder drive cloud local server client audio voice light dark glass fast smart clean secure private sync device mobile tablet desktop power battery volume bright sleep wake login logout version info list")
+qwerty_x(ch u8) int:
+	c := to_lo(ch) as! int
+	if c == 113: return 0
+	if c == 119: return 2
+	if c == 101: return 4
+	if c == 114: return 6
+	if c == 116: return 8
+	if c == 121: return 10
+	if c == 117: return 12
+	if c == 105: return 14
+	if c == 111: return 16
+	if c == 112: return 18
+	if c == 97: return 1
+	if c == 115: return 3
+	if c == 100: return 5
+	if c == 102: return 7
+	if c == 103: return 9
+	if c == 104: return 11
+	if c == 106: return 13
+	if c == 107: return 15
+	if c == 108: return 17
+	if c == 122: return 3
+	if c == 120: return 5
+	if c == 99: return 7
+	if c == 118: return 9
+	if c == 98: return 11
+	if c == 110: return 13
+	if c == 109: return 15
+	-20
+qwerty_y(ch u8) int:
+	c := to_lo(ch) as! int
+	if c == 113 || c == 119 || c == 101 || c == 114 || c == 116 || c == 121 || c == 117 || c == 105 || c == 111 || c == 112: return 0
+	if c == 97 || c == 115 || c == 100 || c == 102 || c == 103 || c == 104 || c == 106 || c == 107 || c == 108: return 2
+	if c == 122 || c == 120 || c == 99 || c == 118 || c == 98 || c == 110 || c == 109: return 4
+	-20
+qwerty_near(a u8, b u8) bool:
+	ax := qwerty_x(a)
+	bx := qwerty_x(b)
+	ay := qwerty_y(a)
+	by := qwerty_y(b)
+	if ax < 0 || bx < 0: return false
+	dx := iabs(ax - bx)
+	dy := iabs(ay - by)
+	dx <= 2 && dy <= 2
+is_blocked(w u64, wlen int) bool:
+	if wlen <= 0 || wlen >= 32: return false
+	bp u64 := bptr(g_blocked[..])
+	cnt := g_blocked_n as! int
+	i ~= 0
+	while i < cnt:
+		sp u64 := bp + ((i * 32) as! u64)
+		k ~= 0
+		eq ~= true
+		while k < wlen:
+			bc u8 := ld1(sp + (k as! u64))
+			wc u8 := to_lo(ld1(w + (k as! u64)))
+			if bc != wc:
+				eq = false
+				break
+			k = k + 1
+		if eq && ld1(sp + (wlen as! u64)) == (0 as! u8): return true
+		i = i + 1
+	false
+score_prefix(q u64, qlen int, w u64, wlen int, rank int) int:
+	if qlen == 0: return 500 - rank
+	if wlen < qlen: return -1
+	i ~= 0
+	while i < qlen:
+		qc u8 := to_lo(ld1(q + (i as! u64)))
+		wc u8 := ld1(w + (i as! u64))
+		if qc != wc: return -1
+		i = i + 1
+	if wlen == qlen: return 1400 - rank
+	1200 - (wlen - qlen) * 8 - rank
+score_swipe(s u64, slen int, w u64, wlen int, rank int) int:
+	if slen < 2 || wlen < 2: return -1
+	s0 u8 := to_lo(ld1(s))
+	se u8 := to_lo(ld1(s + ((slen - 1) as! u64)))
+	w0 u8 := ld1(w)
+	we u8 := ld1(w + ((wlen - 1) as! u64))
+	sc ~= 0
+	if w0 == s0:
+		sc = 400
+	else if qwerty_near(w0, s0):
+		sc = 180
+	else:
+		return -1
+	if we == se:
+		sc = sc + 400
+	else if qwerty_near(we, se):
+		sc = sc + 180
+	else:
+		return -1
+	si ~= 0
+	wi ~= 1
+	miss ~= 0
+	while wi < wlen - 1:
+		wc u8 := ld1(w + (wi as! u64))
+		prev u8 := ld1(w + ((wi - 1) as! u64))
+		if wc == prev:
+			sc = sc + 20
+		else:
+			hit_ex ~= -1
+			j ~= si
+			while j < slen:
+				if to_lo(ld1(s + (j as! u64))) == wc:
+					hit_ex = j
+					break
+				j = j + 1
+			if hit_ex >= 0:
+				sc = sc + 80
+				si = hit_ex
+			else:
+				hit_nr ~= -1
+				j = si
+				while j < slen:
+					if qwerty_near(to_lo(ld1(s + (j as! u64))), wc):
+						hit_nr = j
+						break
+					j = j + 1
+				if hit_nr >= 0:
+					sc = sc + 28
+					si = hit_nr
+				else:
+					sc = sc - 110
+					miss = miss + 1
+		wi = wi + 1
+	if miss > 1: return -1
+	if wlen <= 3 && miss > 0: return -1
+	sc = sc - iabs(wlen - slen) * 6 - (rank / 3)
+	if sc <= 200: return -1
+	sc
+copy_word(dst u64, src u64, n int, cap int) int:
+	if dst == (0 as! u64) || cap <= 0: return 0
+	m ~= n
+	if m >= cap: m = cap - 1
+	i ~= 0
+	while i < m:
+		st1(dst + (i as! u64), ld1(src + (i as! u64)))
+		i = i + 1
+	st1(dst + (m as! u64), 0 as! u8)
+	m
+rank_top3(q u64, qlen int, mode int):
+	sp u64 := bptr(g_sug[..])
+	hzero(sp, 96 as! u64)
+	g_sug_n = 0 as! i32
+	b0 ~= -1
+	b1 ~= -1
+	b2 ~= -1
+	p0 u64 ~= 0 as! u64
+	p1 u64 ~= 0 as! u64
+	p2 u64 ~= 0 as! u64
+	l0 ~= 0
+	l1 ~= 0
+	l2 ~= 0
+	rank ~= 0
+	ci ~= 0
+	while ci < 4:
+		dp u64 := dict_chunk(ci)
+		off ~= 0
+		while true:
+			ch u8 := ld1(dp + (off as! u64))
+			if ch == (0 as! u8): break
+			if ch == (32 as! u8):
+				off = off + 1
+				continue
+			ws u64 := dp + (off as! u64)
+			wl ~= 0
+			while true:
+				c2 u8 := ld1(ws + (wl as! u64))
+				if c2 == (0 as! u8) || c2 == (32 as! u8): break
+				wl = wl + 1
+			if wl > 0 && !is_blocked(ws, wl):
+				sc ~= -1
+				if mode == 0:
+					sc = score_prefix(q, qlen, ws, wl, rank)
+				else:
+					sc = score_swipe(q, qlen, ws, wl, rank)
+				if sc > b0:
+					b2 = b1
+					p2 = p1
+					l2 = l1
+					b1 = b0
+					p1 = p0
+					l1 = l0
+					b0 = sc
+					p0 = ws
+					l0 = wl
+				else if sc > b1:
+					b2 = b1
+					p2 = p1
+					l2 = l1
+					b1 = sc
+					p1 = ws
+					l1 = wl
+				else if sc > b2:
+					b2 = sc
+					p2 = ws
+					l2 = wl
+			rank = rank + 1
+			off = off + wl
+		ci = ci + 1
+	cnt ~= 0
+	if b0 >= 0 && p0 != (0 as! u64):
+		copy_word(sp, p0, l0, 32)
+		cnt = 1
+	if b1 >= 0 && p1 != (0 as! u64):
+		copy_word(sp + (32 as! u64), p1, l1, 32)
+		cnt = 2
+	if b2 >= 0 && p2 != (0 as! u64):
+		copy_word(sp + (64 as! u64), p2, l2, 32)
+		cnt = 3
+	g_sug_n = cnt as! i32
+	g_sug_ready = 1 as! i32
+refresh_sug():
+	wp u64 := bptr(g_cur_w[..])
+	n := g_cur_n as! int
+	rank_top3(wp, n, 0)
+	if g_sug_n == (0 as! i32) && n >= 2:
+		rank_top3(wp, n, 1)
+cstr_len(s u64) int:
+	if s == (0 as! u64): return 0
+	n ~= 0
+	while ld1(s + (n as! u64)) != (0 as! u8):
+		n = n + 1
+	n
+sug_ptr(idx int) u64:
+	bptr(g_sug[..]) + ((idx * 32) as! u64)
+push_block_toast(w u64):
+	tb u64 := bptr(g_toast_buf[..])
+	hzero(tb, 96 as! u64)
+	pre u64 := fptr("Blocked word: ")
+	pos ~= 0
+	i ~= 0
+	while true:
+		ch u8 := ld1(pre + (i as! u64))
+		if ch == (0 as! u8): break
+		st1(tb + (pos as! u64), ch)
+		pos = pos + 1
+		i = i + 1
+	i = 0
+	while pos < 94:
+		ch u8 := ld1(w + (i as! u64))
+		if ch == (0 as! u8): break
+		st1(tb + (pos as! u64), ch)
+		pos = pos + 1
+		i = i + 1
+	st1(tb + (pos as! u64), 0 as! u8)
+	toast_push(tb, 2 as! i32, 180 as! i32)
+accept_suggestion(idx int):
+	if idx < 0 || idx >= (g_sug_n as! int): return
+	sp u64 := sug_ptr(idx)
+	slen := cstr_len(sp)
+	if slen <= 0: return
+	cn := g_cur_n as! int
+	wp u64 := bptr(g_cur_w[..])
+	is_pre ~= true
+	if cn > slen:
+		is_pre = false
+	else:
+		i ~= 0
+		while i < cn:
+			if to_lo(ld1(wp + (i as! u64))) != to_lo(ld1(sp + (i as! u64))):
+				is_pre = false
+				break
+			i = i + 1
+	if is_pre:
+		k ~= cn
+		while k < slen:
+			q_push(ld1(sp + (k as! u64)))
+			k = k + 1
+	else:
+		b ~= 0
+		while b < cn:
+			q_push(8 as! u8)
+			b = b + 1
+		q_push_str(sp, slen, g_kb_shift != (0 as! i32))
+	q_push(32 as! u8)
+	g_cur_n = 0 as! i32
+	g_kb_shift = 0 as! i32
+	refresh_sug()
+row_str(row int, sym int, shift int) u64:
+	if sym == 0:
+		if row == 0:
+			if shift != 0: return fptr("QWERTYUIOP")
+			return fptr("qwertyuiop")
+		if row == 1:
+			if shift != 0: return fptr("ASDFGHJKL")
+			return fptr("asdfghjkl")
+		if shift != 0: return fptr("ZXCVBNM")
+		return fptr("zxcvbnm")
+	if shift == 0:
+		if row == 0: return fptr("1234567890")
+		if row == 1: return fptr("-/:;()$&@")
+		return fptr("_=?!*/+")
+	if row == 0: return fptr("[]{}#%^*+=")
+	if row == 1: return fptr("_|~<>@&()")
+	fptr("-/:;$^~")
+row_count(row int) int:
+	if row == 0: return 10
+	if row == 1: return 9
+	if row == 2: return 9
+	6
+key_code(row int, ci int, sym int, shift int) int:
+	if row == 0:
+		if ci < 0 || ci >= 10: return 0
+		return ld1(row_str(0, sym, shift) + (ci as! u64)) as! int
+	if row == 1:
+		if ci < 0 || ci >= 9: return 0
+		return ld1(row_str(1, sym, shift) + (ci as! u64)) as! int
+	if row == 2:
+		if ci == 0: return -1
+		if ci == 8: return -2
+		if ci >= 1 && ci <= 7: return ld1(row_str(2, sym, shift) + ((ci - 1) as! u64)) as! int
+		return 0
+	if row == 3:
+		if ci == 0: return -3
+		if ci == 1: return 44
+		if ci == 2: return 32
+		if ci == 3: return 46
+		if ci == 4: return -4
+		if ci == 5: return -5
+	0
+key_x(kx int, kw int, row int, ci int) int:
+	in_x := kx + 10
+	in_w := kw - 20
+	kg := 5
+	uw := (in_w - 9 * kg) / 10
+	if row == 0: return in_x + ci * (uw + kg)
+	if row == 1:
+		tot := 9 * uw + 8 * kg
+		x0 := in_x + (in_w - tot) / 2
+		return x0 + ci * (uw + kg)
+	if row == 2:
+		mid := 7 * uw + 6 * kg
+		spw := (in_w - mid - 2 * kg) / 2
+		if ci == 0: return in_x
+		if ci >= 1 && ci <= 7: return in_x + spw + kg + (ci - 1) * (uw + kg)
+		return in_x + spw + kg + 7 * (uw + kg)
+	w0 := (in_w * 13) / 100
+	w1 := (in_w * 8) / 100
+	w3 := (in_w * 8) / 100
+	w4 := (in_w * 14) / 100
+	w5 := (in_w * 9) / 100
+	w2 := in_w - 5 * kg - w0 - w1 - w3 - w4 - w5
+	if ci == 0: return in_x
+	if ci == 1: return in_x + w0 + kg
+	if ci == 2: return in_x + w0 + w1 + 2 * kg
+	if ci == 3: return in_x + w0 + w1 + w2 + 3 * kg
+	if ci == 4: return in_x + w0 + w1 + w2 + w3 + 4 * kg
+	in_x + w0 + w1 + w2 + w3 + w4 + 5 * kg
+key_w(kw int, row int, ci int) int:
+	in_w := kw - 20
+	kg := 5
+	uw := (in_w - 9 * kg) / 10
+	if row == 0 || row == 1: return uw
+	if row == 2:
+		mid := 7 * uw + 6 * kg
+		spw := (in_w - mid - 2 * kg) / 2
+		if ci == 0: return spw
+		if ci >= 1 && ci <= 7: return uw
+		return in_w - (spw + kg + 7 * (uw + kg))
+	w0 := (in_w * 13) / 100
+	w1 := (in_w * 8) / 100
+	w3 := (in_w * 8) / 100
+	w4 := (in_w * 14) / 100
+	w5 := (in_w * 9) / 100
+	w2 := in_w - 5 * kg - w0 - w1 - w3 - w4 - w5
+	if ci == 0: return w0
+	if ci == 1: return w1
+	if ci == 2: return w2
+	if ci == 3: return w3
+	if ci == 4: return w4
+	w5
+row_y(ky int, row int) int:
+	ky + 46 + row * 48
+hit_key_code(cw int, ch int, px int, py int) int:
+	kx := kb_x(cw)
+	ky := kb_y(ch)
+	kw := kb_w(cw)
+	r ~= 0
+	while r < 4:
+		ry := row_y(ky, r)
+		if py >= ry && py < ry + 42:
+			n := row_count(r)
+			ci ~= 0
+			while ci < n:
+				x0 := key_x(kx, kw, r, ci)
+				w0 := key_w(kw, r, ci)
+				if px >= x0 && px < x0 + w0:
+					return key_code(r, ci, g_kb_sym as! int, g_kb_shift as! int)
+				ci = ci + 1
+		r = r + 1
+	0
+hit_chip_idx(cw int, ch int, px int, py int) int:
+	kx := kb_x(cw)
+	ky := kb_y(ch)
+	kw := kb_w(cw)
+	sy := ky + 8
+	if py < sy || py >= sy + 32: return -1
+	sx0 := kx + 10
+	gap := 8
+	cw_chip := (kw - 20 - 2 * gap) / 3
+	i ~= 0
+	while i < 3:
+		cx := sx0 + i * (cw_chip + gap)
+		if px >= cx && px < cx + cw_chip: return i
+		i = i + 1
+	-1
+handle_key_tap(kc int):
+	if kc == 0: return
+	if kc == -1:
+		if g_kb_shift != (0 as! i32):
+			g_kb_shift = 0 as! i32
+		else:
+			g_kb_shift = 1 as! i32
+		return
+	if kc == -2:
+		q_push(8 as! u8)
+		if g_cur_n > (0 as! i32):
+			g_cur_n = g_cur_n - (1 as! i32)
+		refresh_sug()
+		return
+	if kc == -3:
+		if g_kb_sym != (0 as! i32):
+			g_kb_sym = 0 as! i32
+		else:
+			g_kb_sym = 1 as! i32
+		g_kb_shift = 0 as! i32
+		return
+	if kc == -4:
+		q_push(13 as! u8)
+		g_cur_n = 0 as! i32
+		refresh_sug()
+		return
+	if kc == -5:
+		g_kb_vis = 0 as! i32
+		return
+	ch u8 := (kc & 127) as! u8
+	q_push(ch)
+	if is_alpha(ch):
+		if g_cur_n < (46 as! i32):
+			wp u64 := bptr(g_cur_w[..])
+			st1(wp + (g_cur_n as! u64), to_lo(ch))
+			g_cur_n = g_cur_n + (1 as! i32)
+			st1(wp + (g_cur_n as! u64), 0 as! u8)
+		g_kb_shift = 0 as! i32
+		refresh_sug()
+	else:
+		g_cur_n = 0 as! i32
+		refresh_sug()
+record_swipe_key(kc int):
+	if kc < 32 || kc > 126: return
+	ch u8 := to_lo(kc as! u8)
+	if !is_alpha(ch): return
+	kp u64 := bptr(g_kb_skeys[..])
+	n := g_kb_skey_n as! int
+	if n > 0 && ld1(kp + ((n - 1) as! u64)) == ch: return
+	if n < 63:
+		st1(kp + (n as! u64), ch)
+		st1(kp + ((n + 1) as! u64), 0 as! u8)
+		g_kb_skey_n = (n + 1) as! i32
+finish_kb_swipe():
+	n := g_kb_skey_n as! int
+	if n < 2: return
+	kp u64 := bptr(g_kb_skeys[..])
+	rank_top3(kp, n, 1)
+	if g_sug_n > (0 as! i32):
+		sp u64 := sug_ptr(0)
+		slen := cstr_len(sp)
+		if slen > 0:
+			q_push_str(sp, slen, g_kb_shift != (0 as! i32))
+			q_push(32 as! u8)
+			g_cur_n = 0 as! i32
+			g_kb_shift = 0 as! i32
+key_label_ptr(kc int) u64:
+	if kc == -1: return fptr("SHIFT")
+	if kc == -2: return fptr("DEL")
+	if kc == -3:
+		if g_kb_sym != (0 as! i32): return fptr("ABC")
+		return fptr("123")
+	if kc == -4: return fptr("GO")
+	if kc == -5: return fptr("v")
+	if kc == 32: return fptr("Amni-Type")
+	lp u64 := bptr(g_lbl[..])
+	st1(lp, (kc & 127) as! u8)
+	st1(lp + (1 as! u64), 0 as! u8)
+	lp
+export "amni_touch_init" touch_init():
+	g_scr_w = 0 as! i32
+	g_scr_h = 0 as! i32
+	g_scr_known = 0 as! i32
+	g_t_down = 0 as! i32
+	g_t_sx = 0 as! i32
+	g_t_sy = 0 as! i32
+	g_t_cx = 0 as! i32
+	g_t_cy = 0 as! i32
+	g_t_px = 0 as! i32
+	g_t_py = 0 as! i32
+	g_t_stick = 0 as! u32
+	g_t_ptick = 0 as! u32
+	g_t_maxd = 0 as! i32
+	g_t_vx = 0 as! i32
+	g_t_vy = 0 as! i32
+	g_t_long = 0 as! i32
+	g_t_path_n = 0 as! i32
+	g_gesture = 0 as! i32
+	g_kb_vis = 0 as! i32
+	g_kb_shift = 0 as! i32
+	g_kb_sym = 0 as! i32
+	g_kb_tick = 0 as! u32
+	g_kb_down = 0 as! i32
+	g_kb_prev_ml = 0 as! i32
+	g_kb_down_chip = 0 as! i32
+	g_kb_long_done = 0 as! i32
+	g_kb_is_swipe = 0 as! i32
+	g_kb_down_key = 0 as! i32
+	g_kb_trail_n = 0 as! i32
+	g_kb_skey_n = 0 as! i32
+	g_q_head = 0 as! i32
+	g_q_tail = 0 as! i32
+	g_cur_n = 0 as! i32
+	g_sug_n = 0 as! i32
+	g_sug_ready = 0 as! i32
+	g_blocked_n = 0 as! i32
+	g_blocked_wr = 0 as! i32
+	hzero(bptr(g_t_path_x[..]), 256 as! u64)
+	hzero(bptr(g_t_path_y[..]), 256 as! u64)
+	hzero(bptr(g_kb_trail_x[..]), 256 as! u64)
+	hzero(bptr(g_kb_trail_y[..]), 256 as! u64)
+	hzero(bptr(g_kb_skeys[..]), 64 as! u64)
+	hzero(bptr(g_q[..]), 128 as! u64)
+	hzero(bptr(g_cur_w[..]), 48 as! u64)
+	hzero(bptr(g_sug[..]), 96 as! u64)
+	hzero(bptr(g_blocked[..]), 1024 as! u64)
+	refresh_sug()
+export "amni_touch_feed" touch_feed(x i32, y i32, down i32, tick u32):
+	d ~= 0
+	if down != (0 as! i32): d = 1
+	pxp u64 := bptr(g_t_path_x[..])
+	pyp u64 := bptr(g_t_path_y[..])
+	if d != 0 && g_t_down == (0 as! i32):
+		g_t_down = 1 as! i32
+		g_t_sx = x
+		g_t_sy = y
+		g_t_cx = x
+		g_t_cy = y
+		g_t_px = x
+		g_t_py = y
+		g_t_stick = tick
+		g_t_ptick = tick
+		g_t_maxd = 0 as! i32
+		g_t_vx = 0 as! i32
+		g_t_vy = 0 as! i32
+		g_t_long = 0 as! i32
+		arr_st_i32(pxp, 0, x as! int)
+		arr_st_i32(pyp, 0, y as! int)
+		g_t_path_n = 1 as! i32
+		return
+	if d != 0 && g_t_down != (0 as! i32):
+		if tick > g_t_ptick:
+			dt := (tick - g_t_ptick) as! int
+			g_t_vx = (((x - g_t_px) as! int) * 16 / dt) as! i32
+			g_t_vy = (((y - g_t_py) as! int) * 16 / dt) as! i32
+			g_t_px = x
+			g_t_py = y
+			g_t_ptick = tick
+		g_t_cx = x
+		g_t_cy = y
+		ddx := (x - g_t_sx) as! int
+		ddy := (y - g_t_sy) as! int
+		d2 := ddx * ddx + ddy * ddy
+		if d2 > (g_t_maxd as! int): g_t_maxd = d2 as! i32
+		pn := g_t_path_n as! int
+		if pn < 64:
+			lx := arr_ld_i32(pxp, pn - 1)
+			ly := arr_ld_i32(pyp, pn - 1)
+			if iabs((x as! int) - lx) >= 4 || iabs((y as! int) - ly) >= 4:
+				arr_st_i32(pxp, pn, x as! int)
+				arr_st_i32(pyp, pn, y as! int)
+				g_t_path_n = (pn + 1) as! i32
+		held ~= 0
+		if tick >= g_t_stick: held = (tick - g_t_stick) as! int
+		if g_t_long == (0 as! i32) && held >= 35 && (g_t_maxd as! int) <= 144:
+			g_t_long = 1 as! i32
+			g_gesture = 5 as! i32
+		return
+	if d == 0 && g_t_down != (0 as! i32):
+		pn := g_t_path_n as! int
+		if pn < 64 && pn > 0:
+			lx := arr_ld_i32(pxp, pn - 1)
+			ly := arr_ld_i32(pyp, pn - 1)
+			if (x as! int) != lx || (y as! int) != ly:
+				arr_st_i32(pxp, pn, x as! int)
+				arr_st_i32(pyp, pn, y as! int)
+				g_t_path_n = (pn + 1) as! i32
+		dx := (x - g_t_sx) as! int
+		dy := (y - g_t_sy) as! int
+		if tick > g_t_stick:
+			tdt := (tick - g_t_stick) as! int
+			g_t_vx = (dx * 16 / tdt) as! i32
+			g_t_vy = (dy * 16 / tdt) as! i32
+		on_kb ~= false
+		if g_kb_vis != (0 as! i32):
+			cw := scr_w()
+			ch := scr_h()
+			if in_rect(g_t_sx as! int, g_t_sy as! int, kb_x(cw), kb_y(ch), kb_w(cw), kb_h()):
+				on_kb = true
+		if g_t_long == (0 as! i32) && !on_kb:
+			adx := iabs(dx)
+			ady := iabs(dy)
+			bot_edge ~= 480
+			if g_scr_known != (0 as! i32): bot_edge = scr_h() - 96
+			if ady >= adx && ady >= 50:
+				if dy < 0 && (g_t_sy as! int) >= bot_edge:
+					g_gesture = 1 as! i32
+				else if dy > 0 && (g_t_sy as! int) <= 80:
+					g_gesture = 2 as! i32
+			else if adx > ady && adx >= 50:
+				if dx < 0:
+					g_gesture = 3 as! i32
+				else:
+					g_gesture = 4 as! i32
+		g_t_down = 0 as! i32
+export "amni_touch_gesture" touch_gesture() i32:
+	g i32 := g_gesture
+	g_gesture = 0 as! i32
+	g
+export "amni_touch_kb_toggle" touch_kb_toggle():
+	if g_kb_vis != (0 as! i32):
+		g_kb_vis = 0 as! i32
+	else:
+		g_kb_vis = 1 as! i32
+		if g_sug_ready == (0 as! i32): refresh_sug()
+export "amni_touch_kb_visible" touch_kb_visible() i32:
+	g_kb_vis
+export "amni_touch_kb_set_visible" touch_kb_set_visible(vis i32):
+	if vis != (0 as! i32):
+		g_kb_vis = 1 as! i32
+		if g_sug_ready == (0 as! i32): refresh_sug()
+	else:
+		g_kb_vis = 0 as! i32
+export "amni_touch_kb_poll_char" touch_kb_poll_char() i32:
+	if g_q_head == g_q_tail: return 0 as! i32
+	tail := g_q_tail as! int
+	qp u64 := bptr(g_q[..])
+	ch := ld1(qp + (tail as! u64)) as! int
+	g_q_tail = ((tail + 1) & 127) as! i32
+	ch as! i32
+export "amni_touch_block_word" touch_block_word(word u64):
+	if word == (0 as! u64): return
+	tmp byte[32] ~= []
+	tp u64 := bptr(tmp[..])
+	hzero(tp, 32 as! u64)
+	i ~= 0
+	n ~= 0
+	while ld1(word + (i as! u64)) == (32 as! u8):
+		i = i + 1
+	while n < 31:
+		ch u8 := ld1(word + (i as! u64))
+		if ch == (0 as! u8) || ch == (32 as! u8) || ch == (10 as! u8) || ch == (13 as! u8): break
+		st1(tp + (n as! u64), to_lo(ch))
+		n = n + 1
+		i = i + 1
+	if n <= 0: return
+	st1(tp + (n as! u64), 0 as! u8)
+	if is_blocked(tp, n): return
+	slot := (g_blocked_wr as! int) & 31
+	bp u64 := bptr(g_blocked[..]) + ((slot * 32) as! u64)
+	copy_word(bp, tp, n, 32)
+	g_blocked_wr = ((slot + 1) & 31) as! i32
+	if g_blocked_n < (32 as! i32):
+		g_blocked_n = g_blocked_n + (1 as! i32)
+	refresh_sug()
+export "amni_touch_predict" touch_predict(prefix u64, out u64, cap i32) i32:
+	if out == (0 as! u64) || cap <= (0 as! i32): return 0 as! i32
+	st1(out, 0 as! u8)
+	qlen ~= 0
+	if prefix != (0 as! u64): qlen = cstr_len(prefix)
+	rank_top3(prefix, qlen, 0)
+	if g_sug_n == (0 as! i32) && qlen >= 2:
+		rank_top3(prefix, qlen, 1)
+	if g_sug_n <= (0 as! i32): return 0 as! i32
+	sp u64 := sug_ptr(0)
+	slen := cstr_len(sp)
+	copy_word(out, sp, slen, cap as! int) as! i32
+export "amni_touch_kb_draw" touch_kb_draw(c u64) i32:
+	if c == (0 as! u64) || g_kb_vis == (0 as! i32): return 0 as! i32
+	if g_sug_ready == (0 as! i32): refresh_sug()
+	cw := ld4(c + (24 as! u64)) as! int
+	ch := ld4(c + (28 as! u64)) as! int
+	if cw <= 0 || ch <= 0: return 0 as! i32
+	g_scr_w = cw as! i32
+	g_scr_h = ch as! i32
+	g_scr_known = 1 as! i32
+	mx := (ld4(c + (40 as! u64)) as! i32) as! int
+	my := (ld4(c + (44 as! u64)) as! i32) as! int
+	ml := ld1(c + (48 as! u64)) as! int
+	g_kb_tick = g_kb_tick + (1 as! u32)
+	kx := kb_x(cw)
+	ky := kb_y(ch)
+	kw := kb_w(cw)
+	kh := kb_h()
+	inside := in_rect(mx, my, kx, ky, kw, kh)
+	consumed ~= 0
+	txp u64 := bptr(g_kb_trail_x[..])
+	typ u64 := bptr(g_kb_trail_y[..])
+	if ml != 0 && g_kb_prev_ml == (0 as! i32):
+		if inside:
+			consumed = 1
+			g_kb_down = 1 as! i32
+			g_kb_dx = mx as! i32
+			g_kb_dy = my as! i32
+			g_kb_dtick = g_kb_tick
+			g_kb_long_done = 0 as! i32
+			g_kb_is_swipe = 0 as! i32
+			g_kb_trail_n = 0 as! i32
+			g_kb_skey_n = 0 as! i32
+			hzero(bptr(g_kb_skeys[..]), 64 as! u64)
+			chip := hit_chip_idx(cw, ch, mx, my)
+			if chip >= 0 && chip < (g_sug_n as! int):
+				g_kb_down_chip = (chip + 1) as! i32
+				g_kb_down_key = 0 as! i32
+			else:
+				g_kb_down_chip = 0 as! i32
+				kc := hit_key_code(cw, ch, mx, my)
+				g_kb_down_key = kc as! i32
+				if g_kb_sym == (0 as! i32) && kc >= 32 && kc <= 126 && is_alpha(kc as! u8):
+					arr_st_i32(txp, 0, mx)
+					arr_st_i32(typ, 0, my)
+					g_kb_trail_n = 1 as! i32
+					record_swipe_key(kc)
+	else if ml != 0 && g_kb_down != (0 as! i32):
+		consumed = 1
+		ddx := mx - (g_kb_dx as! int)
+		ddy := my - (g_kb_dy as! int)
+		d2 := ddx * ddx + ddy * ddy
+		held := (g_kb_tick - g_kb_dtick) as! int
+		if g_kb_down_chip > (0 as! i32):
+			if g_kb_long_done == (0 as! i32) && held >= 35 && d2 <= 144:
+				ci := (g_kb_down_chip as! int) - 1
+				if ci >= 0 && ci < (g_sug_n as! int):
+					wcopy byte[32] ~= []
+					wcp u64 := bptr(wcopy[..])
+					hzero(wcp, 32 as! u64)
+					sp u64 := sug_ptr(ci)
+					copy_word(wcp, sp, cstr_len(sp), 32)
+					touch_block_word(wcp)
+					push_block_toast(wcp)
+				g_kb_long_done = 1 as! i32
+		else if g_kb_sym == (0 as! i32) && g_kb_trail_n > (0 as! i32):
+			tn := g_kb_trail_n as! int
+			if tn < 64:
+				lx := arr_ld_i32(txp, tn - 1)
+				ly := arr_ld_i32(typ, tn - 1)
+				if iabs(mx - lx) >= 4 || iabs(my - ly) >= 4:
+					arr_st_i32(txp, tn, mx)
+					arr_st_i32(typ, tn, my)
+					g_kb_trail_n = (tn + 1) as! i32
+			kc := hit_key_code(cw, ch, mx, my)
+			if kc >= 32 && kc <= 126 && is_alpha(kc as! u8):
+				record_swipe_key(kc)
+			if d2 > 256 || g_kb_skey_n >= (2 as! i32):
+				g_kb_is_swipe = 1 as! i32
+	else if ml == 0 && g_kb_down != (0 as! i32):
+		consumed = 1
+		if g_kb_down_chip > (0 as! i32):
+			if g_kb_long_done == (0 as! i32):
+				chip := hit_chip_idx(cw, ch, mx, my)
+				if chip == (g_kb_down_chip as! int) - 1:
+					accept_suggestion(chip)
+		else if g_kb_is_swipe != (0 as! i32) && g_kb_skey_n >= (2 as! i32):
+			finish_kb_swipe()
+		else:
+			kc := hit_key_code(cw, ch, mx, my)
+			if kc != 0:
+				handle_key_tap(kc)
+			else if g_kb_down_key != (0 as! i32):
+				handle_key_tap(g_kb_down_key as! int)
+		g_kb_down = 0 as! i32
+		g_kb_down_chip = 0 as! i32
+		g_kb_down_key = 0 as! i32
+		g_kb_long_done = 0 as! i32
+		g_kb_is_swipe = 0 as! i32
+		g_kb_trail_n = 0 as! i32
+		g_kb_skey_n = 0 as! i32
+	g_kb_prev_ml = ml as! i32
+	if g_kb_vis == (0 as! i32): return consumed as! i32
+	gfx_fill_round(c, (kx + 2) as! i32, (ky + 3) as! i32, kw as! i32, kh as! i32, 14 as! i32, col(6, 8, 12), 15 as! u8)
+	gfx_fill_round(c, kx as! i32, ky as! i32, kw as! i32, kh as! i32, 14 as! i32, col(16, 19, 28), 15 as! u8)
+	gfx_rect_round(c, kx as! i32, ky as! i32, kw as! i32, kh as! i32, 14 as! i32, col(70, 86, 118), 15 as! u8)
+	gfx_line(c, (kx + 16) as! i32, (ky + 1) as! i32, (kx + kw - 16) as! i32, (ky + 1) as! i32, col(102, 168, 224))
+	sy := ky + 8
+	sx0 := kx + 10
+	cgap := 8
+	cw_chip := (kw - 20 - 2 * cgap) / 3
+	ci ~= 0
+	while ci < 3:
+		cx := sx0 + ci * (cw_chip + cgap)
+		hov_c := in_rect(mx, my, cx, sy, cw_chip, 32)
+		is_held := g_kb_down != (0 as! i32) && g_kb_down_chip == ((ci + 1) as! i32)
+		cbg u32 ~= col(26, 31, 46)
+		cbr u32 ~= col(58, 72, 100)
+		cfg u32 ~= col(224, 234, 250)
+		if ci == 0 && ci < (g_sug_n as! int):
+			cbg = col(22, 44, 66)
+			cbr = col(54, 186, 232)
+			cfg = col(246, 252, 255)
+		if hov_c && ci < (g_sug_n as! int):
+			cbg = col(34, 58, 86)
+			cbr = col(92, 212, 250)
+		if is_held:
+			cbg = col(78, 28, 42)
+			cbr = col(240, 88, 112)
+		gfx_fill_round(c, cx as! i32, sy as! i32, cw_chip as! i32, 32 as! i32, 8 as! i32, cbg, 15 as! u8)
+		gfx_rect_round(c, cx as! i32, sy as! i32, cw_chip as! i32, 32 as! i32, 8 as! i32, cbr, 15 as! u8)
+		if ci < (g_sug_n as! int):
+			sp u64 := sug_ptr(ci)
+			tw := gfx_str_ui_w(sp) as! int
+			tx := cx + (cw_chip - tw) / 2
+			gfx_str_ui(c, tx as! i32, (sy + 9) as! i32, sp, cfg)
+			if is_held && g_kb_long_done == (0 as! i32):
+				held := (g_kb_tick - g_kb_dtick) as! int
+				pw ~= (held * (cw_chip - 12)) / 35
+				if pw > cw_chip - 12: pw = cw_chip - 12
+				if pw > 2:
+					gfx_fill_round(c, (cx + 6) as! i32, (sy + 27) as! i32, pw as! i32, 3 as! i32, 1 as! i32, col(246, 98, 118), 15 as! u8)
+		ci = ci + 1
+	r ~= 0
+	while r < 4:
+		ry := row_y(ky, r)
+		n := row_count(r)
+		ki ~= 0
+		while ki < n:
+			x0 := key_x(kx, kw, r, ki)
+			w0 := key_w(kw, r, ki)
+			kc := key_code(r, ki, g_kb_sym as! int, g_kb_shift as! int)
+			hov_k := in_rect(mx, my, x0, ry, w0, 42)
+			act_k := g_kb_down != (0 as! i32) && hov_k
+			kbg u32 ~= col(34, 39, 54)
+			kbr u32 ~= col(66, 76, 100)
+			kfg u32 ~= col(240, 245, 255)
+			if kc < 0:
+				kbg = col(26, 30, 44)
+				kbr = col(58, 68, 94)
+			if kc == -1 && g_kb_shift != (0 as! i32):
+				kbg = col(28, 78, 126)
+				kbr = col(82, 196, 250)
+			if kc == -3 && g_kb_sym != (0 as! i32):
+				kbg = col(28, 78, 126)
+				kbr = col(82, 196, 250)
+			if kc == -4:
+				kbg = col(22, 112, 168)
+				kbr = col(88, 214, 255)
+				kfg = col(255, 255, 255)
+			if hov_k:
+				kbg = col(46, 56, 78)
+				kbr = col(102, 138, 186)
+			if act_k:
+				kbg = col(24, 96, 140)
+				kbr = col(82, 232, 255)
+				kfg = col(255, 255, 255)
+			gfx_fill_round(c, x0 as! i32, ry as! i32, w0 as! i32, 42 as! i32, 7 as! i32, kbg, 15 as! u8)
+			gfx_rect_round(c, x0 as! i32, ry as! i32, w0 as! i32, 42 as! i32, 7 as! i32, kbr, 15 as! u8)
+			lp u64 := key_label_ptr(kc)
+			lw := gfx_str_ui_w(lp) as! int
+			lx := x0 + (w0 - lw) / 2
+			gfx_str_ui(c, lx as! i32, (ry + 14) as! i32, lp, kfg)
+			ki = ki + 1
+		r = r + 1
+	tn := g_kb_trail_n as! int
+	if g_kb_is_swipe != (0 as! i32) && tn >= 2:
+		halo u32 := col(36, 172, 220)
+		core u32 := col(120, 246, 255)
+		ti ~= 1
+		while ti < tn:
+			ax := arr_ld_i32(txp, ti - 1)
+			ay := arr_ld_i32(typ, ti - 1)
+			bx := arr_ld_i32(txp, ti)
+			by := arr_ld_i32(typ, ti)
+			gfx_line(c, ax as! i32, (ay - 1) as! i32, bx as! i32, (by - 1) as! i32, halo)
+			gfx_line(c, ax as! i32, (ay + 1) as! i32, bx as! i32, (by + 1) as! i32, halo)
+			gfx_line(c, (ax - 1) as! i32, ay as! i32, (bx - 1) as! i32, by as! i32, halo)
+			gfx_line(c, (ax + 1) as! i32, ay as! i32, (bx + 1) as! i32, by as! i32, halo)
+			gfx_line(c, ax as! i32, ay as! i32, bx as! i32, by as! i32, core)
+			ti = ti + 1
+	consumed as! i32
+main(): return

@@ -1,0 +1,91 @@
+extern ld1(p u64) u8 = "hr_ld1"
+extern st1(p u64, v u8) = "hr_st1"
+extern ld4(p u64) u32 = "hr_ld4"
+extern st4(p u64, v u32) = "hr_st4"
+extern ld8(p u64) u64 = "hr_ld8"
+extern st8(p u64, v u64) = "hr_st8"
+extern hr_ffi_ptr(s const byte[:]) u64 = "hr_ffi_ptr"
+rotl64(x u64, n u64) u64: if n == 0 as! u64 { x } else { (x << n) | (x >> (64 as! u64 - n)) }
+keccak_rc(r int) u64:
+	rc u64[24] := [
+		0x0000000000000001, 0x0000000000008082, 0x800000000000808A, 0x8000000080008000,
+		0x000000000000808B, 0x0000000080000001, 0x8000000080008081, 0x8000000000008009,
+		0x000000000000008A, 0x0000000000000088, 0x0000000080008009, 0x000000008000000A,
+		0x000000008000808B, 0x800000000000008B, 0x8000000000008089, 0x8000000000008003,
+		0x8000000000008002, 0x8000000000000080, 0x000000000000800A, 0x800000008000000A,
+		0x8000000080008081, 0x8000000000008080, 0x0000000080000001, 0x8000000080008008
+	]
+	rc[r]
+keccak_f1600(ctx u64):
+	st u64[25] ~= []; c u64[5] ~= []; d u64[5] ~= []; b u64[25] ~= []
+	for i 25: st[i] = ld8(ctx + (i * 8) as! u64)
+	for round 24:
+		c[0] = st[0] ^ st[5] ^ st[10] ^ st[15] ^ st[20]
+		c[1] = st[1] ^ st[6] ^ st[11] ^ st[16] ^ st[21]
+		c[2] = st[2] ^ st[7] ^ st[12] ^ st[17] ^ st[22]
+		c[3] = st[3] ^ st[8] ^ st[13] ^ st[18] ^ st[23]
+		c[4] = st[4] ^ st[9] ^ st[14] ^ st[19] ^ st[24]
+		d[0] = c[4] ^ rotl64(c[1], 1 as! u64)
+		d[1] = c[0] ^ rotl64(c[2], 1 as! u64)
+		d[2] = c[1] ^ rotl64(c[3], 1 as! u64)
+		d[3] = c[2] ^ rotl64(c[4], 1 as! u64)
+		d[4] = c[3] ^ rotl64(c[0], 1 as! u64)
+		for i 5:
+			st[i] ^= d[i]; st[i + 5] ^= d[i]; st[i + 10] ^= d[i]; st[i + 15] ^= d[i]; st[i + 20] ^= d[i]
+		b[0] = st[0]; b[10] = rotl64(st[1], 1 as! u64); b[20] = rotl64(st[2], 62 as! u64); b[5] = rotl64(st[3], 28 as! u64); b[15] = rotl64(st[4], 27 as! u64)
+		b[16] = rotl64(st[5], 36 as! u64); b[1] = rotl64(st[6], 44 as! u64); b[11] = rotl64(st[7], 6 as! u64); b[21] = rotl64(st[8], 55 as! u64); b[6] = rotl64(st[9], 20 as! u64)
+		b[7] = rotl64(st[10], 3 as! u64); b[17] = rotl64(st[11], 10 as! u64); b[2] = rotl64(st[12], 43 as! u64); b[12] = rotl64(st[13], 25 as! u64); b[22] = rotl64(st[14], 39 as! u64)
+		b[23] = rotl64(st[15], 41 as! u64); b[8] = rotl64(st[16], 45 as! u64); b[18] = rotl64(st[17], 15 as! u64); b[3] = rotl64(st[18], 21 as! u64); b[13] = rotl64(st[19], 8 as! u64)
+		b[14] = rotl64(st[20], 18 as! u64); b[24] = rotl64(st[21], 2 as! u64); b[9] = rotl64(st[22], 61 as! u64); b[19] = rotl64(st[23], 56 as! u64); b[4] = rotl64(st[24], 14 as! u64)
+		for row 5:
+			i := row * 5
+			st[i] = b[i] ^ ((~b[i + 1]) & b[i + 2])
+			st[i + 1] = b[i + 1] ^ ((~b[i + 2]) & b[i + 3])
+			st[i + 2] = b[i + 2] ^ ((~b[i + 3]) & b[i + 4])
+			st[i + 3] = b[i + 3] ^ ((~b[i + 4]) & b[i])
+			st[i + 4] = b[i + 4] ^ ((~b[i]) & b[i + 1])
+		st[0] ^= keccak_rc(round)
+	for i 25: st8(ctx + (i * 8) as! u64, st[i])
+export "amni_keccak_init" keccak_init(ctx u64):
+	if ctx == 0: return
+	for i 344: st1(ctx + i as! u64, 0 as! u8)
+absorb_block(ctx u64):
+	bp := ld4(ctx + 336) as! int
+	for i bp: st1(ctx + i as! u64, ((ld1(ctx + i as! u64) as! int) ^ (ld1(ctx + 200 + i as! u64) as! int)) as! u8)
+	keccak_f1600(ctx)
+	st4(ctx + 336, 0 as! u32)
+export "amni_keccak_absorb" keccak_absorb(ctx u64, data u64, len u32):
+	if ctx == 0 || (ld1(ctx + 340) as! int) != 0: return
+	n := len as! int
+	for i n:
+		bp := ld4(ctx + 336) as! int
+		st1(ctx + 200 + bp as! u64, ld1(data + i as! u64))
+		bp2 := bp + 1
+		st4(ctx + 336, bp2 as! u32)
+		if bp2 == 136: absorb_block(ctx)
+export "amni_keccak_finalize" keccak_finalize(ctx u64):
+	if ctx == 0 || (ld1(ctx + 340) as! int) != 0: return
+	bp := ld4(ctx + 336) as! int
+	for i bp: st1(ctx + i as! u64, ((ld1(ctx + i as! u64) as! int) ^ (ld1(ctx + 200 + i as! u64) as! int)) as! u8)
+	st1(ctx + bp as! u64, ((ld1(ctx + bp as! u64) as! int) ^ 0x1F) as! u8)
+	st1(ctx + 135, ((ld1(ctx + 135) as! int) ^ 0x80) as! u8)
+	keccak_f1600(ctx)
+	st4(ctx + 336, 0 as! u32)
+	st1(ctx + 340, 1 as! u8)
+export "amni_keccak_squeeze" keccak_squeeze(ctx u64, out u64, len u32):
+	if ctx == 0: return
+	if (ld1(ctx + 340) as! int) == 0: keccak_finalize(ctx)
+	n := len as! int
+	for i n:
+		bp ~= ld4(ctx + 336) as! int
+		if bp == 136: keccak_f1600(ctx); bp = 0
+		st1(out + i as! u64, ld1(ctx + bp as! u64))
+		st4(ctx + 336, (bp + 1) as! u32)
+export "amni_shake256" shake256(data u64, data_len u32, out u64, out_len u32):
+	ctx byte[344] ~= []
+	cp := hr_ffi_ptr(ctx[..])
+	keccak_init(cp)
+	keccak_absorb(cp, data, data_len)
+	keccak_finalize(cp)
+	keccak_squeeze(cp, out, out_len)
+main(): return

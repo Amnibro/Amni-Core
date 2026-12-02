@@ -1,0 +1,700 @@
+extern ld1(p u64) u8 = "hr_ld1"
+extern st1(p u64, v u8) = "hr_st1"
+extern ld2(p u64) u16 = "hr_ld2"
+extern st2(p u64, v u16) = "hr_st2"
+extern ld4(p u64) u32 = "hr_ld4"
+extern st4(p u64, v u32) = "hr_st4"
+extern ld8(p u64) u64 = "hr_ld8"
+extern st8(p u64, v u64) = "hr_st8"
+extern hzero(d u64, n u64) = "hr_zero"
+extern hcpy(d u64, s u64, n u64) = "hr_copy"
+extern fptr(s str) u64 = "hr_ffi_ptr"
+extern bptr(b const byte[:]) u64 = "hr_ffi_ptr"
+extern os_state() u64 = "hr_os_state"
+extern gsym(k i32) u64 = "hr_gfx_sym"
+extern msym(k i32) u64 = "hr_main_sym"
+extern gfx_fill(c u64, x i32, y i32, w i32, h i32, cl u32) = "gfx_fill"
+extern gfx_rect(c u64, x i32, y i32, w i32, h i32, cl u32) = "gfx_rect"
+extern gfx_fill_round(c u64, x i32, y i32, w i32, h i32, r i32, cl u32, cm u8) = "gfx_fill_round"
+extern gfx_grad_v(c u64, x i32, y i32, w i32, h i32, top u32, bot u32) = "gfx_grad_v"
+extern gfx_str_ui(c u64, x i32, y i32, s u64, fg u32) = "gfx_str_ui"
+extern gfx_char_mono(c u64, x i32, y i32, ch u8, fg u32) = "gfx_char_mono"
+extern gfx_set_theme(id i32) = "gfx_set_theme"
+extern gfx_win_open(c u64, title u64, x i32, y i32, w i32, h i32, app_id u8, tbar u32) i32 = "gfx_win_open"
+extern gfx_win_close(c u64, idx i32) = "gfx_win_close"
+extern gfx_hit_btn(bx i32, by i32, bw i32, bh i32, mx i32, my i32) i32 = "gfx_hit_btn"
+extern evt_push(c u64, tp u8, data u8, t u64) = "evt_push"
+extern term_init(t u64) = "efi_term_init"
+extern term_key(t u64, sc u16, uc u16) = "efi_term_key"
+extern term_render(c u64, w u64, t u64) = "efi_term_render"
+extern apply_res(idx i32) = "efi_apply_resolution"
+extern file_list(ctx u64, dir u64, ents u64, max i32) i32 = "amni_efi_file_list"
+extern file_read(ctx u64, path u64, odata u64, osz u64) i32 = "amni_efi_file_read"
+extern file_free(ctx u64, data u64) = "amni_efi_file_free"
+extern host_fetch(url u64, ulen i32, out u64, omax i32) i32 = "amni_host_fetch"
+extern hehub_draw(c u64, x i32, y i32, w i32, h i32, tick u32) i32 = "amni_hehub_draw"
+extern he_run(src u64, slen i32, out u64, ocap i32) i32 = "amni_he_run"
+extern hegpu_dot(a u64, b u64, n i32) u32 = "amni_hegpu_gf17_dot"
+extern hegpu_stats(cmds u64, tiles u64, frames u64, hw u64) = "amni_hegpu_stats"
+extern heui_card(c u64, x i32, y i32, w i32, h i32, title u64, accent u32) = "amni_heui_card"
+extern heui_pill(c u64, x i32, y i32, w i32, h i32, label u64, accent u32, active i32) i32 = "amni_heui_pill"
+extern heui_toggle(c u64, x i32, y i32, label u64, state i32, accent u32) i32 = "amni_heui_toggle"
+extern heui_slider(c u64, x i32, y i32, w i32, label u64, val i32, vmin i32, vmax i32, accent u32) i32 = "amni_heui_slider"
+extern heui_sparkline(c u64, x i32, y i32, w i32, h i32, samples u64, n i32, col u32) = "amni_heui_sparkline"
+extern heui_toast(msg u64, kind i32, ttl i32) = "amni_heui_toast_push"
+extern suite_draw(c u64, x i32, y i32, w i32, h i32, tab i32, tick u32) i32 = "amni_suite_draw"
+extern suite_key(sc u16, uc u16) = "amni_suite_key"
+extern conn_shade_draw(c u64, x i32, y i32, w i32, h i32) i32 = "amni_conn_shade_draw"
+extern diag_save_efi() i32 = "amni_diag_save_efi"
+extern diag_dump_serial() i32 = "amni_diag_dump_serial"
+g_suite_tab i32 ~= 0 as! i32
+g_term byte[6720] ~= []
+g_np_buf byte[4096] ~= []
+g_np_len int ~= 0
+g_np_out byte[1024] ~= []
+g_np_out_len int ~= 0
+g_calc_acc int ~= 0
+g_calc_cur int ~= 0
+g_calc_op int ~= 0
+g_calc_fresh int ~= 1
+g_fs_ents byte[8704] ~= []
+g_fs_cnt int ~= 0
+g_fs_dir byte[128] ~= []
+g_fs_inited int ~= 0
+g_bench_hist byte[128] ~= []
+g_bench_n int ~= 0
+g_bench_last u32 ~= 0 as! u32
+g_paint byte[48000] ~= []
+g_paint_col int ~= 1
+g_paint_sz int ~= 3
+g_paint_inited int ~= 0
+g_web_url byte[128] ~= []
+g_web_url_len int ~= 0
+g_web_body byte[1536] ~= []
+g_coop_cnt int ~= 0
+g_num_buf byte[64] ~= []
+fmt_u64(dst u64, v_in u64) int:
+	if v_in == (0 as! u64):
+		st1(dst, 48 as! u8)
+		st1(dst + (1 as! u64), 0 as! u8)
+		return 1
+	tmp byte[24] ~= []
+	v u64 := v_in
+	n := 0
+	while v > (0 as! u64) && n < 22:
+		st1(bptr(tmp) + (n as! u64), ((48 as! u64) + (v % (10 as! u64))) as! u8)
+		v = v / (10 as! u64)
+		n = n + 1
+	o := 0
+	while n > 0:
+		n = n - 1
+		st1(dst + (o as! u64), ld1(bptr(tmp) + (n as! u64)))
+		o = o + 1
+	st1(dst + (o as! u64), 0 as! u8)
+	return o
+fmt_i64(dst u64, v_in int) int:
+	if v_in < 0:
+		st1(dst, 45 as! u8)
+		return 1 + fmt_u64(dst + (1 as! u64), (-v_in) as! u64)
+	return fmt_u64(dst, v_in as! u64)
+fmt_b17(dst u64, v_in u64) int:
+	dg u64 := fptr("0123456789ABCDEFG")
+	if v_in == (0 as! u64):
+		st1(dst, 48 as! u8)
+		st1(dst + (1 as! u64), 0 as! u8)
+		return 1
+	tmp byte[24] ~= []
+	v u64 := v_in
+	n := 0
+	while v > (0 as! u64) && n < 22:
+		st1(bptr(tmp) + (n as! u64), ld1(dg + (v % (17 as! u64))))
+		v = v / (17 as! u64)
+		n = n + 1
+	o := 0
+	while n > 0:
+		n = n - 1
+		st1(dst + (o as! u64), ld1(bptr(tmp) + (n as! u64)))
+		o = o + 1
+	st1(dst + (o as! u64), 0 as! u8)
+	return o
+win_ptr(c u64, idx int) u64:
+	return c + (56 as! u64) + ((idx * 72) as! u64)
+pal_rgb(ci int) u32:
+	if ci == 0:
+		return 0xFF101218 as! u32
+	if ci == 1:
+		return 0xFFF4F6FA as! u32
+	if ci == 2:
+		return 0xFFE84855 as! u32
+	if ci == 3:
+		return 0xFF3A86FF as! u32
+	if ci == 4:
+		return 0xFF38D39F as! u32
+	if ci == 5:
+		return 0xFFFFD166 as! u32
+	if ci == 6:
+		return 0xFFFF8C42 as! u32
+	if ci == 7:
+		return 0xFF4CC9F0 as! u32
+	if ci == 8:
+		return 0xFFB5179E as! u32
+	if ci == 9:
+		return 0xFF7209B7 as! u32
+	if ci == 10:
+		return 0xFF2B2D42 as! u32
+	return 0xFFB8C0D0 as! u32
+paint_clear():
+	i := 0
+	while i < 48000:
+		st1(bptr(g_paint) + (i as! u64), 24 as! u8)
+		st1(bptr(g_paint) + ((i + 1) as! u64), 28 as! u8)
+		st1(bptr(g_paint) + ((i + 2) as! u64), 38 as! u8)
+		i = i + 3
+	g_paint_inited = 1
+paint_dot(px int, py int, col u32, sz int):
+	r u8 := ((col >> (16 as! u32)) & (255 as! u32)) as! u8
+	g u8 := ((col >> (8 as! u32)) & (255 as! u32)) as! u8
+	b u8 := (col & (255 as! u32)) as! u8
+	dy := -sz
+	while dy <= sz:
+		dx := -sz
+		while dx <= sz:
+			xx := px + dx
+			yy := py + dy
+			if xx >= 0 && xx < 160 && yy >= 0 && yy < 100:
+				o := (yy * 160 + xx) * 3
+				st1(bptr(g_paint) + (o as! u64), r)
+				st1(bptr(g_paint) + ((o + 1) as! u64), g)
+				st1(bptr(g_paint) + ((o + 2) as! u64), b)
+			dx = dx + 1
+		dy = dy + 1
+fs_refresh():
+	fs u64 := ld8(os_state() + (72 as! u64))
+	if fs == (0 as! u64) || ld4(fs) == (0 as! u32):
+		g_fs_cnt = 0
+		return
+	wp byte[256] ~= []
+	hzero(bptr(wp), 256 as! u64)
+	i := 0
+	while i < 120:
+		ch u8 := ld1(bptr(g_fs_dir) + (i as! u64))
+		st2(bptr(wp) + ((i * 2) as! u64), ch as! u16)
+		if ch == (0 as! u8):
+			break
+		i = i + 1
+	g_fs_cnt = file_list(fs, bptr(wp), bptr(g_fs_ents), 32 as! i32) as! int
+	g_fs_inited = 1
+run_bench():
+	va byte[64] ~= []
+	vb byte[64] ~= []
+	i := 0
+	while i < 64:
+		st1(bptr(va) + (i as! u64), ((i * 5 + g_bench_n) % 17) as! u8)
+		st1(bptr(vb) + (i as! u64), ((i * 3 + 7) % 17) as! u8)
+		i = i + 1
+	acc u32 := 0 as! u32
+	r := 0
+	while r < 64:
+		acc = (acc + hegpu_dot(bptr(va), bptr(vb), 64 as! i32)) % (17 as! u32)
+		r = r + 1
+	g_bench_last = acc
+	idx := g_bench_n % 32
+	st4(bptr(g_bench_hist) + ((idx * 4) as! u64), ((acc as! int) * 5 + 15) as! u32)
+	g_bench_n = g_bench_n + 1
+calc_press(ch u8):
+	if ch == (67 as! u8):
+		g_calc_acc = 0
+		g_calc_cur = 0
+		g_calc_op = 0
+		g_calc_fresh = 1
+		return
+	if ch == (66 as! u8):
+		g_calc_cur = g_calc_cur / 10
+		return
+	if ch >= (48 as! u8) && ch <= (57 as! u8):
+		d := (ch - (48 as! u8)) as! int
+		if g_calc_fresh != 0:
+			g_calc_cur = d
+			g_calc_fresh = 0
+		else:
+			g_calc_cur = g_calc_cur * 10 + d
+		return
+	if g_calc_op == 43:
+		g_calc_acc = g_calc_acc + g_calc_cur
+	elif g_calc_op == 45:
+		g_calc_acc = g_calc_acc - g_calc_cur
+	elif g_calc_op == 42:
+		g_calc_acc = g_calc_acc * g_calc_cur
+	elif g_calc_op == 47:
+		if g_calc_cur != 0:
+			g_calc_acc = g_calc_acc / g_calc_cur
+	else:
+		g_calc_acc = g_calc_cur
+	g_calc_cur = g_calc_acc
+	g_calc_fresh = 1
+	if ch == (61 as! u8):
+		g_calc_op = 0
+	else:
+		g_calc_op = ch as! int
+export "coop_active_count" coop_cnt() i32:
+	return g_coop_cnt as! i32
+export "efi_apps_coop_tick" apps_coop_tick():
+	return
+export "efi_apps_get_term" apps_get_term() u64:
+	return bptr(g_term)
+export "efi_apps_init" apps_init():
+	term_init(bptr(g_term))
+	st8(os_state() + (288 as! u64), bptr(g_term))
+	sample u64 := fptr("fn sq(x): return x * x\nprint(sq(17))\nprint(b17(289))\n")
+	sl := 0
+	while ld1(sample + (sl as! u64)) != (0 as! u8) && sl < 200:
+		st1(bptr(g_np_buf) + (sl as! u64), ld1(sample + (sl as! u64)))
+		sl = sl + 1
+	st1(bptr(g_np_buf) + (sl as! u64), 0 as! u8)
+	g_np_len = sl
+	st1(bptr(g_fs_dir), 92 as! u8)
+	st1(bptr(g_fs_dir) + (1 as! u64), 0 as! u8)
+	u u64 := fptr("https://example.com/")
+	ul := 0
+	while ld1(u + (ul as! u64)) != (0 as! u8) && ul < 120:
+		st1(bptr(g_web_url) + (ul as! u64), ld1(u + (ul as! u64)))
+		ul = ul + 1
+	st1(bptr(g_web_url) + (ul as! u64), 0 as! u8)
+	g_web_url_len = ul
+	paint_clear()
+	run_bench()
+export "efi_apps_open" apps_open(c u64, app_id i32):
+	if c == (0 as! u64):
+		return
+	aid := app_id as! int
+	wc int := ld4(c + (1224 as! u64)) as! i32 as! int
+	i := 0
+	while i < wc:
+		wp u64 := win_ptr(c, i)
+		if ld1(wp) != (0 as! u8) && (ld1(wp + (64 as! u64)) as! int) == aid:
+			st1(wp + (3 as! u64), 0 as! u8)
+			st4(c + (1228 as! u64), i as! u32)
+			return
+		i = i + 1
+	title u64 := fptr("App")
+	ww := 560
+	wh := 400
+	if aid == 0:
+		title = fptr("Helium Terminal")
+		ww = 640
+		wh = 420
+	elif aid == 1:
+		title = fptr("Helium Hub & System")
+		ww = 720
+		wh = 480
+	elif aid == 2:
+		title = fptr("Files")
+		ww = 560
+		wh = 400
+		fs_refresh()
+	elif aid == 3:
+		title = fptr("GF(17) GPU Benchmark")
+		ww = 540
+		wh = 360
+		run_bench()
+	elif aid == 4:
+		title = fptr("Settings")
+		ww = 600
+		wh = 420
+	elif aid == 5:
+		title = fptr("Helium Studio")
+		ww = 620
+		wh = 440
+	elif aid == 6:
+		title = fptr("Calculator (Dec + Base-17)")
+		ww = 300
+		wh = 340
+	elif aid == 7:
+		title = fptr("Task Manager")
+		ww = 520
+		wh = 360
+	elif aid == 8:
+		title = fptr("Image Viewer")
+		ww = 480
+		wh = 360
+	elif aid == 9:
+		title = fptr("Device Manager")
+		ww = 520
+		wh = 360
+	elif aid == 10:
+		title = fptr("Paint")
+		ww = 520
+		wh = 380
+	elif aid == 11:
+		title = fptr("Claude AI")
+		ww = 560
+		wh = 400
+	elif aid == 12:
+		title = fptr("Web Browser")
+		ww = 640
+		wh = 440
+	elif aid == 13:
+		title = fptr("Mail")
+		ww = 520
+		wh = 360
+	elif aid == 14:
+		title = fptr("CoreExplore")
+		ww = 640
+		wh = 440
+	off := (wc % 5) * 28
+	_ := gfx_win_open(c, title, (110 + off) as! i32, (60 + off) as! i32, ww as! i32, wh as! i32, aid as! u8, 0xFF1E3A78 as! u32)
+	evt_push(c, 1 as! u8, aid as! u8, 0 as! u64)
+export "efi_apps_close" apps_close(c u64, idx i32):
+	if c == (0 as! u64):
+		return
+	gfx_win_close(c, idx)
+	evt_push(c, 2 as! u8, idx as! u8, 0 as! u64)
+export "efi_apps_render" apps_render(c u64, idx i32):
+	if c == (0 as! u64) || idx < (0 as! i32):
+		return
+	wp u64 := win_ptr(c, idx as! int)
+	aid int := ld1(wp + (64 as! u64)) as! int
+	wx int := ld4(wp + (8 as! u64)) as! i32 as! int
+	wy int := ld4(wp + (12 as! u64)) as! i32 as! int
+	ww int := ld4(wp + (16 as! u64)) as! i32 as! int
+	wh int := ld4(wp + (20 as! u64)) as! i32 as! int
+	bx := wx + 6
+	by := wy + 30
+	bw := ww - 12
+	bh := wh - 36
+	if bw < 32 || bh < 32:
+		return
+	tick u32 := ld4(c + (1384 as! u64))
+	acc u32 := ld4(gsym(3))
+	if acc == (0 as! u32):
+		acc = 0xFF4AA8FF as! u32
+	if aid == 0:
+		term_render(c, wp, bptr(g_term))
+		return
+	if aid == 1:
+		_ := hehub_draw(c, bx as! i32, by as! i32, bw as! i32, bh as! i32, tick)
+		return
+	if aid == 2:
+		if g_fs_inited == 0:
+			fs_refresh()
+		heui_card(c, bx as! i32, by as! i32, bw as! i32, bh as! i32, fptr("EFI File Browser"), acc)
+		gfx_str_ui(c, (bx + 14) as! i32, (by + 34) as! i32, bptr(g_fs_dir), 0xFF8CE0FF as! u32)
+		if heui_pill(c, (bx + bw - 148) as! i32, (by + 30) as! i32, 62 as! i32, 22 as! i32, fptr("Root"), acc, 0 as! i32) != (0 as! i32):
+			st1(bptr(g_fs_dir), 92 as! u8)
+			st1(bptr(g_fs_dir) + (1 as! u64), 0 as! u8)
+			fs_refresh()
+		if heui_pill(c, (bx + bw - 80) as! i32, (by + 30) as! i32, 68 as! i32, 22 as! i32, fptr("Refresh"), acc, 1 as! i32) != (0 as! i32):
+			fs_refresh()
+		ry := by + 62
+		ei := 0
+		while ei < g_fs_cnt && ry + 20 < by + bh:
+			ep u64 := bptr(g_fs_ents) + ((ei * 272) as! u64)
+			nb byte[64] ~= []
+			ni := 0
+			while ni < 60:
+				wc u16 := ld2(ep + ((ni * 2) as! u64))
+				if wc == (0 as! u16):
+					break
+				st1(bptr(nb) + (ni as! u64), wc as! u8)
+				ni = ni + 1
+			st1(bptr(nb) + (ni as! u64), 0 as! u8)
+			is_d u8 := ld1(ep + (264 as! u64))
+			col u32 := if is_d != (0 as! u8): 0xFFFFD166 as! u32 else: 0xFFE4ECF8 as! u32
+			gfx_str_ui(c, (bx + 16) as! i32, ry as! i32, bptr(nb), col)
+			ry = ry + 20
+			ei = ei + 1
+		if g_fs_cnt == 0:
+			gfx_str_ui(c, (bx + 16) as! i32, (by + 72) as! i32, fptr("(No EFI SFS entries)"), 0xFF909AB0 as! u32)
+		return
+	if aid == 3:
+		heui_card(c, bx as! i32, by as! i32, bw as! i32, bh as! i32, fptr("GF(17) Direct GPU Compute"), acc)
+		s0 byte[8] ~= []
+		s1 byte[8] ~= []
+		s2 byte[8] ~= []
+		s3 byte[8] ~= []
+		st8(bptr(s0), 0 as! u64)
+		st8(bptr(s1), 0 as! u64)
+		st8(bptr(s2), 0 as! u64)
+		st8(bptr(s3), 0 as! u64)
+		hegpu_stats(bptr(s0), bptr(s1), bptr(s2), bptr(s3))
+		gfx_str_ui(c, (bx + 16) as! i32, (by + 42) as! i32, fptr("Last GF(17) 64x64 GPU Dot Result:"), 0xFFB8C8E0 as! u32)
+		_ := fmt_u64(bptr(g_num_buf), g_bench_last as! u64)
+		gfx_str_ui(c, (bx + 250) as! i32, (by + 42) as! i32, bptr(g_num_buf), 0xFF60F0B0 as! u32)
+		gfx_str_ui(c, (bx + 16) as! i32, (by + 66) as! i32, fptr("GPU Tiles Presented:"), 0xFFB8C8E0 as! u32)
+		_ := fmt_u64(bptr(g_num_buf), ld8(bptr(s1)))
+		gfx_str_ui(c, (bx + 180) as! i32, (by + 66) as! i32, bptr(g_num_buf), 0xFF70D8FF as! u32)
+		if heui_pill(c, (bx + 16) as! i32, (by + 94) as! i32, 130 as! i32, 26 as! i32, fptr("Run GF(17) Bench"), acc, 1 as! i32) != (0 as! i32):
+			run_bench()
+			heui_toast(fptr("GF(17) GPU benchmark complete"), 1 as! i32, 100 as! i32)
+		sn := if g_bench_n < 32: g_bench_n else: 32
+		heui_sparkline(c, (bx + 16) as! i32, (by + 136) as! i32, (bw - 32) as! i32, (bh - 154) as! i32, bptr(g_bench_hist), sn as! i32, acc)
+		return
+	if aid == 4:
+		heui_card(c, bx as! i32, by as! i32, bw as! i32, bh as! i32, fptr("Amni-Core Control Center"), acc)
+		cur_th int := ld4(os_state() + (184 as! u64)) as! int
+		gfx_str_ui(c, (bx + 16) as! i32, (by + 42) as! i32, fptr("Desktop Theme:"), 0xFFD0DCF0 as! u32)
+		a0 i32 := if cur_th == 0: 1 as! i32 else: 0 as! i32
+		if heui_pill(c, (bx + 16) as! i32, (by + 64) as! i32, 92 as! i32, 26 as! i32, fptr("Amni Glass"), acc, a0) != (0 as! i32):
+			st4(os_state() + (184 as! u64), 0 as! u32)
+			gfx_set_theme(0 as! i32)
+			heui_toast(fptr("Theme: Amni Glass"), 1 as! i32, 100 as! i32)
+		a1 i32 := if cur_th == 1: 1 as! i32 else: 0 as! i32
+		if heui_pill(c, (bx + 116) as! i32, (by + 64) as! i32, 92 as! i32, 26 as! i32, fptr("Win11"), acc, a1) != (0 as! i32):
+			st4(os_state() + (184 as! u64), 1 as! u32)
+			gfx_set_theme(1 as! i32)
+			heui_toast(fptr("Theme: Win11"), 1 as! i32, 100 as! i32)
+		a2 i32 := if cur_th == 2: 1 as! i32 else: 0 as! i32
+		if heui_pill(c, (bx + 216) as! i32, (by + 64) as! i32, 92 as! i32, 26 as! i32, fptr("NixOS Rice"), acc, a2) != (0 as! i32):
+			st4(os_state() + (184 as! u64), 2 as! u32)
+			gfx_set_theme(2 as! i32)
+			heui_toast(fptr("Theme: NixOS Rice"), 1 as! i32, 100 as! i32)
+		gm i32 := ld4(gsym(2)) as! i32
+		if gm < (40 as! i32):
+			gm = 100 as! i32
+		ngm i32 := heui_slider(c, (bx + 16) as! i32, (by + 112) as! i32, 260 as! i32, fptr("Glass Translucency"), gm, 40 as! i32, 160 as! i32, acc)
+		if ngm != gm:
+			st4(gsym(2), ngm as! u32)
+		fm i32 := ld1(gsym(0)) as! i32
+		nfm i32 := heui_toggle(c, (bx + 16) as! i32, (by + 166) as! i32, fptr("Large Monospace Font"), fm, acc)
+		if nfm != fm:
+			st1(gsym(0), nfm as! u8)
+		gfx_str_ui(c, (bx + 16) as! i32, (by + 210) as! i32, fptr("Display Modes:"), 0xFFD0DCF0 as! u32)
+		if heui_pill(c, (bx + 16) as! i32, (by + 232) as! i32, 74 as! i32, 24 as! i32, fptr("Mode 0"), acc, 0 as! i32) != (0 as! i32):
+			apply_res(0 as! i32)
+		if heui_pill(c, (bx + 98) as! i32, (by + 232) as! i32, 74 as! i32, 24 as! i32, fptr("Mode 1"), acc, 0 as! i32) != (0 as! i32):
+			apply_res(1 as! i32)
+		if heui_pill(c, (bx + 180) as! i32, (by + 232) as! i32, 74 as! i32, 24 as! i32, fptr("Mode 2"), acc, 0 as! i32) != (0 as! i32):
+			apply_res(2 as! i32)
+		gfx_str_ui(c, (bx + 16) as! i32, (by + 272) as! i32, fptr("Diagnostics & Bug Reports (Privacy-Safe):"), 0xFFD0DCF0 as! u32)
+		if heui_pill(c, (bx + 16) as! i32, (by + 294) as! i32, 168 as! i32, 26 as! i32, fptr("Export Debug Report"), 0xFF38D39F as! u32, 1 as! i32) != (0 as! i32):
+			bw i32 := diag_save_efi()
+			tm u64 := if bw > (0 as! i32): fptr("Saved \\EFI\\amni\\amni_debug_report.txt") else: fptr("Dumped debug report to Serial UART")
+			heui_toast(tm, 1 as! i32, 220 as! i32)
+		if heui_pill(c, (bx + 194) as! i32, (by + 294) as! i32, 130 as! i32, 26 as! i32, fptr("Dump to Serial"), acc, 0 as! i32) != (0 as! i32):
+			_ := diag_dump_serial()
+			heui_toast(fptr("Debug report sent to Serial UART"), 1 as! i32, 160 as! i32)
+		return
+	if aid == 5:
+		heui_card(c, bx as! i32, by as! i32, bw as! i32, bh as! i32, fptr("Helium Studio (.he Native Runner)"), acc)
+		if heui_pill(c, (bx + bw - 92) as! i32, (by + 6) as! i32, 82 as! i32, 22 as! i32, fptr("Run .he"), 0xFF38D39F as! u32, 1 as! i32) != (0 as! i32):
+			hzero(bptr(g_np_out), 1024 as! u64)
+			g_np_out_len = he_run(bptr(g_np_buf), g_np_len as! i32, bptr(g_np_out), 1020 as! i32) as! int
+			heui_toast(fptr("Helium script executed"), 1 as! i32, 100 as! i32)
+		ed_h := (bh * 6) / 10
+		gfx_fill(c, (bx + 10) as! i32, (by + 36) as! i32, (bw - 20) as! i32, (ed_h - 36) as! i32, 0xFF101420 as! u32)
+		cx := bx + 16
+		cy := by + 42
+		i := 0
+		while i < g_np_len && cy + 16 < by + ed_h:
+			ch u8 := ld1(bptr(g_np_buf) + (i as! u64))
+			if ch == (10 as! u8):
+				cx = bx + 16
+				cy = cy + 16
+			else:
+				if cx + 8 < bx + bw - 14:
+					gfx_char_mono(c, cx as! i32, cy as! i32, ch, 0xFFE8F0FF as! u32)
+					cx = cx + 8
+			i = i + 1
+		gfx_fill(c, cx as! i32, cy as! i32, 7 as! i32, 14 as! i32, acc)
+		oy := by + ed_h + 6
+		oh := bh - ed_h - 14
+		gfx_fill(c, (bx + 10) as! i32, oy as! i32, (bw - 20) as! i32, oh as! i32, 0xFF0C1018 as! u32)
+		gfx_str_ui(c, (bx + 16) as! i32, (oy + 6) as! i32, fptr("Output:"), 0xFF60F0B0 as! u32)
+		ox := bx + 16
+		oy2 := oy + 24
+		j := 0
+		while j < g_np_out_len && oy2 + 16 < oy + oh:
+			ch u8 := ld1(bptr(g_np_out) + (j as! u64))
+			if ch == (10 as! u8):
+				ox = bx + 16
+				oy2 = oy2 + 16
+			else:
+				if ox + 8 < bx + bw - 14:
+					gfx_char_mono(c, ox as! i32, oy2 as! i32, ch, 0xFFB0F0D0 as! u32)
+					ox = ox + 8
+			j = j + 1
+		return
+	if aid == 6:
+		heui_card(c, bx as! i32, by as! i32, bw as! i32, bh as! i32, fptr("Calculator"), acc)
+		gfx_fill_round(c, (bx + 12) as! i32, (by + 36) as! i32, (bw - 24) as! i32, 46 as! i32, 8 as! i32, 0xFF101420 as! u32, 15 as! u8)
+		_ := fmt_i64(bptr(g_num_buf), g_calc_cur)
+		gfx_str_ui(c, (bx + 20) as! i32, (by + 42) as! i32, bptr(g_num_buf), 0xFFFFFFFF as! u32)
+		av u64 := if g_calc_cur < 0: (-g_calc_cur) as! u64 else: g_calc_cur as! u64
+		_ := fmt_b17(bptr(g_num_buf), av)
+		gfx_str_ui(c, (bx + 20) as! i32, (by + 62) as! i32, fptr("b17:"), 0xFF80A0C8 as! u32)
+		gfx_str_ui(c, (bx + 54) as! i32, (by + 62) as! i32, bptr(g_num_buf), 0xFF60F0FF as! u32)
+		keys u64 := fptr("C B / * 7 8 9 - 4 5 6 + 1 2 3 = 0 0 0 = ")
+		bi := 0
+		while bi < 16:
+			kx := bx + 12 + (bi % 4) * 64
+			ky := by + 92 + (bi / 4) * 44
+			lbl byte[2] ~= []
+			st1(bptr(lbl), ld1(keys + ((bi * 2) as! u64)))
+			st1(bptr(lbl) + (1 as! u64), 0 as! u8)
+			if heui_pill(c, kx as! i32, ky as! i32, 58 as! i32, 36 as! i32, bptr(lbl), acc, 0 as! i32) != (0 as! i32):
+				calc_press(ld1(bptr(lbl)))
+			bi = bi + 1
+		if heui_pill(c, (bx + 12) as! i32, (by + 268) as! i32, 122 as! i32, 32 as! i32, fptr("0"), acc, 0 as! i32) != (0 as! i32):
+			calc_press(48 as! u8)
+		if heui_pill(c, (bx + 140) as! i32, (by + 268) as! i32, 122 as! i32, 32 as! i32, fptr("="), 0xFF38D39F as! u32, 1 as! i32) != (0 as! i32):
+			calc_press(61 as! u8)
+		return
+	if aid == 7:
+		heui_card(c, bx as! i32, by as! i32, bw as! i32, bh as! i32, fptr("Task Manager & Kernel Threads"), acc)
+		gfx_str_ui(c, (bx + 16) as! i32, (by + 38) as! i32, fptr("RAM MB:"), 0xFFA0B4D0 as! u32)
+		_ := fmt_u64(bptr(g_num_buf), ld8(os_state() + (120 as! u64)))
+		gfx_str_ui(c, (bx + 82) as! i32, (by + 38) as! i32, bptr(g_num_buf), 0xFFFFFFFF as! u32)
+		gfx_str_ui(c, (bx + 160) as! i32, (by + 38) as! i32, fptr("KTh Heartbeat:"), 0xFFA0B4D0 as! u32)
+		_ := fmt_u64(bptr(g_num_buf), ld8(msym(8)))
+		gfx_str_ui(c, (bx + 272) as! i32, (by + 38) as! i32, bptr(g_num_buf), 0xFF60F0B0 as! u32)
+		wc int := ld4(c + (1224 as! u64)) as! i32 as! int
+		ry := by + 68
+		ti := 0
+		while ti < wc && ry + 26 < by + bh:
+			twp u64 := win_ptr(c, ti)
+			if ld1(twp) != (0 as! u8):
+				ttl u64 := ld8(twp + (56 as! u64))
+				gfx_str_ui(c, (bx + 16) as! i32, (ry + 4) as! i32, ttl, 0xFFE8F0FF as! u32)
+				if heui_pill(c, (bx + bw - 74) as! i32, ry as! i32, 58 as! i32, 22 as! i32, fptr("Close"), 0xFFE84855 as! u32, 0 as! i32) != (0 as! i32):
+					apps_close(c, ti as! i32)
+				ry = ry + 28
+			ti = ti + 1
+		return
+	if aid == 8:
+		heui_card(c, bx as! i32, by as! i32, bw as! i32, bh as! i32, fptr("Image Viewer (GF(17) Procedural Canvas)"), acc)
+		gfx_grad_v(c, (bx + 14) as! i32, (by + 38) as! i32, (bw - 28) as! i32, (bh - 52) as! i32, 0xFF1A2858 as! u32, 0xFF682C7A as! u32)
+		gfx_str_ui(c, (bx + 24) as! i32, (by + 48) as! i32, fptr("Direct Framebuffer Surface Ready"), 0xFFFFFFFF as! u32)
+		return
+	if aid == 9:
+		_ := conn_shade_draw(c, bx as! i32, by as! i32, bw as! i32, bh as! i32)
+		return
+	if aid == 10:
+		if g_paint_inited == 0:
+			paint_clear()
+		heui_card(c, bx as! i32, by as! i32, bw as! i32, bh as! i32, fptr("Paint"), acc)
+		ci := 0
+		while ci < 12:
+			px2 := bx + 12 + ci * 22
+			py2 := by + 34
+			gfx_fill(c, px2 as! i32, py2 as! i32, 18 as! i32, 18 as! i32, pal_rgb(ci))
+			if ci == g_paint_col:
+				gfx_rect(c, (px2 - 1) as! i32, (py2 - 1) as! i32, 20 as! i32, 20 as! i32, 0xFFFFFFFF as! u32)
+			ci = ci + 1
+		if heui_pill(c, (bx + 290) as! i32, (by + 32) as! i32, 26 as! i32, 22 as! i32, fptr("-"), acc, 0 as! i32) != (0 as! i32):
+			if g_paint_sz > 1:
+				g_paint_sz = g_paint_sz - 1
+		if heui_pill(c, (bx + 322) as! i32, (by + 32) as! i32, 26 as! i32, 22 as! i32, fptr("+"), acc, 0 as! i32) != (0 as! i32):
+			if g_paint_sz < 8:
+				g_paint_sz = g_paint_sz + 1
+		if heui_pill(c, (bx + 356) as! i32, (by + 32) as! i32, 56 as! i32, 22 as! i32, fptr("Clear"), 0xFFE84855 as! u32, 0 as! i32) != (0 as! i32):
+			paint_clear()
+		cx0 := bx + 12
+		cy0 := by + 62
+		py := 0
+		while py < 100:
+			px := 0
+			while px < 160:
+				o := (py * 160 + px) * 3
+				r u32 := ld1(bptr(g_paint) + (o as! u64)) as! u32
+				g u32 := ld1(bptr(g_paint) + ((o + 1) as! u64)) as! u32
+				b u32 := ld1(bptr(g_paint) + ((o + 2) as! u64)) as! u32
+				cl u32 := (0xFF000000 as! u32) | (r << (16 as! u32)) | (g << (8 as! u32)) | b
+				gfx_fill(c, (cx0 + px * 3) as! i32, (cy0 + py * 2) as! i32, 3 as! i32, 2 as! i32, cl)
+				px = px + 1
+			py = py + 1
+		mx int := ld4(c + (40 as! u64)) as! i32 as! int
+		my int := ld4(c + (44 as! u64)) as! i32 as! int
+		if ld1(c + (48 as! u64)) != (0 as! u8):
+			ppx := (mx - cx0) / 3
+			ppy := (my - cy0) / 2
+			if ppx >= 0 && ppx < 160 && ppy >= 0 && ppy < 100:
+				paint_dot(ppx, ppy, pal_rgb(g_paint_col), g_paint_sz)
+		return
+	if aid == 11 || aid == 13:
+		g_suite_tab = suite_draw(c, bx as! i32, by as! i32, bw as! i32, bh as! i32, g_suite_tab, tick)
+		return
+	if aid == 12 || aid == 14:
+		ttl u64 := if aid == 14: fptr("CoreExplore") else: fptr("Amni Web Browser")
+		heui_card(c, bx as! i32, by as! i32, bw as! i32, bh as! i32, ttl, acc)
+		gfx_fill_round(c, (bx + 12) as! i32, (by + 34) as! i32, (bw - 94) as! i32, 24 as! i32, 6 as! i32, 0xFF101420 as! u32, 15 as! u8)
+		gfx_str_ui(c, (bx + 18) as! i32, (by + 39) as! i32, bptr(g_web_url), 0xFFE8F0FF as! u32)
+		if heui_pill(c, (bx + bw - 74) as! i32, (by + 34) as! i32, 62 as! i32, 24 as! i32, fptr("Go"), acc, 1 as! i32) != (0 as! i32):
+			hzero(bptr(g_web_body), 1536 as! u64)
+			n i32 := host_fetch(bptr(g_web_url), g_web_url_len as! i32, bptr(g_web_body), 1500 as! i32)
+			if n <= (0 as! i32):
+				msg u64 := fptr("Network offline -- run 'dhcp' in Terminal first.")
+				hcpy(bptr(g_web_body), msg, 49 as! u64)
+		gfx_fill(c, (bx + 12) as! i32, (by + 66) as! i32, (bw - 24) as! i32, (bh - 78) as! i32, 0xFF121622 as! u32)
+		gfx_str_ui(c, (bx + 18) as! i32, (by + 74) as! i32, bptr(g_web_body), 0xFFD0E0F8 as! u32)
+		return
+	heui_card(c, bx as! i32, by as! i32, bw as! i32, bh as! i32, fptr("Amni-Core Native App"), acc)
+	gfx_str_ui(c, (bx + 16) as! i32, (by + 48) as! i32, fptr("Running natively in freestanding Helium (Zero Shims)."), 0xFFE0ECFF as! u32)
+export "efi_apps_click" apps_click(c u64, idx i32, mx i32, my i32):
+	if c == (0 as! u64) || idx < (0 as! i32):
+		return
+	wp u64 := win_ptr(c, idx as! int)
+	aid int := ld1(wp + (64 as! u64)) as! int
+	wx int := ld4(wp + (8 as! u64)) as! i32 as! int
+	wy int := ld4(wp + (12 as! u64)) as! i32 as! int
+	bx := wx + 6
+	by := wy + 30
+	if aid == 10:
+		ci := 0
+		while ci < 12:
+			if gfx_hit_btn((bx + 12 + ci * 22) as! i32, (by + 34) as! i32, 18 as! i32, 18 as! i32, mx, my) != (0 as! i32):
+				g_paint_col = ci
+				return
+			ci = ci + 1
+export "efi_apps_key" apps_key(c u64, focus_idx i32, sc u16, uc u16):
+	if c == (0 as! u64) || focus_idx < (0 as! i32):
+		return
+	wp u64 := win_ptr(c, focus_idx as! int)
+	if ld1(wp) == (0 as! u8):
+		return
+	aid int := ld1(wp + (64 as! u64)) as! int
+	if aid == 0:
+		term_key(bptr(g_term), sc, uc)
+		return
+	if aid == 5:
+		if uc == (8 as! u16):
+			if g_np_len > 0:
+				g_np_len = g_np_len - 1
+				st1(bptr(g_np_buf) + (g_np_len as! u64), 0 as! u8)
+		elif uc == (13 as! u16) || uc == (10 as! u16):
+			if g_np_len < 4090:
+				st1(bptr(g_np_buf) + (g_np_len as! u64), 10 as! u8)
+				g_np_len = g_np_len + 1
+				st1(bptr(g_np_buf) + (g_np_len as! u64), 0 as! u8)
+		elif uc >= (32 as! u16) && uc < (127 as! u16) && g_np_len < 4090:
+			st1(bptr(g_np_buf) + (g_np_len as! u64), uc as! u8)
+			g_np_len = g_np_len + 1
+			st1(bptr(g_np_buf) + (g_np_len as! u64), 0 as! u8)
+		return
+	if aid == 6:
+		if uc >= (48 as! u16) && uc <= (57 as! u16):
+			calc_press(uc as! u8)
+		elif uc == (43 as! u16) || uc == (45 as! u16) || uc == (42 as! u16) || uc == (47 as! u16) || uc == (61 as! u16):
+			calc_press(uc as! u8)
+		elif uc == (13 as! u16):
+			calc_press(61 as! u8)
+		elif uc == (8 as! u16):
+			calc_press(66 as! u8)
+		elif uc == (99 as! u16) || uc == (67 as! u16):
+			calc_press(67 as! u8)
+		return
+	if aid == 11 || aid == 13:
+		suite_key(sc, uc)
+		return
+	if aid == 12 || aid == 14:
+		if uc == (8 as! u16):
+			if g_web_url_len > 0:
+				g_web_url_len = g_web_url_len - 1
+				st1(bptr(g_web_url) + (g_web_url_len as! u64), 0 as! u8)
+		elif uc == (13 as! u16):
+			hzero(bptr(g_web_body), 1536 as! u64)
+			_ := host_fetch(bptr(g_web_url), g_web_url_len as! i32, bptr(g_web_body), 1500 as! i32)
+		elif uc >= (32 as! u16) && uc < (127 as! u16) && g_web_url_len < 124:
+			st1(bptr(g_web_url) + (g_web_url_len as! u64), uc as! u8)
+			g_web_url_len = g_web_url_len + 1
+			st1(bptr(g_web_url) + (g_web_url_len as! u64), 0 as! u8)
+main(): return

@@ -1,0 +1,12 @@
+# Amni-Core Desktop Graphics Engine
+
+Implements the freestanding UEFI framebuffer graphics engine, theme palette management, frosted glass compositing, bitmap and antialiased typography, procedural sunset mountain wallpaper, desktop icon grid, taskbar, topbar, context menus, window chrome, hit testing, and dirty-strip GOP flipping.
+
+## Architecture
+
+- Backbuffer rendering operates on 32-bit BGRA pixels stored in the `gfx_ctx_t` backbuffer allocated from UEFI `EfiLoaderData` pool memory during `gfx_init`.
+- Font glyphs are fetched from the `gfx_fonts` module (`8x8`, `8x16` with diagonal edge antialiasing, proportional UI alpha-coverage glyphs, and fixed-width monospace alpha-coverage glyphs).
+- Theme colors, glass intensity, cursor style, taskbar layout geometry, and flip statistics are shared through global state descriptors so callers can query and update theme parameters dynamically.
+- `gfx_flip` performs direct linear framebuffer copies when the bare-metal substrate is active, or 24-row dirty-strip comparisons against the shadow buffer followed by UEFI GOP `EfiBltBufferToVideo` blits when running under UEFI boot services.
+- Window chrome (`gfx_win_draw`, `gfx_win_draw_all`) renders drop shadows, translucent glass surfaces, focused glow borders, clipped UI titles, and minimize/maximize/close controls in z-order.
+- `evt_push` appends timestamped system and application events into the 32-entry circular event ring buffer inside `gfx_ctx_t`.

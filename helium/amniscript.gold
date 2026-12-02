@@ -1,0 +1,13 @@
+use std
+into helium/amniscript.he
+lang he
+
+This module implements Amni-Core's built-in AmniScript interpreter in freestanding Helium with native GF17 field built-in functions, replacing the C interpreter while preserving the exact C entry point and output format.
+
+Tokens cover end of input, integers, quoted strings, identifiers, arithmetic and comparison operators, logical operators, grouping braces and parentheses, semicolons, commas and the keywords let, if, else, while, for and print. Single-line slash-slash comments and whitespace are skipped.
+
+Expressions follow standard precedence: primary literals, parenthesized expressions, unary minus and logical not, variables and GF17 built-in calls (`gf17`, `gf17inv`, `gf17sbox`, `gf17pow`), then multiplication, division and modulo (safe zero on divide by zero), then addition and subtraction, then relational comparisons, then logical and and or.
+
+Statements support variable declarations with let, assignments, comma-separated print of strings and integers ending with a newline, if with optional else, while loops, C-style for loops, braced blocks and bare expressions, guarded by a step limit of two million steps.
+
+`amni_script_run(src, srclen, out, outsz)` resets interpreter state, tokenizes srclen bytes from src, executes statements writing null-terminated text into out up to outsz bytes, and returns 0 on success or 1 on error with the error message written to out.

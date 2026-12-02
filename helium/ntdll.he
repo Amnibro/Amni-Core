@@ -1,0 +1,49 @@
+extern ld1(p u64) u8 = "hr_ld1"
+extern fptr(s str) u64 = "hr_ffi_ptr"
+eq(p u64, s str) bool:
+	if p == (0 as! u64): return false
+	sp u64 := fptr(s); n := len(s)
+	for i n:
+		if ld1(p + (i as! u64)) != ld1(sp + (i as! u64)): return false
+	ld1(p + (n as! u64)) == (0 as! u8)
+nt_notfound() i32:
+	(0xC0000034 as! u32) as! i32
+nt_ok() i32:
+	0 as! i32
+nt_false() i32:
+	0 as! i32
+nt_void():
+	x := 0
+nt_sleepcv(a u64, b u64, ms u32, fl u32) i32:
+	1 as! i32
+export "ntdll_resolve" ntdll_resolve(f u64) u64:
+	if f == (0 as! u64): return 0 as! u64
+	if eq(f, "RtlQueryFeatureConfiguration"): return c_callback(nt_notfound)
+	if eq(f, "RtlRegisterFeatureConfigurationChangeNotification") || eq(f, "RtlUnregisterFeatureConfigurationChangeNotification") || eq(f, "RtlPublishWnfStateData") || eq(f, "RtlSubscribeWnfStateChangeNotification"): return c_callback(nt_ok)
+	if eq(f, "RtlDisownModuleHeapAllocation"): return c_callback(nt_ok)
+	if eq(f, "RtlDllShutdownInProgress"): return c_callback(nt_false)
+	if eq(f, "SleepConditionVariableCS") || eq(f, "SleepConditionVariableSRW"): return c_callback(nt_sleepcv)
+	if eq(f, "WakeAllConditionVariable") || eq(f, "WakeConditionVariable") || eq(f, "InitializeConditionVariable"): return c_callback(nt_void)
+	if eq(f, "WilFailureNotifyWatchers") || eq(f, "LogStagedFeatureUsage") || eq(f, "LogHypervisorFeatureUsage"): return c_callback(nt_void)
+	if eq(f, "WerRegisterMemoryBlock") || eq(f, "WerUnregisterMemoryBlock") || eq(f, "WerRegisterExcludedMemoryBlock") || eq(f, "WerSetFlags"): return c_callback(nt_ok)
+	if eq(f, "DwmpDxgiIsThreadDesktopComposited"): return c_callback(nt_false)
+	if eq(f, "DwmpDxGetWindowSharedSurface") || eq(f, "DwmpUpdateProxyWindowForCapture") || eq(f, "DwmpDxUpdateWindowSharedSurface") || eq(f, "DwmIsCompositionEnabled"): return c_callback(nt_notfound)
+	c0 u8 := ld1(f)
+	if c0 != (90 as! u8) && c0 != (78 as! u8) && c0 != (82 as! u8): return 0 as! u64
+	if eq(f, "ZwOpenKey") || eq(f, "NtOpenKey") || eq(f, "ZwOpenKeyEx") || eq(f, "NtOpenKeyEx"): return c_callback(nt_notfound)
+	if eq(f, "ZwQueryValueKey") || eq(f, "NtQueryValueKey"): return c_callback(nt_notfound)
+	if eq(f, "ZwEnumerateKey") || eq(f, "NtEnumerateKey"): return c_callback(nt_notfound)
+	if eq(f, "ZwEnumerateValueKey") || eq(f, "NtEnumerateValueKey"): return c_callback(nt_notfound)
+	if eq(f, "ZwQueryKey") || eq(f, "NtQueryKey"): return c_callback(nt_notfound)
+	if eq(f, "ZwOpenFile") || eq(f, "NtOpenFile"): return c_callback(nt_notfound)
+	if eq(f, "ZwCreateFile") || eq(f, "NtCreateFile"): return c_callback(nt_notfound)
+	if eq(f, "ZwQueryDirectoryFile") || eq(f, "NtQueryDirectoryFile"): return c_callback(nt_notfound)
+	if eq(f, "ZwQueryInformationFile") || eq(f, "NtQueryInformationFile"): return c_callback(nt_notfound)
+	if eq(f, "ZwCreateSection") || eq(f, "NtCreateSection"): return c_callback(nt_notfound)
+	if eq(f, "ZwMapViewOfSection") || eq(f, "NtMapViewOfSection"): return c_callback(nt_notfound)
+	if eq(f, "ZwQuerySystemInformation") || eq(f, "NtQuerySystemInformation"): return c_callback(nt_notfound)
+	if eq(f, "ZwClose") || eq(f, "NtClose"): return c_callback(nt_ok)
+	if eq(f, "ZwUnmapViewOfSection") || eq(f, "NtUnmapViewOfSection"): return c_callback(nt_ok)
+	if eq(f, "RtlVerifyVersionInfo"): return c_callback(nt_ok)
+	0 as! u64
+main(): return

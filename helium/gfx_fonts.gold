@@ -1,0 +1,11 @@
+# Amni-Core Bitmap and Antialiased Font Tables
+
+Provides read-only pointers and glyph offset lookups for the four built-in desktop fonts: the 8x8 bitmap font, the 8x16 VGA bitmap font, the proportional antialiased UI font, and the fixed-width antialiased monospace font.
+
+## Data Layout
+
+Each font covers the 95 printable ASCII characters from space (`0x20`) through tilde (`0x7E`).
+
+- Bitmap fonts store 8 or 16 row bytes per glyph in flat byte tables, exposed through `gfx_font8x8_ptr` and `gfx_font8x16_ptr`.
+- Antialiased UI and monospace fonts store advance widths, glyph bounding boxes, signed horizontal offsets (stored as raw two's-complement bytes), vertical offsets, and packed alpha coverage bytes, exposed through `gfx_fui_*_ptr` and `gfx_fmono_*_ptr`.
+- Per-glyph coverage byte offsets are queried via `gfx_fui_off` and `gfx_fmono_off`, returning `0` for out-of-range indices.

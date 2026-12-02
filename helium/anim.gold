@@ -1,0 +1,3 @@
+Fixed-point 16.16 animation tweening and sequential timeline engine for Amni-Core OS.
+Provides nine easing curves (linear, quad in/out/in-out, cubic in/out/in-out, out-elastic, out-bounce) over 64 concurrent tweens and 8 multi-step timelines.
+Exports C-ABI symbols amni_ease_apply, amni_anim_init, amni_anim_tween, amni_anim_tick, amni_anim_get, amni_anim_done, amni_anim_cancel, amni_timeline_create, amni_timeline_add_step, amni_timeline_start, and amni_timeline_done matching include/amni_core/anim.h.

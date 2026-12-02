@@ -1,0 +1,9 @@
+use std
+into helium/x25519.he
+lang he
+
+This module implements RFC 7748 X25519 elliptic-curve Diffie-Hellman key exchange over Curve25519 in freestanding Helium using 16-limb constant-time field arithmetic modulo two to the 255 minus 19.
+
+`amni_x25519(out, scalar, point)` clamps the 32-byte scalar per RFC 7748, unpacks the 32-byte little-endian u-coordinate clearing its top bit, runs the 255-step constant-time Montgomery ladder with conditional swaps, inverts the Z coordinate by raising to two to the 255 minus 21, multiplies X by Z inverse, canonically reduces and packs the 32-byte shared secret into out, returning 0.
+
+`amni_x25519_base(out, scalar)` computes the public key by calling `amni_x25519` with the standard Curve25519 base point 9.

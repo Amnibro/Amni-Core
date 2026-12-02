@@ -1,0 +1,3 @@
+Windows NT compatibility substrate for Amni-Core OS.
+Manages per-process 256-entry NT handle tables, simplified PEB metadata with last-error tracking, 256-entry key/value registry store, kernel32 file/memory stubs, and NT syscall dispatch.
+Exports all 14 C-ABI amni_nt_* symbols matching include/amni_core/compat_win32.h.

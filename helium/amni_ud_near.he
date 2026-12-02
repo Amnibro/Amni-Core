@@ -1,0 +1,74 @@
+extern ld1(p u64) u8 = "hr_ld1"
+extern ld4(p u64) u32 = "hr_ld4"
+extern inb(p u16) u8 = "hr_inb"
+extern outb(p u16, v u8) = "hr_outb"
+extern ud_ret0() u64 = "hr_ud_ret0_go"
+extern ud_yld() u64 = "hr_addr_ud_yield"
+extern lx_reexec() i32 = "amni_linux_reexec_on_crash"
+extern lx_wake() = "amni_linux_wake_all"
+extern lx_resume() u64 = "amni_linux_ud_resume_rip"
+extern lx_nls_keep() i32 = "amni_linux_nls_keep"
+extern lx_saw_sev() i32 = "amni_linux_saw_sevent"
+extern lx_hmap() i32 = "amni_linux_hmap_armed"
+extern lx_hrun() i32 = "amni_linux_hrun_go"
+extern lx_hud() u64 = "amni_linux_hud_rip"
+extern fptr(s str) u64 = "hr_ffi_ptr"
+g_n i32 ~= 0 as! i32
+g_last u64 ~= 0 as! u64
+g_sg i32 ~= 0 as! i32
+g_e9 i32 ~= 0 as! i32
+g_yl i32 ~= 0 as! i32
+ud_com(c u8):
+	for i 100000:
+		if (inb(0x3FD as! u16) & (0x20 as! u8)) != (0 as! u8): break
+	outb(0x3F8 as! u16, c)
+ud_str(s str):
+	p u64 := fptr(s); n := len(s)
+	for i n: ud_com(ld1(p + (i as! u64)))
+export "amni_ud_near_null" amni_ud_near_null(rip u64) u64:
+	yld u64 := ud_yld()
+	keep := lx_nls_keep() != (0 as! i32)
+	sev := lx_saw_sev() != (0 as! i32)
+	if g_n < (3 as! i32):
+		ud_str("[R333-NOSK-UD]"); lx_wake()
+	g_n = g_n + (1 as! i32)
+	if lx_hmap() != (0 as! i32) && (lx_hrun() != (0 as! i32) || rip < (0x10000 as! u64) || (rip >= (0x400000 as! u64) && rip < (0x410000 as! u64))):
+		ud_str("[R333-HUD]"); return lx_hud()
+	if rip >= (0x180005c32e0 as! u64) && rip <= (0x180005c32e9 as! u64): return 0x180005c0bd8 as! u64
+	if rip >= (0x18000000000 as! u64) && rip < (0x19000000000 as! u64):
+		if rip >= (2 as! u64) && ld1(rip - (2 as! u64)) == (0xE9 as! u8):
+			r i64 := (ld4(rip - (1 as! u64)) as! i32) as! i64
+			return (rip + (3 as! u64)) + (r as! u64)
+		if ld1(rip) == (0xE9 as! u8):
+			r i64 := (ld4(rip + (1 as! u64)) as! i32) as! i64
+			return (rip + (5 as! u64)) + (r as! u64)
+	if !sev && g_n >= (32 as! i32):
+		if g_n <= (34 as! i32): ud_str("[R333-YLD]")
+		return yld
+	if rip >= (0x100000 as! u64) && rip < (0x8000000 as! u64): return rip + (2 as! u64)
+	rx i32 := lx_reexec()
+	go u64 ~= lx_resume()
+	if go < (0x100000 as! u64): go = ud_ret0()
+	if !sev && keep && go >= (0x3f000000 as! u64) && go < (0x40000000 as! u64): go = yld
+	if keep && ((go >= (0x6ffffff40000 as! u64) && go < (0x700000000000 as! u64)) || (go >= (0x170000000 as! u64) && go < (0x200000000 as! u64))):
+		if g_last != (0 as! u64) && (go == g_last || go == g_last + (2 as! u64) || go == g_last + (8 as! u64)): go = g_last + (8 as! u64)
+	if go < yld && go < (0x4000000 as! u64): go = yld
+	if go == (0x180005c32e7 as! u64) || go == (0x180005c32e9 as! u64): go = 0x180005c0bd8 as! u64
+	if sev && (go == g_last || go == yld || go < (0x100000 as! u64) || (go >= (0x6ffffff40000 as! u64) && go < (0x700000000000 as! u64))):
+		if g_sg < (8 as! i32): ud_str("[R333-SEVGO]")
+		g_sg = g_sg + (1 as! i32)
+		g_last = 0x180005c32e9 as! u64; return g_last
+	if go == g_last || go == yld:
+		if sev:
+			g_last = 0x180005c32e9 as! u64; return g_last
+		if keep && (g_last == (0x180005c32e7 as! u64) || g_last == (0x180005c32e9 as! u64) || g_last == (0x180005c0bd8 as! u64)):
+			t u64 ~= 0x180005c0bd8 as! u64
+			if g_last == t: t = t + (8 as! u64)
+			if t != yld:
+				if g_e9 < (8 as! i32): ud_str("[R333-E9]")
+				g_e9 = g_e9 + (1 as! i32)
+				g_last = t; return t
+		if g_yl < (8 as! i32): ud_str("[R333-YLD]")
+		g_yl = g_yl + (1 as! i32); return yld
+	g_last = go; go
+main(): return

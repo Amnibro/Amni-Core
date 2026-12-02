@@ -1,0 +1,1548 @@
+extern ld1(p u64) u8 = "hr_ld1"
+extern st1(p u64, v u8) = "hr_st1"
+extern ld2(p u64) u16 = "hr_ld2"
+extern st2(p u64, v u16) = "hr_st2"
+extern ld4(p u64) u32 = "hr_ld4"
+extern st4(p u64, v u32) = "hr_st4"
+extern ld8(p u64) u64 = "hr_ld8"
+extern st8(p u64, v u64) = "hr_st8"
+extern hcopy(d u64, s u64, n u64) = "hr_copy"
+extern hzero(d u64, n u64) = "hr_zero"
+extern fptr(s str) u64 = "hr_ffi_ptr"
+extern bptr(b const byte[:]) u64 = "hr_ffi_ptr"
+extern xmalloc(sz u64) u64 = "w32_xmalloc"
+extern xfree(p u64) = "w32_xfree"
+extern set_lerr(e u32) = "w32_set_last_error"
+extern close_h(h u64) i32 = "w32_close_handle"
+extern valloc(a u64, sz u64, at u32, pr u32) u64 = "w32_virtual_alloc"
+extern vfree(a u64, sz u64, ft u32) i32 = "w32_virtual_free"
+extern prng(buf u64, sz u64) i32 = "w32_process_prng"
+extern sync_get(h u64) u64 = "w32_sys_sync_get"
+extern sys_cev(sa u64, mr i32, init i32, name u64) u64 = "w32_sys_create_event"
+extern sys_sev(h u64) i32 = "w32_sys_set_event"
+extern sys_rev(h u64) i32 = "w32_sys_reset_event"
+extern sys_wmo(cnt u32, hs u64, wall i32, ms u32, alert i32) u32 = "w32_sys_wait_multi"
+extern sys_gvw(vi u64) i32 = "w32_sys_get_ver_w"
+g_socks byte[134144] ~= []
+g_socks_inited i32 ~= 0 as! i32
+g_wsa_last_error i32 ~= 0 as! i32
+g_inet_ntoa_buf byte[32] ~= []
+g_hostent_data byte[128] ~= []
+g_ai_node byte[64] ~= []
+g_rtl_seed u32 ~= 0 as! u32
+g_rtl_inited i32 ~= 0 as! i32
+g_inet byte[78464] ~= []
+g_winhttp byte[78720] ~= []
+g_crypto byte[1280] ~= []
+g_hashes byte[2560] ~= []
+eq(p u64, s str) bool:
+	if p == (0 as! u64): return false
+	sp u64 := fptr(s); n := len(s)
+	for i n:
+		if ld1(p + (i as! u64)) != ld1(sp + (i as! u64)): return false
+	ld1(p + (n as! u64)) == (0 as! u8)
+cpy_lit_a(dst u64, s str, maxc i32):
+	sp u64 := fptr(s); n i32 := len(s) as! i32
+	i i32 ~= 0 as! i32
+	while i < n && i < (maxc - (1 as! i32)):
+		st1(dst + (i as! u64), ld1(sp + (i as! u64)))
+		i = i + (1 as! i32)
+	st1(dst + (i as! u64), 0 as! u8)
+cpy_lit_w(dst u64, s str, maxc i32):
+	sp u64 := fptr(s); n i32 := len(s) as! i32
+	i i32 ~= 0 as! i32
+	while i < n && i < (maxc - (1 as! i32)):
+		st2(dst + ((i as! u64) * (2 as! u64)), ld1(sp + (i as! u64)) as! u16)
+		i = i + (1 as! i32)
+	st2(dst + ((i as! u64) * (2 as! u64)), 0 as! u16)
+cpy_cstr_a(dst u64, src u64, maxc i32):
+	i i32 ~= 0 as! i32
+	while i < (maxc - (1 as! i32)):
+		c u8 := ld1(src + (i as! u64))
+		if c == (0 as! u8): break
+		st1(dst + (i as! u64), c)
+		i = i + (1 as! i32)
+	st1(dst + (i as! u64), 0 as! u8)
+cpy_w2a(dst u64, src u64, maxc i32):
+	i i32 ~= 0 as! i32
+	while i < (maxc - (1 as! i32)):
+		c u16 := ld2(src + ((i as! u64) * (2 as! u64)))
+		if c == (0 as! u16): break
+		st1(dst + (i as! u64), (c & (0xFF as! u16)) as! u8)
+		i = i + (1 as! i32)
+	st1(dst + (i as! u64), 0 as! u8)
+cpy_w2w(dst u64, src u64, maxc i32):
+	i i32 ~= 0 as! i32
+	while i < (maxc - (1 as! i32)):
+		c u16 := ld2(src + ((i as! u64) * (2 as! u64)))
+		if c == (0 as! u16): break
+		st2(dst + ((i as! u64) * (2 as! u64)), c)
+		i = i + (1 as! i32)
+	st2(dst + ((i as! u64) * (2 as! u64)), 0 as! u16)
+sock_ptr(idx i32) u64:
+	bptr(g_socks[..]) + ((idx as! u64) * (4192 as! u64))
+socks_init():
+	if g_socks_inited != (0 as! i32): return
+	g_socks_inited = 1 as! i32
+	hzero(bptr(g_socks[..]), 134144 as! u64)
+	i i32 ~= 0 as! i32
+	while i < (32 as! i32):
+		st4(sock_ptr(i) + (32 as! u64), (-1 as! i32) as! u32)
+		i = i + (1 as! i32)
+sock_index(h u64) i32:
+	if h < (0x27001 as! u64): return -1 as! i32
+	off u64 := h - (0x27001 as! u64)
+	if (off % (17 as! u64)) != (0 as! u64): return -1 as! i32
+	idx u64 := off / (17 as! u64)
+	if idx >= (32 as! u64): return -1 as! i32
+	p u64 := sock_ptr(idx as! i32)
+	if (ld4(p) as! i32) == (0 as! i32): return -1 as! i32
+	idx as! i32
+sock_get(h u64) u64:
+	idx i32 := sock_index(h)
+	if idx < (0 as! i32): return 0 as! u64
+	sock_ptr(idx)
+sock_handle(idx i32) u64:
+	(0x27000 as! u64) + ((idx as! u64) * (17 as! u64)) + (1 as! u64)
+sock_close(h u64) i32:
+	idx i32 := sock_index(h)
+	if idx < (0 as! i32): return 0 as! i32
+	s u64 := sock_ptr(idx)
+	pidx i32 := ld4(s + (32 as! u64)) as! i32
+	if pidx >= (0 as! i32) && pidx < (32 as! i32):
+		st4(sock_ptr(pidx) + (32 as! u64), (-1 as! i32) as! u32)
+	st4(s, 0 as! u32)
+	1 as! i32
+w_wsa_startup(ver u16, wsa u64) i32:
+	socks_init()
+	if wsa != (0 as! u64):
+		hzero(wsa, 400 as! u64)
+		st2(wsa, 0x0202 as! u16)
+		st2(wsa + (2 as! u64), 0x0202 as! u16)
+		cpy_lit_a(wsa + (4 as! u64), "Amni Winsock 2.2 Subsystem", 257 as! i32)
+		cpy_lit_a(wsa + (261 as! u64), "Running", 129 as! i32)
+	g_wsa_last_error = 0 as! i32
+	0 as! i32
+w_wsa_cleanup() i32:
+	0 as! i32
+w_wsa_get_last_error() i32:
+	g_wsa_last_error
+w_wsa_set_last_error(err i32):
+	g_wsa_last_error = err
+w_socket(af i32, stype i32, proto i32) u64:
+	socks_init()
+	slot i32 ~= -1 as! i32
+	i i32 ~= 0 as! i32
+	while i < (32 as! i32):
+		if (ld4(sock_ptr(i)) as! i32) == (0 as! i32):
+			slot = i
+			break
+		i = i + (1 as! i32)
+	if slot < (0 as! i32):
+		g_wsa_last_error = 10055 as! i32
+		return ~(0 as! u64)
+	s u64 := sock_ptr(slot)
+	hzero(s, 4192 as! u64)
+	st4(s, 1 as! u32)
+	st4(s + (4 as! u64), af as! u32)
+	st4(s + (8 as! u64), stype as! u32)
+	st4(s + (12 as! u64), proto as! u32)
+	st4(s + (16 as! u64), 0 as! u32)
+	st4(s + (32 as! u64), (-1 as! i32) as! u32)
+	sock_handle(slot)
+w_closesocket(s u64) i32:
+	if sock_close(s) == (0 as! i32):
+		g_wsa_last_error = 10038 as! i32
+		return -1 as! i32
+	0 as! i32
+w_bind(s u64, name u64, namelen i32) i32:
+	sk u64 := sock_get(s)
+	if sk == (0 as! u64):
+		g_wsa_last_error = 10038 as! i32
+		return -1 as! i32
+	if name != (0 as! u64):
+		st2(sk + (24 as! u64), ld2(name + (2 as! u64)))
+		st4(sk + (20 as! u64), ld4(name + (4 as! u64)))
+	st4(sk + (16 as! u64), 1 as! u32)
+	0 as! i32
+w_listen(s u64, backlog i32) i32:
+	sk u64 := sock_get(s)
+	if sk == (0 as! u64):
+		g_wsa_last_error = 10038 as! i32
+		return -1 as! i32
+	st4(sk + (16 as! u64), 2 as! u32)
+	st4(sk + (60 as! u64), 0 as! u32)
+	0 as! i32
+w_connect(s u64, name u64, namelen i32) i32:
+	cli u64 := sock_get(s)
+	if cli == (0 as! u64):
+		g_wsa_last_error = 10038 as! i32
+		return -1 as! i32
+	if name == (0 as! u64):
+		g_wsa_last_error = 10014 as! i32
+		return -1 as! i32
+	tport u16 := ld2(name + (2 as! u64))
+	tip u32 := ld4(name + (4 as! u64))
+	srv_idx i32 ~= -1 as! i32
+	i i32 ~= 0 as! i32
+	while i < (32 as! i32):
+		sp u64 := sock_ptr(i)
+		if (ld4(sp) as! i32) != (0 as! i32) && (ld4(sp + (16 as! u64)) as! i32) == (2 as! i32) && ld2(sp + (24 as! u64)) == tport:
+			srv_idx = i
+			break
+		i = i + (1 as! i32)
+	if srv_idx < (0 as! i32):
+		i = 0 as! i32
+		while i < (32 as! i32):
+			sp u64 := sock_ptr(i)
+			if (ld4(sp) as! i32) != (0 as! i32) && (ld4(sp + (16 as! u64)) as! i32) == (2 as! i32):
+				srv_idx = i
+				break
+			i = i + (1 as! i32)
+	if srv_idx < (0 as! i32):
+		g_wsa_last_error = 10061 as! i32
+		return -1 as! i32
+	sc_idx i32 ~= -1 as! i32
+	i = 0 as! i32
+	while i < (32 as! i32):
+		if (ld4(sock_ptr(i)) as! i32) == (0 as! i32):
+			sc_idx = i
+			break
+		i = i + (1 as! i32)
+	if sc_idx < (0 as! i32):
+		g_wsa_last_error = 10055 as! i32
+		return -1 as! i32
+	cli_idx i32 := sock_index(s)
+	srv u64 := sock_ptr(srv_idx)
+	sc u64 := sock_ptr(sc_idx)
+	hzero(sc, 4192 as! u64)
+	st4(sc, 1 as! u32)
+	st4(sc + (4 as! u64), ld4(cli + (4 as! u64)))
+	st4(sc + (8 as! u64), ld4(cli + (8 as! u64)))
+	st4(sc + (12 as! u64), ld4(cli + (12 as! u64)))
+	st4(sc + (16 as! u64), 3 as! u32)
+	st4(sc + (20 as! u64), ld4(srv + (20 as! u64)))
+	st2(sc + (24 as! u64), ld2(srv + (24 as! u64)))
+	cbip u32 := ld4(cli + (20 as! u64))
+	pip u32 ~= 0x0100007f as! u32
+	if cbip != (0 as! u32): pip = cbip
+	cbpt u16 := ld2(cli + (24 as! u64))
+	ppt u16 ~= 0x1717 as! u16
+	if cbpt != (0 as! u16): ppt = cbpt
+	st4(sc + (28 as! u64), pip)
+	st2(sc + (26 as! u64), ppt)
+	st4(sc + (32 as! u64), cli_idx as! u32)
+	st4(cli + (16 as! u64), 3 as! u32)
+	st4(cli + (28 as! u64), tip)
+	st2(cli + (26 as! u64), tport)
+	st4(cli + (32 as! u64), sc_idx as! u32)
+	bc i32 := ld4(srv + (60 as! u64)) as! i32
+	if bc < (8 as! i32):
+		st4(srv + (64 as! u64) + ((bc as! u64) * (4 as! u64)), sc_idx as! u32)
+		st4(srv + (60 as! u64), (bc + (1 as! i32)) as! u32)
+	ev u64 := ld8(srv + (40 as! u64))
+	if ev != (0 as! u64): st4(ev + (8 as! u64), 1 as! u32)
+	g_wsa_last_error = 0 as! i32
+	0 as! i32
+w_accept(s u64, addr u64, addrlen u64) u64:
+	srv u64 := sock_get(s)
+	if srv == (0 as! u64):
+		g_wsa_last_error = 10038 as! i32
+		return ~(0 as! u64)
+	bc i32 := ld4(srv + (60 as! u64)) as! i32
+	if bc == (0 as! i32):
+		g_wsa_last_error = 10035 as! i32
+		return ~(0 as! u64)
+	cidx i32 := ld4(srv + (64 as! u64)) as! i32
+	i i32 ~= 0 as! i32
+	while i < (bc - (1 as! i32)):
+		nxt u32 := ld4(srv + (64 as! u64) + (((i + (1 as! i32)) as! u64) * (4 as! u64)))
+		st4(srv + (64 as! u64) + ((i as! u64) * (4 as! u64)), nxt)
+		i = i + (1 as! i32)
+	st4(srv + (60 as! u64), (bc - (1 as! i32)) as! u32)
+	if addr != (0 as! u64) && addrlen != (0 as! u64):
+		al i32 := ld4(addrlen) as! i32
+		if al >= (16 as! i32):
+			cs u64 := sock_ptr(cidx)
+			hzero(addr, 16 as! u64)
+			st2(addr, ld4(cs + (4 as! u64)) as! u16)
+			st2(addr + (2 as! u64), ld2(cs + (26 as! u64)))
+			st4(addr + (4 as! u64), ld4(cs + (28 as! u64)))
+			st4(addrlen, 16 as! u32)
+	g_wsa_last_error = 0 as! i32
+	sock_handle(cidx)
+w_send(s u64, buf u64, slen i32, flags i32) i32:
+	sk u64 := sock_get(s)
+	if sk == (0 as! u64):
+		g_wsa_last_error = 10038 as! i32
+		return -1 as! i32
+	pidx i32 := ld4(sk + (32 as! u64)) as! i32
+	if pidx < (0 as! i32) || (ld4(sock_ptr(pidx)) as! i32) == (0 as! i32):
+		g_wsa_last_error = 10057 as! i32
+		return -1 as! i32
+	peer u64 := sock_ptr(pidx)
+	head u32 ~= ld4(peer + (48 as! u64))
+	rlen u32 ~= ld4(peer + (56 as! u64))
+	written i32 ~= 0 as! i32
+	while written < slen && rlen < (4096 as! u32):
+		st1(peer + (96 as! u64) + (head as! u64), ld1(buf + (written as! u64)))
+		written = written + (1 as! i32)
+		head = (head + (1 as! u32)) % (4096 as! u32)
+		rlen = rlen + (1 as! u32)
+	st4(peer + (48 as! u64), head)
+	st4(peer + (56 as! u64), rlen)
+	ev u64 := ld8(peer + (40 as! u64))
+	if ev != (0 as! u64): st4(ev + (8 as! u64), 1 as! u32)
+	written
+w_recv(s u64, buf u64, rlen i32, flags i32) i32:
+	sk u64 := sock_get(s)
+	if sk == (0 as! u64):
+		g_wsa_last_error = 10038 as! i32
+		return -1 as! i32
+	cur_len u32 ~= ld4(sk + (56 as! u64))
+	if cur_len == (0 as! u32):
+		pidx i32 := ld4(sk + (32 as! u64)) as! i32
+		if pidx < (0 as! i32) || (ld4(sock_ptr(pidx)) as! i32) == (0 as! i32):
+			return 0 as! i32
+		if (ld4(sk + (36 as! u64)) as! i32) != (0 as! i32):
+			g_wsa_last_error = 10035 as! i32
+			return -1 as! i32
+		return 0 as! i32
+	tail u32 ~= ld4(sk + (52 as! u64))
+	got i32 ~= 0 as! i32
+	while got < rlen && cur_len > (0 as! u32):
+		st1(buf + (got as! u64), ld1(sk + (96 as! u64) + (tail as! u64)))
+		got = got + (1 as! i32)
+		tail = (tail + (1 as! u32)) % (4096 as! u32)
+		cur_len = cur_len - (1 as! u32)
+	st4(sk + (52 as! u64), tail)
+	st4(sk + (56 as! u64), cur_len)
+	got
+w_sendto(s u64, buf u64, slen i32, flags i32, to u64, tolen i32) i32:
+	w_send(s, buf, slen, flags)
+w_recvfrom(s u64, buf u64, rlen i32, flags i32, from u64, fromlen u64) i32:
+	ret i32 := w_recv(s, buf, rlen, flags)
+	if ret >= (0 as! i32) && from != (0 as! u64) && fromlen != (0 as! u64):
+		fl i32 := ld4(fromlen) as! i32
+		if fl >= (16 as! i32):
+			sk u64 := sock_get(s)
+			hzero(from, 16 as! u64)
+			if sk != (0 as! u64):
+				st2(from, ld4(sk + (4 as! u64)) as! u16)
+				st2(from + (2 as! u64), ld2(sk + (26 as! u64)))
+				st4(from + (4 as! u64), ld4(sk + (28 as! u64)))
+			st4(fromlen, 16 as! u32)
+	ret
+w_select(nfds i32, readfds u64, writefds u64, exceptfds u64, timeout u64) i32:
+	total i32 ~= 0 as! i32
+	if readfds != (0 as! u64):
+		cnt u32 := ld4(readfds)
+		outc u32 ~= 0 as! u32
+		i u32 ~= 0 as! u32
+		while i < cnt:
+			fd u64 := ld8(readfds + (8 as! u64) + ((i as! u64) * (8 as! u64)))
+			sk u64 := sock_get(fd)
+			if sk != (0 as! u64):
+				ready i32 ~= 0 as! i32
+				st i32 := ld4(sk + (16 as! u64)) as! i32
+				if st == (2 as! i32):
+					if (ld4(sk + (60 as! u64)) as! i32) > (0 as! i32): ready = 1 as! i32
+				else:
+					pidx i32 := ld4(sk + (32 as! u64)) as! i32
+					if ld4(sk + (56 as! u64)) > (0 as! u32): ready = 1 as! i32
+					else if pidx >= (0 as! i32) && (ld4(sock_ptr(pidx)) as! i32) == (0 as! i32): ready = 1 as! i32
+				if ready != (0 as! i32):
+					st8(readfds + (8 as! u64) + ((outc as! u64) * (8 as! u64)), fd)
+					outc = outc + (1 as! u32)
+			i = i + (1 as! u32)
+		st4(readfds, outc)
+		total = total + (outc as! i32)
+	if writefds != (0 as! u64):
+		cnt u32 := ld4(writefds)
+		outc u32 ~= 0 as! u32
+		i u32 ~= 0 as! u32
+		while i < cnt:
+			fd u64 := ld8(writefds + (8 as! u64) + ((i as! u64) * (8 as! u64)))
+			sk u64 := sock_get(fd)
+			if sk != (0 as! u64):
+				st i32 := ld4(sk + (16 as! u64)) as! i32
+				if st == (3 as! i32) || st == (1 as! i32):
+					st8(writefds + (8 as! u64) + ((outc as! u64) * (8 as! u64)), fd)
+					outc = outc + (1 as! u32)
+			i = i + (1 as! u32)
+		st4(writefds, outc)
+		total = total + (outc as! i32)
+	if exceptfds != (0 as! u64):
+		st4(exceptfds, 0 as! u32)
+	total
+w_ioctlsocket(s u64, cmd i32, argp u64) i32:
+	sk u64 := sock_get(s)
+	if sk == (0 as! u64):
+		g_wsa_last_error = 10038 as! i32
+		return -1 as! i32
+	if argp == (0 as! u64):
+		g_wsa_last_error = 10014 as! i32
+		return -1 as! i32
+	uc u32 := cmd as! u32
+	if uc == (0x8004667e as! u32):
+		nb u32 ~= 0 as! u32
+		if ld4(argp) != (0 as! u32): nb = 1 as! u32
+		st4(sk + (36 as! u64), nb)
+		return 0 as! i32
+	if uc == (0x4004667f as! u32):
+		st4(argp, ld4(sk + (56 as! u64)))
+		return 0 as! i32
+	0 as! i32
+w_setsockopt(s u64, level i32, optname i32, optval u64, optlen i32) i32:
+	0 as! i32
+w_getsockopt(s u64, level i32, optname i32, optval u64, optlen u64) i32:
+	if optval != (0 as! u64) && optlen != (0 as! u64):
+		if (ld4(optlen) as! i32) >= (4 as! i32):
+			st4(optval, 1 as! u32)
+			st4(optlen, 4 as! u32)
+	0 as! i32
+w_getsockname(s u64, name u64, namelen u64) i32:
+	sk u64 := sock_get(s)
+	if sk == (0 as! u64):
+		g_wsa_last_error = 10038 as! i32
+		return -1 as! i32
+	if name != (0 as! u64) && namelen != (0 as! u64):
+		if (ld4(namelen) as! i32) >= (16 as! i32):
+			hzero(name, 16 as! u64)
+			st2(name, ld4(sk + (4 as! u64)) as! u16)
+			st2(name + (2 as! u64), ld2(sk + (24 as! u64)))
+			st4(name + (4 as! u64), ld4(sk + (20 as! u64)))
+			st4(namelen, 16 as! u32)
+	0 as! i32
+w_getpeername(s u64, name u64, namelen u64) i32:
+	sk u64 := sock_get(s)
+	if sk == (0 as! u64):
+		g_wsa_last_error = 10038 as! i32
+		return -1 as! i32
+	if name != (0 as! u64) && namelen != (0 as! u64):
+		if (ld4(namelen) as! i32) >= (16 as! i32):
+			hzero(name, 16 as! u64)
+			st2(name, ld4(sk + (4 as! u64)) as! u16)
+			st2(name + (2 as! u64), ld2(sk + (26 as! u64)))
+			st4(name + (4 as! u64), ld4(sk + (28 as! u64)))
+			st4(namelen, 16 as! u32)
+	0 as! i32
+w_htons(x u16) u16:
+	((x << (8 as! u16)) | (x >> (8 as! u16)))
+w_ntohs(x u16) u16:
+	((x << (8 as! u16)) | (x >> (8 as! u16)))
+w_htonl(x u32) u32:
+	(((x & (0xFF000000 as! u32)) >> (24 as! u32)) | ((x & (0x00FF0000 as! u32)) >> (8 as! u32)) | ((x & (0x0000FF00 as! u32)) << (8 as! u32)) | ((x & (0x000000FF as! u32)) << (24 as! u32)))
+w_ntohl(x u32) u32:
+	w_htonl(x)
+w_inet_addr(cp u64) u32:
+	if cp == (0 as! u64): return 0xFFFFFFFF as! u32
+	parts u32[4] ~= []
+	parts[0] = 0 as! u32; parts[1] = 0 as! u32; parts[2] = 0 as! u32; parts[3] = 0 as! u32
+	pidx i32 ~= 0 as! i32
+	cur u64 ~= cp
+	while true:
+		c u8 := ld1(cur)
+		if c == (0 as! u8): break
+		if c >= (48 as! u8) && c <= (57 as! u8):
+			nv u32 := (parts[pidx as! int] * (10 as! u32)) + ((c - (48 as! u8)) as! u32)
+			if nv > (255 as! u32): return 0xFFFFFFFF as! u32
+			parts[pidx as! int] = nv
+		else if c == (46 as! u8):
+			pidx = pidx + (1 as! i32)
+			if pidx > (3 as! i32): return 0xFFFFFFFF as! u32
+		else:
+			return 0xFFFFFFFF as! u32
+		cur = cur + (1 as! u64)
+	if pidx != (3 as! i32): return 0xFFFFFFFF as! u32
+	(parts[0] & (0xFF as! u32)) | ((parts[1] & (0xFF as! u32)) << (8 as! u32)) | ((parts[2] & (0xFF as! u32)) << (16 as! u32)) | ((parts[3] & (0xFF as! u32)) << (24 as! u32))
+w_inet_ntoa(inp u32) u64:
+	bp u64 := bptr(g_inet_ntoa_buf[..])
+	p u64 ~= bp
+	i i32 ~= 0 as! i32
+	while i < (4 as! i32):
+		sh u32 := (i as! u32) * (8 as! u32)
+		val u8 ~= ((inp >> sh) & (0xFF as! u32)) as! u8
+		if val >= (100 as! u8):
+			st1(p, (48 as! u8) + (val / (100 as! u8)))
+			p = p + (1 as! u64)
+			val = val % (100 as! u8)
+			st1(p, (48 as! u8) + (val / (10 as! u8)))
+			p = p + (1 as! u64)
+			val = val % (10 as! u8)
+		else if val >= (10 as! u8):
+			st1(p, (48 as! u8) + (val / (10 as! u8)))
+			p = p + (1 as! u64)
+			val = val % (10 as! u8)
+		st1(p, (48 as! u8) + val)
+		p = p + (1 as! u64)
+		if i < (3 as! i32):
+			st1(p, 46 as! u8)
+			p = p + (1 as! u64)
+		i = i + (1 as! i32)
+	st1(p, 0 as! u8)
+	bp
+w_gethostbyname(name u64) u64:
+	hp u64 := bptr(g_hostent_data[..])
+	st8(hp, hp + (52 as! u64))
+	st8(hp + (8 as! u64), 0 as! u64)
+	st2(hp + (16 as! u64), 2 as! u16)
+	st2(hp + (18 as! u64), 4 as! u16)
+	st8(hp + (24 as! u64), hp + (32 as! u64))
+	st8(hp + (32 as! u64), hp + (48 as! u64))
+	st8(hp + (40 as! u64), 0 as! u64)
+	if name != (0 as! u64):
+		cpy_cstr_a(hp + (52 as! u64), name, 64 as! i32)
+	else:
+		st1(hp + (52 as! u64), 0 as! u8)
+	addr u32 ~= 0x0100007f as! u32
+	if name != (0 as! u64) && (eq(name, "amni") || eq(name, "creed") || eq(name, "amni.org")):
+		addr = 0x11111111 as! u32
+	else if name == (0 as! u64) || eq(name, "localhost") || eq(name, "127.0.0.1") || eq(name, "loopback"):
+		addr = 0x0100007f as! u32
+	else:
+		a u32 := w_inet_addr(name)
+		if a != (0xFFFFFFFF as! u32): addr = a
+	st4(hp + (48 as! u64), addr)
+	hp
+w_getaddrinfo(node u64, svc u64, hints u64, ppres u64) i32:
+	if ppres == (0 as! u64): return 10014 as! i32
+	ai u64 := bptr(g_ai_node[..])
+	hzero(ai, 64 as! u64)
+	st4(ai + (4 as! u64), 2 as! u32)
+	st4(ai + (8 as! u64), 1 as! u32)
+	st4(ai + (12 as! u64), 6 as! u32)
+	st8(ai + (16 as! u64), 16 as! u64)
+	st8(ai + (32 as! u64), ai + (48 as! u64))
+	st8(ai + (40 as! u64), 0 as! u64)
+	port u16 ~= 0 as! u16
+	if svc != (0 as! u64):
+		pv u32 ~= 0 as! u32
+		sc u64 ~= svc
+		while true:
+			c u8 := ld1(sc)
+			if c < (48 as! u8) || c > (57 as! u8): break
+			pv = (pv * (10 as! u32)) + ((c - (48 as! u8)) as! u32)
+			sc = sc + (1 as! u64)
+		port = w_htons(pv as! u16)
+	ip u32 ~= 0x0100007f as! u32
+	if node != (0 as! u64):
+		if eq(node, "amni") || eq(node, "creed") || eq(node, "amni.org"):
+			ip = 0x11111111 as! u32
+		else:
+			parsed u32 := w_inet_addr(node)
+			if parsed != (0xFFFFFFFF as! u32): ip = parsed
+	sa u64 := ai + (48 as! u64)
+	st2(sa, 2 as! u16)
+	st2(sa + (2 as! u64), port)
+	st4(sa + (4 as! u64), ip)
+	st8(ppres, ai)
+	0 as! i32
+w_freeaddrinfo(ai u64):
+	return
+w_shutdown(s u64, how i32) i32:
+	0 as! i32
+w_wsa_create_event() u64:
+	sys_cev(0 as! u64, 1 as! i32, 0 as! i32, 0 as! u64)
+w_wsa_close_event(h u64) i32:
+	close_h(h)
+w_wsa_set_event(h u64) i32:
+	sys_sev(h)
+w_wsa_reset_event(h u64) i32:
+	sys_rev(h)
+w_wsa_wait_multi(cnt u32, hs u64, wall i32, ms u32, alert i32) u32:
+	sys_wmo(cnt, hs, wall, ms, alert)
+w_wsa_event_select(s u64, ev u64, netev i32) i32:
+	sk u64 := sock_get(s)
+	if sk == (0 as! u64):
+		g_wsa_last_error = 10038 as! i32
+		return -1 as! i32
+	st8(sk + (40 as! u64), sync_get(ev))
+	0 as! i32
+w_rtl_init_ustr(dst u64, src u64):
+	if dst == (0 as! u64): return
+	st8(dst + (8 as! u64), src)
+	if src == (0 as! u64):
+		st2(dst, 0 as! u16)
+		st2(dst + (2 as! u64), 0 as! u16)
+	else:
+		n u16 ~= 0 as! u16
+		while ld2(src + ((n as! u64) * (2 as! u64))) != (0 as! u16):
+			n = n + (1 as! u16)
+		st2(dst, n * (2 as! u16))
+		st2(dst + (2 as! u64), (n + (1 as! u16)) * (2 as! u16))
+w_rtl_init_astr(dst u64, src u64):
+	if dst == (0 as! u64): return
+	st8(dst + (8 as! u64), src)
+	if src == (0 as! u64):
+		st2(dst, 0 as! u16)
+		st2(dst + (2 as! u64), 0 as! u16)
+	else:
+		n u16 ~= 0 as! u16
+		while ld1(src + (n as! u64)) != (0 as! u8):
+			n = n + (1 as! u16)
+		st2(dst, n)
+		st2(dst + (2 as! u64), n + (1 as! u16))
+w_rtl_free_ustr(us u64):
+	return
+w_rtl_free_astr(as_p u64):
+	return
+w_nt_query_sysinfo(cls u32, info u64, ilen u32, retlen u64) i32:
+	if info != (0 as! u64) && ilen != (0 as! u32):
+		hzero(info, ilen as! u64)
+	if retlen != (0 as! u64): st4(retlen, ilen)
+	0 as! i32
+w_nt_query_procinfo(h u64, cls u32, info u64, ilen u32, retlen u64) i32:
+	if info != (0 as! u64) && ilen != (0 as! u32):
+		hzero(info, ilen as! u64)
+	if retlen != (0 as! u64): st4(retlen, ilen)
+	0 as! i32
+w_nt_alloc_vm(h u64, basep u64, zbits u64, sizep u64, atype u32, prot u32) i32:
+	if basep == (0 as! u64) || sizep == (0 as! u64): return (0xC000000D as! u32) as! i32
+	sz u64 ~= ld8(sizep)
+	if sz == (0 as! u64): sz = 4096 as! u64
+	p u64 := valloc(ld8(basep), sz, atype, prot)
+	if p == (0 as! u64): return (0xC0000017 as! u32) as! i32
+	st8(basep, p)
+	0 as! i32
+w_nt_free_vm(h u64, basep u64, sizep u64, ftype u32) i32:
+	if basep == (0 as! u64): return (0xC000000D as! u32) as! i32
+	sz u64 ~= 0 as! u64
+	if sizep != (0 as! u64): sz = ld8(sizep)
+	vfree(ld8(basep), sz, ftype)
+	0 as! i32
+w_rtl_get_version(vi u64) i32:
+	if sys_gvw(vi) != (0 as! i32): return 0 as! i32
+	(0xC0000001 as! u32) as! i32
+w_rtl_random_ex(seedp u64) u32:
+	if seedp != (0 as! u64):
+		s u32 := ((ld4(seedp) * (1103515245 as! u32)) + (12345 as! u32)) ^ (0x17171717 as! u32)
+		st4(seedp, s)
+		return s
+	if g_rtl_inited == (0 as! i32):
+		g_rtl_inited = 1 as! i32
+		g_rtl_seed = 0x17171717 as! u32
+	g_rtl_seed = ((g_rtl_seed * (1103515245 as! u32)) + (12345 as! u32)) ^ (0x17171717 as! u32)
+	g_rtl_seed
+inet_ptr(idx i32) u64:
+	bptr(g_inet[..]) + ((idx as! u64) * (4904 as! u64))
+inet_index(h u64) i32:
+	if h < (0x37001 as! u64): return -1 as! i32
+	off u64 := h - (0x37001 as! u64)
+	if (off % (17 as! u64)) != (0 as! u64): return -1 as! i32
+	idx u64 := off / (17 as! u64)
+	if idx >= (16 as! u64): return -1 as! i32
+	p u64 := inet_ptr(idx as! i32)
+	if (ld4(p) as! i32) == (0 as! i32): return -1 as! i32
+	idx as! i32
+inet_get(h u64) u64:
+	idx i32 := inet_index(h)
+	if idx < (0 as! i32): return 0 as! u64
+	inet_ptr(idx)
+inet_handle(idx i32) u64:
+	(0x37000 as! u64) + ((idx as! u64) * (17 as! u64)) + (1 as! u64)
+inet_alloc_slot() i32:
+	i i32 ~= 0 as! i32
+	while i < (16 as! i32):
+		if (ld4(inet_ptr(i)) as! i32) == (0 as! i32): return i
+		i = i + (1 as! i32)
+	-1 as! i32
+wininet_close(h u64) i32:
+	idx i32 := inet_index(h)
+	if idx < (0 as! i32): return 0 as! i32
+	st4(inet_ptr(idx), 0 as! u32)
+	1 as! i32
+w_inet_close_handle(h u64) u64:
+	if wininet_close(h) != (0 as! i32): return 1 as! u64
+	0 as! u64
+w_inet_open_a(agent u64, acc u32, proxy u64, bypass u64, fl u32) u64:
+	slot i32 := inet_alloc_slot()
+	if slot < (0 as! i32): return 0 as! u64
+	it u64 := inet_ptr(slot)
+	hzero(it, 4904 as! u64)
+	st4(it, 1 as! u32)
+	st4(it + (4 as! u64), 1 as! u32)
+	if agent != (0 as! u64): cpy_cstr_a(it + (24 as! u64), agent, 128 as! i32)
+	inet_handle(slot)
+w_inet_open_w(agent u64, acc u32, proxy u64, bypass u64, fl u32) u64:
+	slot i32 := inet_alloc_slot()
+	if slot < (0 as! i32): return 0 as! u64
+	it u64 := inet_ptr(slot)
+	hzero(it, 4904 as! u64)
+	st4(it, 1 as! u32)
+	st4(it + (4 as! u64), 1 as! u32)
+	if agent != (0 as! u64): cpy_w2a(it + (24 as! u64), agent, 128 as! i32)
+	inet_handle(slot)
+w_inet_connect_a(h u64, srv u64, port u16, usr u64, pwd u64, svc u32, fl u32, ctx u64) u64:
+	if inet_get(h) == (0 as! u64): return 0 as! u64
+	slot i32 := inet_alloc_slot()
+	if slot < (0 as! i32): return 0 as! u64
+	conn u64 := inet_ptr(slot)
+	hzero(conn, 4904 as! u64)
+	st4(conn, 1 as! u32)
+	st4(conn + (4 as! u64), 2 as! u32)
+	pt u16 ~= 80 as! u16
+	if port != (0 as! u16): pt = port
+	st2(conn + (20 as! u64), pt)
+	if srv != (0 as! u64): cpy_cstr_a(conn + (152 as! u64), srv, 128 as! i32)
+	inet_handle(slot)
+w_inet_connect_w(h u64, srv u64, port u16, usr u64, pwd u64, svc u32, fl u32, ctx u64) u64:
+	if inet_get(h) == (0 as! u64): return 0 as! u64
+	slot i32 := inet_alloc_slot()
+	if slot < (0 as! i32): return 0 as! u64
+	conn u64 := inet_ptr(slot)
+	hzero(conn, 4904 as! u64)
+	st4(conn, 1 as! u32)
+	st4(conn + (4 as! u64), 2 as! u32)
+	pt u16 ~= 80 as! u16
+	if port != (0 as! u16): pt = port
+	st2(conn + (20 as! u64), pt)
+	if srv != (0 as! u64): cpy_w2a(conn + (152 as! u64), srv, 128 as! i32)
+	inet_handle(slot)
+w_http_open_req_a(h u64, verb u64, obj u64, ver u64, ref u64, acc u64, fl u32, ctx u64) u64:
+	conn u64 := inet_get(h)
+	if conn == (0 as! u64): return 0 as! u64
+	slot i32 := inet_alloc_slot()
+	if slot < (0 as! i32): return 0 as! u64
+	req u64 := inet_ptr(slot)
+	hzero(req, 4904 as! u64)
+	st4(req, 1 as! u32)
+	st4(req + (4 as! u64), 3 as! u32)
+	cpy_cstr_a(req + (152 as! u64), conn + (152 as! u64), 128 as! i32)
+	st2(req + (20 as! u64), ld2(conn + (20 as! u64)))
+	if verb != (0 as! u64) && ld1(verb) != (0 as! u8):
+		cpy_cstr_a(req + (280 as! u64), verb, 16 as! i32)
+	else:
+		cpy_lit_a(req + (280 as! u64), "GET", 16 as! i32)
+	if obj != (0 as! u64): cpy_cstr_a(req + (296 as! u64), obj, 256 as! i32)
+	inet_handle(slot)
+w_http_open_req_w(h u64, verb u64, obj u64, ver u64, ref u64, acc u64, fl u32, ctx u64) u64:
+	conn u64 := inet_get(h)
+	if conn == (0 as! u64): return 0 as! u64
+	slot i32 := inet_alloc_slot()
+	if slot < (0 as! i32): return 0 as! u64
+	req u64 := inet_ptr(slot)
+	hzero(req, 4904 as! u64)
+	st4(req, 1 as! u32)
+	st4(req + (4 as! u64), 3 as! u32)
+	cpy_cstr_a(req + (152 as! u64), conn + (152 as! u64), 128 as! i32)
+	st2(req + (20 as! u64), ld2(conn + (20 as! u64)))
+	if verb != (0 as! u64) && ld2(verb) != (0 as! u16):
+		cpy_w2a(req + (280 as! u64), verb, 16 as! i32)
+	else:
+		cpy_lit_a(req + (280 as! u64), "GET", 16 as! i32)
+	if obj != (0 as! u64): cpy_w2a(req + (296 as! u64), obj, 256 as! i32)
+	inet_handle(slot)
+inet_fill_payload(req u64):
+	st4(req + (8 as! u64), 200 as! u32)
+	pl := "AMNI_HTTP_PAYLOAD_17\r\n"
+	pp u64 := fptr(pl)
+	plen u32 := len(pl) as! u32
+	st4(req + (12 as! u64), plen)
+	st4(req + (16 as! u64), 0 as! u32)
+	hcopy(req + (808 as! u64), pp, plen as! u64)
+w_http_send_req_a(h u64, hdrs u64, hlen u32, opt u64, olen u32) i32:
+	req u64 := inet_get(h)
+	if req == (0 as! u64): return 0 as! i32
+	inet_fill_payload(req)
+	1 as! i32
+w_http_send_req_w(h u64, hdrs u64, hlen u32, opt u64, olen u32) i32:
+	req u64 := inet_get(h)
+	if req == (0 as! u64): return 0 as! i32
+	inet_fill_payload(req)
+	1 as! i32
+w_inet_open_url_a(h u64, url u64, hdrs u64, hlen u32, fl u32, ctx u64) u64:
+	if inet_get(h) == (0 as! u64): return 0 as! u64
+	slot i32 := inet_alloc_slot()
+	if slot < (0 as! i32): return 0 as! u64
+	req u64 := inet_ptr(slot)
+	hzero(req, 4904 as! u64)
+	st4(req, 1 as! u32)
+	st4(req + (4 as! u64), 3 as! u32)
+	if url != (0 as! u64): cpy_cstr_a(req + (552 as! u64), url, 256 as! i32)
+	inet_fill_payload(req)
+	inet_handle(slot)
+w_inet_open_url_w(h u64, url u64, hdrs u64, hlen u32, fl u32, ctx u64) u64:
+	if inet_get(h) == (0 as! u64): return 0 as! u64
+	slot i32 := inet_alloc_slot()
+	if slot < (0 as! i32): return 0 as! u64
+	req u64 := inet_ptr(slot)
+	hzero(req, 4904 as! u64)
+	st4(req, 1 as! u32)
+	st4(req + (4 as! u64), 3 as! u32)
+	if url != (0 as! u64): cpy_w2a(req + (552 as! u64), url, 256 as! i32)
+	inet_fill_payload(req)
+	inet_handle(slot)
+w_http_query_info_a(h u64, info_lvl u32, buf u64, blenp u64, idxp u64) i32:
+	req u64 := inet_get(h)
+	if req == (0 as! u64): return 0 as! i32
+	lvl u32 := info_lvl & (0xFFFF as! u32)
+	as_num i32 ~= 0 as! i32
+	if (info_lvl & (0x20000000 as! u32)) != (0 as! u32): as_num = 1 as! i32
+	if lvl == (19 as! u32):
+		if as_num != (0 as! i32):
+			if buf != (0 as! u64) && blenp != (0 as! u64) && ld4(blenp) >= (4 as! u32):
+				sc u32 ~= ld4(req + (8 as! u64))
+				if sc == (0 as! u32): sc = 200 as! u32
+				st4(buf, sc)
+				st4(blenp, 4 as! u32)
+				return 1 as! i32
+		else:
+			if blenp != (0 as! u64) && ld4(blenp) >= (4 as! u32) && buf != (0 as! u64):
+				st1(buf, 50 as! u8)
+				st1(buf + (1 as! u64), 48 as! u8)
+				st1(buf + (2 as! u64), 48 as! u8)
+				st1(buf + (3 as! u64), 0 as! u8)
+				st4(blenp, 3 as! u32)
+				return 1 as! i32
+			else if blenp != (0 as! u64):
+				st4(blenp, 4 as! u32)
+	else if lvl == (5 as! u32):
+		if as_num != (0 as! i32):
+			if buf != (0 as! u64) && blenp != (0 as! u64) && ld4(blenp) >= (4 as! u32):
+				st4(buf, ld4(req + (12 as! u64)))
+				st4(blenp, 4 as! u32)
+				return 1 as! i32
+		else:
+			num byte[16] ~= []
+			tmp byte[16] ~= []
+			val u32 ~= ld4(req + (12 as! u64))
+			pos i32 ~= 0 as! i32
+			if val == (0 as! u32):
+				num[0] = 48 as! byte
+				pos = 1 as! i32
+			else:
+				ti i32 ~= 0 as! i32
+				while val > (0 as! u32):
+					tmp[ti as! int] = ((48 as! u32) + (val % (10 as! u32))) as! byte
+					ti = ti + (1 as! i32)
+					val = val / (10 as! u32)
+				while ti > (0 as! i32):
+					ti = ti - (1 as! i32)
+					num[pos as! int] = tmp[ti as! int]
+					pos = pos + (1 as! i32)
+			num[pos as! int] = 0 as! byte
+			pos = pos + (1 as! i32)
+			if blenp != (0 as! u64) && ld4(blenp) >= (pos as! u32) && buf != (0 as! u64):
+				i i32 ~= 0 as! i32
+				while i < pos:
+					st1(buf + (i as! u64), num[i as! int] as! u8)
+					i = i + (1 as! i32)
+				st4(blenp, (pos - (1 as! i32)) as! u32)
+				return 1 as! i32
+			else if blenp != (0 as! u64):
+				st4(blenp, pos as! u32)
+	else if lvl == (22 as! u32):
+		hdrs := "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\n\r\n"
+		hp u64 := fptr(hdrs)
+		need u32 := len(hdrs) as! u32
+		if blenp != (0 as! u64) && ld4(blenp) >= (need + (1 as! u32)) && buf != (0 as! u64):
+			hcopy(buf, hp, need as! u64)
+			st1(buf + (need as! u64), 0 as! u8)
+			st4(blenp, need)
+			return 1 as! i32
+		else if blenp != (0 as! u64):
+			st4(blenp, need + (1 as! u32))
+	0 as! i32
+w_http_query_info_w(h u64, info_lvl u32, buf u64, blenp u64, idxp u64) i32:
+	req u64 := inet_get(h)
+	if req == (0 as! u64): return 0 as! i32
+	lvl u32 := info_lvl & (0xFFFF as! u32)
+	as_num i32 ~= 0 as! i32
+	if (info_lvl & (0x20000000 as! u32)) != (0 as! u32): as_num = 1 as! i32
+	if lvl == (19 as! u32):
+		if as_num != (0 as! i32):
+			if buf != (0 as! u64) && blenp != (0 as! u64) && ld4(blenp) >= (4 as! u32):
+				sc u32 ~= ld4(req + (8 as! u64))
+				if sc == (0 as! u32): sc = 200 as! u32
+				st4(buf, sc)
+				st4(blenp, 4 as! u32)
+				return 1 as! i32
+		else:
+			if blenp != (0 as! u64) && ld4(blenp) >= (8 as! u32) && buf != (0 as! u64):
+				st2(buf, 50 as! u16)
+				st2(buf + (2 as! u64), 48 as! u16)
+				st2(buf + (4 as! u64), 48 as! u16)
+				st2(buf + (6 as! u64), 0 as! u16)
+				st4(blenp, 6 as! u32)
+				return 1 as! i32
+			else if blenp != (0 as! u64):
+				st4(blenp, 8 as! u32)
+	0 as! i32
+w_inet_read_file(h u64, buf u64, to_read u32, readp u64) i32:
+	req u64 := inet_get(h)
+	if req == (0 as! u64): return 0 as! i32
+	if readp != (0 as! u64): st4(readp, 0 as! u32)
+	if buf == (0 as! u64) || to_read == (0 as! u32): return 1 as! i32
+	rpos u32 := ld4(req + (16 as! u64))
+	clen u32 := ld4(req + (12 as! u64))
+	avail u32 ~= 0 as! u32
+	if rpos < clen: avail = clen - rpos
+	tc u32 ~= avail
+	if to_read < avail: tc = to_read
+	if tc > (0 as! u32):
+		hcopy(buf, req + (808 as! u64) + (rpos as! u64), tc as! u64)
+		st4(req + (16 as! u64), rpos + tc)
+	if readp != (0 as! u64): st4(readp, tc)
+	1 as! i32
+w_inet_get_conn_state(flagsp u64, rsv u32) i32:
+	if flagsp != (0 as! u64): st4(flagsp, 2 as! u32)
+	1 as! i32
+w_inet_query_opt_a(h u64, opt u32, buf u64, blenp u64) i32:
+	1 as! i32
+w_inet_set_opt_a(h u64, opt u32, buf u64, blen u32) i32:
+	1 as! i32
+wh_ptr(idx i32) u64:
+	bptr(g_winhttp[..]) + ((idx as! u64) * (4920 as! u64))
+wh_index(h u64) i32:
+	if h < (0x47001 as! u64): return -1 as! i32
+	off u64 := h - (0x47001 as! u64)
+	if (off % (17 as! u64)) != (0 as! u64): return -1 as! i32
+	idx u64 := off / (17 as! u64)
+	if idx >= (16 as! u64): return -1 as! i32
+	p u64 := wh_ptr(idx as! i32)
+	if (ld4(p) as! i32) == (0 as! i32): return -1 as! i32
+	idx as! i32
+wh_get(h u64) u64:
+	idx i32 := wh_index(h)
+	if idx < (0 as! i32): return 0 as! u64
+	wh_ptr(idx)
+wh_handle(idx i32) u64:
+	(0x47000 as! u64) + ((idx as! u64) * (17 as! u64)) + (1 as! u64)
+wh_alloc_slot() i32:
+	i i32 ~= 0 as! i32
+	while i < (16 as! i32):
+		if (ld4(wh_ptr(i)) as! i32) == (0 as! i32): return i
+		i = i + (1 as! i32)
+	-1 as! i32
+winhttp_close(h u64) i32:
+	idx i32 := wh_index(h)
+	if idx < (0 as! i32): return 0 as! i32
+	st4(wh_ptr(idx), 0 as! u32)
+	1 as! i32
+w_wh_close(h u64) i32:
+	winhttp_close(h)
+w_wh_open(agent u64, acc u32, proxy u64, bypass u64, fl u32) u64:
+	slot i32 := wh_alloc_slot()
+	if slot < (0 as! i32): return 0 as! u64
+	s u64 := wh_ptr(slot)
+	hzero(s, 4920 as! u64)
+	st4(s, 1 as! u32)
+	st4(s + (4 as! u64), 1 as! u32)
+	wh_handle(slot)
+w_wh_connect(h u64, srv u64, port u16, rsv u32) u64:
+	if wh_get(h) == (0 as! u64): return 0 as! u64
+	slot i32 := wh_alloc_slot()
+	if slot < (0 as! i32): return 0 as! u64
+	c u64 := wh_ptr(slot)
+	hzero(c, 4920 as! u64)
+	st4(c, 1 as! u32)
+	st4(c + (4 as! u64), 2 as! u32)
+	pt u16 ~= 80 as! u16
+	if port != (0 as! u16): pt = port
+	st2(c + (20 as! u64), pt)
+	if srv != (0 as! u64): cpy_w2w(c + (24 as! u64), srv, 128 as! i32)
+	wh_handle(slot)
+w_wh_open_req(h u64, verb u64, obj u64, ver u64, ref u64, acc u64, fl u32) u64:
+	c u64 := wh_get(h)
+	if c == (0 as! u64): return 0 as! u64
+	slot i32 := wh_alloc_slot()
+	if slot < (0 as! i32): return 0 as! u64
+	r u64 := wh_ptr(slot)
+	hzero(r, 4920 as! u64)
+	st4(r, 1 as! u32)
+	st4(r + (4 as! u64), 3 as! u32)
+	cpy_w2w(r + (24 as! u64), c + (24 as! u64), 128 as! i32)
+	st2(r + (20 as! u64), ld2(c + (20 as! u64)))
+	if verb != (0 as! u64) && ld2(verb) != (0 as! u16):
+		cpy_w2w(r + (280 as! u64), verb, 16 as! i32)
+	else:
+		cpy_lit_w(r + (280 as! u64), "GET", 16 as! i32)
+	if obj != (0 as! u64): cpy_w2w(r + (312 as! u64), obj, 256 as! i32)
+	wh_handle(slot)
+w_wh_send_req(h u64, hdrs u64, hlen u32, opt u64, olen u32, tot u32, ctx u64) i32:
+	if wh_get(h) == (0 as! u64): return 0 as! i32
+	1 as! i32
+w_wh_recv_resp(h u64, rsv u64) i32:
+	r u64 := wh_get(h)
+	if r == (0 as! u64): return 0 as! i32
+	st4(r + (8 as! u64), 200 as! u32)
+	pl := "AMNI_WINHTTP_PAYLOAD_17\r\n"
+	pp u64 := fptr(pl)
+	plen u32 := len(pl) as! u32
+	st4(r + (12 as! u64), plen)
+	st4(r + (16 as! u64), 0 as! u32)
+	hcopy(r + (824 as! u64), pp, plen as! u64)
+	1 as! i32
+w_wh_query_avail(h u64, availp u64) i32:
+	r u64 := wh_get(h)
+	if r == (0 as! u64): return 0 as! i32
+	rpos u32 := ld4(r + (16 as! u64))
+	clen u32 := ld4(r + (12 as! u64))
+	avail u32 ~= 0 as! u32
+	if rpos < clen: avail = clen - rpos
+	if availp != (0 as! u64): st4(availp, avail)
+	1 as! i32
+w_wh_read_data(h u64, buf u64, to_read u32, readp u64) i32:
+	r u64 := wh_get(h)
+	if r == (0 as! u64): return 0 as! i32
+	if readp != (0 as! u64): st4(readp, 0 as! u32)
+	if buf == (0 as! u64) || to_read == (0 as! u32): return 1 as! i32
+	rpos u32 := ld4(r + (16 as! u64))
+	clen u32 := ld4(r + (12 as! u64))
+	avail u32 ~= 0 as! u32
+	if rpos < clen: avail = clen - rpos
+	tc u32 ~= avail
+	if to_read < avail: tc = to_read
+	if tc > (0 as! u32):
+		hcopy(buf, r + (824 as! u64) + (rpos as! u64), tc as! u64)
+		st4(r + (16 as! u64), rpos + tc)
+	if readp != (0 as! u64): st4(readp, tc)
+	1 as! i32
+w_wh_query_hdrs(h u64, info_lvl u32, name u64, buf u64, blenp u64, idxp u64) i32:
+	r u64 := wh_get(h)
+	if r == (0 as! u64): return 0 as! i32
+	lvl u32 := info_lvl & (0xFFFF as! u32)
+	as_num i32 ~= 0 as! i32
+	if (info_lvl & (0x20000000 as! u32)) != (0 as! u32): as_num = 1 as! i32
+	if lvl == (19 as! u32):
+		if as_num != (0 as! i32):
+			if buf != (0 as! u64) && blenp != (0 as! u64) && ld4(blenp) >= (4 as! u32):
+				sc u32 ~= ld4(r + (8 as! u64))
+				if sc == (0 as! u32): sc = 200 as! u32
+				st4(buf, sc)
+				st4(blenp, 4 as! u32)
+				return 1 as! i32
+		else:
+			if blenp != (0 as! u64) && ld4(blenp) >= (8 as! u32) && buf != (0 as! u64):
+				st2(buf, 50 as! u16)
+				st2(buf + (2 as! u64), 48 as! u16)
+				st2(buf + (4 as! u64), 48 as! u16)
+				st2(buf + (6 as! u64), 0 as! u16)
+				st4(blenp, 6 as! u32)
+				return 1 as! i32
+			else if blenp != (0 as! u64):
+				st4(blenp, 8 as! u32)
+	else if lvl == (5 as! u32):
+		if as_num != (0 as! i32):
+			if buf != (0 as! u64) && blenp != (0 as! u64) && ld4(blenp) >= (4 as! u32):
+				st4(buf, ld4(r + (12 as! u64)))
+				st4(blenp, 4 as! u32)
+				return 1 as! i32
+	0 as! i32
+w_wh_crack_url(url u64, ulen u32, fl u32, comp u64) i32:
+	1 as! i32
+rr32(x u32, n u32) u32:
+	(x >> n) | (x << ((32 as! u32) - n))
+s256_k(i int) u32:
+	k u32[64] := [
+		0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,
+		0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,
+		0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,
+		0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,
+		0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,
+		0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,
+		0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,
+		0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2
+	]
+	k[i]
+w_sha256_xform(ctx u64):
+	w u32[64] ~= []
+	for i 16:
+		p u64 := ctx + (40 as! u64) + ((i * 4) as! u64)
+		w[i] = ((ld1(p) as! u32) << (24 as! u32)) | ((ld1(p + (1 as! u64)) as! u32) << (16 as! u32)) | ((ld1(p + (2 as! u64)) as! u32) << (8 as! u32)) | (ld1(p + (3 as! u64)) as! u32)
+	for i 16..64:
+		s0 u32 := rr32(w[i - 15], 7 as! u32) ^ rr32(w[i - 15], 18 as! u32) ^ (w[i - 15] >> (3 as! u32))
+		s1 u32 := rr32(w[i - 2], 17 as! u32) ^ rr32(w[i - 2], 19 as! u32) ^ (w[i - 2] >> (10 as! u32))
+		w[i] = s1 + w[i - 7] + s0 + w[i - 16]
+	a u32 ~= ld4(ctx); b u32 ~= ld4(ctx + (4 as! u64)); c u32 ~= ld4(ctx + (8 as! u64)); d u32 ~= ld4(ctx + (12 as! u64))
+	e u32 ~= ld4(ctx + (16 as! u64)); f u32 ~= ld4(ctx + (20 as! u64)); g u32 ~= ld4(ctx + (24 as! u64)); h u32 ~= ld4(ctx + (28 as! u64))
+	for i 64:
+		ep1 u32 := rr32(e, 6 as! u32) ^ rr32(e, 11 as! u32) ^ rr32(e, 25 as! u32)
+		ch u32 := (e & f) ^ ((~e) & g)
+		t1 u32 := h + ep1 + ch + s256_k(i) + w[i]
+		ep0 u32 := rr32(a, 2 as! u32) ^ rr32(a, 13 as! u32) ^ rr32(a, 22 as! u32)
+		maj u32 := (a & b) ^ (a & c) ^ (b & c)
+		t2 u32 := ep0 + maj
+		h = g; g = f; f = e; e = d + t1; d = c; c = b; b = a; a = t1 + t2
+	st4(ctx, ld4(ctx) + a); st4(ctx + (4 as! u64), ld4(ctx + (4 as! u64)) + b)
+	st4(ctx + (8 as! u64), ld4(ctx + (8 as! u64)) + c); st4(ctx + (12 as! u64), ld4(ctx + (12 as! u64)) + d)
+	st4(ctx + (16 as! u64), ld4(ctx + (16 as! u64)) + e); st4(ctx + (20 as! u64), ld4(ctx + (20 as! u64)) + f)
+	st4(ctx + (24 as! u64), ld4(ctx + (24 as! u64)) + g); st4(ctx + (28 as! u64), ld4(ctx + (28 as! u64)) + h)
+w_sha256_init(ctx u64):
+	st4(ctx, 0x6a09e667 as! u32); st4(ctx + (4 as! u64), 0xbb67ae85 as! u32)
+	st4(ctx + (8 as! u64), 0x3c6ef372 as! u32); st4(ctx + (12 as! u64), 0xa54ff53a as! u32)
+	st4(ctx + (16 as! u64), 0x510e527f as! u32); st4(ctx + (20 as! u64), 0x9b05688c as! u32)
+	st4(ctx + (24 as! u64), 0x1f83d9ab as! u32); st4(ctx + (28 as! u64), 0x5be0cd19 as! u32)
+	st8(ctx + (32 as! u64), 0 as! u64); st4(ctx + (104 as! u64), 0 as! u32)
+w_sha256_update(ctx u64, data u64, dlen u32):
+	bl u32 ~= ld4(ctx + (104 as! u64))
+	i u32 ~= 0 as! u32
+	while i < dlen:
+		st1(ctx + (40 as! u64) + (bl as! u64), ld1(data + (i as! u64)))
+		bl = bl + (1 as! u32)
+		if bl == (64 as! u32):
+			st4(ctx + (104 as! u64), 64 as! u32)
+			w_sha256_xform(ctx)
+			bl = 0 as! u32
+		i = i + (1 as! u32)
+	st4(ctx + (104 as! u64), bl)
+	st8(ctx + (32 as! u64), ld8(ctx + (32 as! u64)) + (dlen as! u64))
+w_sha256_final(ctx u64, digest u64):
+	tbits u64 := ld8(ctx + (32 as! u64)) * (8 as! u64)
+	bl u32 ~= ld4(ctx + (104 as! u64))
+	st1(ctx + (40 as! u64) + (bl as! u64), 0x80 as! u8)
+	bl = bl + (1 as! u32)
+	if bl > (56 as! u32):
+		while bl < (64 as! u32):
+			st1(ctx + (40 as! u64) + (bl as! u64), 0 as! u8)
+			bl = bl + (1 as! u32)
+		st4(ctx + (104 as! u64), 64 as! u32)
+		w_sha256_xform(ctx)
+		bl = 0 as! u32
+	while bl < (56 as! u32):
+		st1(ctx + (40 as! u64) + (bl as! u64), 0 as! u8)
+		bl = bl + (1 as! u32)
+	i i32 ~= 7 as! i32
+	while i >= (0 as! i32):
+		sh u64 := (i as! u64) * (8 as! u64)
+		st1(ctx + (40 as! u64) + (bl as! u64), ((tbits >> sh) & (255 as! u64)) as! u8)
+		bl = bl + (1 as! u32)
+		i = i - (1 as! i32)
+	st4(ctx + (104 as! u64), 64 as! u32)
+	w_sha256_xform(ctx)
+	for j 8:
+		v u32 := ld4(ctx + ((j * 4) as! u64))
+		st1(digest + ((j * 4) as! u64), ((v >> (24 as! u32)) & (255 as! u32)) as! u8)
+		st1(digest + ((j * 4 + 1) as! u64), ((v >> (16 as! u32)) & (255 as! u32)) as! u8)
+		st1(digest + ((j * 4 + 2) as! u64), ((v >> (8 as! u32)) & (255 as! u32)) as! u8)
+		st1(digest + ((j * 4 + 3) as! u64), (v & (255 as! u32)) as! u8)
+crypto_ptr(idx i32) u64:
+	bptr(g_crypto[..]) + ((idx as! u64) * (80 as! u64))
+hash_ptr(idx i32) u64:
+	bptr(g_hashes[..]) + ((idx as! u64) * (160 as! u64))
+crypto_index(h u64) i32:
+	lim u64 := (0x67000 as! u64) + ((16 as! u64) * (17 as! u64)) + (1 as! u64)
+	if h < (0x67000 as! u64) || h >= lim: return -1 as! i32
+	off u64 := h - (0x67000 as! u64)
+	if (off % (17 as! u64)) != (1 as! u64): return -1 as! i32
+	idx u64 := off / (17 as! u64)
+	if idx >= (16 as! u64): return -1 as! i32
+	if (ld4(crypto_ptr(idx as! i32)) as! i32) == (0 as! i32): return -1 as! i32
+	idx as! i32
+hash_index(h u64) i32:
+	lim u64 := (0x77000 as! u64) + ((16 as! u64) * (17 as! u64)) + (1 as! u64)
+	if h < (0x77000 as! u64) || h >= lim: return -1 as! i32
+	off u64 := h - (0x77000 as! u64)
+	if (off % (17 as! u64)) != (1 as! u64): return -1 as! i32
+	idx u64 := off / (17 as! u64)
+	if idx >= (16 as! u64): return -1 as! i32
+	if (ld4(hash_ptr(idx as! i32)) as! i32) == (0 as! i32): return -1 as! i32
+	idx as! i32
+crypto_close(h u64) i32:
+	idx i32 := crypto_index(h)
+	if idx < (0 as! i32): return 0 as! i32
+	st4(crypto_ptr(idx), 0 as! u32)
+	1 as! i32
+hash_close(h u64) i32:
+	idx i32 := hash_index(h)
+	if idx < (0 as! i32): return 0 as! i32
+	st4(hash_ptr(idx), 0 as! u32)
+	1 as! i32
+w_crypt_acq_a(phprov u64, cont u64, prov u64, ptype u32, fl u32) i32:
+	if phprov == (0 as! u64): return 0 as! i32
+	slot i32 ~= -1 as! i32
+	i i32 ~= 0 as! i32
+	while i < (16 as! i32):
+		if (ld4(crypto_ptr(i)) as! i32) == (0 as! i32):
+			slot = i
+			break
+		i = i + (1 as! i32)
+	if slot < (0 as! i32): return 0 as! i32
+	cp u64 := crypto_ptr(slot)
+	st4(cp, 1 as! u32)
+	st4(cp + (4 as! u64), ptype)
+	st4(cp + (8 as! u64), fl)
+	if cont != (0 as! u64): cpy_cstr_a(cp + (12 as! u64), cont, 64 as! i32)
+	else: st1(cp + (12 as! u64), 0 as! u8)
+	st8(phprov, (0x67000 as! u64) + ((slot as! u64) * (17 as! u64)) + (1 as! u64))
+	1 as! i32
+w_crypt_acq_w(phprov u64, cont u64, prov u64, ptype u32, fl u32) i32:
+	if phprov == (0 as! u64): return 0 as! i32
+	slot i32 ~= -1 as! i32
+	i i32 ~= 0 as! i32
+	while i < (16 as! i32):
+		if (ld4(crypto_ptr(i)) as! i32) == (0 as! i32):
+			slot = i
+			break
+		i = i + (1 as! i32)
+	if slot < (0 as! i32): return 0 as! i32
+	cp u64 := crypto_ptr(slot)
+	st4(cp, 1 as! u32)
+	st4(cp + (4 as! u64), ptype)
+	st4(cp + (8 as! u64), fl)
+	if cont != (0 as! u64): cpy_w2a(cp + (12 as! u64), cont, 64 as! i32)
+	else: st1(cp + (12 as! u64), 0 as! u8)
+	st8(phprov, (0x67000 as! u64) + ((slot as! u64) * (17 as! u64)) + (1 as! u64))
+	1 as! i32
+w_crypt_rel(hprov u64, fl u32) i32:
+	crypto_close(hprov)
+w_crypt_gen_rnd(hprov u64, dlen u32, buf u64) i32:
+	if crypto_index(hprov) < (0 as! i32): return 0 as! i32
+	prng(buf, dlen as! u64)
+w_crypt_create_hash(hprov u64, alg u32, hkey u64, fl u32, phhash u64) i32:
+	if phhash == (0 as! u64): return 0 as! i32
+	pidx i32 := crypto_index(hprov)
+	if pidx < (0 as! i32): return 0 as! i32
+	slot i32 ~= -1 as! i32
+	i i32 ~= 0 as! i32
+	while i < (16 as! i32):
+		if (ld4(hash_ptr(i)) as! i32) == (0 as! i32):
+			slot = i
+			break
+		i = i + (1 as! i32)
+	if slot < (0 as! i32): return 0 as! i32
+	hp u64 := hash_ptr(slot)
+	st4(hp, 1 as! u32)
+	st4(hp + (4 as! u64), alg)
+	st4(hp + (8 as! u64), pidx as! u32)
+	st4(hp + (12 as! u64), 0 as! u32)
+	w_sha256_init(hp + (16 as! u64))
+	hzero(hp + (128 as! u64), 32 as! u64)
+	st8(phhash, (0x77000 as! u64) + ((slot as! u64) * (17 as! u64)) + (1 as! u64))
+	1 as! i32
+w_crypt_hash_data(hhash u64, data u64, dlen u32, fl u32) i32:
+	idx i32 := hash_index(hhash)
+	if idx < (0 as! i32): return 0 as! i32
+	hp u64 := hash_ptr(idx)
+	if (ld4(hp + (12 as! u64)) as! i32) != (0 as! i32): return 0 as! i32
+	if data != (0 as! u64) && dlen != (0 as! u32):
+		w_sha256_update(hp + (16 as! u64), data, dlen)
+	1 as! i32
+w_crypt_get_hash_param(hhash u64, param u32, data u64, dlenp u64, fl u32) i32:
+	idx i32 := hash_index(hhash)
+	if idx < (0 as! i32): return 0 as! i32
+	hp u64 := hash_ptr(idx)
+	alg u32 := ld4(hp + (4 as! u64))
+	dlen u32 ~= 32 as! u32
+	if alg == (0x8003 as! u32): dlen = 16 as! u32
+	else if alg == (0x8004 as! u32): dlen = 20 as! u32
+	if param == (0x0004 as! u32):
+		if dlenp == (0 as! u64): return 0 as! i32
+		if data != (0 as! u64) && ld4(dlenp) >= (4 as! u32): st4(data, dlen)
+		st4(dlenp, 4 as! u32)
+		return 1 as! i32
+	else if param == (0x0002 as! u32):
+		if dlenp == (0 as! u64): return 0 as! i32
+		if (ld4(hp + (12 as! u64)) as! i32) == (0 as! i32):
+			w_sha256_final(hp + (16 as! u64), hp + (128 as! u64))
+			st4(hp + (12 as! u64), 1 as! u32)
+		if data == (0 as! u64):
+			st4(dlenp, dlen)
+			return 1 as! i32
+		if ld4(dlenp) < dlen:
+			st4(dlenp, dlen)
+			set_lerr(234 as! u32)
+			return 0 as! i32
+		hcopy(data, hp + (128 as! u64), dlen as! u64)
+		st4(dlenp, dlen)
+		return 1 as! i32
+	else if param == (0x0001 as! u32):
+		if dlenp == (0 as! u64): return 0 as! i32
+		if data != (0 as! u64) && ld4(dlenp) >= (4 as! u32): st4(data, alg)
+		st4(dlenp, 4 as! u32)
+		return 1 as! i32
+	0 as! i32
+w_crypt_destroy_hash(hhash u64) i32:
+	hash_close(hhash)
+w_crypt_derive_key(hprov u64, alg u32, base u64, fl u32, phkey u64) i32:
+	if phkey != (0 as! u64): st8(phkey, 0x87012 as! u64)
+	1 as! i32
+w_crypt_destroy_key(hkey u64) i32:
+	1 as! i32
+w_sys_alloc_str_len(strin u64, slen u32) u64:
+	bytes u32 := slen * (2 as! u32)
+	mem u64 := xmalloc((4 as! u64) + (bytes as! u64) + (2 as! u64))
+	if mem == (0 as! u64): return 0 as! u64
+	st4(mem, bytes)
+	bstr u64 := mem + (4 as! u64)
+	if strin != (0 as! u64):
+		hcopy(bstr, strin, bytes as! u64)
+	else:
+		hzero(bstr, bytes as! u64)
+	st2(bstr + (bytes as! u64), 0 as! u16)
+	bstr
+w_sys_alloc_str(sz u64) u64:
+	if sz == (0 as! u64): return 0 as! u64
+	n u32 ~= 0 as! u32
+	while ld2(sz + ((n as! u64) * (2 as! u64))) != (0 as! u16):
+		n = n + (1 as! u32)
+	w_sys_alloc_str_len(sz, n)
+w_sys_free_str(bstr u64):
+	if bstr == (0 as! u64): return
+	xfree(bstr - (4 as! u64))
+w_sys_str_len(bstr u64) u32:
+	if bstr == (0 as! u64): return 0 as! u32
+	ld4(bstr - (4 as! u64)) / (2 as! u32)
+w_sys_str_byte_len(bstr u64) u32:
+	if bstr == (0 as! u64): return 0 as! u32
+	ld4(bstr - (4 as! u64))
+w_variant_init(pv u64):
+	if pv == (0 as! u64): return
+	hzero(pv, 16 as! u64)
+w_variant_clear(pv u64) i32:
+	if pv == (0 as! u64): return 0 as! i32
+	if ld2(pv) == (8 as! u16):
+		bv u64 := ld8(pv + (8 as! u64))
+		if bv != (0 as! u64): w_sys_free_str(bv)
+	w_variant_init(pv)
+	0 as! i32
+w_variant_copy(dst u64, src u64) i32:
+	if dst == (0 as! u64) || src == (0 as! u64): return (0x80070057 as! u32) as! i32
+	w_variant_clear(dst)
+	hcopy(dst, src, 16 as! u64)
+	if ld2(src) == (8 as! u16):
+		sb u64 := ld8(src + (8 as! u64))
+		if sb != (0 as! u64):
+			blen u32 := w_sys_str_byte_len(sb)
+			st8(dst + (8 as! u64), w_sys_alloc_str_len(sb, blen / (2 as! u32)))
+	0 as! i32
+is_wspace(c u16) bool:
+	c == (32 as! u16) || c == (9 as! u16) || c == (13 as! u16) || c == (10 as! u16)
+w_cmdline_to_argv_w(cmd u64, pnum u64) u64:
+	if pnum == (0 as! u64): return 0 as! u64
+	if cmd == (0 as! u64):
+		st4(pnum, 0 as! u32)
+		return 0 as! u64
+	argc i32 ~= 0 as! i32
+	ccnt u32 ~= 0 as! u32
+	p u64 ~= cmd
+	while ld2(p) != (0 as! u16):
+		while is_wspace(ld2(p)): p = p + (2 as! u64)
+		if ld2(p) == (0 as! u16): break
+		argc = argc + (1 as! i32)
+		inq i32 ~= 0 as! i32
+		while ld2(p) != (0 as! u16):
+			ch u16 := ld2(p)
+			if ch == (34 as! u16):
+				if inq == (0 as! i32): inq = 1 as! i32
+				else: inq = 0 as! i32
+				p = p + (2 as! u64)
+			else if inq == (0 as! i32) && is_wspace(ch):
+				break
+			else:
+				ccnt = ccnt + (1 as! u32)
+				p = p + (2 as! u64)
+		ccnt = ccnt + (1 as! u32)
+	if argc == (0 as! i32):
+		st4(pnum, 0 as! u32)
+		res u64 := xmalloc(8 as! u64)
+		if res != (0 as! u64): st8(res, 0 as! u64)
+		return res
+	pbytes u64 := ((argc + (1 as! i32)) as! u64) * (8 as! u64)
+	cbytes u64 := (ccnt as! u64) * (2 as! u64)
+	mem u64 := xmalloc(pbytes + cbytes)
+	if mem == (0 as! u64):
+		st4(pnum, 0 as! u32)
+		return 0 as! u64
+	sout u64 ~= mem + pbytes
+	cur i32 ~= 0 as! i32
+	p = cmd
+	while ld2(p) != (0 as! u16) && cur < argc:
+		while is_wspace(ld2(p)): p = p + (2 as! u64)
+		if ld2(p) == (0 as! u16): break
+		st8(mem + ((cur as! u64) * (8 as! u64)), sout)
+		cur = cur + (1 as! i32)
+		inq i32 ~= 0 as! i32
+		while ld2(p) != (0 as! u16):
+			ch u16 := ld2(p)
+			if ch == (34 as! u16):
+				if inq == (0 as! i32): inq = 1 as! i32
+				else: inq = 0 as! i32
+				p = p + (2 as! u64)
+			else if inq == (0 as! i32) && is_wspace(ch):
+				break
+			else:
+				st2(sout, ch)
+				sout = sout + (2 as! u64)
+				p = p + (2 as! u64)
+		st2(sout, 0 as! u16)
+		sout = sout + (2 as! u64)
+	st8(mem + ((argc as! u64) * (8 as! u64)), 0 as! u64)
+	st4(pnum, argc as! u32)
+	mem
+cpy_csidl(dst u64, csidl i32, wide i32):
+	id i32 := csidl & (0xFF as! i32)
+	if wide != (0 as! i32):
+		if id == (0x00 as! i32): cpy_lit_w(dst, "C:\\Users\\amni\\Desktop", 260 as! i32); return
+		if id == (0x05 as! i32): cpy_lit_w(dst, "C:\\Users\\amni\\Documents", 260 as! i32); return
+		if id == (0x1A as! i32): cpy_lit_w(dst, "C:\\Users\\amni\\AppData\\Roaming", 260 as! i32); return
+		if id == (0x1C as! i32): cpy_lit_w(dst, "C:\\Users\\amni\\AppData\\Local", 260 as! i32); return
+		if id == (0x23 as! i32): cpy_lit_w(dst, "C:\\ProgramData", 260 as! i32); return
+		if id == (0x24 as! i32): cpy_lit_w(dst, "C:\\Windows", 260 as! i32); return
+		if id == (0x25 as! i32): cpy_lit_w(dst, "C:\\Windows\\System32", 260 as! i32); return
+		if id == (0x26 as! i32): cpy_lit_w(dst, "C:\\Program Files", 260 as! i32); return
+		if id == (0x27 as! i32): cpy_lit_w(dst, "C:\\Users\\amni\\Pictures", 260 as! i32); return
+		if id == (0x28 as! i32): cpy_lit_w(dst, "C:\\Users\\amni", 260 as! i32); return
+		if id == (0x29 as! i32): cpy_lit_w(dst, "C:\\Windows\\SysWOW64", 260 as! i32); return
+		if id == (0x2A as! i32): cpy_lit_w(dst, "C:\\Program Files (x86)", 260 as! i32); return
+		cpy_lit_w(dst, "C:\\Users\\amni\\AppData\\Roaming", 260 as! i32)
+		return
+	if id == (0x00 as! i32): cpy_lit_a(dst, "C:\\Users\\amni\\Desktop", 260 as! i32); return
+	if id == (0x05 as! i32): cpy_lit_a(dst, "C:\\Users\\amni\\Documents", 260 as! i32); return
+	if id == (0x1A as! i32): cpy_lit_a(dst, "C:\\Users\\amni\\AppData\\Roaming", 260 as! i32); return
+	if id == (0x1C as! i32): cpy_lit_a(dst, "C:\\Users\\amni\\AppData\\Local", 260 as! i32); return
+	if id == (0x23 as! i32): cpy_lit_a(dst, "C:\\ProgramData", 260 as! i32); return
+	if id == (0x24 as! i32): cpy_lit_a(dst, "C:\\Windows", 260 as! i32); return
+	if id == (0x25 as! i32): cpy_lit_a(dst, "C:\\Windows\\System32", 260 as! i32); return
+	if id == (0x26 as! i32): cpy_lit_a(dst, "C:\\Program Files", 260 as! i32); return
+	if id == (0x27 as! i32): cpy_lit_a(dst, "C:\\Users\\amni\\Pictures", 260 as! i32); return
+	if id == (0x28 as! i32): cpy_lit_a(dst, "C:\\Users\\amni", 260 as! i32); return
+	if id == (0x29 as! i32): cpy_lit_a(dst, "C:\\Windows\\SysWOW64", 260 as! i32); return
+	if id == (0x2A as! i32): cpy_lit_a(dst, "C:\\Program Files (x86)", 260 as! i32); return
+	cpy_lit_a(dst, "C:\\Users\\amni\\AppData\\Roaming", 260 as! i32)
+w_sh_folder_a(hwnd u64, csidl i32, htok u64, fl u32, path u64) i32:
+	if path == (0 as! u64): return (0x80070057 as! u32) as! i32
+	cpy_csidl(path, csidl, 0 as! i32)
+	0 as! i32
+w_sh_folder_w(hwnd u64, csidl i32, htok u64, fl u32, path u64) i32:
+	if path == (0 as! u64): return (0x80070057 as! u32) as! i32
+	cpy_csidl(path, csidl, 1 as! i32)
+	0 as! i32
+w_sh_sfolder_a(hwnd u64, path u64, csidl i32, fcr i32) i32:
+	if w_sh_folder_a(hwnd, csidl, 0 as! u64, 0 as! u32, path) == (0 as! i32): return 1 as! i32
+	0 as! i32
+w_sh_sfolder_w(hwnd u64, path u64, csidl i32, fcr i32) i32:
+	if w_sh_folder_w(hwnd, csidl, 0 as! u64, 0 as! u32, path) == (0 as! i32): return 1 as! i32
+	0 as! i32
+w_sh_known_folder(rfid u64, fl u32, htok u64, ppath u64) i32:
+	if ppath == (0 as! u64): return (0x80070057 as! u32) as! i32
+	p := "C:\\Users\\amni\\AppData\\Roaming"
+	n u32 := len(p) as! u32
+	out u64 := xmalloc(((n + (1 as! u32)) as! u64) * (2 as! u64))
+	if out == (0 as! u64): return (0x8007000E as! u32) as! i32
+	cpy_lit_w(out, p, (n + (1 as! u32)) as! i32)
+	st8(ppath, out)
+	0 as! i32
+w_shell_exec_a(hwnd u64, op u64, file u64, params u64, dir u64, nshow i32) u64:
+	42 as! u64
+w_shell_exec_w(hwnd u64, op u64, file u64, params u64, dir u64, nshow i32) u64:
+	42 as! u64
+w_shell_exec_ex_a(info u64) i32:
+	if info != (0 as! u64): st8(info + (56 as! u64), 42 as! u64)
+	1 as! i32
+w_shell_exec_ex_w(info u64) i32:
+	if info != (0 as! u64): st8(info + (56 as! u64), 42 as! u64)
+	1 as! i32
+export "w32_net_close" w32_net_close(h u64) i32:
+	if sock_close(h) != (0 as! i32): return 1 as! i32
+	if wininet_close(h) != (0 as! i32): return 1 as! i32
+	if winhttp_close(h) != (0 as! i32): return 1 as! i32
+	if crypto_close(h) != (0 as! i32): return 1 as! i32
+	if hash_close(h) != (0 as! i32): return 1 as! i32
+	0 as! i32
+export "w32_net_resolve" w32_net_resolve(func u64) u64:
+	if func == (0 as! u64): return 0 as! u64
+	if eq(func, "WSAStartup"): return c_callback(w_wsa_startup)
+	if eq(func, "WSACleanup"): return c_callback(w_wsa_cleanup)
+	if eq(func, "WSAGetLastError"): return c_callback(w_wsa_get_last_error)
+	if eq(func, "WSASetLastError"): return c_callback(w_wsa_set_last_error)
+	if eq(func, "socket"): return c_callback(w_socket)
+	if eq(func, "closesocket"): return c_callback(w_closesocket)
+	if eq(func, "bind"): return c_callback(w_bind)
+	if eq(func, "listen"): return c_callback(w_listen)
+	if eq(func, "connect"): return c_callback(w_connect)
+	if eq(func, "accept"): return c_callback(w_accept)
+	if eq(func, "send"): return c_callback(w_send)
+	if eq(func, "recv"): return c_callback(w_recv)
+	if eq(func, "sendto"): return c_callback(w_sendto)
+	if eq(func, "recvfrom"): return c_callback(w_recvfrom)
+	if eq(func, "select"): return c_callback(w_select)
+	if eq(func, "ioctlsocket"): return c_callback(w_ioctlsocket)
+	if eq(func, "setsockopt"): return c_callback(w_setsockopt)
+	if eq(func, "getsockopt"): return c_callback(w_getsockopt)
+	if eq(func, "getsockname"): return c_callback(w_getsockname)
+	if eq(func, "getpeername"): return c_callback(w_getpeername)
+	if eq(func, "htons"): return c_callback(w_htons)
+	if eq(func, "ntohs"): return c_callback(w_ntohs)
+	if eq(func, "htonl"): return c_callback(w_htonl)
+	if eq(func, "ntohl"): return c_callback(w_ntohl)
+	if eq(func, "inet_addr"): return c_callback(w_inet_addr)
+	if eq(func, "inet_ntoa"): return c_callback(w_inet_ntoa)
+	if eq(func, "gethostbyname"): return c_callback(w_gethostbyname)
+	if eq(func, "getaddrinfo"): return c_callback(w_getaddrinfo)
+	if eq(func, "freeaddrinfo"): return c_callback(w_freeaddrinfo)
+	if eq(func, "shutdown"): return c_callback(w_shutdown)
+	if eq(func, "WSACreateEvent"): return c_callback(w_wsa_create_event)
+	if eq(func, "WSACloseEvent"): return c_callback(w_wsa_close_event)
+	if eq(func, "WSASetEvent"): return c_callback(w_wsa_set_event)
+	if eq(func, "WSAResetEvent"): return c_callback(w_wsa_reset_event)
+	if eq(func, "WSAWaitForMultipleEvents"): return c_callback(w_wsa_wait_multi)
+	if eq(func, "WSAEventSelect"): return c_callback(w_wsa_event_select)
+	if eq(func, "RtlInitUnicodeString"): return c_callback(w_rtl_init_ustr)
+	if eq(func, "RtlInitAnsiString"): return c_callback(w_rtl_init_astr)
+	if eq(func, "RtlFreeUnicodeString"): return c_callback(w_rtl_free_ustr)
+	if eq(func, "RtlFreeAnsiString"): return c_callback(w_rtl_free_astr)
+	if eq(func, "NtQuerySystemInformation"): return c_callback(w_nt_query_sysinfo)
+	if eq(func, "NtQueryInformationProcess"): return c_callback(w_nt_query_procinfo)
+	if eq(func, "NtAllocateVirtualMemory"): return c_callback(w_nt_alloc_vm)
+	if eq(func, "NtFreeVirtualMemory"): return c_callback(w_nt_free_vm)
+	if eq(func, "RtlGetVersion"): return c_callback(w_rtl_get_version)
+	if eq(func, "RtlRandomEx"): return c_callback(w_rtl_random_ex)
+	if eq(func, "InternetOpenA"): return c_callback(w_inet_open_a)
+	if eq(func, "InternetOpenW"): return c_callback(w_inet_open_w)
+	if eq(func, "InternetConnectA"): return c_callback(w_inet_connect_a)
+	if eq(func, "InternetConnectW"): return c_callback(w_inet_connect_w)
+	if eq(func, "HttpOpenRequestA"): return c_callback(w_http_open_req_a)
+	if eq(func, "HttpOpenRequestW"): return c_callback(w_http_open_req_w)
+	if eq(func, "HttpSendRequestA"): return c_callback(w_http_send_req_a)
+	if eq(func, "HttpSendRequestW"): return c_callback(w_http_send_req_w)
+	if eq(func, "InternetOpenUrlA"): return c_callback(w_inet_open_url_a)
+	if eq(func, "InternetOpenUrlW"): return c_callback(w_inet_open_url_w)
+	if eq(func, "HttpQueryInfoA"): return c_callback(w_http_query_info_a)
+	if eq(func, "HttpQueryInfoW"): return c_callback(w_http_query_info_w)
+	if eq(func, "InternetReadFile"): return c_callback(w_inet_read_file)
+	if eq(func, "InternetCloseHandle"): return c_callback(w_inet_close_handle)
+	if eq(func, "InternetGetConnectedState"): return c_callback(w_inet_get_conn_state)
+	if eq(func, "InternetQueryOptionA"): return c_callback(w_inet_query_opt_a)
+	if eq(func, "InternetSetOptionA"): return c_callback(w_inet_set_opt_a)
+	if eq(func, "WinHttpOpen"): return c_callback(w_wh_open)
+	if eq(func, "WinHttpConnect"): return c_callback(w_wh_connect)
+	if eq(func, "WinHttpOpenRequest"): return c_callback(w_wh_open_req)
+	if eq(func, "WinHttpSendRequest"): return c_callback(w_wh_send_req)
+	if eq(func, "WinHttpReceiveResponse"): return c_callback(w_wh_recv_resp)
+	if eq(func, "WinHttpQueryDataAvailable"): return c_callback(w_wh_query_avail)
+	if eq(func, "WinHttpReadData"): return c_callback(w_wh_read_data)
+	if eq(func, "WinHttpCloseHandle"): return c_callback(w_wh_close)
+	if eq(func, "WinHttpQueryHeaders"): return c_callback(w_wh_query_hdrs)
+	if eq(func, "WinHttpCrackUrl"): return c_callback(w_wh_crack_url)
+	if eq(func, "CryptAcquireContextA"): return c_callback(w_crypt_acq_a)
+	if eq(func, "CryptAcquireContextW"): return c_callback(w_crypt_acq_w)
+	if eq(func, "CryptReleaseContext"): return c_callback(w_crypt_rel)
+	if eq(func, "CryptGenRandom"): return c_callback(w_crypt_gen_rnd)
+	if eq(func, "CryptCreateHash"): return c_callback(w_crypt_create_hash)
+	if eq(func, "CryptHashData"): return c_callback(w_crypt_hash_data)
+	if eq(func, "CryptGetHashParam"): return c_callback(w_crypt_get_hash_param)
+	if eq(func, "CryptDestroyHash"): return c_callback(w_crypt_destroy_hash)
+	if eq(func, "CryptDeriveKey"): return c_callback(w_crypt_derive_key)
+	if eq(func, "CryptDestroyKey"): return c_callback(w_crypt_destroy_key)
+	if eq(func, "SysAllocString"): return c_callback(w_sys_alloc_str)
+	if eq(func, "SysAllocStringLen"): return c_callback(w_sys_alloc_str_len)
+	if eq(func, "SysFreeString"): return c_callback(w_sys_free_str)
+	if eq(func, "SysStringLen"): return c_callback(w_sys_str_len)
+	if eq(func, "SysStringByteLen"): return c_callback(w_sys_str_byte_len)
+	if eq(func, "VariantInit"): return c_callback(w_variant_init)
+	if eq(func, "VariantClear"): return c_callback(w_variant_clear)
+	if eq(func, "VariantCopy"): return c_callback(w_variant_copy)
+	if eq(func, "CommandLineToArgvW"): return c_callback(w_cmdline_to_argv_w)
+	if eq(func, "SHGetFolderPathA"): return c_callback(w_sh_folder_a)
+	if eq(func, "SHGetFolderPathW"): return c_callback(w_sh_folder_w)
+	if eq(func, "SHGetSpecialFolderPathA"): return c_callback(w_sh_sfolder_a)
+	if eq(func, "SHGetSpecialFolderPathW"): return c_callback(w_sh_sfolder_w)
+	if eq(func, "SHGetKnownFolderPath"): return c_callback(w_sh_known_folder)
+	if eq(func, "ShellExecuteA"): return c_callback(w_shell_exec_a)
+	if eq(func, "ShellExecuteW"): return c_callback(w_shell_exec_w)
+	if eq(func, "ShellExecuteExA"): return c_callback(w_shell_exec_ex_a)
+	if eq(func, "ShellExecuteExW"): return c_callback(w_shell_exec_ex_w)
+	0 as! u64
+main(): return

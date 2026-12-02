@@ -1,0 +1,159 @@
+extern ld1(p u64) u8 = "hr_ld1"
+extern st1(p u64, v u8) = "hr_st1"
+extern st2(p u64, v u16) = "hr_st2"
+extern st4(p u64, v u32) = "hr_st4"
+extern st8(p u64, v u64) = "hr_st8"
+extern hzero(d u64, n u64) = "hr_zero"
+extern fptr(s str) u64 = "hr_ffi_ptr"
+extern bptr(b const byte[:]) u64 = "hr_ffi_ptr"
+g_sc_pool byte[16384] ~= []
+g_sc_off u64 ~= 0 as! u64
+eq(p u64, s str) bool:
+	if p == (0 as! u64): return false
+	sp u64 := fptr(s); n := len(s)
+	for i n:
+		if ld1(p + (i as! u64)) != ld1(sp + (i as! u64)): return false
+	ld1(p + (n as! u64)) == (0 as! u8)
+sc_alloc(n u64) u64:
+	al u64 := (n + (15 as! u64)) & (~(15 as! u64))
+	if al == (0 as! u64) || g_sc_off + al > (16384 as! u64): return 0 as! u64
+	p u64 := bptr(g_sc_pool[..]) + g_sc_off
+	g_sc_off = g_sc_off + al
+	p
+sc_init_sid(sid u64, auth u64, cnt u8) i32:
+	if sid == (0 as! u64): return 0 as! i32
+	st1(sid, 1 as! u8)
+	st1(sid + (1 as! u64), cnt)
+	for i 6:
+		v u8 := if auth != (0 as! u64): ld1(auth + (i as! u64)) else: 0 as! u8
+		st1(sid + (2 as! u64) + (i as! u64), v)
+	1 as! i32
+sc_get_sub(sid u64, n u32) u64:
+	if sid != (0 as! u64): sid + (8 as! u64) + ((n as! u64) * (4 as! u64)) else: 0 as! u64
+sc_get_sub_cnt(sid u64) u64:
+	if sid != (0 as! u64): sid + (1 as! u64) else: 0 as! u64
+sc_len_req(cnt u8) u32:
+	(8 as! u32) + ((cnt as! u32) * (4 as! u32))
+sc_get_len(sid u64) u32:
+	if sid != (0 as! u64): (8 as! u32) + ((ld1(sid + (1 as! u64)) as! u32) * (4 as! u32)) else: 8 as! u32
+sc_is_valid(sid u64) i32:
+	if sid != (0 as! u64) && ld1(sid) == (1 as! u8): 1 as! i32 else: 0 as! i32
+sc_get_auth(sid u64) u64:
+	if sid != (0 as! u64): sid + (2 as! u64) else: 0 as! u64
+sc_equal_sid(a u64, b u64) i32:
+	if a == (0 as! u64) || b == (0 as! u64): return 0 as! i32
+	la u32 := sc_get_len(a)
+	if la != sc_get_len(b): return 0 as! i32
+	i u32 ~= 0 as! u32
+	while i < la:
+		if ld1(a + (i as! u64)) != ld1(b + (i as! u64)): return 0 as! i32
+		i = i + (1 as! u32)
+	1 as! i32
+sc_copy_sid(dlen u32, dst u64, src u64) i32:
+	l u32 := sc_get_len(src)
+	if dst == (0 as! u64) || src == (0 as! u64) || l > dlen: return 0 as! i32
+	i u32 ~= 0 as! u32
+	while i < l:
+		st1(dst + (i as! u64), ld1(src + (i as! u64)))
+		i = i + (1 as! u32)
+	1 as! i32
+sc_alloc_init_sid(auth u64, n u8, s0 u32, s1 u32, s2 u32, s3 u32, s4 u32, s5 u32, s6 u32, s7 u32, psid u64) i32:
+	sid u64 := sc_alloc((8 as! u64) + ((n as! u64) * (4 as! u64)))
+	if sid == (0 as! u64): return 0 as! i32
+	sc_init_sid(sid, auth, n)
+	nv int := n as! int
+	if nv > 0: st4(sc_get_sub(sid, 0 as! u32), s0)
+	if nv > 1: st4(sc_get_sub(sid, 1 as! u32), s1)
+	if nv > 2: st4(sc_get_sub(sid, 2 as! u32), s2)
+	if nv > 3: st4(sc_get_sub(sid, 3 as! u32), s3)
+	if nv > 4: st4(sc_get_sub(sid, 4 as! u32), s4)
+	if nv > 5: st4(sc_get_sub(sid, 5 as! u32), s5)
+	if nv > 6: st4(sc_get_sub(sid, 6 as! u32), s6)
+	if nv > 7: st4(sc_get_sub(sid, 7 as! u32), s7)
+	if psid != (0 as! u64): st8(psid, sid)
+	1 as! i32
+sc_free_sid(sid u64) u64:
+	0 as! u64
+sc_init_sd(sd u64, rev u32) i32:
+	if sd != (0 as! u64):
+		hzero(sd, 20 as! u64)
+		st1(sd, 1 as! u8)
+	1 as! i32
+sc_set_sd_dacl(sd u64, pres i32, dacl u64, df i32) i32:
+	1 as! i32
+sc_set_sd_owner(sd u64, o u64, df i32) i32:
+	1 as! i32
+sc_get_sd_len(sd u64) u32:
+	20 as! u32
+sc_is_valid_sd(sd u64) i32:
+	if sd != (0 as! u64): 1 as! i32 else: 0 as! i32
+sc_init_acl(acl u64, sz u32, rev u32) i32:
+	if acl != (0 as! u64):
+		st1(acl, 2 as! u8)
+		st1(acl + (1 as! u64), 0 as! u8)
+		st2(acl + (2 as! u64), sz as! u16)
+		st2(acl + (4 as! u64), 0 as! u16)
+		st2(acl + (6 as! u64), 0 as! u16)
+	1 as! i32
+sc_add_ace(acl u64, rev u32, mask u32, sid u64) i32:
+	1 as! i32
+sc_add_ace_ex(acl u64, rev u32, fl u32, mask u32, sid u64) i32:
+	1 as! i32
+sc_get_tok(tok u64, cls i32, info u64, ln u32, ret u64) i32:
+	if info != (0 as! u64) && ln != (0 as! u32): hzero(info, ln as! u64)
+	if ret != (0 as! u64): st4(ret, ln)
+	1 as! i32
+sc_chk_tok(tok u64, sid u64, is_m u64) i32:
+	if is_m != (0 as! u64): st4(is_m, 1 as! u32)
+	1 as! i32
+sc_str_to_sid(s u64, psid u64) i32:
+	sid u64 := sc_alloc(12 as! u64)
+	if sid != (0 as! u64): sc_init_sid(sid, 0 as! u64, 1 as! u8)
+	if psid != (0 as! u64): st8(psid, sid)
+	if sid != (0 as! u64): 1 as! i32 else: 0 as! i32
+sc_sid_to_str(sid u64, ps u64) i32:
+	b u64 := sc_alloc(8 as! u64)
+	if b != (0 as! u64):
+		st2(b, 83 as! u16); st2(b + (2 as! u64), 45 as! u16); st2(b + (4 as! u64), 49 as! u16); st2(b + (6 as! u64), 0 as! u16)
+	if ps != (0 as! u64): st8(ps, b)
+	if b != (0 as! u64): 1 as! i32 else: 0 as! i32
+sc_str_sd_to_sd(s u64, rev u32, psd u64, psz u64) i32:
+	sd u64 := sc_alloc(20 as! u64)
+	if sd != (0 as! u64):
+		hzero(sd, 20 as! u64); st1(sd, 1 as! u8)
+	if psd != (0 as! u64): st8(psd, sd)
+	if psz != (0 as! u64): st4(psz, 20 as! u32)
+	if sd != (0 as! u64): 1 as! i32 else: 0 as! i32
+sc_get_sd_dacl(sd u64, pres u64, dacl u64, df u64) i32:
+	if pres != (0 as! u64): st4(pres, 0 as! u32)
+	if dacl != (0 as! u64): st8(dacl, 0 as! u64)
+	if df != (0 as! u64): st4(df, 0 as! u32)
+	1 as! i32
+export "win32_security_resolve" win32_security_resolve(func u64) u64:
+	if eq(func, "ConvertStringSecurityDescriptorToSecurityDescriptorW") || eq(func, "ConvertStringSecurityDescriptorToSecurityDescriptorA"): return c_callback(sc_str_sd_to_sd)
+	if eq(func, "SetSecurityDescriptorSacl") || eq(func, "SetSecurityDescriptorDacl"): return c_callback(sc_set_sd_dacl)
+	if eq(func, "GetSecurityDescriptorDacl") || eq(func, "GetSecurityDescriptorSacl"): return c_callback(sc_get_sd_dacl)
+	if eq(func, "InitializeSid"): return c_callback(sc_init_sid)
+	if eq(func, "GetSidSubAuthority"): return c_callback(sc_get_sub)
+	if eq(func, "GetSidSubAuthorityCount"): return c_callback(sc_get_sub_cnt)
+	if eq(func, "GetSidLengthRequired"): return c_callback(sc_len_req)
+	if eq(func, "GetLengthSid"): return c_callback(sc_get_len)
+	if eq(func, "IsValidSid"): return c_callback(sc_is_valid)
+	if eq(func, "GetSidIdentifierAuthority"): return c_callback(sc_get_auth)
+	if eq(func, "EqualSid"): return c_callback(sc_equal_sid)
+	if eq(func, "CopySid"): return c_callback(sc_copy_sid)
+	if eq(func, "AllocateAndInitializeSid"): return c_callback(sc_alloc_init_sid)
+	if eq(func, "FreeSid"): return c_callback(sc_free_sid)
+	if eq(func, "InitializeSecurityDescriptor"): return c_callback(sc_init_sd)
+	if eq(func, "SetSecurityDescriptorOwner") || eq(func, "SetSecurityDescriptorGroup"): return c_callback(sc_set_sd_owner)
+	if eq(func, "GetSecurityDescriptorLength"): return c_callback(sc_get_sd_len)
+	if eq(func, "IsValidSecurityDescriptor"): return c_callback(sc_is_valid_sd)
+	if eq(func, "InitializeAcl"): return c_callback(sc_init_acl)
+	if eq(func, "AddAccessAllowedAce"): return c_callback(sc_add_ace)
+	if eq(func, "AddAccessAllowedAceEx"): return c_callback(sc_add_ace_ex)
+	if eq(func, "GetTokenInformation"): return c_callback(sc_get_tok)
+	if eq(func, "CheckTokenMembership"): return c_callback(sc_chk_tok)
+	if eq(func, "ConvertStringSidToSidW"): return c_callback(sc_str_to_sid)
+	if eq(func, "ConvertSidToStringSidW"): return c_callback(sc_sid_to_str)
+	0 as! u64
+main(): return

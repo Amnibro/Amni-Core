@@ -1,0 +1,833 @@
+extern ld1(p u64) u8 = "hr_ld1"
+extern st1(p u64, v u8) = "hr_st1"
+extern ld2(p u64) u16 = "hr_ld2"
+extern st2(p u64, v u16) = "hr_st2"
+extern ld4(p u64) u32 = "hr_ld4"
+extern st4(p u64, v u32) = "hr_st4"
+extern ld8(p u64) u64 = "hr_ld8"
+extern st8(p u64, v u64) = "hr_st8"
+extern hcopy(d u64, s u64, n u64) = "hr_copy"
+extern hzero(d u64, n u64) = "hr_zero"
+extern rdgs() u16 = "hr_rdgs"
+extern rdcr3() u64 = "hr_rdcr3"
+extern wrcr3(v u64) = "hr_wrcr3"
+extern frame_addr() u64 = "hr_frame_addr"
+extern setjmp(buf u64) i32 = "amni_setjmp"
+extern longjmp(buf u64, val i32) = "amni_longjmp"
+extern cb_enter(f u32, esp u32, sps u64) i64 = "amni_l32_cb_enter"
+extern cb_leave(sp u64, ret u64) = "amni_l32_cb_leave"
+extern save_segs() = "hr_l32_save_segs"
+extern restore_env() = "hr_l32_restore_env"
+extern enter_compat() = "hr_l32_enter_compat"
+extern isr_addr(k i32) u64 = "hr_addr_l32_isr"
+extern p_gdt() u64 = "hr_ptr_l32_gdt"
+extern p_idt() u64 = "hr_ptr_l32_idt"
+extern p_tss() u64 = "hr_ptr_l32_tss"
+extern p_ist() u64 = "hr_ptr_l32_iststk"
+extern p_jmp() u64 = "hr_ptr_l32_jmp"
+extern p_newgdtr() u64 = "hr_ptr_l32_newgdtr"
+extern p_newidtr() u64 = "hr_ptr_l32_newidtr"
+extern p_farjmp() u64 = "hr_ptr_l32_farjmp"
+extern p_frame() u64 = "hr_ptr_l32_frame"
+extern get_procr3() u64 = "hr_get_l32_procr3"
+extern set_procr3(v u64) = "hr_set_l32_procr3"
+extern set_fwcr3(v u64) = "hr_set_l32_fwcr3"
+extern get_isrf() u64 = "hr_get_l32_isrframe"
+extern set_isrf(v u64) = "hr_set_l32_isrframe"
+extern get_cr2() u64 = "hr_get_l32_cr2"
+extern get_arg6() u32 = "hr_get_l32_arg6"
+extern get_fault() i32 = "hr_get_l32_fault"
+extern set_fault(v i32) = "hr_set_l32_fault"
+extern get_fvec() i32 = "hr_get_l32_faultvec"
+extern set_sel32d(v u16) = "hr_set_l32_sel32d"
+extern set_sel32c(v u16) = "hr_set_l32_sel32c"
+extern set_tsssel(v u16) = "hr_set_l32_tsssel"
+extern set_loadgs(v u16) = "hr_set_l32_loadgs"
+extern set_dogs(v u8) = "hr_set_l32_dogs"
+extern make_idt(e u64, h u64, sel u16, tp u8) = "amni_sub_make_idt_gate"
+extern map_win(vb u64, sz u64, pb u64) u64 = "amni_sub_map_window"
+extern make_desc(d u64, base u32, lim u32, acc u8, fl u8) = "seg32_make_desc"
+extern read_cs() u64 = "seg32_read_cs"
+extern read_gdtr(lim u64, base u64) = "seg32_read_gdtr"
+extern lx_disp(nr u64, a1 u64, a2 u64, a3 u64, a4 u64, a5 u64, a6 u64) i64 = "amni_linux_dispatch"
+extern fd_blk(fd i32) i32 = "amni_efi_fd_blocking"
+extern fdt_save(c i32) = "amni_efi_fdtab_save"
+extern fdt_load(c i32) = "amni_efi_fdtab_load"
+extern fdt_fork(c i32) = "amni_efi_fdtab_fork"
+extern fptr(s str) u64 = "hr_ffi_ptr"
+extern bptr(b const byte[:]) u64 = "hr_ffi_ptr"
+g_code i32 ~= 0 as! i32
+g_zpid i32 ~= 0 as! i32
+g_zstat i32 ~= 0 as! i32
+g_thr byte[9216] ~= []
+g_cur i32 ~= -1 as! i32
+g_threaded i32 ~= 0 as! i32
+g_lowalloc u64 ~= 0 as! u64
+g_rgn byte[1024] ~= []
+g_nrgn i32 ~= 0 as! i32
+g_brk0 u64 ~= 0 as! u64
+g_brkc u64 ~= 0 as! u64
+g_execve u64 ~= 0 as! u64
+g_tlsbase u32 ~= 0 as! u32
+g_tlsn u32 ~= 0 as! u32
+g_ser u64 ~= 0 as! u64
+g_trace i32 ~= 0 as! i32
+g_stx byte[256] ~= []
+g_sem byte[2560] ~= []
+g_xiov byte[512] ~= []
+g_xm byte[56] ~= []
+g_winhook u64 ~= 0 as! u64
+g_winteb u32 ~= 0 as! u32
+g_cbsp byte[64] ~= []
+g_cbdepth i32 ~= 0 as! i32
+g_stubaddr u32 ~= 0 as! u32
+g_ab byte[2048] ~= []
+g_ap byte[264] ~= []
+g_eb byte[4096] ~= []
+g_ep byte[392] ~= []
+g_defenv byte[64] ~= []
+thr_at(i i32) u64:
+	bptr(g_thr[..]) + ((i as! u64) * (144 as! u64))
+sem_at(i i32) u64:
+	bptr(g_sem[..]) + ((i as! u64) * (80 as! u64))
+export "amni_linux32_set_lowalloc" set_lowalloc(f u64):
+	g_lowalloc = f
+export "amni_linux32_set_execve" set_execve(f u64):
+	g_execve = f
+export "amni_linux32_reset_regions" reset_regions():
+	g_nrgn = 0 as! i32
+export "amni_linux32_add_region" add_region(v u64, s u64):
+	if g_nrgn < (64 as! i32) && v != (0 as! u64) && s != (0 as! u64):
+		p u64 := bptr(g_rgn[..]) + ((g_nrgn as! u64) * (16 as! u64))
+		st8(p, v); st8(p + (8 as! u64), s); g_nrgn = g_nrgn + (1 as! i32)
+export "amni_linux32_set_log" set_log(s u64):
+	g_ser = s
+export "amni_linux32_set_trace" set_trace(on i32):
+	g_trace = on
+export "amni_linux32_last_fault" last_fault() i32:
+	get_fault()
+export "amni_linux32_last_cr2" last_cr2() u64:
+	get_cr2()
+export "amni_linux32_last_faultvec" last_fvec() i32:
+	get_fvec()
+export "amni_linux32_last_frame" last_frame(i i32) u64:
+	idx := if i < (0 as! i32) || i > (2 as! i32): 0 else: i as! int
+	ld8(p_frame() + ((idx as! u64) * (8 as! u64)))
+export "amni_linux32_set_winhook" set_winhook(h u64, teb32 u32):
+	g_winhook = h; g_winteb = teb32
+export "amni_linux32_exit" l32_exit(code i32):
+	g_code = code; longjmp(p_jmp(), 1 as! i32)
+ser_ch(c u8):
+	if g_ser != (0 as! u64): c_call(g_ser, c as! i8)
+logn(v_in u32):
+	if g_trace == (0 as! i32) || g_ser == (0 as! u64): return
+	b byte[12] ~= []; bp u64 := bptr(b[..]); v u32 ~= v_in; i ~= 0
+	if v == (0 as! u32):
+		st1(bp, 48 as! u8); i = 1
+	while v != (0 as! u32):
+		st1(bp + (i as! u64), (48 as! u8) + ((v % (10 as! u32)) as! u8)); v = v / (10 as! u32); i += 1
+	while i > 0:
+		i -= 1; ser_ch(ld1(bp + (i as! u64)))
+	ser_ch(32 as! u8)
+build_cow_cr3(rv u64, rs u64, rc u64, n int) u64:
+	if g_lowalloc == (0 as! u64): return 0 as! u64
+	pml4 u64 := c_call<u64>(g_lowalloc, 4096 as! u64)
+	if pml4 == (0 as! u64): return 0 as! u64
+	hzero(pml4, 4096 as! u64)
+	pdpt u64 := c_call<u64>(g_lowalloc, 4096 as! u64)
+	if pdpt == (0 as! u64): return 0 as! u64
+	hzero(pdpt, 4096 as! u64)
+	st8(pml4, pdpt | (3 as! u64))
+	pds byte[128] ~= []; pdsp u64 := bptr(pds[..])
+	for i 16:
+		pdi u64 := c_call<u64>(g_lowalloc, 4096 as! u64)
+		if pdi == (0 as! u64): return 0 as! u64
+		st8(pdsp + ((i as! u64) * (8 as! u64)), pdi)
+		st8(pdpt + ((i as! u64) * (8 as! u64)), pdi | (3 as! u64))
+		for j 512:
+			st8(pdi + ((j as! u64) * (8 as! u64)), (((i as! u64) << (30 as! u64)) | ((j as! u64) << (21 as! u64))) | (0x83 as! u64))
+	for r n:
+		v0 u64 := ld8(rv + ((r as! u64) * (8 as! u64))) & (~(0xFFF as! u64))
+		vend u64 := (ld8(rv + ((r as! u64) * (8 as! u64))) + ld8(rs + ((r as! u64) * (8 as! u64))) + (0xFFF as! u64)) & (~(0xFFF as! u64))
+		rcr u64 := ld8(rc + ((r as! u64) * (8 as! u64)))
+		p u64 ~= v0
+		while p < vend:
+			gi u64 := (p >> (30 as! u64)) & (0x1FF as! u64); gj u64 := (p >> (21 as! u64)) & (0x1FF as! u64); gk u64 := (p >> (12 as! u64)) & (0x1FF as! u64)
+			if gi < (16 as! u64):
+				pdi u64 := ld8(pdsp + (gi * (8 as! u64))); ent u64 := ld8(pdi + (gj * (8 as! u64)))
+				if (ent & (0x80 as! u64)) != (0 as! u64):
+					pt u64 := c_call<u64>(g_lowalloc, 4096 as! u64)
+					if pt == (0 as! u64): return 0 as! u64
+					b2 u64 := (gi << (30 as! u64)) | (gj << (21 as! u64))
+					for kk 512: st8(pt + ((kk as! u64) * (8 as! u64)), (b2 | ((kk as! u64) << (12 as! u64))) | (3 as! u64))
+					ent = pt | (3 as! u64); st8(pdi + (gj * (8 as! u64)), ent)
+				pt2 u64 := ent & (0x000FFFFFFFFFF000 as! u64)
+				st8(pt2 + (gk * (8 as! u64)), (rcr + (p - v0)) | (3 as! u64))
+			p = p + (0x1000 as! u64)
+	pml4
+l32_switch(cur_eax u32) i64:
+	nosw i64 := 0x4000000000000000 as! i64
+	if g_cur < (0 as! i32):
+		g_cur = 0 as! i32; t0 u64 := thr_at(0 as! i32)
+		st4(t0, 1 as! u32); st4(t0 + (4 as! u64), 1 as! u32); st8(t0 + (120 as! u64), get_procr3())
+	fr u64 := get_isrf(); tc u64 := thr_at(g_cur)
+	for i 12: st8(tc + (24 as! u64) + ((i as! u64) * (8 as! u64)), ld8(fr + ((i as! u64) * (8 as! u64))))
+	st8(tc + (24 as! u64), cur_eax as! u64)
+	n i32 ~= -1 as! i32
+	for o 64:
+		c i32 := ((g_cur as! int) + o + 1) as! i32 % (64 as! i32)
+		tk u64 := thr_at(c)
+		if ld4(tk) != (0 as! u32) && ld4(tk + (4 as! u64)) != (0 as! u32) && ld4(tk + (8 as! u64)) == (0 as! u32):
+			n = c; break
+	if n < (0 as! i32): return nosw
+	tn u64 := thr_at(n)
+	fgc i32 := ld4(tc + (140 as! u64)) as! i32; fgn i32 := ld4(tn + (140 as! u64)) as! i32
+	if fgn != fgc:
+		fdt_save(fgc); fdt_load(fgn)
+	st2(tc + (128 as! u64), rdgs())
+	ncr3 u64 := ld8(tn + (120 as! u64))
+	if ncr3 != (0 as! u64): wrcr3(ncr3)
+	set_loadgs(ld2(tn + (128 as! u64))); set_dogs(1 as! u8)
+	for i 11:
+		st8(fr + (((i + 1) as! u64) * (8 as! u64)), ld8(tn + (24 as! u64) + (((i + 1) as! u64) * (8 as! u64))))
+	g_cur = n
+	(ld8(tn + (24 as! u64)) as! i32) as! i64
+l32_block_restart(nr u32) i64:
+	nosw i64 := 0x4000000000000000 as! i64
+	if g_cur < (0 as! i32): return nosw
+	fr u64 := get_isrf(); tc u64 := thr_at(g_cur)
+	st8(fr + (56 as! u64), ld8(fr + (56 as! u64)) - (2 as! u64))
+	st4(tc + (12 as! u64), 1 as! u32); st4(tc + (16 as! u64), 0 as! u32); st4(tc + (4 as! u64), 0 as! u32)
+	sw i64 := l32_switch(nr)
+	if sw == nosw:
+		st4(tc + (12 as! u64), 0 as! u32); st4(tc + (4 as! u64), 1 as! u32)
+		st8(fr + (56 as! u64), ld8(fr + (56 as! u64)) + (2 as! u64))
+	sw
+l32_wake_readers():
+	for i 64:
+		tk u64 := thr_at(i as! i32)
+		if ld4(tk) != (0 as! u32) && ld4(tk + (12 as! u64)) != (0 as! u32) && ld4(tk + (8 as! u64)) == (0 as! u32) && ld4(tk + (16 as! u64)) == (0 as! u32):
+			st4(tk + (12 as! u64), 0 as! u32); st4(tk + (4 as! u64), 1 as! u32)
+patheq(p u64, q str) bool:
+	if p == (0 as! u64): return false
+	qp u64 := fptr(q); n := len(q)
+	for i n:
+		if ld1(p + (i as! u64)) != ld1(qp + (i as! u64)): return false
+	ld1(p + (n as! u64)) == (0 as! u8)
+fill_stat64(d u64, mode u32, sz u64, ino u64):
+	hzero(d, 96 as! u64)
+	st8(d, 1 as! u64); st4(d + (16 as! u64), mode); st4(d + (20 as! u64), 1 as! u32)
+	st8(d + (44 as! u64), sz); st4(d + (52 as! u64), 4096 as! u32)
+	iv u64 := if ino != (0 as! u64): ino else: 1 as! u64
+	st8(d + (88 as! u64), iv)
+init_defenv() u64:
+	dp u64 := bptr(g_defenv[..])
+	st8(dp, fptr("HOME=/home")); st8(dp + (8 as! u64), fptr("PATH=/usr/bin:/bin:/"))
+	st8(dp + (16 as! u64), fptr("USER=user")); st8(dp + (24 as! u64), fptr("PWD=/"))
+	st8(dp + (32 as! u64), fptr("LANG=C")); st8(dp + (40 as! u64), fptr("SSL_CERT_FILE=/usr/local/ssl/cert.pem"))
+	st8(dp + (48 as! u64), fptr("SSL_CERT_DIR=/usr/local/ssl/certs")); st8(dp + (56 as! u64), fptr("DISPLAY=:0"))
+	dp
+l32_stack_build(sbase u64, base32 u32, stksz u32, argc_in i32, argv u64, envv u64, nenv_in u32, aux u64, entry32 u32) u32:
+	argc i32 ~= argc_in
+	if argc < (1 as! i32): argc = 1 as! i32
+	if argc > (16 as! i32): argc = 16 as! i32
+	cur u32 ~= (base32 + stksz - (2048 as! u32)) & (~(15 as! u32))
+	argp byte[64] ~= []; app u64 := bptr(argp[..]); li u32 ~= 0 as! u32
+	ai i32 ~= 0 as! i32
+	while ai < argc:
+		st4(app + ((ai as! u64) * (4 as! u64)), cur)
+		sp u64 := if argv != (0 as! u64) && ld8(argv + ((ai as! u64) * (8 as! u64))) != (0 as! u64): ld8(argv + ((ai as! u64) * (8 as! u64))) else: fptr("")
+		j u32 ~= 0 as! u32
+		while j < (127 as! u32) && ld1(sp + (j as! u64)) != (0 as! u8):
+			st1(sbase + ((cur - base32 + j) as! u64), ld1(sp + (j as! u64))); j = j + (1 as! u32)
+		st1(sbase + ((cur - base32 + j) as! u64), 0 as! u8)
+		cur = cur + j + (1 as! u32); li = li + j; ai = ai + (1 as! i32)
+	envp byte[192] ~= []; epp u64 := bptr(envp[..])
+	nenv u32 := if nenv_in > (48 as! u32): 48 as! u32 else: nenv_in
+	ei u32 ~= 0 as! u32
+	while ei < nenv:
+		st4(epp + ((ei as! u64) * (4 as! u64)), cur)
+		sp u64 := ld8(envv + ((ei as! u64) * (8 as! u64))); j u32 ~= 0 as! u32
+		while ld1(sp + (j as! u64)) != (0 as! u8):
+			st1(sbase + ((cur - base32 + j) as! u64), ld1(sp + (j as! u64))); j = j + (1 as! u32)
+		st1(sbase + ((cur - base32 + j) as! u64), 0 as! u8)
+		cur = cur + j + (1 as! u32); ei = ei + (1 as! u32)
+	rnd32 u32 := (cur + (15 as! u32)) & (~(15 as! u32))
+	for r 16: st1(sbase + ((rnd32 - base32) as! u64) + (r as! u64), (0x5A + r * 7 + (li as! int)) as! u8)
+	words u32 := (1 as! u32) + ((argc as! u32) + (1 as! u32)) + (nenv + (1 as! u32)) + (28 as! u32)
+	sp u32 := (base32 + stksz - (2048 as! u32) - (words * (4 as! u32)) - (32 as! u32)) & (~(15 as! u32))
+	o u32 := sp - base32
+	st4(sbase + (o as! u64), argc as! u32)
+	aof u32 := o + (4 as! u32); ai = 0 as! i32
+	while ai < argc:
+		st4(sbase + ((aof + ((ai as! u32) * (4 as! u32))) as! u64), ld4(app + ((ai as! u64) * (4 as! u64)))); ai = ai + (1 as! i32)
+	st4(sbase + ((aof + ((argc as! u32) * (4 as! u32))) as! u64), 0 as! u32)
+	eo u32 := aof + (((argc as! u32) + (1 as! u32)) * (4 as! u32)); ei = 0 as! u32
+	while ei < nenv:
+		st4(sbase + ((eo + (ei * (4 as! u32))) as! u64), ld4(epp + ((ei as! u64) * (4 as! u64)))); ei = ei + (1 as! u32)
+	st4(sbase + ((eo + (nenv * (4 as! u32))) as! u64), 0 as! u32)
+	ao u32 := eo + ((nenv + (1 as! u32)) * (4 as! u32))
+	at_ph u32 := if aux != (0 as! u64): ld4(aux) else: 0 as! u32
+	at_pn u32 := if aux != (0 as! u64): ld4(aux + (8 as! u64)) else: 0 as! u32
+	at_bs u32 := if aux != (0 as! u64): ld4(aux + (16 as! u64)) else: 0 as! u32
+	at_en u32 := if aux != (0 as! u64): ld4(aux + (12 as! u64)) else: entry32
+	st4(sbase + (ao as! u64), 3 as! u32); st4(sbase + ((ao + (4 as! u32)) as! u64), at_ph)
+	st4(sbase + ((ao + (8 as! u32)) as! u64), 4 as! u32); st4(sbase + ((ao + (12 as! u32)) as! u64), 32 as! u32)
+	st4(sbase + ((ao + (16 as! u32)) as! u64), 5 as! u32); st4(sbase + ((ao + (20 as! u32)) as! u64), at_pn)
+	st4(sbase + ((ao + (24 as! u32)) as! u64), 6 as! u32); st4(sbase + ((ao + (28 as! u32)) as! u64), 4096 as! u32)
+	st4(sbase + ((ao + (32 as! u32)) as! u64), 7 as! u32); st4(sbase + ((ao + (36 as! u32)) as! u64), at_bs)
+	st4(sbase + ((ao + (40 as! u32)) as! u64), 9 as! u32); st4(sbase + ((ao + (44 as! u32)) as! u64), at_en)
+	st4(sbase + ((ao + (48 as! u32)) as! u64), 25 as! u32); st4(sbase + ((ao + (52 as! u32)) as! u64), rnd32)
+	st4(sbase + ((ao + (56 as! u32)) as! u64), 11 as! u32); st4(sbase + ((ao + (60 as! u32)) as! u64), 0 as! u32)
+	st4(sbase + ((ao + (64 as! u32)) as! u64), 12 as! u32); st4(sbase + ((ao + (68 as! u32)) as! u64), 0 as! u32)
+	st4(sbase + ((ao + (72 as! u32)) as! u64), 13 as! u32); st4(sbase + ((ao + (76 as! u32)) as! u64), 0 as! u32)
+	st4(sbase + ((ao + (80 as! u32)) as! u64), 14 as! u32); st4(sbase + ((ao + (84 as! u32)) as! u64), 0 as! u32)
+	st4(sbase + ((ao + (88 as! u32)) as! u64), 23 as! u32); st4(sbase + ((ao + (92 as! u32)) as! u64), 0 as! u32)
+	st4(sbase + ((ao + (96 as! u32)) as! u64), 8 as! u32); st4(sbase + ((ao + (100 as! u32)) as! u64), 0 as! u32)
+	st4(sbase + ((ao + (104 as! u32)) as! u64), 0 as! u32); st4(sbase + ((ao + (108 as! u32)) as! u64), 0 as! u32)
+	sp
+l32_xlat(nr u32) i64:
+	if nr == (3 as! u32): return 0 as! i64
+	if nr == (4 as! u32): return 1 as! i64
+	if nr == (5 as! u32): return 2 as! i64
+	if nr == (6 as! u32): return 3 as! i64
+	if nr == (10 as! u32): return 87 as! i64
+	if nr == (19 as! u32): return 8 as! i64
+	if nr == (20 as! u32): return 39 as! i64
+	if nr == (33 as! u32): return 21 as! i64
+	if nr == (38 as! u32): return 82 as! i64
+	if nr == (39 as! u32): return 83 as! i64
+	if nr == (42 as! u32): return 22 as! i64
+	if nr == (45 as! u32): return 12 as! i64
+	if nr == (54 as! u32): return 16 as! i64
+	if nr == (78 as! u32): return 96 as! i64
+	if nr == (85 as! u32): return 89 as! i64
+	if nr == (91 as! u32): return 11 as! i64
+	if nr == (122 as! u32): return 63 as! i64
+	if nr == (125 as! u32): return 10 as! i64
+	if nr == (145 as! u32): return 19 as! i64
+	if nr == (146 as! u32): return 20 as! i64
+	if nr == (168 as! u32): return 7 as! i64
+	if nr == (174 as! u32): return 13 as! i64
+	if nr == (175 as! u32): return 14 as! i64
+	if nr == (183 as! u32): return 79 as! i64
+	if nr == (191 as! u32): return 97 as! i64
+	if nr == (199 as! u32): return 102 as! i64
+	if nr == (200 as! u32): return 104 as! i64
+	if nr == (201 as! u32): return 107 as! i64
+	if nr == (202 as! u32): return 108 as! i64
+	if nr == (220 as! u32): return 217 as! i64
+	if nr == (221 as! u32): return 72 as! i64
+	if nr == (224 as! u32): return 186 as! i64
+	if nr == (240 as! u32): return 202 as! i64
+	if nr == (254 as! u32): return 213 as! i64
+	if nr == (255 as! u32): return 233 as! i64
+	if nr == (256 as! u32): return 232 as! i64
+	if nr == (258 as! u32): return 218 as! i64
+	if nr == (295 as! u32): return 257 as! i64
+	if nr == (309 as! u32): return 271 as! i64
+	if nr == (311 as! u32): return 273 as! i64
+	if nr == (319 as! u32): return 281 as! i64
+	if nr == (323 as! u32) || nr == (328 as! u32): return 290 as! i64
+	if nr == (329 as! u32): return 291 as! i64
+	if nr == (331 as! u32): return 293 as! i64
+	if nr == (359 as! u32): return 41 as! i64
+	if nr == (360 as! u32): return 53 as! i64
+	if nr == (362 as! u32): return 42 as! i64
+	if nr == (383 as! u32): return 332 as! i64
+	if nr == (403 as! u32): return 228 as! i64
+	-1 as! i64
+l32_sem_get(key i32, nsems i32, flg i32) i64:
+	if key != (0 as! i32):
+		for i 32:
+			s u64 := sem_at(i as! i32)
+			if ld4(s) != (0 as! u32) && (ld4(s + (4 as! u64)) as! i32) == key: return (i + 1) as! i64
+		if (flg & (0x200 as! i32)) == (0 as! i32): return -2 as! i64
+	for i 32:
+		s u64 := sem_at(i as! i32)
+		if ld4(s) == (0 as! u32):
+			st4(s, 1 as! u32); st4(s + (4 as! u64), key as! u32)
+			n1 i32 := if nsems < (1 as! i32): 1 as! i32 else: nsems
+			nn i32 := if nsems > (16 as! i32): 16 as! i32 else: n1
+			st4(s + (8 as! u64), nn as! u32)
+			hzero(s + (12 as! u64), 64 as! u64)
+			return (i + 1) as! i64
+	-28 as! i64
+l32_sem_ctl(sid i32, snum i32, cmd i32, ptr u32) i64:
+	i i32 := sid - (1 as! i32)
+	if i < (0 as! i32) || i >= (32 as! i32): return -22 as! i64
+	s u64 := sem_at(i)
+	if ld4(s) == (0 as! u32): return -22 as! i64
+	c i32 := cmd & (0xFF as! i32)
+	if c == (0 as! i32):
+		st4(s, 0 as! u32); return 0 as! i64
+	if c == (16 as! i32):
+		if snum >= (0 as! i32) && snum < (16 as! i32):
+			v u32 := if ptr != (0 as! u32): ld4(ptr as! u64) else: 0 as! u32
+			st4(s + (12 as! u64) + ((snum as! u64) * (4 as! u64)), v)
+		return 0 as! i64
+	if c == (12 as! i32):
+		return if snum >= (0 as! i32) && snum < (16 as! i32): (ld4(s + (12 as! u64) + ((snum as! u64) * (4 as! u64))) as! i32) as! i64 else: 0 as! i64
+	if c == (17 as! i32):
+		if ptr != (0 as! u32):
+			n i32 := ld4(s + (8 as! u64)) as! i32; j i32 ~= 0 as! i32
+			while j < n:
+				st4(s + (12 as! u64) + ((j as! u64) * (4 as! u64)), ld2((ptr as! u64) + ((j as! u64) * (2 as! u64))) as! u32); j = j + (1 as! i32)
+		return 0 as! i64
+	if c == (13 as! i32):
+		if ptr != (0 as! u32):
+			n i32 := ld4(s + (8 as! u64)) as! i32; j i32 ~= 0 as! i32
+			while j < n:
+				st2((ptr as! u64) + ((j as! u64) * (2 as! u64)), ld4(s + (12 as! u64) + ((j as! u64) * (4 as! u64))) as! u16); j = j + (1 as! i32)
+		return 0 as! i64
+	0 as! i64
+l32_sem_op(sid i32, sops u32, nsops u32) i64:
+	i i32 := sid - (1 as! i32)
+	if i < (0 as! i32) || i >= (32 as! i32): return -22 as! i64
+	s u64 := sem_at(i)
+	if ld4(s) == (0 as! u32): return -22 as! i64
+	if sops == (0 as! u32): return -14 as! i64
+	k u32 ~= 0 as! u32
+	while k < nsops:
+		sp u64 := (sops as! u64) + ((k as! u64) * (6 as! u64))
+		num u16 := ld2(sp); op i16 := ld2(sp + (2 as! u64)) as! i16
+		if num < (16 as! u16):
+			vp u64 := s + (12 as! u64) + ((num as! u64) * (4 as! u64)); v i32 := ld4(vp) as! i32
+			if op < (0 as! i16):
+				if v + (op as! i32) >= (0 as! i32): st4(vp, (v + (op as! i32)) as! u32)
+				else: return -11 as! i64
+			else if op > (0 as! i16): st4(vp, (v + (op as! i32)) as! u32)
+			else if v != (0 as! i32): return -11 as! i64
+		k = k + (1 as! u32)
+	0 as! i64
+l32_sockmsg(fd i32, umsg u32, flags u32, snd bool) i64:
+	if umsg == (0 as! u32): return -14 as! i64
+	m u64 := umsg as! u64
+	mn u32 := ld4(m); mnl u32 := ld4(m + (4 as! u64)); mi u32 := ld4(m + (8 as! u64)); mil u32 := ld4(m + (12 as! u64)); mc u32 := ld4(m + (16 as! u64)); mcl u32 := ld4(m + (20 as! u64))
+	if mil > (32 as! u32): return -22 as! i64
+	xi u64 := bptr(g_xiov[..]); xm u64 := bptr(g_xm[..]); i u32 ~= 0 as! u32
+	while i < mil:
+		st8(xi + ((i as! u64) * (16 as! u64)), ld4((mi as! u64) + ((i as! u64) * (8 as! u64))) as! u64)
+		st8(xi + ((i as! u64) * (16 as! u64)) + (8 as! u64), ld4((mi as! u64) + ((i as! u64) * (8 as! u64)) + (4 as! u64)) as! u64)
+		i = i + (1 as! u32)
+	st8(xm, mn as! u64); st8(xm + (8 as! u64), mnl as! u64); st8(xm + (16 as! u64), xi); st8(xm + (24 as! u64), mil as! u64)
+	st8(xm + (32 as! u64), mc as! u64); st8(xm + (40 as! u64), mcl as! u64); st8(xm + (48 as! u64), 0 as! u64)
+	sn u64 := if snd: 46 as! u64 else: 47 as! u64
+	r i64 := lx_disp(sn, (fd as! i64) as! u64, xm, flags as! u64, 0 as! u64, 0 as! u64, 0 as! u64)
+	if snd && r >= (0 as! i64): l32_wake_readers()
+	if !snd && r >= (0 as! i64):
+		st4(m + (4 as! u64), ld8(xm + (8 as! u64)) as! u32); st4(m + (24 as! u64), ld8(xm + (48 as! u64)) as! u32)
+	r
+export "amni_linux32_callback" l32_callback(f u32, args u64, n i32) i64:
+	of u64 := get_isrf(); istp u64 := p_tss() + (0x24 as! u64)
+	oist u64 := ld8(istp); nist u64 := (frame_addr() - (4096 as! u64)) & (~(15 as! u64))
+	istlo u64 := p_ist() + (32768 as! u64); isthi u64 := p_ist() + (0x70000 as! u64)
+	if g_winhook == (0 as! u64) || f == (0 as! u32) || of == (0 as! u64) || g_cbdepth >= (7 as! i32) || nist < istlo || nist > isthi: return 0 as! i64
+	esp u32 := (((ld8(of + (80 as! u64)) as! u32) - (256 as! u32)) & (~(15 as! u32))) - (((n + (1 as! i32)) as! u32) * (4 as! u32))
+	st4(esp as! u64, g_stubaddr + (80 as! u32))
+	i i32 ~= 0 as! i32
+	while i < n:
+		st4((esp as! u64) + (((i + (1 as! i32)) as! u64) * (4 as! u64)), ld4(args + ((i as! u64) * (4 as! u64)))); i = i + (1 as! i32)
+	d i32 := g_cbdepth; g_cbdepth = d + (1 as! i32); st8(istp, nist)
+	r i64 := cb_enter(f, esp, bptr(g_cbsp[..]) + ((d as! u64) * (8 as! u64)))
+	g_cbdepth = d; st8(istp, oist); set_isrf(of)
+	r
+sock_mp(c u32) i32:
+	if c == (1 as! u32): return 41 as! i32
+	if c == (2 as! u32): return 49 as! i32
+	if c == (3 as! u32): return 42 as! i32
+	if c == (4 as! u32): return 50 as! i32
+	if c == (5 as! u32): return 43 as! i32
+	if c == (6 as! u32): return 51 as! i32
+	if c == (7 as! u32): return 52 as! i32
+	if c == (8 as! u32): return 53 as! i32
+	if c == (9 as! u32) || c == (11 as! u32): return 44 as! i32
+	if c == (10 as! u32) || c == (12 as! u32): return 45 as! i32
+	if c == (13 as! u32): return 48 as! i32
+	if c == (14 as! u32): return 54 as! i32
+	if c == (15 as! u32): return 55 as! i32
+	if c == (18 as! u32): return 288 as! i32
+	-1 as! i32
+export "l32_dispatch" l32_dispatch(nr u32, a1 u32, a2 u32, a3 u32, a4 u32, a5 u32) i64:
+	a6 u32 := get_arg6(); nosw i64 := 0x4000000000000000 as! i64
+	if g_winhook != (0 as! u64) && nr == (0x58000000 as! u32) && g_cbdepth > (0 as! i32):
+		cb_leave(ld8(bptr(g_cbsp[..]) + (((g_cbdepth - (1 as! i32)) as! u64) * (8 as! u64))), a1 as! u64)
+	if g_winhook != (0 as! u64) && (nr >> (24 as! u32)) == (0x57 as! u32):
+		wf u64 := get_isrf()
+		wr i64 := c_call<i64>(g_winhook, nr & (0xFFFFFF as! u32), (ld8(wf + (80 as! u64)) as! u32) as! u64)
+		st8(wf + (24 as! u64), (wr as! u64) >> (32 as! u64))
+		return ((wr as! u32) as! u64) as! i64
+	logn(nr)
+	if g_trace != (0 as! i32) && (nr == (295 as! u32) || nr == (5 as! u32)) && g_ser != (0 as! u64):
+		pp u64 := if nr == (295 as! u32): a2 as! u64 else: a1 as! u64
+		ser_ch(91 as! u8)
+		if pp != (0 as! u64):
+			q ~= 0
+			while q < 72 && ld1(pp + (q as! u64)) != (0 as! u8):
+				ser_ch(ld1(pp + (q as! u64))); q += 1
+		ser_ch(93 as! u8)
+	if nr == (1 as! u32) || nr == (252 as! u32):
+		if g_threaded != (0 as! i32) && g_cur >= (0 as! i32):
+			tc u64 := thr_at(g_cur); ct u32 := ld4(tc + (132 as! u64))
+			if ct != (0 as! u32):
+				st4(ct as! u64, 0 as! u32)
+				for i 64:
+					tk u64 := thr_at(i as! i32)
+					if ld4(tk) != (0 as! u32) && ld4(tk + (12 as! u64)) != (0 as! u32) && ld4(tk + (16 as! u64)) == ct:
+						st4(tk + (12 as! u64), 0 as! u32); st4(tk + (4 as! u64), 1 as! u32)
+			g_zpid = ld4(tc + (20 as! u64)) as! i32; g_zstat = a1 as! i32
+			st4(tc + (8 as! u64), 1 as! u32); st4(tc + (4 as! u64), 0 as! u32)
+			r i64 := l32_switch(0 as! u32)
+			if r != nosw: return r
+		g_code = a1 as! i32; longjmp(p_jmp(), 1 as! i32); return 0 as! i64
+	if nr == (120 as! u32) && g_trace != (0 as! i32) && g_ser != (0 as! u64):
+		ser_ch(67 as! u8); ser_ch(76 as! u8); logn(a1); ser_ch(10 as! u8)
+	if nr == (2 as! u32) || (nr == (120 as! u32) && (a1 & (0x100 as! u32)) == (0 as! u32)):
+		if g_cur < (0 as! i32):
+			g_cur = 0 as! i32; t0 u64 := thr_at(0 as! i32)
+			st4(t0, 1 as! u32); st4(t0 + (4 as! u64), 1 as! u32); st8(t0 + (120 as! u64), get_procr3()); st4(t0 + (20 as! u64), 1000 as! u32)
+		k i32 ~= -1 as! i32
+		for i 64:
+			tk u64 := thr_at(i as! i32)
+			if ld4(tk) == (0 as! u32) || ld4(tk + (8 as! u64)) != (0 as! u32):
+				k = i as! i32; break
+		if k < (0 as! i32): return -11 as! i64
+		m ~= if g_nrgn > (64 as! i32): 64 else: g_nrgn as! int
+		rv byte[520] ~= []; rvp u64 := bptr(rv[..])
+		rs byte[520] ~= []; rsp u64 := bptr(rs[..])
+		rc byte[520] ~= []; rcp u64 := bptr(rc[..])
+		rgp u64 := bptr(g_rgn[..])
+		for r m:
+			st8(rvp + ((r as! u64) * (8 as! u64)), ld8(rgp + ((r as! u64) * (16 as! u64))))
+			st8(rsp + ((r as! u64) * (8 as! u64)), ld8(rgp + ((r as! u64) * (16 as! u64)) + (8 as! u64)))
+		if g_brk0 != (0 as! u64) && g_brkc > g_brk0:
+			st8(rvp + ((m as! u64) * (8 as! u64)), g_brk0)
+			st8(rsp + ((m as! u64) * (8 as! u64)), (g_brkc - g_brk0 + (0xFFF as! u64)) & (~(0xFFF as! u64)))
+			m += 1
+		for r m:
+			sz u64 := ld8(rsp + ((r as! u64) * (8 as! u64)))
+			cp u64 := c_call<u64>(g_lowalloc, sz)
+			if cp == (0 as! u64): return -12 as! i64
+			st8(rcp + ((r as! u64) * (8 as! u64)), cp)
+			hcopy(cp, ld8(rvp + ((r as! u64) * (8 as! u64))), sz)
+		ccr3 u64 := build_cow_cr3(rvp, rsp, rcp, m)
+		if ccr3 == (0 as! u64): return -12 as! i64
+		fr u64 := get_isrf(); tk u64 := thr_at(k)
+		for i 12: st8(tk + (24 as! u64) + ((i as! u64) * (8 as! u64)), ld8(fr + ((i as! u64) * (8 as! u64))))
+		st8(tk + (24 as! u64), 0 as! u64); st8(tk + (120 as! u64), ccr3); st2(tk + (128 as! u64), rdgs())
+		st4(tk, 1 as! u32); st4(tk + (4 as! u64), 1 as! u32); st4(tk + (8 as! u64), 0 as! u32); st4(tk + (12 as! u64), 0 as! u32)
+		st4(tk + (16 as! u64), 0 as! u32); st4(tk + (20 as! u64), ((1000 as! i32) + k) as! u32); st4(tk + (132 as! u64), 0 as! u32)
+		st4(tk + (136 as! u64), 0 as! u32); st4(tk + (140 as! u64), k as! u32)
+		fdt_fork(k); g_threaded = 1 as! i32
+		return ((1000 as! i32) + k) as! i64
+	if nr == (120 as! u32) && (a1 & (0x100 as! u32)) != (0 as! u32):
+		if g_cur < (0 as! i32):
+			g_cur = 0 as! i32; t0 u64 := thr_at(0 as! i32)
+			st4(t0, 1 as! u32); st4(t0 + (4 as! u64), 1 as! u32); st8(t0 + (120 as! u64), get_procr3()); st4(t0 + (20 as! u64), 1000 as! u32)
+		g_threaded = 1 as! i32; k i32 ~= -1 as! i32
+		for i 64:
+			tk u64 := thr_at(i as! i32)
+			if ld4(tk) == (0 as! u32) || ld4(tk + (8 as! u64)) != (0 as! u32):
+				k = i as! i32; break
+		if k < (0 as! i32): return -11 as! i64
+		fr u64 := get_isrf(); tk u64 := thr_at(k); tc u64 := thr_at(g_cur)
+		for i 12: st8(tk + (24 as! u64) + ((i as! u64) * (8 as! u64)), ld8(fr + ((i as! u64) * (8 as! u64))))
+		st8(tk + (24 as! u64), 0 as! u64); st8(tk + (104 as! u64), a2 as! u64)
+		st8(tk + (120 as! u64), ld8(tc + (120 as! u64))); st2(tk + (128 as! u64), rdgs())
+		if (a1 & (0x80000 as! u32)) != (0 as! u32) && a4 != (0 as! u32):
+			base u32 := ld4((a4 as! u64) + (4 as! u64)); lim u32 := ld4((a4 as! u64) + (8 as! u64))
+			if g_tlsn < (8 as! u32):
+				doff u32 := g_tlsbase + (g_tlsn * (8 as! u32)); g_tlsn = g_tlsn + (1 as! u32)
+				lm u32 := if lim != (0 as! u32): lim else: 0xFFFFF as! u32
+				make_desc(p_gdt() + (doff as! u64), base, lm, 0xF2 as! u8, 0xC0 as! u8)
+				st2(tk + (128 as! u64), (doff | (3 as! u32)) as! u16)
+		ntid i32 := (1000 as! i32) + k
+		st4(tk + (20 as! u64), ntid as! u32); st4(tk + (132 as! u64), 0 as! u32)
+		if (a1 & (0x100000 as! u32)) != (0 as! u32) && a3 != (0 as! u32): st4(a3 as! u64, ntid as! u32)
+		if (a1 & (0x1000000 as! u32)) != (0 as! u32) && a5 != (0 as! u32): st4(a5 as! u64, ntid as! u32)
+		if (a1 & (0x200000 as! u32)) != (0 as! u32) && a5 != (0 as! u32): st4(tk + (132 as! u64), a5)
+		fg u32 := if g_cur >= (0 as! i32): ld4(tc + (140 as! u64)) else: 0 as! u32
+		st4(tk + (140 as! u64), fg); st4(tk, 1 as! u32); st4(tk + (4 as! u64), 1 as! u32)
+		st4(tk + (8 as! u64), 0 as! u32); st4(tk + (12 as! u64), 0 as! u32); st4(tk + (16 as! u64), 0 as! u32); st4(tk + (136 as! u64), 0 as! u32)
+		return ntid as! i64
+	if (nr == (158 as! u32) || nr == (162 as! u32) || nr == (267 as! u32) || nr == (407 as! u32)) && g_threaded != (0 as! i32):
+		r i64 := l32_switch(0 as! u32)
+		return if r == nosw: 0 as! i64 else: r
+	if nr == (4 as! u32) && g_threaded != (0 as! i32):
+		r i64 := lx_disp(1 as! u64, a1 as! u64, a2 as! u64, a3 as! u64, a4 as! u64, a5 as! u64, a6 as! u64)
+		l32_wake_readers(); return r
+	if nr == (3 as! u32) && g_threaded != (0 as! i32) && g_cur >= (0 as! i32):
+		r i64 := lx_disp(0 as! u64, a1 as! u64, a2 as! u64, a3 as! u64, a4 as! u64, a5 as! u64, a6 as! u64)
+		tc u64 := thr_at(g_cur)
+		if r != (-11 as! i64) || fd_blk(a1 as! i32) == (0 as! i32):
+			st4(tc + (136 as! u64), 0 as! u32); return r
+		rb i32 := (ld4(tc + (136 as! u64)) as! i32) + (1 as! i32); st4(tc + (136 as! u64), rb as! u32)
+		if rb > (16 as! i32):
+			st4(tc + (136 as! u64), 0 as! u32); return -11 as! i64
+		sw i64 := l32_block_restart(3 as! u32)
+		return if sw == nosw: -11 as! i64 else: sw
+	if nr == (265 as! u32):
+		tb byte[16] ~= []; tbp u64 := bptr(tb[..]); hzero(tbp, 16 as! u64)
+		d i64 := lx_disp(228 as! u64, a1 as! u64, tbp, 0 as! u64, 0 as! u64, 0 as! u64, 0 as! u64)
+		if a2 != (0 as! u32):
+			st4(a2 as! u64, ld8(tbp) as! u32); st4((a2 as! u64) + (4 as! u64), ld8(tbp + (8 as! u64)) as! u32)
+		return 0 as! i64
+	if nr == (266 as! u32) || nr == (406 as! u32):
+		if a2 != (0 as! u32):
+			if nr == (406 as! u32):
+				hzero(a2 as! u64, 16 as! u64); st1((a2 as! u64) + (8 as! u64), 1 as! u8)
+			else:
+				st4(a2 as! u64, 0 as! u32); st4((a2 as! u64) + (4 as! u64), 1 as! u32)
+		return 0 as! i64
+	if nr == (240 as! u32) && g_threaded != (0 as! i32):
+		bop u32 := a2 & (0x7F as! u32)
+		if bop == (1 as! u32) || bop == (10 as! u32):
+			w i32 := a3 as! i32; n i32 ~= 0 as! i32
+			for i 64:
+				tk u64 := thr_at(i as! i32)
+				if ld4(tk) != (0 as! u32) && ld4(tk + (12 as! u64)) != (0 as! u32) && ld4(tk + (16 as! u64)) == a1:
+					st4(tk + (12 as! u64), 0 as! u32); st4(tk + (4 as! u64), 1 as! u32); n = n + (1 as! i32)
+					if w > (0 as! i32) && n >= w: break
+			return n as! i64
+		if bop == (0 as! u32) || bop == (9 as! u32):
+			if a1 == (0 as! u32) || ld4(a1 as! u64) != a3: return -11 as! i64
+			tc u64 := thr_at(g_cur)
+			st4(tc + (12 as! u64), 1 as! u32); st4(tc + (16 as! u64), a1); st4(tc + (4 as! u64), 0 as! u32)
+			r i64 := l32_switch(0 as! u32)
+			if r == nosw:
+				st4(tc + (12 as! u64), 0 as! u32); st4(tc + (4 as! u64), 1 as! u32); return 0 as! i64
+			return r
+		return 0 as! i64
+	if nr == (7 as! u32) || nr == (114 as! u32):
+		stp u64 := if nr == (7 as! u32): a2 as! u64 else: a3 as! u64
+		if g_zpid != (0 as! i32):
+			z i32 := g_zpid
+			if stp != (0 as! u64): st4(stp, ((g_zstat & (0xFF as! i32)) << (8 as! i32)) as! u32)
+			g_zpid = 0 as! i32; return z as! i64
+		return -10 as! i64
+	if nr == (224 as! u32):
+		if g_cur >= (0 as! i32) && ld4(thr_at(g_cur)) != (0 as! u32): return (ld4(thr_at(g_cur) + (20 as! u64)) as! i32) as! i64
+		return 1000 as! i64
+	if nr == (20 as! u32): return 1000 as! i64
+	if nr == (11 as! u32):
+		if g_execve == (0 as! u64): return -38 as! i64
+		path u64 := a1 as! u64
+		abp u64 := bptr(g_ab[..]); app u64 := bptr(g_ap[..]); ac ~= 0; bi ~= 0
+		if a2 != (0 as! u32):
+			while ac < 32:
+				pp u32 := ld4((a2 as! u64) + ((ac as! u64) * (4 as! u64)))
+				if pp == (0 as! u32): break
+				st8(app + ((ac as! u64) * (8 as! u64)), abp + (bi as! u64))
+				j ~= 0
+				while ld1((pp as! u64) + (j as! u64)) != (0 as! u8) && bi < 2046:
+					st1(abp + (bi as! u64), ld1((pp as! u64) + (j as! u64))); bi += 1; j += 1
+				st1(abp + (bi as! u64), 0 as! u8); bi += 1; ac += 1
+		st8(app + ((ac as! u64) * (8 as! u64)), 0 as! u64)
+		ebp u64 := bptr(g_eb[..]); epp u64 := bptr(g_ep[..]); ec ~= 0; ei ~= 0
+		if a3 != (0 as! u32):
+			while ec < 48:
+				pp u32 := ld4((a3 as! u64) + ((ec as! u64) * (4 as! u64)))
+				if pp == (0 as! u32): break
+				st8(epp + ((ec as! u64) * (8 as! u64)), ebp + (ei as! u64))
+				j ~= 0
+				while ld1((pp as! u64) + (j as! u64)) != (0 as! u8) && ei < 4094:
+					st1(ebp + (ei as! u64), ld1((pp as! u64) + (j as! u64))); ei += 1; j += 1
+				st1(ebp + (ei as! u64), 0 as! u8); ei += 1; ec += 1
+		st8(epp + ((ec as! u64) * (8 as! u64)), 0 as! u64)
+		ex byte[80] ~= []; exp u64 := bptr(ex[..]); hzero(exp, 80 as! u64)
+		ev_arg u64 := if ec != 0: epp else: 0 as! u64
+		if c_call<i32>(g_execve, path, app, ev_arg, exp) < (0 as! i32): return -2 as! i64
+		cur_cr3 u64 := if g_cur >= (0 as! i32): ld8(thr_at(g_cur) + (120 as! u64)) else: get_procr3()
+		ncr3 u64 := if cur_cr3 != (0 as! u64): cur_cr3 else: map_win(0x200000 as! u64, 0x200000 as! u64, 0x200000 as! u64)
+		reset_regions()
+		add_region(ld8(exp + (32 as! u64)), ld4(exp + (40 as! u64)) as! u64)
+		add_region(ld8(exp + (64 as! u64)), ld4(exp + (72 as! u64)) as! u64)
+		if ld8(exp + (48 as! u64)) != (0 as! u64) && ld4(exp + (56 as! u64)) != (0 as! u32):
+			add_region(ld8(exp + (48 as! u64)), ld4(exp + (56 as! u64)) as! u64)
+		g_brk0 = 0 as! u64; g_brkc = 0 as! u64
+		ev_use u64 := if ec != 0: epp else: init_defenv()
+		ev_n u32 := if ec != 0: ec as! u32 else: 8 as! u32
+		sb u64 := ld8(exp + (64 as! u64)); ssz u32 := ld4(exp + (72 as! u64)); ent u64 := ld8(exp)
+		sp u32 := l32_stack_build(sb, sb as! u32, ssz, ac as! i32, app, ev_use, ev_n, exp + (8 as! u64), ent as! u32)
+		fr u64 := get_isrf()
+		for i 7: st8(fr + ((i as! u64) * (8 as! u64)), 0 as! u64)
+		st8(fr + (56 as! u64), ent); st8(fr + (80 as! u64), sp as! u64)
+		if ncr3 != (0 as! u64):
+			if g_cur >= (0 as! i32): st8(thr_at(g_cur) + (120 as! u64), ncr3)
+			else: set_procr3(ncr3)
+			wrcr3(ncr3)
+		return 0 as! i64
+	if nr == (45 as! u32):
+		r i64 := lx_disp(12 as! u64, a1 as! u64, a2 as! u64, a3 as! u64, a4 as! u64, a5 as! u64, a6 as! u64)
+		if r > (0 as! i64) && (r as! u64) < (0xFFFFF000 as! u64):
+			if g_brk0 == (0 as! u64): g_brk0 = r as! u64
+			if (r as! u64) > g_brkc: g_brkc = r as! u64
+		return r
+	if nr == (143 as! u32) || nr == (174 as! u32) || nr == (175 as! u32) || nr == (172 as! u32) || nr == (118 as! u32) || nr == (148 as! u32) || nr == (40 as! u32) || nr == (83 as! u32) || nr == (12 as! u32) || nr == (133 as! u32): return 0 as! i64
+	if nr == (192 as! u32):
+		r i64 := lx_disp(9 as! u64, a1 as! u64, a2 as! u64, a3 as! u64, a4 as! u64, a5 as! u64, (a6 as! u64) * (4096 as! u64))
+		if r > (0 as! i64) && (r as! u64) < (0xFFFFF000 as! u64) && (a4 & (1 as! u32)) == (0 as! u32):
+			add_region(r as! u64, ((a2 as! u64) + (0xFFF as! u64)) & (~(0xFFF as! u64)))
+		return r
+	if nr == (243 as! u32) || nr == (244 as! u32):
+		if a1 == (0 as! u32): return -14 as! i64
+		u u64 := a1 as! u64; ent i32 := ld4(u) as! i32; base u32 := ld4(u + (4 as! u64)); lim u32 := ld4(u + (8 as! u64))
+		slot i32 ~= -1 as! i32
+		if ent == (-1 as! i32):
+			if g_tlsn < (8 as! u32):
+				slot = g_tlsn as! i32; g_tlsn = g_tlsn + (1 as! u32)
+		else if ((ent as! u32) * (8 as! u32)) >= g_tlsbase:
+			slot = ((((ent as! u32) * (8 as! u32)) - g_tlsbase) / (8 as! u32)) as! i32
+		if slot < (0 as! i32) || slot >= (8 as! i32): return -14 as! i64
+		doff u32 := g_tlsbase + ((slot as! u32) * (8 as! u32))
+		lm u32 := if lim != (0 as! u32): lim else: 0xFFFFF as! u32
+		make_desc(p_gdt() + (doff as! u64), base, lm, 0xF2 as! u8, 0xC0 as! u8)
+		st4(u, doff / (8 as! u32)); return 0 as! i64
+	if nr == (146 as! u32) || nr == (145 as! u32):
+		iov u64 := a2 as! u64; tot i64 ~= 0 as! i64; i u32 ~= 0 as! u32
+		sn u64 := if nr == (146 as! u32): 1 as! u64 else: 0 as! u64
+		while i < a3:
+			base u32 := ld4(iov + ((i as! u64) * (8 as! u64))); ln u32 := ld4(iov + ((i as! u64) * (8 as! u64)) + (4 as! u64))
+			if ln != (0 as! u32):
+				r i64 := lx_disp(sn, a1 as! u64, base as! u64, ln as! u64, 0 as! u64, 0 as! u64, 0 as! u64)
+				if r < (0 as! i64):
+					if tot == (0 as! i64): tot = r
+					break
+				tot = tot + r
+				if (r as! u32) < ln: break
+			i = i + (1 as! u32)
+		return tot
+	if nr == (117 as! u32):
+		if a1 == (1 as! u32): return l32_sem_op(a2 as! i32, a5, a3)
+		if a1 == (2 as! u32): return l32_sem_get(a2 as! i32, a3 as! i32, a4 as! i32)
+		if a1 == (3 as! u32): return l32_sem_ctl(a2 as! i32, a3 as! i32, a4 as! i32, a5)
+		return -38 as! i64
+	if nr == (370 as! u32) || nr == (372 as! u32):
+		r i64 := l32_sockmsg(a1 as! i32, a2, a3, nr == (370 as! u32))
+		if nr == (372 as! u32) && r == (-11 as! i64) && g_threaded != (0 as! i32) && g_cur >= (0 as! i32) && fd_blk(a1 as! i32) != (0 as! i32):
+			tc u64 := thr_at(g_cur); rb i32 := (ld4(tc + (136 as! u64)) as! i32) + (1 as! i32); st4(tc + (136 as! u64), rb as! u32)
+			if rb <= (16 as! i32):
+				sw i64 := l32_block_restart(nr); return if sw == nosw: -11 as! i64 else: sw
+			st4(tc + (136 as! u64), 0 as! u32)
+		else if nr == (372 as! u32) && g_cur >= (0 as! i32): st4(thr_at(g_cur) + (136 as! u64), 0 as! u32)
+		return r
+	if nr == (102 as! u32):
+		if a2 == (0 as! u32) || a1 < (1 as! u32) || a1 > (18 as! u32): return -38 as! i64
+		ar u64 := a2 as! u64
+		p0 u32 := ld4(ar); p1 u32 := ld4(ar + (4 as! u64)); p2 u32 := ld4(ar + (8 as! u64))
+		p3 u32 := ld4(ar + (12 as! u64)); p4 u32 := ld4(ar + (16 as! u64)); p5 u32 := ld4(ar + (20 as! u64))
+		if a1 == (16 as! u32) || a1 == (17 as! u32):
+			r i64 := l32_sockmsg(p0 as! i32, p1, p2, a1 == (16 as! u32))
+			if a1 == (17 as! u32) && r == (-11 as! i64) && g_threaded != (0 as! i32) && g_cur >= (0 as! i32) && fd_blk(p0 as! i32) != (0 as! i32):
+				tc u64 := thr_at(g_cur); rb i32 := (ld4(tc + (136 as! u64)) as! i32) + (1 as! i32); st4(tc + (136 as! u64), rb as! u32)
+				if rb <= (16 as! i32):
+					sw i64 := l32_block_restart(102 as! u32); return if sw == nosw: -11 as! i64 else: sw
+				st4(tc + (136 as! u64), 0 as! u32)
+			else if a1 == (17 as! u32) && g_cur >= (0 as! i32): st4(thr_at(g_cur) + (136 as! u64), 0 as! u32)
+			return r
+		x i32 := sock_mp(a1)
+		if x < (0 as! i32): return -38 as! i64
+		if a1 == (9 as! u32) || a1 == (10 as! u32): return lx_disp(x as! u64, p0 as! u64, p1 as! u64, p2 as! u64, p3 as! u64, 0 as! u64, 0 as! u64)
+		return lx_disp(x as! u64, p0 as! u64, p1 as! u64, p2 as! u64, p3 as! u64, p4 as! u64, p5 as! u64)
+	if nr == (85 as! u32):
+		if patheq(a1 as! u64, "/home/.steam/steam"):
+			t := "/home/Steam"; tp u64 := fptr(t); n u32 := len(t) as! u32
+			cp u32 := if n < a3: n else: a3
+			hcopy(a2 as! u64, tp, cp as! u64); return cp as! i64
+		return lx_disp(89 as! u64, a1 as! u64, a2 as! u64, a3 as! u64, 0 as! u64, 0 as! u64, 0 as! u64)
+	if nr == (195 as! u32) || nr == (196 as! u32) || nr == (197 as! u32):
+		if a2 == (0 as! u32): return -14 as! i64
+		d u64 := a2 as! u64
+		if nr == (196 as! u32) && patheq(a1 as! u64, "/home/.steam/steam"):
+			fill_stat64(d, 0xA1FF as! u32, 11 as! u64, 7 as! u64); return 0 as! i64
+		stxp u64 := bptr(g_stx[..]); hzero(stxp, 256 as! u64)
+		r i64 := if nr == (197 as! u32): lx_disp(332 as! u64, a1 as! u64, 0 as! u64, 0x1000 as! u64, 0 as! u64, stxp, 0 as! u64) else: lx_disp(332 as! u64, 0xFFFFFF9C as! u64, a1 as! u64, 0 as! u64, 0 as! u64, stxp, 0 as! u64)
+		if r < (0 as! i64): return r
+		md u32 ~= ld2(stxp + (28 as! u64)) as! u32
+		if md == (0 as! u32): md = 0x81A4 as! u32
+		fill_stat64(d, md, ld8(stxp + (40 as! u64)), ld8(stxp + (32 as! u64))); return 0 as! i64
+	if nr == (268 as! u32) || nr == (269 as! u32):
+		if a3 == (0 as! u32): return -14 as! i64
+		d u64 := a3 as! u64; sfsz i32 ~= a2 as! i32
+		if sfsz < (84 as! i32) || sfsz > (120 as! i32): sfsz = 84 as! i32
+		hzero(d, sfsz as! u64)
+		st4(d, 0xEF53 as! u32); st4(d + (4 as! u64), 4096 as! u32)
+		st8(d + (8 as! u64), 0x100000 as! u64); st8(d + (16 as! u64), 0x80000 as! u64); st8(d + (24 as! u64), 0x80000 as! u64)
+		st8(d + (32 as! u64), 0x40000 as! u64); st8(d + (40 as! u64), 0x30000 as! u64)
+		st4(d + (56 as! u64), 255 as! u32); st4(d + (60 as! u64), 4096 as! u32); return 0 as! i64
+	x i64 := l32_xlat(nr)
+	if x < (0 as! i64): -38 as! i64 else: lx_disp(x as! u64, a1 as! u64, a2 as! u64, a3 as! u64, a4 as! u64, a5 as! u64, a6 as! u64)
+export "amni_linux32_run" amni_linux32_run(entry32 u64, img_base u64, img_sz u32, stk_base u64, stk_sz u32, stub u64, stub_addr u32, argc i32, argv u64, aux u64) i32:
+	base32 u32 := stk_base as! u32
+	sp u32 := if g_winhook != (0 as! u64): (((base32 + stk_sz - (256 as! u32)) & (~(15 as! u32))) - (4 as! u32)) else: l32_stack_build(stk_base, base32, stk_sz, argc, argv, init_defenv(), 8 as! u32, aux, entry32 as! u32)
+	gb byte[16] ~= []; gbp u64 := bptr(gb[..]); hzero(gbp, 16 as! u64)
+	read_gdtr(gbp, gbp + (8 as! u64))
+	glim u16 := ld2(gbp); gbase u64 := ld8(gbp + (8 as! u64)); cs64 u16 := read_cs() as! u16
+	gdtsz u32 := (glim as! u32) + (1 as! u32)
+	gdt u64 := p_gdt()
+	cp u64 := if gdtsz < (4080 as! u32): gdtsz as! u64 else: 4080 as! u64
+	hcopy(gdt, gbase, cp)
+	make_desc(gdt + (gdtsz as! u64), 0 as! u32, 0xFFFFF as! u32, 0x9A as! u8, 0xC0 as! u8)
+	make_desc(gdt + (gdtsz as! u64) + (8 as! u64), 0 as! u32, 0xFFFFF as! u32, 0x92 as! u8, 0xC0 as! u8)
+	g_tlsbase = gdtsz + (16 as! u32); g_tlsn = 0 as! u32
+	hzero(gdt + (g_tlsbase as! u64), 64 as! u64)
+	sel32c u16 := gdtsz as! u16; sel32d u16 := (gdtsz + (8 as! u32)) as! u16
+	set_sel32d(sel32d)
+	tssoff u32 := gdtsz + (80 as! u32); tss u64 := p_tss(); hzero(tss, 128 as! u64)
+	iststop u64 := p_ist() + (0x70000 as! u64)
+	st8(tss + (4 as! u64), iststop); st8(tss + (0x24 as! u64), iststop); st2(tss + (0x66 as! u64), 0x68 as! u16)
+	td u64 := gdt + (tssoff as! u64)
+	st2(td, 0x67 as! u16); st1(td + (2 as! u64), tss as! u8); st1(td + (3 as! u64), (tss >> (8 as! u64)) as! u8); st1(td + (4 as! u64), (tss >> (16 as! u64)) as! u8)
+	st1(td + (5 as! u64), 0x89 as! u8); st1(td + (6 as! u64), 0 as! u8); st1(td + (7 as! u64), (tss >> (24 as! u64)) as! u8)
+	st4(td + (8 as! u64), (tss >> (32 as! u64)) as! u32); st4(td + (12 as! u64), 0 as! u32)
+	set_tsssel(tssoff as! u16)
+	st2(p_newgdtr(), (tssoff + (15 as! u32)) as! u16); st8(p_newgdtr() + (2 as! u64), gdt)
+	idt u64 := p_idt()
+	for k 256: make_idt(idt + ((k as! u64) * (16 as! u64)), isr_addr(0 as! i32), cs64, 0x8E as! u8)
+	make_idt(idt, isr_addr(1 as! i32), cs64, 0x8E as! u8)
+	make_idt(idt + (96 as! u64), isr_addr(2 as! i32), cs64, 0x8E as! u8)
+	make_idt(idt + (112 as! u64), isr_addr(3 as! i32), cs64, 0x8E as! u8)
+	make_idt(idt + (128 as! u64), isr_addr(4 as! i32), cs64, 0x8E as! u8)
+	make_idt(idt + (160 as! u64), isr_addr(5 as! i32), cs64, 0x8E as! u8)
+	make_idt(idt + (176 as! u64), isr_addr(6 as! i32), cs64, 0x8E as! u8)
+	make_idt(idt + (192 as! u64), isr_addr(7 as! i32), cs64, 0x8E as! u8)
+	make_idt(idt + (208 as! u64), isr_addr(8 as! i32), cs64, 0x8E as! u8)
+	make_idt(idt + (224 as! u64), isr_addr(9 as! i32), cs64, 0x8E as! u8)
+	make_idt(idt + (256 as! u64), isr_addr(10 as! i32), cs64, 0x8E as! u8)
+	make_idt(idt + (272 as! u64), isr_addr(11 as! i32), cs64, 0x8E as! u8)
+	make_idt(idt + (304 as! u64), isr_addr(12 as! i32), cs64, 0x8E as! u8)
+	make_idt(idt + (2048 as! u64), isr_addr(13 as! i32), cs64, 0x8E as! u8)
+	for k 256: st1(idt + ((k as! u64) * (16 as! u64)) + (4 as! u64), 1 as! u8)
+	st2(p_newidtr(), 4095 as! u16); st8(p_newidtr() + (2 as! u64), idt)
+	p u64 ~= 0 as! u64
+	st1(stub + p, 0xB8 as! u8); p = p + (1 as! u64); st4(stub + p, sel32d as! u32); p = p + (4 as! u64)
+	st1(stub + p, 0x8E as! u8); st1(stub + p + (1 as! u64), 0xD8 as! u8); st1(stub + p + (2 as! u64), 0x8E as! u8); st1(stub + p + (3 as! u64), 0xC0 as! u8); st1(stub + p + (4 as! u64), 0x8E as! u8); st1(stub + p + (5 as! u64), 0xD0 as! u8); p = p + (6 as! u64)
+	if g_winhook != (0 as! u64):
+		st1(stub + (64 as! u64), 0x89 as! u8); st1(stub + (65 as! u64), 0xC3 as! u8); st1(stub + (66 as! u64), 0xB8 as! u8); st4(stub + (67 as! u64), 1 as! u32); st1(stub + (71 as! u64), 0xCD as! u8); st1(stub + (72 as! u64), 0x80 as! u8)
+		st1(stub + (80 as! u64), 0x89 as! u8); st1(stub + (81 as! u64), 0xC3 as! u8); st1(stub + (82 as! u64), 0xB8 as! u8); st4(stub + (83 as! u64), 0x58000000 as! u32); st1(stub + (87 as! u64), 0xCD as! u8); st1(stub + (88 as! u64), 0x80 as! u8)
+		g_stubaddr = stub_addr; set_sel32c(sel32c); g_cbdepth = 0 as! i32; set_isrf(0 as! u64)
+		st4(sp as! u64, stub_addr + (64 as! u32))
+		peb32 u32 := if g_winteb != (0 as! u32): ld4((g_winteb as! u64) + (0x30 as! u64)) else: 0 as! u32
+		st4((sp as! u64) + (4 as! u64), peb32)
+	if g_winhook != (0 as! u64) && g_winteb != (0 as! u32):
+		fo u32 := gdtsz + (72 as! u32)
+		make_desc(gdt + (fo as! u64), g_winteb, 0xFFFFF as! u32, 0x92 as! u8, 0xC0 as! u8)
+		st1(stub + p, 0xB8 as! u8); p = p + (1 as! u64); st4(stub + p, fo); p = p + (4 as! u64)
+		st1(stub + p, 0x8E as! u8); st1(stub + p + (1 as! u64), 0xE0 as! u8); p = p + (2 as! u64)
+	st1(stub + p, 0xBC as! u8); p = p + (1 as! u64); st4(stub + p, sp); p = p + (4 as! u64)
+	st1(stub + p, 0xB8 as! u8); p = p + (1 as! u64); st4(stub + p, entry32 as! u32); p = p + (4 as! u64)
+	st1(stub + p, 0xFF as! u8); st1(stub + p + (1 as! u64), 0xE0 as! u8)
+	st4(p_farjmp(), stub_addr); st2(p_farjmp() + (4 as! u64), sel32c)
+	set_fault(0 as! i32); g_code = 0 as! i32
+	set_procr3(map_win(0x200000 as! u64, 0x200000 as! u64, 0x200000 as! u64))
+	set_fwcr3(rdcr3())
+	g_cur = -1 as! i32; g_threaded = 0 as! i32; g_brk0 = 0 as! u64; g_brkc = 0 as! u64
+	for i 64: st4(thr_at(i as! i32), 0 as! u32)
+	save_segs()
+	jv i32 := setjmp(p_jmp())
+	if jv != (0 as! i32):
+		restore_env()
+		return if jv == (1 as! i32): g_code else: (-100 as! i32) - get_fault()
+	enter_compat()
+	0 as! i32
+main(): return

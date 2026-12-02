@@ -1,0 +1,11 @@
+use std
+into helium/aesgcm.he
+lang he
+
+This module implements FIPS 197 AES-128 block encryption and NIST SP 800-38D AES-128-GCM authenticated encryption and decryption in freestanding Helium for Amni-Core's TLS 1.3 engine.
+
+`amni_aes128_block(key, in, out)` expands the 16-byte key into 176 round-key bytes using the standard AES S-box and round constants, then applies AddRoundKey, nine rounds of SubBytes, ShiftRows, MixColumns and AddRoundKey, and the final SubBytes, ShiftRows and AddRoundKey round to write 16 bytes to out.
+
+`amni_aes128_gcm_encrypt(key, iv, aad, aad_len, pt, pt_len, ct, tag)` computes hash subkey H by encrypting zero, builds counter J0 from the 12-byte iv and big-endian 1, runs GCTR starting at J0 plus 1 to produce ct, computes GHASH over zero-padded aad, ciphertext and big-endian 64-bit bit-lengths in GF two to the 128, and xors with AES of J0 into tag.
+
+`amni_aes128_gcm_decrypt(key, iv, aad, aad_len, ct, ct_len, tag, pt)` recomputes the expected GCM tag over aad and ct, checks it against tag in constant time, returns 0 on mismatch, or decrypts ct with GCTR into pt and returns 1.

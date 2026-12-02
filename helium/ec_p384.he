@@ -1,0 +1,179 @@
+extern ld1(p u64) u8 = "hr_ld1"
+struct Jac384 { x u32[12], y u32[12], z u32[12] }
+p384_p(o u32[12]&):
+	o[0] = 0xFFFFFFFF as! u32; o[1] = 0 as! u32; o[2] = 0 as! u32; o[3] = 0xFFFFFFFF as! u32
+	o[4] = 0xFFFFFFFE as! u32; o[5] = 0xFFFFFFFF as! u32; o[6] = 0xFFFFFFFF as! u32; o[7] = 0xFFFFFFFF as! u32
+	o[8] = 0xFFFFFFFF as! u32; o[9] = 0xFFFFFFFF as! u32; o[10] = 0xFFFFFFFF as! u32; o[11] = 0xFFFFFFFF as! u32
+p384_n(o u32[12]&):
+	o[0] = 0xCCC52973 as! u32; o[1] = 0xECEC196A as! u32; o[2] = 0x48B0A77A as! u32; o[3] = 0x581A0DB2 as! u32
+	o[4] = 0xF4372DDF as! u32; o[5] = 0xC7634D81 as! u32; o[6] = 0xFFFFFFFF as! u32; o[7] = 0xFFFFFFFF as! u32
+	o[8] = 0xFFFFFFFF as! u32; o[9] = 0xFFFFFFFF as! u32; o[10] = 0xFFFFFFFF as! u32; o[11] = 0xFFFFFFFF as! u32
+p384_gx(o u32[12]&):
+	o[0] = 0x72760AB7 as! u32; o[1] = 0x3A545E38 as! u32; o[2] = 0xBF55296C as! u32; o[3] = 0x5502F25D as! u32
+	o[4] = 0x82542A38 as! u32; o[5] = 0x59F741E0 as! u32; o[6] = 0x8BA79B98 as! u32; o[7] = 0x6E1D3B62 as! u32
+	o[8] = 0xF320AD74 as! u32; o[9] = 0x8EB1C71E as! u32; o[10] = 0xBE8B0537 as! u32; o[11] = 0xAA87CA22 as! u32
+p384_gy(o u32[12]&):
+	o[0] = 0x90EA0E5F as! u32; o[1] = 0x7A431D7C as! u32; o[2] = 0x1D7E819D as! u32; o[3] = 0x0A60B1CE as! u32
+	o[4] = 0xB5F0B8C0 as! u32; o[5] = 0xE9DA3113 as! u32; o[6] = 0x289A147C as! u32; o[7] = 0xF8F41DBD as! u32
+	o[8] = 0x9292DC29 as! u32; o[9] = 0x5D9E98BF as! u32; o[10] = 0x96262C6F as! u32; o[11] = 0x3617DE4A as! u32
+fe_zero(a u32[12]) bool:
+	x u32 ~= 0
+	for i 12: x |= a[i]
+	x == 0 as! u32
+fe_cmp(a u32[12], b u32[12]) int:
+	i ~= 11
+	while i >= 0:
+		if a[i] != b[i]: return if a[i] > b[i] { 1 } else { -1 }
+		i -= 1
+	0
+add12(a u32[12], b u32[12], o u32[12]&) u32:
+	c u64 ~= 0
+	for i 12:
+		t := (a[i] as! u64) + (b[i] as! u64) + c
+		o[i] = t as! u32
+		c = t >> 32 as! u64
+	c as! u32
+sub12(a u32[12], b u32[12], o u32[12]&) u32:
+	br u64 ~= 0
+	for i 12:
+		t := (a[i] as! u64) - (b[i] as! u64) - br
+		o[i] = t as! u32
+		br = (t >> 63 as! u64) & 1 as! u64
+	br as! u32
+addmod(a u32[12], b u32[12], m u32[12], o u32[12]&):
+	t u32[12] ~= []
+	c := add12(a, b, t)
+	if c != 0 as! u32 || fe_cmp(t, m) >= 0: sub12(t, m, o)
+	else:
+		for i 12: o[i] = t[i]
+submod(a u32[12], b u32[12], m u32[12], o u32[12]&):
+	t u32[12] ~= []
+	br := sub12(a, b, t)
+	if br != 0 as! u32: add12(t, m, o)
+	else:
+		for i 12: o[i] = t[i]
+mulmod(a u32[12], b u32[12], m u32[12], o u32[12]&):
+	p u32[24] ~= []; r u32[13] ~= []
+	for i 24: p[i] = 0 as! u32
+	for i 12:
+		c u64 ~= 0
+		ai := a[i] as! u64
+		for j 12:
+			t := ai * (b[j] as! u64) + (p[i + j] as! u64) + c
+			p[i + j] = t as! u32
+			c = t >> 32 as! u64
+		p[i + 12] = c as! u32
+	for i 13: r[i] = 0 as! u32
+	bit ~= 767
+	while bit >= 0:
+		carry u32 ~= 0
+		for i 13:
+			nv := (r[i] << 1 as! u32) | carry
+			carry = r[i] >> 31 as! u32
+			r[i] = nv
+		r[0] |= (p[bit >> 5] >> ((bit & 31) as! u32)) & 1 as! u32
+		ge ~= true
+		if r[12] == 0 as! u32:
+			i ~= 11
+			while i >= 0:
+				if r[i] != m[i]: ge = r[i] > m[i]; break
+				i -= 1
+		if ge:
+			br u64 ~= 0
+			for i 12:
+				t := (r[i] as! u64) - (m[i] as! u64) - br
+				r[i] = t as! u32
+				br = (t >> 63 as! u64) & 1 as! u64
+			r[12] -= br as! u32
+		bit -= 1
+	for i 12: o[i] = r[i]
+sqrmod(a u32[12], m u32[12], o u32[12]&): mulmod(a, a, m, o)
+modexp(a u32[12], e u32[12], m u32[12], o u32[12]&):
+	r u32[12] ~= []; t u32[12] ~= []
+	for i 12: r[i] = 0 as! u32
+	r[0] = 1 as! u32
+	bit ~= 383
+	while bit >= 0:
+		mulmod(r, r, m, t)
+		for i 12: r[i] = t[i]
+		if ((e[bit >> 5] >> ((bit & 31) as! u32)) & 1 as! u32) != 0 as! u32:
+			mulmod(r, a, m, t)
+			for i 12: r[i] = t[i]
+		bit -= 1
+	for i 12: o[i] = r[i]
+invmod(a u32[12], m u32[12], o u32[12]&):
+	two u32[12] ~= []; e u32[12] ~= []
+	for i 12: two[i] = 0 as! u32
+	two[0] = 2 as! u32
+	sub12(m, two, e)
+	modexp(a, e, m, o)
+jdbl(pt Jac384, r Jac384&, pm u32[12]):
+	if fe_zero(pt.z): r = pt; return
+	d u32[12] ~= []; g u32[12] ~= []; b u32[12] ~= []; xmd u32[12] ~= []; xpd u32[12] ~= []; pr u32[12] ~= []
+	a u32[12] ~= []; a2 u32[12] ~= []; asq u32[12] ~= []; b2 u32[12] ~= []; b4 u32[12] ~= []; b8 u32[12] ~= []
+	x3 u32[12] ~= []; ypz u32[12] ~= []; ypz2 u32[12] ~= []; t u32[12] ~= []; z3 u32[12] ~= []; fbx u32[12] ~= []
+	am u32[12] ~= []; gsq u32[12] ~= []; g2 u32[12] ~= []; g4 u32[12] ~= []; g8 u32[12] ~= []; y3 u32[12] ~= []
+	sqrmod(pt.z, pm, d); sqrmod(pt.y, pm, g); mulmod(pt.x, g, pm, b)
+	submod(pt.x, d, pm, xmd); addmod(pt.x, d, pm, xpd); mulmod(xmd, xpd, pm, pr)
+	addmod(pr, pr, pm, a2); addmod(a2, pr, pm, a)
+	sqrmod(a, pm, asq); addmod(b, b, pm, b2); addmod(b2, b2, pm, b4); addmod(b4, b4, pm, b8)
+	submod(asq, b8, pm, x3)
+	addmod(pt.y, pt.z, pm, ypz); sqrmod(ypz, pm, ypz2); submod(ypz2, g, pm, t); submod(t, d, pm, z3)
+	submod(b4, x3, pm, fbx); mulmod(a, fbx, pm, am)
+	sqrmod(g, pm, gsq); addmod(gsq, gsq, pm, g2); addmod(g2, g2, pm, g4); addmod(g4, g4, pm, g8)
+	submod(am, g8, pm, y3)
+	for i 12: r.x[i] = x3[i]; r.y[i] = y3[i]; r.z[i] = z3[i]
+jadd(pt Jac384, q Jac384, r Jac384&, pm u32[12]):
+	if fe_zero(pt.z): r = q; return
+	if fe_zero(q.z): r = pt; return
+	z1z1 u32[12] ~= []; z2z2 u32[12] ~= []; u1 u32[12] ~= []; u2 u32[12] ~= []; s1 u32[12] ~= []; s2 u32[12] ~= []; t u32[12] ~= []
+	sqrmod(pt.z, pm, z1z1); sqrmod(q.z, pm, z2z2)
+	mulmod(pt.x, z2z2, pm, u1); mulmod(q.x, z1z1, pm, u2)
+	mulmod(q.z, z2z2, pm, t); mulmod(pt.y, t, pm, s1)
+	mulmod(pt.z, z1z1, pm, t); mulmod(q.y, t, pm, s2)
+	if fe_cmp(u1, u2) == 0:
+		if fe_cmp(s1, s2) == 0: jdbl(pt, r, pm); return
+		for i 12: r.x[i] = 0 as! u32; r.y[i] = 0 as! u32; r.z[i] = 0 as! u32
+		return
+	h u32[12] ~= []; twoh u32[12] ~= []; ii u32[12] ~= []; jj u32[12] ~= []; r2 u32[12] ~= []; s2ms1 u32[12] ~= []
+	v u32[12] ~= []; rsq u32[12] ~= []; twov u32[12] ~= []; x3 u32[12] ~= []; vmx u32[12] ~= []; s1j u32[12] ~= []
+	s1j2 u32[12] ~= []; y3 u32[12] ~= []; zs u32[12] ~= []; zs2 u32[12] ~= []; z3 u32[12] ~= []
+	submod(u2, u1, pm, h); addmod(h, h, pm, twoh); sqrmod(twoh, pm, ii); mulmod(h, ii, pm, jj)
+	submod(s2, s1, pm, s2ms1); addmod(s2ms1, s2ms1, pm, r2); mulmod(u1, ii, pm, v)
+	sqrmod(r2, pm, rsq); addmod(v, v, pm, twov); submod(rsq, jj, pm, t); submod(t, twov, pm, x3)
+	submod(v, x3, pm, vmx); mulmod(r2, vmx, pm, t); mulmod(s1, jj, pm, s1j); addmod(s1j, s1j, pm, s1j2); submod(t, s1j2, pm, y3)
+	addmod(pt.z, q.z, pm, zs); sqrmod(zs, pm, zs2); submod(zs2, z1z1, pm, t); submod(t, z2z2, pm, zs); mulmod(zs, h, pm, z3)
+	for i 12: r.x[i] = x3[i]; r.y[i] = y3[i]; r.z[i] = z3[i]
+scalarmul(bx u32[12], by u32[12], k u32[12], r Jac384&, pm u32[12]):
+	base Jac384 ~= Jac384{[], [], []}; acc Jac384 ~= Jac384{[], [], []}; t Jac384 ~= Jac384{[], [], []}; t2 Jac384 ~= Jac384{[], [], []}
+	for i 12: base.x[i] = bx[i]; base.y[i] = by[i]; base.z[i] = 0 as! u32; acc.x[i] = 0 as! u32; acc.y[i] = 0 as! u32; acc.z[i] = 0 as! u32
+	base.z[0] = 1 as! u32
+	bit ~= 383
+	while bit >= 0:
+		jdbl(acc, t, pm); acc = t
+		if ((k[bit >> 5] >> ((bit & 31) as! u32)) & 1 as! u32) != 0 as! u32: jadd(acc, base, t2, pm); acc = t2
+		bit -= 1
+	r = acc
+be_to_fe(b u64, o u32[12]&):
+	for i 12:
+		j := (11 - i) * 4
+		o[i] = ((ld1(b + j as! u64) as! u32) << 24 as! u32) | ((ld1(b + (j + 1) as! u64) as! u32) << 16 as! u32) | ((ld1(b + (j + 2) as! u64) as! u32) << 8 as! u32) | (ld1(b + (j + 3) as! u64) as! u32)
+export "amni_ecdsa_p384_verify" ecdsa_p384_verify(qx_p u64, qy_p u64, hash_p u64, r_p u64, s_p u64) i32:
+	pm u32[12] ~= []; nm u32[12] ~= []; gx u32[12] ~= []; gy u32[12] ~= []
+	p384_p(pm); p384_n(nm); p384_gx(gx); p384_gy(gy)
+	qx u32[12] ~= []; qy u32[12] ~= []; z u32[12] ~= []; fr u32[12] ~= []; fs u32[12] ~= []
+	be_to_fe(qx_p, qx); be_to_fe(qy_p, qy); be_to_fe(hash_p, z); be_to_fe(r_p, fr); be_to_fe(s_p, fs)
+	if fe_zero(fr) || fe_zero(fs): return 0 as! i32
+	if fe_cmp(fr, nm) >= 0 || fe_cmp(fs, nm) >= 0: return 0 as! i32
+	w u32[12] ~= []; u1 u32[12] ~= []; u2 u32[12] ~= []
+	invmod(fs, nm, w); mulmod(z, w, nm, u1); mulmod(fr, w, nm, u2)
+	t1 Jac384 ~= Jac384{[], [], []}; t2 Jac384 ~= Jac384{[], [], []}; rj Jac384 ~= Jac384{[], [], []}
+	scalarmul(gx, gy, u1, t1, pm); scalarmul(qx, qy, u2, t2, pm); jadd(t1, t2, rj, pm)
+	if fe_zero(rj.z): return 0 as! i32
+	z2 u32[12] ~= []; z2i u32[12] ~= []; x u32[12] ~= []; t u32[12] ~= []
+	sqrmod(rj.z, pm, z2); invmod(z2, pm, z2i); mulmod(rj.x, z2i, pm, x)
+	if fe_cmp(x, nm) >= 0:
+		sub12(x, nm, t)
+		for i 12: x[i] = t[i]
+	if fe_cmp(x, fr) == 0 { 1 as! i32 } else { 0 as! i32 }
+main(): return

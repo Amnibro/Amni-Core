@@ -1,0 +1,7 @@
+use std
+into helium/sha512.he
+lang he
+
+This module implements FIPS 180-4 SHA-384 for Amni-Core's TLS and X.509 stack in freestanding Helium, replacing the C implementation with zero libc dependencies.
+
+`amni_sha384(data, len, out)` hashes len bytes from data using the standard SHA-384 initial state and 80 round constants over 128-byte blocks with standard 128-bit big-endian bit-length padding, writing the 48-byte big-endian digest into out.

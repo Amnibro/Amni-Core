@@ -1,0 +1,5 @@
+# amni_ud_near
+
+Undefined-instruction (`#UD`) recovery and resume-RIP selector for Wine/Linux guests running under Amni-Core's exception trap handler.
+
+`amni_ud_near_null(rip)` handles `#UD` faults near null or within Wine/ntdll/kernelbase address windows, logging compact COM1 markers (`[R333-NOSK-UD]`, `[R333-HUD]`, `[R333-YLD]`, `[R333-SEVGO]`, `[R333-E9]`), waking blocked threads, decoding `0xE9` relative jumps in the `0x18000000000` range, stepping past 2-byte `ud2` instructions in low code, and choosing the safe continuation address or yield target without looping indefinitely on repeated faults.

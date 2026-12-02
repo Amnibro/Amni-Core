@@ -3,29 +3,30 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 CLANG=${CLANG:-clang}
 LLD=${LLD:-lld-link}
+HC=${HC:-$([ -x /home/anmire/ai/amni-lang/he-web-mips/build/hc ] && echo /home/anmire/ai/amni-lang/he-web-mips/build/hc || ([ -x /home/anmire/ai/amni-lang/helium/build/hc ] && echo /home/anmire/ai/amni-lang/helium/build/hc || command -v hc))}
 CF="-target x86_64-unknown-windows -ffreestanding -fshort-wchar -mno-red-zone -Iinclude -O2 -Wall -Wextra -DWASM_KERNEL -fno-vectorize -fno-slp-vectorize"
+HE_CF="-target x86_64-unknown-windows -ffreestanding -fshort-wchar -mno-red-zone -Iinclude/helium_efi -O2 -w -fno-builtin -fno-vectorize -fno-slp-vectorize"
 mkdir -p build
-OBJS=(
-  kernel/string_efi kernel/gfx kernel/anim kernel/effects kernel/particles
-  kernel/wallpaper kernel/compositor kernel/keccak kernel/reffelt kernel/qcrypto
-  kernel/crypto kernel/efi_file kernel/loader kernel/loader_elf kernel/loader_pe
-  kernel/loader_macho kernel/compat_win32 kernel/win32_thunks kernel/seg32 kernel/linux32 kernel/exec
-  kernel/efi_syscalls kernel/amni_ud_near kernel/amniscript kernel/chacha20poly1305 kernel/x25519 kernel/x509 kernel/aesgcm kernel/rsa kernel/ec_p256 kernel/ec_p384 kernel/sha512 kernel/certverify kernel/ksubstrate kernel/linuxabi kernel/wasm kernel/wasm_engine kernel/wasm_host
-  kernel/giants/crt_math kernel/giants/crt_stdio kernel/giants/crt_string kernel/giants/crt_runtime kernel/giants/win32_kernel kernel/giants/win32_com kernel/giants/crt_msvcrt kernel/giants/ntdll kernel/giants/win32_security kernel/giants/win32_display
-  networking/tcp networking/ip networking/arp networking/http networking/tls networking/tls_selftest
-  networking/dns networking/netstack kernel/efi_main
-)
+HE_MODS=(gf17 loader sha512 amniscript chacha20poly1305 x25519 aesgcm rsa keccak ec_p256 ec_p384 string_efi crypto reffelt qcrypto certverify x509 arp ip dns netstack tcp http tls tls_selftest anim effects particles wallpaper compositor compat_win32 loader_macho loader_elf loader_pe ntdll win32_com win32_security win32_kernel win32_display crt_msvcrt crt_string crt_runtime crt_stdio crt_math efi_file wasm wasm_engine wasm_host amni_ud_near seg32 exec linux32 ksubstrate gfx_fonts gfx win32_th_core win32_th_gui win32_th_sys win32_th_net he_gfx he_ui he_lang he_gpu he_hub hal_dtb hal_conn hal_touch amni_comms amni_suite_ui he_diag efi_sys_fd efi_sys_vm linuxabi efi_hw efi_exec efi_term efi_apps efi_main)
+OBJS=()
 EXTRA="${EFI_EXTRA_OBJS:-}"
 for f in "${EXTRA}"; do :; done
+LINK_OBJS="build/hw.o build/hw_main.o"
+$CLANG -target x86_64-unknown-windows -c arch/x86_64/hw.S -o build/hw.o
+$CLANG -target x86_64-unknown-windows -c arch/x86_64/hw_main.S -o build/hw_main.o
+for m in "${HE_MODS[@]}"; do
+  "$HC" build "helium/$m.he" -o "build/he_$m.c"
+  $CLANG $HE_CF -c "build/he_$m.c" -o "build/he_$m.o"
+  LINK_OBJS="$LINK_OBJS build/he_$m.o"
+done
 for f in "${OBJS[@]}"; do
   o=$(basename "$f")
   $CLANG $CF -c "src/$f.c" -o "build/$o.o"
+  LINK_OBJS="$LINK_OBJS build/$o.o"
 done
-LINK_OBJS=""
-for f in "${OBJS[@]}"; do LINK_OBJS="$LINK_OBJS build/$(basename "$f").o"; done
 for e in $EXTRA; do
   $CLANG $CF -c "src/$e.c" -o "build/$(basename "$e").o"
   LINK_OBJS="$LINK_OBJS build/$(basename "$e").o"
 done
 $LLD -subsystem:efi_application -entry:efi_main -nodefaultlib $LINK_OBJS -out:build/BOOTX64.EFI
-echo "OK: build/BOOTX64.EFI $(stat -c%s build/BOOTX64.EFI) bytes"
+echo "OK: build/BOOTX64.EFI $(stat -c%s build/BOOTX64.EFI) bytes (helium: ${HE_MODS[*]})"

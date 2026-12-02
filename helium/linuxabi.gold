@@ -1,0 +1,9 @@
+# linuxabi
+
+Linux x86-64 syscall ABI personality, process table, cooperative thread/CoW-fork scheduler, in-memory overlay filesystem (MemFS), ELF stack/auxv builder, and Wine64 PEB/TEB/LDR and NT-syscall compatibility layer for Amni-Core.
+
+`amni_linux_run`, `amni_linux_exec`, `amni_linux_forkstyle_exec`, and `amni_linux_cow_exec_jump` configure the x86-64 `STAR`/`LSTAR`/`FMASK`/`EFER` MSRs, construct initial `argc`/`argv`/`envp`/`auxv` stacks via `amni_linux_build_stack` and `amni_linux_auxv_from_elf`, and transfer control via `hr_lx_jump_entry` while preserving firmware segments and page tables across `amni_setjmp`/`amni_longjmp`.
+
+`amni_linux_syscall0` handles `SYSCALL` traps entered from `amni_linux_syscall_entry` in `hw.S`, dispatching `clone`/`clone3` via `amni_linux_clone_record`, intercepting Win64 PE NT syscalls when `GS` base points to a Wine TEB, and routing all 135 Linux x86-64 syscalls through `amni_linux_dispatch` and the MemFS overlay (`amni_mfs_mkdir`, `amni_mfs_preload`, `amni_mfs_get`, `amni_mfs_fd_used`).
+
+Cooperative threads and CoW-forked child processes live in a 16-slot scheduler (`amni_linux_pump_threads`, `amni_linux_wake_all`, `amni_linux_futex_wait`, `amni_linux_spawn_bg`, `amni_linux_kill_sibling_threads`, `amni_linux_kill_current_spawn`, `amni_linux_ud_resume_rip`, `amni_linux_reexec_on_crash`), paired with the 16-slot process table (`amni_linux_proc_*`) and ENOSYS radar (`amni_linux_enosys_*`).

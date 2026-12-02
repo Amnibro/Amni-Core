@@ -1,0 +1,270 @@
+extern ld1(p u64) u8 = "hr_ld1"
+extern st1(p u64, v u8) = "hr_st1"
+extern ld2(p u64) u16 = "hr_ld2"
+extern st2(p u64, v u16) = "hr_st2"
+extern ld4(p u64) u32 = "hr_ld4"
+extern st4(p u64, v u32) = "hr_st4"
+extern ld8(p u64) u64 = "hr_ld8"
+extern st8(p u64, v u64) = "hr_st8"
+extern hcopy(d u64, s u64, n u64) = "hr_copy"
+extern hzero(d u64, n u64) = "hr_zero"
+extern call1(cb u64, a u64) u64 = "hr_call1_u64"
+extern call2(cb u64, a u64, b u64) u64 = "hr_call2_u64"
+g_fixed_alloc u64 ~= 0 as! u64
+g_win_alloc u64 ~= 0 as! u64
+g_low_alloc u64 ~= 0 as! u64
+r16(p u64) u16: ((ld1(p) as! u32) | ((ld1(p + (1 as! u64)) as! u32) << (8 as! u32))) as! u16
+r32(p u64) u32: (ld1(p) as! u32) | ((ld1(p + (1 as! u64)) as! u32) << (8 as! u32)) | ((ld1(p + (2 as! u64)) as! u32) << (16 as! u32)) | ((ld1(p + (3 as! u64)) as! u32) << (24 as! u32))
+r64(p u64) u64: (r32(p) as! u64) | ((r32(p + (4 as! u64)) as! u64) << (32 as! u64))
+align_up(x u64, a u64) u64: (x + a - (1 as! u64)) & ((0 as! u64) - a)
+export "amni_elf_set_fixed_alloc" elf_set_fixed(f u64): g_fixed_alloc = f
+export "amni_elf_set_window_alloc" elf_set_win(f u64): g_win_alloc = f
+export "amni_elf_set_low_alloc" elf_set_low(f u64): g_low_alloc = f
+export "amni_loader_parse_elf" loader_parse_elf(data u64, size u32, out u64) i32:
+	if data == (0 as! u64) || out == (0 as! u64) || size < (64 as! u32): return 0 as! i32
+	hzero(out, 4216 as! u64)
+	if ld1(data) != (0x7F as! u8) || ld1(data + (1 as! u64)) != (69 as! u8) || ld1(data + (2 as! u64)) != (76 as! u8) || ld1(data + (3 as! u64)) != (70 as! u8): return 0 as! i32
+	is64 := if ld1(data + (4 as! u64)) == (2 as! u8): 1 else: 0
+	st1(out + (4141 as! u64), is64 as! u8)
+	st4(out, 2 as! u32)
+	etype u16 := r16(data + (16 as! u64))
+	st2(out + (4142 as! u64), r16(data + (18 as! u64)))
+	pie_b := if etype == (3 as! u16): 1 else: 0
+	st1(out + (4140 as! u64), pie_b as! u8)
+	maxu64 u64 := (0 as! u64) - (1 as! u64)
+	sz64 u64 := size as! u64
+	if is64 != 0:
+		st8(out + (8 as! u64), r64(data + (24 as! u64)))
+		ph_off u64 := r64(data + (32 as! u64))
+		ph_sz u64 := r16(data + (54 as! u64)) as! u64
+		ph_num := r16(data + (56 as! u64)) as! int
+		min_va u64 ~= maxu64; max_va u64 ~= 0 as! u64
+		for i ph_num:
+			off u64 := ph_off + (i as! u64) * ph_sz
+			if off + (56 as! u64) > sz64: break
+			ph u64 := data + off
+			pt u32 := r32(ph)
+			if pt == (1 as! u32):
+				p_va u64 := r64(ph + (16 as! u64)); p_fs u64 := r64(ph + (32 as! u64))
+				p_ms u64 := r64(ph + (40 as! u64)); p_fo u64 := r64(ph + (8 as! u64))
+				p_fl u32 := r32(ph + (4 as! u64))
+				sc u32 := ld4(out + (1568 as! u64))
+				if sc < (32 as! u32):
+					s u64 := out + (32 as! u64) + ((sc * (48 as! u32)) as! u64)
+					nsc u32 := sc + (1 as! u32)
+					st4(out + (1568 as! u64), nsc)
+					st1(s, 0 as! u8); st8(s + (16 as! u64), p_va); st8(s + (24 as! u64), p_fo)
+					st4(s + (32 as! u64), p_ms as! u32); st4(s + (36 as! u64), p_fs as! u32)
+					fl u32 ~= 0 as! u32
+					if (p_fl & (4 as! u32)) != (0 as! u32): fl |= 1 as! u32
+					if (p_fl & (2 as! u32)) != (0 as! u32): fl |= 2 as! u32
+					if (p_fl & (1 as! u32)) != (0 as! u32): fl |= 4 as! u32
+					if p_fs < p_ms: fl |= 8 as! u32
+					st4(s + (40 as! u64), fl)
+				if p_va < min_va: min_va = p_va
+				if p_va + p_ms > max_va: max_va = p_va + p_ms
+			elif pt == (0x6474E551 as! u32):
+				st4(out + (28 as! u64), r64(ph + (40 as! u64)) as! u32)
+			elif pt == (3 as! u32):
+				p_fo u64 := r64(ph + (8 as! u64)); p_fs u64 := r64(ph + (32 as! u64))
+				if p_fo < sz64 && p_fs > (0 as! u64) && p_fs < (64 as! u64):
+					n u64 ~= p_fs
+					if p_fo + p_fs > sz64: n = sz64 - p_fo
+					if n > (63 as! u64): n = 63 as! u64
+					hcopy(out + (4145 as! u64), data + p_fo, n)
+					st1(out + (4145 as! u64) + n, 0 as! u8)
+					st1(out + (4144 as! u64), 1 as! u8)
+		if min_va != maxu64:
+			st8(out + (16 as! u64), min_va)
+			st4(out + (24 as! u64), (max_va - min_va) as! u32)
+	else:
+		st8(out + (8 as! u64), r32(data + (24 as! u64)) as! u64)
+		ph_off u32 := r32(data + (28 as! u64))
+		ph_sz u32 := r16(data + (42 as! u64)) as! u32
+		ph_num := r16(data + (44 as! u64)) as! int
+		min32 u32 ~= 0xFFFFFFFF as! u32; max32 u32 ~= 0 as! u32
+		for i ph_num:
+			off u32 := ph_off + (i as! u32) * ph_sz
+			if off + (32 as! u32) > size: break
+			ph u64 := data + (off as! u64)
+			pt u32 := r32(ph)
+			if pt == (1 as! u32):
+				p_fo u32 := r32(ph + (4 as! u64)); p_va u32 := r32(ph + (8 as! u64))
+				p_fs u32 := r32(ph + (16 as! u64)); p_ms u32 := r32(ph + (20 as! u64))
+				p_fl u32 := r32(ph + (24 as! u64))
+				sc u32 := ld4(out + (1568 as! u64))
+				if sc < (32 as! u32):
+					s u64 := out + (32 as! u64) + ((sc * (48 as! u32)) as! u64)
+					nsc u32 := sc + (1 as! u32)
+					st4(out + (1568 as! u64), nsc)
+					st1(s, 0 as! u8); st8(s + (16 as! u64), p_va as! u64); st8(s + (24 as! u64), p_fo as! u64)
+					st4(s + (32 as! u64), p_ms); st4(s + (36 as! u64), p_fs)
+					fl u32 ~= 0 as! u32
+					if (p_fl & (4 as! u32)) != (0 as! u32): fl |= 1 as! u32
+					if (p_fl & (2 as! u32)) != (0 as! u32): fl |= 2 as! u32
+					if (p_fl & (1 as! u32)) != (0 as! u32): fl |= 4 as! u32
+					if p_fs < p_ms: fl |= 8 as! u32
+					st4(s + (40 as! u64), fl)
+				if p_va < min32: min32 = p_va
+				if p_va + p_ms > max32: max32 = p_va + p_ms
+			elif pt == (0x6474E551 as! u32):
+				st4(out + (28 as! u64), r32(ph + (20 as! u64)))
+			elif pt == (3 as! u32):
+				p_fo u32 := r32(ph + (4 as! u64)); p_fs u32 := r32(ph + (16 as! u64))
+				if p_fo < size && p_fs > (0 as! u32) && p_fs < (64 as! u32):
+					n u32 ~= p_fs
+					if p_fo + p_fs > size: n = size - p_fo
+					if n > (63 as! u32): n = 63 as! u32
+					hcopy(out + (4145 as! u64), data + (p_fo as! u64), n as! u64)
+					st1(out + (4145 as! u64) + (n as! u64), 0 as! u8)
+					st1(out + (4144 as! u64), 1 as! u8)
+		if min32 != (0xFFFFFFFF as! u32):
+			st8(out + (16 as! u64), min32 as! u64)
+			st4(out + (24 as! u64), max32 - min32)
+	1 as! i32
+load_elf32(data u64, size u32, alloc_in u64, out u64) i32:
+	alloc u64 ~= alloc_in
+	if g_low_alloc != (0 as! u64): alloc = g_low_alloc
+	ph_off u32 := r32(data + (28 as! u64)); ph_sz u32 := r16(data + (42 as! u64)) as! u32
+	ph_num := r16(data + (44 as! u64)) as! int
+	min32 u32 ~= 0xFFFFFFFF as! u32; max32 u32 ~= 0 as! u32
+	for i ph_num:
+		off u32 := ph_off + (i as! u32) * ph_sz
+		if off + (32 as! u32) > size: break
+		ph u64 := data + (off as! u64)
+		if r32(ph) != (1 as! u32): continue
+		v u32 := r32(ph + (8 as! u64)); m u32 := r32(ph + (20 as! u64))
+		if v < min32: min32 = v
+		if v + m > max32: max32 = v + m
+	if min32 >= max32: return 0 as! i32
+	tsz u64 := align_up((max32 - min32) as! u64, 4096 as! u64)
+	asz u64 ~= align_up(tsz, 0x200000 as! u64)
+	if tsz < (0x200000 as! u64): asz = 0x200000 as! u64
+	memraw u64 := call1(alloc, asz + (0x200000 as! u64))
+	if memraw == (0 as! u64): return 0 as! i32
+	mem u64 := align_up(memraw, 0x200000 as! u64)
+	hzero(mem, asz)
+	for i ph_num:
+		off u32 := ph_off + (i as! u32) * ph_sz
+		if off + (32 as! u32) > size: break
+		ph u64 := data + (off as! u64)
+		if r32(ph) != (1 as! u32): continue
+		p_fo u32 := r32(ph + (4 as! u64)); p_va u32 := r32(ph + (8 as! u64)); p_fs u32 := r32(ph + (16 as! u64))
+		doff u64 := (p_va - min32) as! u64
+		if p_fs > (0 as! u32) && p_fo + p_fs <= size && doff < tsz:
+			av u64 := tsz - doff
+			cpy u64 ~= p_fs as! u64
+			if cpy > av: cpy = av
+			hcopy(mem + doff, data + (p_fo as! u64), cpy)
+	stks u64 ~= ld4(out + (28 as! u64)) as! u64
+	if stks == (0 as! u64): stks = 65536 as! u64
+	stks = align_up(stks, 4096 as! u64)
+	ssz u64 ~= align_up(stks, 0x200000 as! u64)
+	if stks < (0x200000 as! u64): ssz = 0x200000 as! u64
+	straw u64 := call1(alloc, ssz + (0x200000 as! u64))
+	if straw == (0 as! u64): return 0 as! i32
+	stk u64 := align_up(straw, 0x200000 as! u64)
+	hzero(stk, ssz)
+	st8(out + (4216 as! u64), mem); st8(out + (4224 as! u64), asz); st8(out + (4232 as! u64), mem)
+	st8(out + (4240 as! u64), mem + (ld8(out + (8 as! u64)) - (min32 as! u64)))
+	st8(out + (4248 as! u64), stk); st8(out + (4256 as! u64), ssz)
+	1 as! i32
+export "amni_elf_load" elf_load(data u64, size u32, alloc u64, out u64) i32:
+	if data == (0 as! u64) || out == (0 as! u64) || alloc == (0 as! u64) || size < (64 as! u32): return 0 as! i32
+	hzero(out, 4272 as! u64)
+	if loader_parse_elf(data, size, out) == (0 as! i32): return 0 as! i32
+	mach u16 := ld2(out + (4142 as! u64))
+	if ld1(out + (4141 as! u64)) == (0 as! u8):
+		if mach == (3 as! u16): return load_elf32(data, size, alloc, out)
+		return 0 as! i32
+	if mach != (62 as! u16): return 0 as! i32
+	ph_off u64 := r64(data + (32 as! u64)); ph_sz u64 := r16(data + (54 as! u64)) as! u64
+	ph_num := r16(data + (56 as! u64)) as! int
+	sz64 u64 := size as! u64
+	maxu64 u64 := (0 as! u64) - (1 as! u64)
+	min_va u64 ~= maxu64; max_va u64 ~= 0 as! u64
+	for i ph_num:
+		off u64 := ph_off + (i as! u64) * ph_sz
+		if off + (56 as! u64) > sz64: break
+		ph u64 := data + off
+		if r32(ph) != (1 as! u32): continue
+		va u64 := r64(ph + (16 as! u64)); ms u64 := r64(ph + (40 as! u64))
+		if va < min_va: min_va = va
+		if va + ms > max_va: max_va = va + ms
+	if min_va >= max_va: return 0 as! i32
+	mem u64 ~= 0 as! u64; tsz u64 ~= 0 as! u64
+	is_pie := ld1(out + (4140 as! u64)) != (0 as! u8)
+	if !is_pie:
+		vstart u64 := min_va & ((0 as! u64) - (0x200000 as! u64))
+		vend u64 := align_up(max_va, 0x200000 as! u64)
+		tsz = vend - vstart
+		if g_win_alloc == (0 as! u64): return 0 as! i32
+		mem = call2(g_win_alloc, vstart, tsz)
+		if mem == (0 as! u64): return 0 as! i32
+		hzero(mem, tsz)
+		min_va = vstart
+		st1(out + (4264 as! u64), 1 as! u8)
+	else:
+		tsz = align_up(max_va - min_va, 4096 as! u64)
+		mem = call1(alloc, tsz)
+		if mem == (0 as! u64): return 0 as! i32
+		hzero(mem, tsz)
+	for i ph_num:
+		off u64 := ph_off + (i as! u64) * ph_sz
+		if off + (56 as! u64) > sz64: break
+		ph u64 := data + off
+		if r32(ph) != (1 as! u32): continue
+		p_fo u64 := r64(ph + (8 as! u64)); p_va u64 := r64(ph + (16 as! u64)); p_fs u64 := r64(ph + (32 as! u64))
+		doff u64 := p_va - min_va
+		if p_fs > (0 as! u64) && p_fo + p_fs <= sz64 && doff < tsz:
+			av u64 := tsz - doff
+			cpy u64 ~= p_fs
+			if cpy > av: cpy = av
+			hcopy(mem + doff, data + p_fo, cpy)
+	if is_pie:
+		for i ph_num:
+			off u64 := ph_off + (i as! u64) * ph_sz
+			if off + (56 as! u64) > sz64: break
+			ph u64 := data + off
+			if r32(ph) != (2 as! u32): continue
+			dva u64 := r64(ph + (16 as! u64)); dms u64 := r64(ph + (40 as! u64))
+			dyn u64 := mem + (dva - min_va)
+			roff u64 ~= 0 as! u64; rsz u64 ~= 0 as! u64; rent u64 ~= 24 as! u64
+			d u64 ~= 0 as! u64
+			while d + (16 as! u64) <= dms:
+				tag u64 := r64(dyn + d); val u64 := r64(dyn + d + (8 as! u64))
+				if tag == (0 as! u64): break
+				if tag == (7 as! u64): roff = val
+				elif tag == (8 as! u64): rsz = val
+				elif tag == (9 as! u64): rent = val
+				d += 16 as! u64
+			if roff != (0 as! u64) && rsz != (0 as! u64) && rent >= (24 as! u64):
+				rb u64 := mem + (roff - min_va)
+				r u64 ~= 0 as! u64
+				while r < rsz:
+					ro u64 := r64(rb + r); ri u64 := r64(rb + r + (8 as! u64)); ra u64 := r64(rb + r + (16 as! u64))
+					if (ri & (0xFFFFFFFF as! u64)) == (8 as! u64):
+						st8(mem + (ro - min_va), mem + ra - min_va)
+					r += rent
+			break
+	stks u64 ~= ld4(out + (28 as! u64)) as! u64
+	if stks == (0 as! u64): stks = 65536 as! u64
+	stks = align_up(stks, 4096 as! u64)
+	stk u64 ~= 0 as! u64
+	if ld1(out + (4264 as! u64)) != (0 as! u8):
+		if stks > (0x200000 as! u64): stks = 0x200000 as! u64
+		raw u64 := call1(alloc, stks + (0x200000 as! u64))
+		if raw == (0 as! u64): return 0 as! i32
+		stk = align_up(raw, 0x200000 as! u64)
+	else:
+		stk = call1(alloc, stks)
+		if stk == (0 as! u64): return 0 as! i32
+	hzero(stk, stks)
+	st8(out + (4216 as! u64), mem); st8(out + (4224 as! u64), tsz); st8(out + (4232 as! u64), mem)
+	ep u64 := ld8(out + (8 as! u64))
+	ea u64 ~= mem + (ep - min_va)
+	if ld1(out + (4264 as! u64)) != (0 as! u8): ea = ep
+	st8(out + (4240 as! u64), ea)
+	st8(out + (4248 as! u64), stk); st8(out + (4256 as! u64), stks)
+	1 as! i32
+main(): return

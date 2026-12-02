@@ -1,0 +1,11 @@
+# hal_conn
+
+Portable freestanding bare-metal connectivity stack for Amni-Core across x86-64 and AArch64 targets. Implements five integrated communications subsystems in pure freestanding Helium without dynamic heap allocation or OS dependencies.
+
+The 802.11 Wi-Fi manager maintains up to 16 scanned access points with SSID, RSSI, security mode (`0` Open, `1` WPA2, `2` WPA3-SAE), and channel metadata. Connection derives a 256-bit Pairwise Master Key via iterated `amni_sha256` mixed with GF(17) S-box entropy (`amni_gf17_sbox`) and persists the active profile alongside connect and disconnect state.
+
+The Bluetooth and BLE subsystem drives an HCI command, ACL, and event ring buffer (`0x01`, `0x02`, `0x04`), tracks up to 16 discovered peripherals with 48-bit addresses, RSSI, device class (HID, Audio, Phone), and pairing state, and activates the HID bridge when a human-interface device pairs.
+
+The cellular modem engine processes AT, QMI, and MBIM control commands including `AT`, `AT+CSQ`, `AT+COPS?`, `AT+CGDCONT`, `ATD`, `ATA`, `ATH`, and `AT+CMGS`, maintaining 0 to 5 signal bars, carrier identity, call state, and a 16-entry SMS store. The USB-C gadget tether controller toggles RNDIS and CDC-NCM IP bridge status.
+
+The WireGuard Noise-IK plus GF(17) post-quantum VPN tunnel generates an X25519 keypair via `amni_x25519_base` and `amni_x25519`, mixes GF(17) post-quantum key material with `amni_sha256`, verifies an authenticated handshake round-trip through `amni_aead_chacha20poly1305_seal` and `amni_aead_chacha20poly1305_open`, and tracks the active peer endpoint. Exports all twenty `amni_conn_*` C-ABI symbols declared in `include/helium_efi/hrt_hw.h`.

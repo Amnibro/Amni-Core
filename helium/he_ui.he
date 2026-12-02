@@ -1,0 +1,801 @@
+extern ld1(p u64) u8 = "hr_ld1"
+extern st1(p u64, v u8) = "hr_st1"
+extern ld4(p u64) u32 = "hr_ld4"
+extern st4(p u64, v u32) = "hr_st4"
+extern ld8(p u64) u64 = "hr_ld8"
+extern hzero(d u64, n u64) = "hr_zero"
+extern fptr(s str) u64 = "hr_ffi_ptr"
+extern bptr(b const byte[:]) u64 = "hr_ffi_ptr"
+extern gfx_fill(c u64, x i32, y i32, w i32, h i32, cl u32) = "gfx_fill"
+extern gfx_str_ui(c u64, x i32, y i32, s u64, cl u32) = "gfx_str_ui"
+extern gfx_str(c u64, x i32, y i32, s u64, cl u32, bg u32, sc i32) = "gfx_str"
+extern gfx_str_w(s u64, sc i32) i32 = "gfx_str_w"
+extern gfx_px(c u64, x i32, y i32, cl u32) = "gfx_px"
+extern fui_adv_ptr() u64 = "gfx_fui_adv_ptr"
+extern gsym(k i32) u64 = "hr_gfx_sym"
+g_ctx u64 ~= 0 as! u64
+g_vx i32 ~= 0 as! i32
+g_vy i32 ~= 0 as! i32
+g_vw i32 ~= 0 as! i32
+g_vh i32 ~= 0 as! i32
+g_cx i32 ~= 0 as! i32
+g_cy i32 ~= 0 as! i32
+g_row_h i32 ~= 0 as! i32
+g_gap i32 ~= 0 as! i32
+g_mx i32 ~= 0 as! i32
+g_my i32 ~= 0 as! i32
+g_ml i32 ~= 0 as! i32
+g_clicked i32 ~= 0 as! i32
+g_in_frame i32 ~= 0 as! i32
+g_toasts byte[512] ~= []
+col(r int, g int, b int) u32:
+	((b & 255) as! u32) | (((g & 255) as! u32) << (8 as! u32)) | (((r & 255) as! u32) << (16 as! u32)) | ((255 as! u32) << (24 as! u32))
+cb(c u32) int:
+	(c & (255 as! u32)) as! int
+cg(c u32) int:
+	((c >> (8 as! u32)) & (255 as! u32)) as! int
+cr(c u32) int:
+	((c >> (16 as! u32)) & (255 as! u32)) as! int
+blend(bg u32, fg u32, a int) u32:
+	aa ~= a
+	if aa <= 0: return bg
+	if aa >= 255: return fg
+	r := cr(bg) + ((cr(fg) - cr(bg)) * aa) / 255
+	g := cg(bg) + ((cg(fg) - cg(bg)) * aa) / 255
+	b := cb(bg) + ((cb(fg) - cb(bg)) * aa) / 255
+	col(r, g, b)
+isqrt(v int) int:
+	if v <= 0: return 0
+	x ~= v
+	y ~= (x + 1) / 2
+	while y < x:
+		x = y
+		y = (x + v / x) / 2
+	x
+rdpx(c u64, x int, y int) u32:
+	if c == (0 as! u64): return col(0, 0, 0)
+	bb u64 := ld8(c + (8 as! u64))
+	if bb == (0 as! u64): return col(0, 0, 0)
+	cw := ld4(c + (24 as! u64)) as! int
+	ch := ld4(c + (28 as! u64)) as! int
+	if x < 0 || y < 0 || x >= cw || y >= ch: return col(0, 0, 0)
+	st := ld4(c + (32 as! u64)) as! int
+	ld4(bb + (((y * st + x) * 4) as! u64))
+wrpx(c u64, x int, y int, cl u32):
+	if c == (0 as! u64): return
+	bb u64 := ld8(c + (8 as! u64))
+	if bb == (0 as! u64): return
+	cw := ld4(c + (24 as! u64)) as! int
+	ch := ld4(c + (28 as! u64)) as! int
+	if x < 0 || y < 0 || x >= cw || y >= ch: return
+	st := ld4(c + (32 as! u64)) as! int
+	st4(bb + (((y * st + x) * 4) as! u64), cl)
+bpx(c u64, x int, y int, cl u32, a int):
+	if a <= 0: return
+	if a >= 255:
+		wrpx(c, x, y, cl)
+		return
+	orig u32 := rdpx(c, x, y)
+	wrpx(c, x, y, blend(orig, cl, a))
+bfill(c u64, x int, y int, w int, h int, cl u32, a int):
+	if c == (0 as! u64) || w <= 0 || h <= 0 || a <= 0: return
+	bb u64 := ld8(c + (8 as! u64))
+	if bb == (0 as! u64): return
+	cw := ld4(c + (24 as! u64)) as! int
+	ch := ld4(c + (28 as! u64)) as! int
+	st := ld4(c + (32 as! u64)) as! int
+	x0 := if x < 0: 0 else: x
+	y0 := if y < 0: 0 else: y
+	x1 := if x + w > cw: cw else: x + w
+	y1 := if y + h > ch: ch else: y + h
+	j ~= y0
+	while j < y1:
+		row u64 := bb + (((j * st) * 4) as! u64)
+		i ~= x0
+		while i < x1:
+			off u64 := (i * 4) as! u64
+			if a >= 255:
+				st4(row + off, cl)
+			else:
+				st4(row + off, blend(ld4(row + off), cl, a))
+			i = i + 1
+		j = j + 1
+fill_round_a(c u64, x int, y int, w int, h int, r_in int, cl u32, a int):
+	if c == (0 as! u64) || w <= 0 || h <= 0 || a <= 0: return
+	r ~= r_in
+	if r < 1 || w < 2 || h < 2:
+		bfill(c, x, y, w, h, cl, a)
+		return
+	if r > w / 2: r = w / 2
+	if r > h / 2: r = h / 2
+	bfill(c, x + r, y, w - 2 * r, h, cl, a)
+	bfill(c, x, y + r, r, h - 2 * r, cl, a)
+	bfill(c, x + w - r, y + r, r, h - 2 * r, cl, a)
+	dy ~= 0
+	while dy < r:
+		dx ~= 0
+		while dx < r:
+			ddx := r - 1 - dx
+			ddy := r - 1 - dy
+			dd := isqrt((ddx * ddx + ddy * ddy) * 16)
+			cov ~= (r * 4 - dd + 2) * 64
+			if cov > 0:
+				if cov > 255: cov = 255
+				eff := (cov * a) / 255
+				bpx(c, x + dx, y + dy, cl, eff)
+				bpx(c, x + w - 1 - dx, y + dy, cl, eff)
+				bpx(c, x + dx, y + h - 1 - dy, cl, eff)
+				bpx(c, x + w - 1 - dx, y + h - 1 - dy, cl, eff)
+			dx = dx + 1
+		dy = dy + 1
+rect_round_a(c u64, x int, y int, w int, h int, r_in int, cl u32, a int):
+	if c == (0 as! u64) || w <= 1 || h <= 1 || a <= 0: return
+	r ~= r_in
+	if r < 1:
+		bfill(c, x, y, w, 1, cl, a)
+		bfill(c, x, y + h - 1, w, 1, cl, a)
+		bfill(c, x, y, 1, h, cl, a)
+		bfill(c, x + w - 1, y, 1, h, cl, a)
+		return
+	if r > w / 2: r = w / 2
+	if r > h / 2: r = h / 2
+	bfill(c, x + r, y, w - 2 * r, 1, cl, a)
+	bfill(c, x + r, y + h - 1, w - 2 * r, 1, cl, a)
+	bfill(c, x, y + r, 1, h - 2 * r, cl, a)
+	bfill(c, x + w - 1, y + r, 1, h - 2 * r, cl, a)
+	dy ~= 0
+	while dy < r:
+		dx ~= 0
+		while dx < r:
+			ddx := r - 1 - dx
+			ddy := r - 1 - dy
+			dd := isqrt((ddx * ddx + ddy * ddy) * 16)
+			diff ~= dd - (r - 1) * 4
+			if diff < 0: diff = -diff
+			cov ~= (5 - diff) * 72
+			if cov > 0:
+				if cov > 255: cov = 255
+				eff := (cov * a) / 255
+				bpx(c, x + dx, y + dy, cl, eff)
+				bpx(c, x + w - 1 - dx, y + dy, cl, eff)
+				bpx(c, x + dx, y + h - 1 - dy, cl, eff)
+				bpx(c, x + w - 1 - dx, y + h - 1 - dy, cl, eff)
+			dx = dx + 1
+		dy = dy + 1
+glass_box(c u64, x int, y int, w int, h int, r_in int, tint u32, ta int, accent u32):
+	if c == (0 as! u64) || w <= 1 || h <= 1: return
+	r ~= r_in
+	if r > w / 2: r = w / 2
+	if r > h / 2: r = h / 2
+	if r < 1: r = 1
+	fill_round_a(c, x + 2, y + 3, w, h, r, col(0, 0, 0), 58)
+	bb u64 := ld8(c + (8 as! u64))
+	if bb == (0 as! u64): return
+	cw := ld4(c + (24 as! u64)) as! int
+	ch := ld4(c + (28 as! u64)) as! int
+	st := ld4(c + (32 as! u64)) as! int
+	sheen_h := (h * 38) / 100 + 1
+	wht u32 := col(255, 255, 255)
+	j ~= y
+	while j < y + h:
+		if j >= 0 && j < ch:
+			ft := j - y
+			sh_a := if ft < sheen_h: (26 * (sheen_h - ft)) / sheen_h else: 0
+			ly := if j < y + r: y + r - j else: if j >= y + h - r: j - (y + h - 1 - r) else: 0
+			i ~= x
+			while i < x + w:
+				if i >= 0 && i < cw:
+					lx := if i < x + r: x + r - i else: if i >= x + w - r: i - (x + w - 1 - r) else: 0
+					cov ~= 255
+					if lx > 0 && ly > 0:
+						dd := isqrt((lx * lx + ly * ly) * 16)
+						cov = (r * 4 - dd + 2) * 64
+						if cov < 0: cov = 0
+						if cov > 255: cov = 255
+					if cov > 0:
+						off u64 := ((j * st + i) * 4) as! u64
+						orig u32 := ld4(bb + off)
+						p u32 ~= blend(orig, tint, ta)
+						if sh_a > 0: p = blend(p, wht, sh_a)
+						outc u32 := if cov >= 255: p else: blend(orig, p, cov)
+						st4(bb + off, outc)
+				i = i + 1
+		j = j + 1
+	rim u32 := blend(tint, wht, 42)
+	rect_round_a(c, x, y, w, h, r, rim, 190)
+	if w > 2 * r + 2:
+		top_hi u32 := blend(accent, wht, 130)
+		bfill(c, x + r, y + 1, w - 2 * r, 1, top_hi, 120)
+draw_line_aa(c u64, x0_in int, y0_in int, x1 int, y1 int, cl u32):
+	x0 ~= x0_in
+	y0 ~= y0_in
+	dx := if x1 >= x0: x1 - x0 else: x0 - x1
+	dy := if y1 >= y0: y1 - y0 else: y0 - y1
+	sx := if x0 < x1: 1 else: -1
+	sy := if y0 < y1: 1 else: -1
+	err ~= dx - dy
+	while true:
+		wrpx(c, x0, y0, cl)
+		bpx(c, x0, y0 + 1, cl, 140)
+		if x0 == x1 && y0 == y1: break
+		e2 := err * 2
+		if e2 > -dy:
+			err = err - dy
+			x0 = x0 + sx
+		if e2 < dx:
+			err = err + dx
+			y0 = y0 + sy
+ui_text_w(s u64) int:
+	if s == (0 as! u64): return 0
+	adv u64 := fui_adv_ptr()
+	w ~= 0
+	p u64 ~= s
+	while ld1(p) != (0 as! u8):
+		idx ~= (ld1(p) as! int) - 32
+		if idx < 0 || idx >= 95: idx = 0
+		w = w + (ld1(adv + (idx as! u64)) as! int)
+		p = p + (1 as! u64)
+	w
+sync_mouse(c u64):
+	if c == (0 as! u64): return
+	g_mx = ld4(c + (40 as! u64)) as! i32
+	g_my = ld4(c + (44 as! u64)) as! i32
+	ml i32 := ld1(c + (48 as! u64)) as! i32
+	mlp i32 := ld1(c + (50 as! u64)) as! i32
+	g_ml = ml
+	g_clicked = if ml != (0 as! i32) && mlp == (0 as! i32): 1 as! i32 else: 0 as! i32
+hit(x i32, y i32, w i32, h i32) bool:
+	g_mx >= x && g_my >= y && g_mx < x + w && g_my < y + h
+fmt_i32(v_in i32, buf u64):
+	v ~= v_in as! int
+	neg := false
+	if v < 0:
+		neg = true
+		v = -v
+	tmp byte[16] ~= []
+	tp u64 := bptr(tmp[..])
+	n ~= 0
+	if v == 0:
+		st1(tp, 48 as! u8)
+		n = 1
+	else:
+		while v > 0 && n < 14:
+			d := v % 10
+			st1(tp + (n as! u64), (48 + d) as! u8)
+			v = v / 10
+			n = n + 1
+	o ~= 0
+	if neg:
+		st1(buf, 45 as! u8)
+		o = 1
+	k ~= n - 1
+	while k >= 0:
+		st1(buf + (o as! u64), ld1(tp + (k as! u64)))
+		o = o + 1
+		k = k - 1
+	st1(buf + (o as! u64), 0 as! u8)
+default_accent(accent u32) u32:
+	if (accent & (0x00FFFFFF as! u32)) != (0 as! u32): return accent
+	th u32 := ld4(gsym(3 as! i32))
+	if (th & (0x00FFFFFF as! u32)) != (0 as! u32): return th
+	col(76, 158, 255)
+export "amni_heui_begin" heui_begin(c u64, x i32, y i32, w i32, h i32):
+	g_ctx = c
+	g_vx = x
+	g_vy = y
+	g_vw = w
+	g_vh = h
+	g_cx = x + (12 as! i32)
+	g_cy = y + (12 as! i32)
+	g_row_h = 0 as! i32
+	g_gap = 8 as! i32
+	g_in_frame = 1 as! i32
+	sync_mouse(c)
+export "amni_heui_end" heui_end():
+	g_in_frame = 0 as! i32
+export "amni_heui_row" heui_row(h i32, gap i32):
+	g i32 := if gap >= (0 as! i32): gap else: 8 as! i32
+	if g_row_h > (0 as! i32):
+		g_cy = g_cy + g_row_h + g
+	g_cx = g_vx + (12 as! i32)
+	g_row_h = h
+	g_gap = g
+export "amni_heui_next_x" heui_next_x(w i32) i32:
+	lim i32 := g_vx + g_vw - (12 as! i32)
+	if g_vw > (24 as! i32) && g_cx > g_vx + (12 as! i32) && g_cx + w > lim:
+		step i32 := if g_row_h > (0 as! i32): g_row_h else: 28 as! i32
+		g_cy = g_cy + step + g_gap
+		g_cx = g_vx + (12 as! i32)
+	ox i32 := g_cx
+	g_cx = g_cx + w + g_gap
+	ox
+export "amni_heui_next_y" heui_next_y() i32:
+	g_cy
+export "amni_heui_card" heui_card(c u64, x i32, y i32, w i32, h i32, title u64, accent u32):
+	if c == (0 as! u64) || w < (8 as! i32) || h < (8 as! i32): return
+	ac u32 := default_accent(accent)
+	glass_box(c, x as! int, y as! int, w as! int, h as! int, 10, col(20, 22, 32), 214, ac)
+	if title != (0 as! u64) && ld1(title) != (0 as! u8):
+		fill_round_a(c, (x as! int) + 12, (y as! int) + 11, 3, 14, 1, ac, 255)
+		gfx_str_ui(c, x + (22 as! i32), y + (11 as! i32), title, col(242, 246, 255))
+		if h > (36 as! i32) && w > (24 as! i32):
+			bfill(c, (x as! int) + 12, (y as! int) + 33, (w as! int) - 24, 1, col(255, 255, 255), 24)
+export "amni_heui_pill" heui_pill(c u64, x i32, y i32, w i32, h i32, label u64, accent u32, active i32) i32:
+	if c == (0 as! u64) || w < (4 as! i32) || h < (4 as! i32): return 0 as! i32
+	sync_mouse(c)
+	ac u32 := default_accent(accent)
+	hov := hit(x, y, w, h)
+	r := (h as! int) / 2
+	wht u32 := col(255, 255, 255)
+	if active != (0 as! i32):
+		bg u32 := if hov: blend(ac, wht, 28) else: ac
+		fill_round_a(c, x as! int, y as! int, w as! int, h as! int, r, bg, 245)
+		if (w as! int) > 2 * r:
+			bfill(c, (x as! int) + r, (y as! int) + 1, (w as! int) - 2 * r, 1, wht, 95)
+		rect_round_a(c, x as! int, y as! int, w as! int, h as! int, r, blend(ac, wht, 90), 210)
+	else if hov:
+		bg u32 := blend(col(36, 40, 54), ac, 74)
+		fill_round_a(c, x as! int, y as! int, w as! int, h as! int, r, bg, 232)
+		rect_round_a(c, x as! int, y as! int, w as! int, h as! int, r, blend(ac, wht, 60), 210)
+	else:
+		fill_round_a(c, x as! int, y as! int, w as! int, h as! int, r, col(32, 36, 48), 214)
+		rect_round_a(c, x as! int, y as! int, w as! int, h as! int, r, col(78, 86, 108), 185)
+	if label != (0 as! u64) && ld1(label) != (0 as! u8):
+		tw := ui_text_w(label)
+		tx := (x as! int) + ((w as! int) - tw) / 2
+		if tx < (x as! int) + 6: tx = (x as! int) + 6
+		ty := (y as! int) + ((h as! int) - 14) / 2
+		tc u32 := if active != (0 as! i32): wht else: if hov: col(248, 250, 255) else: col(218, 224, 238)
+		gfx_str_ui(c, tx as! i32, ty as! i32, label, tc)
+	if hov && g_clicked != (0 as! i32): return 1 as! i32
+	0 as! i32
+export "amni_heui_toggle" heui_toggle(c u64, x i32, y i32, label u64, state i32, accent u32) i32:
+	if c == (0 as! u64): return state
+	sync_mouse(c)
+	ac u32 := default_accent(accent)
+	tw i32 := 42 as! i32
+	th i32 := 22 as! i32
+	lw := if label != (0 as! u64): ui_text_w(label) else: 0
+	hit_w i32 := if lw > 0: tw + (10 as! i32) + (lw as! i32) else: tw
+	hov := hit(x, y, hit_w, th)
+	nst i32 ~= if state != (0 as! i32): 1 as! i32 else: 0 as! i32
+	if hov && g_clicked != (0 as! i32):
+		nst = if nst != (0 as! i32): 0 as! i32 else: 1 as! i32
+	wht u32 := col(255, 255, 255)
+	if nst != (0 as! i32):
+		trk u32 := if hov: blend(ac, wht, 24) else: ac
+		fill_round_a(c, x as! int, y as! int, 42, 22, 11, trk, 245)
+		rect_round_a(c, x as! int, y as! int, 42, 22, 11, blend(ac, wht, 85), 200)
+	else:
+		trk u32 := if hov: col(66, 72, 92) else: col(48, 52, 68)
+		fill_round_a(c, x as! int, y as! int, 42, 22, 11, trk, 225)
+		rect_round_a(c, x as! int, y as! int, 42, 22, 11, col(92, 98, 120), 190)
+	kx := if nst != (0 as! i32): (x as! int) + 23 else: (x as! int) + 3
+	ky := (y as! int) + 3
+	fill_round_a(c, kx, ky + 1, 16, 16, 8, col(0, 0, 0), 70)
+	fill_round_a(c, kx, ky, 16, 16, 8, col(248, 250, 255), 255)
+	if label != (0 as! u64) && ld1(label) != (0 as! u8):
+		tc u32 := if hov: wht else: col(230, 236, 248)
+		gfx_str_ui(c, x + (52 as! i32), y + (4 as! i32), label, tc)
+	nst
+export "amni_heui_slider" heui_slider(c u64, x i32, y i32, w i32, label u64, val i32, vmin i32, vmax i32, accent u32) i32:
+	if c == (0 as! u64) || w < (20 as! i32): return val
+	sync_mouse(c)
+	ac u32 := default_accent(accent)
+	lo := vmin as! int
+	hi := if (vmax as! int) > lo: vmax as! int else: lo + 1
+	nv ~= val as! int
+	if nv < lo: nv = lo
+	if nv > hi: nv = hi
+	has_lbl := label != (0 as! u64) && ld1(label) != (0 as! u8)
+	ty := if has_lbl: (y as! int) + 20 else: (y as! int) + 6
+	hov := hit(x - (6 as! i32), (ty - 8) as! i32, w + (12 as! i32), 24 as! i32)
+	if hov && g_ml != (0 as! i32):
+		rel ~= (g_mx as! int) - (x as! int)
+		if rel < 0: rel = 0
+		if rel > (w as! int): rel = w as! int
+		nv = lo + (rel * (hi - lo) + (w as! int) / 2) / (w as! int)
+		if nv < lo: nv = lo
+		if nv > hi: nv = hi
+	if has_lbl:
+		gfx_str_ui(c, x, y, label, col(224, 230, 244))
+		nbuf byte[16] ~= []
+		np u64 := bptr(nbuf[..])
+		fmt_i32(nv as! i32, np)
+		nw := ui_text_w(np)
+		gfx_str_ui(c, x + w - (nw as! i32), y, np, blend(ac, col(255, 255, 255), 85))
+	fill_round_a(c, x as! int, ty, w as! int, 8, 4, col(38, 42, 56), 235)
+	rect_round_a(c, x as! int, ty, w as! int, 8, 4, col(74, 82, 102), 180)
+	fw := ((nv - lo) * (w as! int)) / (hi - lo)
+	if fw > 0:
+		fill_round_a(c, x as! int, ty, fw, 8, 4, ac, 248)
+		if fw > 8:
+			bfill(c, (x as! int) + 4, ty + 1, fw - 8, 2, col(255, 255, 255), 65)
+	kx := (x as! int) + fw
+	if kx < (x as! int) + 8: kx = (x as! int) + 8
+	if kx > (x as! int) + (w as! int) - 8: kx = (x as! int) + (w as! int) - 8
+	if hov:
+		fill_round_a(c, kx - 11, ty - 7, 22, 22, 11, ac, 72)
+	fill_round_a(c, kx - 8, ty - 3, 16, 16, 8, col(0, 0, 0), 75)
+	fill_round_a(c, kx - 8, ty - 4, 16, 16, 8, col(250, 252, 255), 255)
+	rect_round_a(c, kx - 8, ty - 4, 16, 16, 8, ac, 220)
+	nv as! i32
+export "amni_heui_progress" heui_progress(c u64, x i32, y i32, w i32, h i32, pct i32, accent u32):
+	if c == (0 as! u64) || w < (4 as! i32) || h < (4 as! i32): return
+	ac u32 := default_accent(accent)
+	p ~= pct as! int
+	if p < 0: p = 0
+	if p > 100: p = 100
+	r := (h as! int) / 2
+	fill_round_a(c, x as! int, y as! int, w as! int, h as! int, r, col(32, 36, 48), 230)
+	rect_round_a(c, x as! int, y as! int, w as! int, h as! int, r, col(70, 78, 98), 180)
+	fw := ((w as! int) * p) / 100
+	if fw > 0:
+		fill_round_a(c, x as! int, y as! int, fw, h as! int, r, ac, 250)
+		sh_h := (h as! int) / 2
+		if sh_h > 0 && fw > 2 * r:
+			bfill(c, (x as! int) + r, (y as! int) + 1, fw - 2 * r, sh_h, col(255, 255, 255), 52)
+export "amni_heui_sparkline" heui_sparkline(c u64, x i32, y i32, w i32, h i32, samples u64, n i32, col_in u32):
+	if c == (0 as! u64) || w < (8 as! i32) || h < (8 as! i32): return
+	lc u32 := default_accent(col_in)
+	fill_round_a(c, x as! int, y as! int, w as! int, h as! int, 6, col(14, 16, 24), 210)
+	rect_round_a(c, x as! int, y as! int, w as! int, h as! int, 6, col(58, 66, 86), 185)
+	bfill(c, (x as! int) + 4, (y as! int) + (h as! int) / 4, (w as! int) - 8, 1, col(255, 255, 255), 16)
+	bfill(c, (x as! int) + 4, (y as! int) + (h as! int) / 2, (w as! int) - 8, 1, col(255, 255, 255), 22)
+	bfill(c, (x as! int) + 4, (y as! int) + ((h as! int) * 3) / 4, (w as! int) - 8, 1, col(255, 255, 255), 16)
+	cnt := n as! int
+	if samples == (0 as! u64) || cnt <= 0: return
+	smin ~= (ld4(samples) as! i32) as! int
+	smax ~= smin
+	i ~= 1
+	while i < cnt:
+		v := (ld4(samples + ((i * 4) as! u64)) as! i32) as! int
+		if v < smin: smin = v
+		if v > smax: smax = v
+		i = i + 1
+	if smin > 0: smin = 0
+	span ~= smax - smin
+	if span < 1: span = 1
+	iw := (w as! int) - 8
+	ih := (h as! int) - 10
+	ix := (x as! int) + 4
+	iy := (y as! int) + 5
+	bot := iy + ih
+	if cnt == 1:
+		v0 := (ld4(samples) as! i32) as! int
+		py0 := bot - ((v0 - smin) * ih) / span
+		fill_round_a(c, ix + iw / 2 - 2, py0 - 2, 5, 5, 2, lc, 255)
+		return
+	px_prev ~= ix
+	v_first := (ld4(samples) as! i32) as! int
+	py_prev ~= bot - ((v_first - smin) * ih) / span
+	k ~= 1
+	while k < cnt:
+		vk := (ld4(samples + ((k * 4) as! u64)) as! i32) as! int
+		px_cur := ix + (k * (iw - 1)) / (cnt - 1)
+		py_cur := bot - ((vk - smin) * ih) / span
+		sx ~= px_prev
+		dx_seg := if px_cur > px_prev: px_cur - px_prev else: 1
+		while sx <= px_cur:
+			ty := py_prev + ((py_cur - py_prev) * (sx - px_prev)) / dx_seg
+			sy ~= ty
+			while sy <= bot:
+				fa := 68 - ((sy - ty) * 60) / (ih + 1)
+				if fa < 8: fa = 8
+				bpx(c, sx, sy, lc, fa)
+				sy = sy + 1
+			sx = sx + 1
+		draw_line_aa(c, px_prev, py_prev, px_cur, py_cur, lc)
+		px_prev = px_cur
+		py_prev = py_cur
+		k = k + 1
+	fill_round_a(c, px_prev - 3, py_prev - 3, 6, 6, 3, blend(lc, col(255, 255, 255), 140), 255)
+export "amni_heui_tabs" heui_tabs(c u64, x i32, y i32, w i32, labels_csv u64, cur i32, accent u32) i32:
+	if c == (0 as! u64) || labels_csv == (0 as! u64) || w < (24 as! i32): return cur
+	sync_mouse(c)
+	ac u32 := default_accent(accent)
+	starts byte[48] ~= []
+	lens byte[48] ~= []
+	stp u64 := bptr(starts[..])
+	lnp u64 := bptr(lens[..])
+	cnt ~= 0
+	pos ~= 0
+	while cnt < 12:
+		while ld1(labels_csv + (pos as! u64)) == (32 as! u8):
+			pos = pos + 1
+		st_i := pos
+		while ld1(labels_csv + (pos as! u64)) != (0 as! u8) && ld1(labels_csv + (pos as! u64)) != (44 as! u8):
+			pos = pos + 1
+		en_i ~= pos
+		while en_i > st_i && ld1(labels_csv + ((en_i - 1) as! u64)) == (32 as! u8):
+			en_i = en_i - 1
+		st4(stp + ((cnt * 4) as! u64), st_i as! u32)
+		st4(lnp + ((cnt * 4) as! u64), (en_i - st_i) as! u32)
+		cnt = cnt + 1
+		if ld1(labels_csv + (pos as! u64)) == (0 as! u8): break
+		pos = pos + 1
+	if cnt <= 0: return cur
+	fill_round_a(c, x as! int, y as! int, w as! int, 30, 8, col(22, 25, 36), 220)
+	rect_round_a(c, x as! int, y as! int, w as! int, 30, 8, col(64, 72, 92), 185)
+	seg_w := ((w as! int) - 6) / cnt
+	if seg_w < 12: seg_w = 12
+	sel i32 ~= cur
+	wht u32 := col(255, 255, 255)
+	lbuf byte[48] ~= []
+	lbp u64 := bptr(lbuf[..])
+	k ~= 0
+	while k < cnt:
+		sx := (x as! int) + 3 + k * seg_w
+		sw := if k == cnt - 1: (x as! int) + (w as! int) - 3 - sx else: seg_w
+		hov := hit(sx as! i32, y + (3 as! i32), sw as! i32, 24 as! i32)
+		if hov && g_clicked != (0 as! i32): sel = k as! i32
+		is_sel := (sel as! int) == k
+		if is_sel:
+			fill_round_a(c, sx, (y as! int) + 3, sw, 24, 6, ac, 245)
+			if sw > 12:
+				bfill(c, sx + 6, (y as! int) + 4, sw - 12, 1, wht, 90)
+		else if hov:
+			fill_round_a(c, sx, (y as! int) + 3, sw, 24, 6, col(56, 62, 82), 165)
+		st_off := ld4(stp + ((k * 4) as! u64)) as! int
+		sl := ld4(lnp + ((k * 4) as! u64)) as! int
+		if sl > 46: sl = 46
+		ci ~= 0
+		while ci < sl:
+			st1(lbp + (ci as! u64), ld1(labels_csv + ((st_off + ci) as! u64)))
+			ci = ci + 1
+		st1(lbp + (sl as! u64), 0 as! u8)
+		tw := ui_text_w(lbp)
+		tx := sx + (sw - tw) / 2
+		if tx < sx + 4: tx = sx + 4
+		tc u32 := if is_sel: wht else: if hov: col(240, 244, 252) else: col(184, 192, 212)
+		gfx_str_ui(c, tx as! i32, y + (8 as! i32), lbp, tc)
+		k = k + 1
+	sel
+toast_ptr(i int) u64:
+	bptr(g_toasts[..]) + ((i * 128) as! u64)
+toast_accent(kind int) u32:
+	if kind == 1: return col(52, 211, 153)
+	if kind == 2: return col(251, 191, 36)
+	if kind == 3: return col(248, 113, 113)
+	col(56, 168, 255)
+export "amni_heui_toast_push" heui_toast_push(msg u64, kind i32, ttl i32):
+	if msg == (0 as! u64): return
+	slot ~= -1
+	best_ttl ~= 9999999
+	best_idx ~= 0
+	i ~= 0
+	while i < 4:
+		tp u64 := toast_ptr(i)
+		act := (ld4(tp) as! i32) as! int
+		if act == 0:
+			slot = i
+			break
+		rem := (ld4(tp + (8 as! u64)) as! i32) as! int
+		if rem < best_ttl:
+			best_ttl = rem
+			best_idx = i
+		i = i + 1
+	if slot < 0: slot = best_idx
+	life i32 := if ttl > (0 as! i32): ttl else: 180 as! i32
+	tp u64 := toast_ptr(slot)
+	hzero(tp, 128 as! u64)
+	st4(tp, 1 as! u32)
+	st4(tp + (4 as! u64), kind as! u32)
+	st4(tp + (8 as! u64), life as! u32)
+	st4(tp + (12 as! u64), life as! u32)
+	k ~= 0
+	while k < 95:
+		ch u8 := ld1(msg + (k as! u64))
+		if ch == (0 as! u8): break
+		st1(tp + (16 as! u64) + (k as! u64), ch)
+		k = k + 1
+	st1(tp + (16 as! u64) + (k as! u64), 0 as! u8)
+export "amni_heui_toast_draw" heui_toast_draw(c u64):
+	if c == (0 as! u64): return
+	sync_mouse(c)
+	cw := ld4(c + (24 as! u64)) as! int
+	slot_y ~= 38
+	i ~= 0
+	while i < 4:
+		tp u64 := toast_ptr(i)
+		if (ld4(tp) as! i32) != (0 as! i32):
+			kind := (ld4(tp + (4 as! u64)) as! i32) as! int
+			rem := (ld4(tp + (8 as! u64)) as! i32) as! int
+			mp u64 := tp + (16 as! u64)
+			tw ~= ui_text_w(mp) + 46
+			if tw < 180: tw = 180
+			if tw > 340: tw = 340
+			tx := cw - tw - 18
+			th := 38
+			alpha ~= 228
+			if rem < 24:
+				alpha = (rem * 228) / 24
+				if alpha < 20: alpha = 20
+			ac u32 := toast_accent(kind)
+			fill_round_a(c, tx + 2, slot_y + 3, tw, th, 9, col(0, 0, 0), alpha / 3)
+			fill_round_a(c, tx, slot_y, tw, th, 9, col(20, 23, 34), alpha)
+			rect_round_a(c, tx, slot_y, tw, th, 9, blend(ac, col(255, 255, 255), 55), alpha)
+			fill_round_a(c, tx + 6, slot_y + 7, 4, th - 14, 2, ac, alpha)
+			fill_round_a(c, tx + 16, slot_y + 15, 8, 8, 4, ac, alpha)
+			gfx_str_ui(c, (tx + 32) as! i32, (slot_y + 12) as! i32, mp, col(244, 247, 255))
+			if hit(tx as! i32, slot_y as! i32, tw as! i32, th as! i32) && g_clicked != (0 as! i32):
+				st4(tp, 0 as! u32)
+			else:
+				nrem := rem - 1
+				if nrem <= 0:
+					st4(tp, 0 as! u32)
+				else:
+					st4(tp + (8 as! u64), nrem as! u32)
+			slot_y = slot_y + 46
+		i = i + 1
+cstr_len(s u64) int:
+	if s == (0 as! u64): return 0
+	n ~= 0
+	while ld1(s + (n as! u64)) != (0 as! u8):
+		n = n + 1
+	n
+pal_name(idx int) u64:
+	if idx == 0: return fptr("he")
+	if idx == 1: return fptr("terminal")
+	if idx == 2: return fptr("files")
+	if idx == 3: return fptr("explore")
+	if idx == 4: return fptr("settings")
+	if idx == 5: return fptr("theme")
+	if idx == 6: return fptr("dhcp")
+	if idx == 7: return fptr("browser")
+	if idx == 8: return fptr("taskmgr")
+	if idx == 9: return fptr("notepad")
+	if idx == 10: return fptr("calc")
+	fptr("reboot")
+pal_desc(idx int) u64:
+	if idx == 0: return fptr("Run Helium REPL & Compiler")
+	if idx == 1: return fptr("Open Amni Shell Terminal")
+	if idx == 2: return fptr("Browse Files & Volumes")
+	if idx == 3: return fptr("Explore System & Packages")
+	if idx == 4: return fptr("Display, Glass & Preferences")
+	if idx == 5: return fptr("Switch Desktop Glass Theme")
+	if idx == 6: return fptr("Renew Network DHCP Lease")
+	if idx == 7: return fptr("Launch Web Browser")
+	if idx == 8: return fptr("Live CPU, RAM & Task Monitor")
+	if idx == 9: return fptr("Quick Text & Code Editor")
+	if idx == 10: return fptr("Desktop Calculator")
+	fptr("Restart Amni-Core OS")
+pal_tag(idx int) u64:
+	if idx == 0: return fptr("LANG")
+	if idx == 1: return fptr("APP")
+	if idx == 2: return fptr("APP")
+	if idx == 3: return fptr("SYS")
+	if idx == 4: return fptr("SYS")
+	if idx == 5: return fptr("UI")
+	if idx == 6: return fptr("NET")
+	if idx == 7: return fptr("APP")
+	if idx == 8: return fptr("SYS")
+	if idx == 9: return fptr("APP")
+	if idx == 10: return fptr("APP")
+	fptr("PWR")
+to_lo(ch u8) u8:
+	if ch >= (65 as! u8) && ch <= (90 as! u8): return ch + (32 as! u8)
+	ch
+fuzzy_sub(q u64, s u64, slen int) int:
+	if q == (0 as! u64) || ld1(q) == (0 as! u8): return 100
+	qi ~= 0
+	si ~= 0
+	score ~= 0
+	consec ~= 0
+	while ld1(q + (qi as! u64)) != (0 as! u8):
+		qc u8 := to_lo(ld1(q + (qi as! u64)))
+		found := false
+		while si < slen:
+			sc u8 := to_lo(ld1(s + (si as! u64)))
+			if sc == qc:
+				found = true
+				score = score + 10 + consec * 6
+				if si == qi: score = score + 12
+				consec = consec + 1
+				si = si + 1
+				break
+			consec = 0
+			si = si + 1
+		if !found: return -1
+		qi = qi + 1
+	score
+pal_score(q u64, idx int) int:
+	if q == (0 as! u64) || ld1(q) == (0 as! u8): return 100 - idx
+	nm u64 := pal_name(idx)
+	ds u64 := pal_desc(idx)
+	sn := fuzzy_sub(q, nm, cstr_len(nm))
+	if sn >= 0: return sn + 50
+	sd := fuzzy_sub(q, ds, cstr_len(ds))
+	sd
+export "amni_heui_palette_draw" heui_palette_draw(c u64, query u64, sel i32) i32:
+	if c == (0 as! u64): return -1 as! i32
+	sync_mouse(c)
+	cw := ld4(c + (24 as! u64)) as! int
+	ch := ld4(c + (28 as! u64)) as! int
+	ac u32 := default_accent(0 as! u32)
+	m_idx byte[48] ~= []
+	m_sc byte[48] ~= []
+	mip u64 := bptr(m_idx[..])
+	msp u64 := bptr(m_sc[..])
+	mcnt ~= 0
+	i ~= 0
+	while i < 12:
+		sc := pal_score(query, i)
+		if sc >= 0:
+			st4(mip + ((mcnt * 4) as! u64), i as! u32)
+			st4(msp + ((mcnt * 4) as! u64), sc as! u32)
+			mcnt = mcnt + 1
+		i = i + 1
+	a ~= 0
+	while a < mcnt:
+		b ~= a + 1
+		while b < mcnt:
+			sa := (ld4(msp + ((a * 4) as! u64)) as! i32) as! int
+			sb := (ld4(msp + ((b * 4) as! u64)) as! i32) as! int
+			if sb > sa:
+				ia u32 := ld4(mip + ((a * 4) as! u64))
+				ib u32 := ld4(mip + ((b * 4) as! u64))
+				st4(mip + ((a * 4) as! u64), ib)
+				st4(mip + ((b * 4) as! u64), ia)
+				st4(msp + ((a * 4) as! u64), sb as! u32)
+				st4(msp + ((b * 4) as! u64), sa as! u32)
+			b = b + 1
+		a = a + 1
+	vis := if mcnt > 8: 8 else: mcnt
+	pw := 468
+	if pw > cw - 32: pw = cw - 32
+	body_h := if vis > 0: vis * 40 + 10 else: 46
+	ph := 64 + body_h
+	px := (cw - pw) / 2
+	py := ch / 6
+	if py < 36: py = 36
+	glass_box(c, px, py, pw, ph, 14, col(18, 20, 30), 232, ac)
+	fill_round_a(c, px + 14, py + 14, pw - 28, 36, 9, col(12, 14, 22), 230)
+	rect_round_a(c, px + 14, py + 14, pw - 28, 36, 9, blend(ac, col(255, 255, 255), 50), 200)
+	gfx_str_ui(c, (px + 26) as! i32, (py + 25) as! i32, fptr(">"), ac)
+	has_q := query != (0 as! u64) && ld1(query) != (0 as! u8)
+	if has_q:
+		gfx_str_ui(c, (px + 44) as! i32, (py + 25) as! i32, query, col(246, 249, 255))
+		qw := ui_text_w(query)
+		bfill(c, px + 46 + qw, py + 22, 2, 18, ac, 240)
+	else:
+		gfx_str_ui(c, (px + 44) as! i32, (py + 25) as! i32, fptr("Search apps & commands (he, theme, dhcp, files...)"), col(130, 140, 162))
+		bfill(c, px + 43, py + 22, 2, 18, ac, 220)
+	cnt_b byte[16] ~= []
+	cbp u64 := bptr(cnt_b[..])
+	fmt_i32(mcnt as! i32, cbp)
+	cbw := ui_text_w(cbp)
+	fill_round_a(c, px + pw - 26 - cbw - 14, py + 22, cbw + 14, 20, 10, col(38, 44, 60), 220)
+	gfx_str_ui(c, (px + pw - 26 - cbw - 7) as! i32, (py + 25) as! i32, cbp, col(190, 200, 220))
+	bfill(c, px + 14, py + 58, pw - 28, 1, col(255, 255, 255), 24)
+	if vis == 0:
+		gfx_str_ui(c, (px + 28) as! i32, (py + 74) as! i32, fptr("No matching commands"), col(148, 156, 178))
+		return -1 as! i32
+	clicked_id i32 ~= -1 as! i32
+	wht u32 := col(255, 255, 255)
+	r ~= 0
+	while r < vis:
+		cid := (ld4(mip + ((r * 4) as! u64)) as! i32) as! int
+		ry := py + 66 + r * 40
+		rx := px + 14
+		rw := pw - 28
+		hov := hit(rx as! i32, ry as! i32, rw as! i32, 36 as! i32)
+		is_sel := r == (sel as! int)
+		if hov || is_sel:
+			rbg u32 := if is_sel: blend(col(26, 30, 44), ac, 92) else: blend(col(26, 30, 44), ac, 56)
+			fill_round_a(c, rx, ry, rw, 36, 8, rbg, 225)
+			rect_round_a(c, rx, ry, rw, 36, 8, blend(ac, wht, 55), 185)
+			fill_round_a(c, rx + 5, ry + 7, 3, 22, 1, ac, 255)
+		nm u64 := pal_name(cid)
+		ds u64 := pal_desc(cid)
+		tg u64 := pal_tag(cid)
+		gfx_str_ui(c, (rx + 18) as! i32, (ry + 5) as! i32, nm, wht)
+		gfx_str_ui(c, (rx + 18) as! i32, (ry + 20) as! i32, ds, col(162, 172, 196))
+		tgw := ui_text_w(tg)
+		fill_round_a(c, rx + rw - tgw - 22, ry + 8, tgw + 14, 20, 6, col(36, 42, 58), 220)
+		gfx_str_ui(c, (rx + rw - tgw - 15) as! i32, (ry + 11) as! i32, tg, blend(ac, wht, 95))
+		if hov && g_clicked != (0 as! i32):
+			clicked_id = cid as! i32
+		r = r + 1
+	clicked_id
+main(): return

@@ -1,0 +1,180 @@
+extern st1(p u64, v u8) = "hr_st1"
+extern ld2(p u64) u16 = "hr_ld2"
+extern st2(p u64, v u16) = "hr_st2"
+extern st4(p u64, v u32) = "hr_st4"
+extern ld8(p u64) u64 = "hr_ld8"
+extern st8(p u64, v u64) = "hr_st8"
+extern hzero(d u64, n u64) = "hr_zero"
+extern bptr(b const byte[:]) u64 = "hr_ffi_ptr"
+set_guid(g u64, d1 u32, d2 u16, d3 u16, b0 u8, b1 u8, b2 u8, b3 u8, b4 u8, b5 u8, b6 u8, b7 u8):
+	st4(g, d1); st2(g + (4 as! u64), d2); st2(g + (6 as! u64), d3)
+	st1(g + (8 as! u64), b0); st1(g + (9 as! u64), b1); st1(g + (10 as! u64), b2); st1(g + (11 as! u64), b3)
+	st1(g + (12 as! u64), b4); st1(g + (13 as! u64), b5); st1(g + (14 as! u64), b6); st1(g + (15 as! u64), b7)
+bs_handle_proto(bs u64, h u64, guid u64, out u64) u64:
+	c_call<u64>(ld8(bs + (152 as! u64)), h, guid, out)
+bs_loc_hbuf(bs u64, stype u32, guid u64, key u64, cnt u64, hbuf u64) u64:
+	c_call<u64>(ld8(bs + (312 as! u64)), stype, guid, key, cnt, hbuf)
+bs_alloc_pool(bs u64, mt u32, sz u64, out u64) u64:
+	c_call<u64>(ld8(bs + (64 as! u64)), mt, sz, out)
+bs_free_pool(bs u64, p u64) u64:
+	c_call<u64>(ld8(bs + (72 as! u64)), p)
+sfs_open_vol(sfs u64, out_root u64) u64:
+	c_call<u64>(ld8(sfs + (8 as! u64)), sfs, out_root)
+fp_open(f u64, out_new u64, path u64, mode u64, attr u64) u64:
+	c_call<u64>(ld8(f + (8 as! u64)), f, out_new, path, mode, attr)
+fp_close(f u64) u64:
+	c_call<u64>(ld8(f + (16 as! u64)), f)
+fp_del(f u64) u64:
+	c_call<u64>(ld8(f + (24 as! u64)), f)
+fp_read(f u64, bsz u64, buf u64) u64:
+	c_call<u64>(ld8(f + (32 as! u64)), f, bsz, buf)
+fp_write(f u64, bsz u64, buf u64) u64:
+	c_call<u64>(ld8(f + (40 as! u64)), f, bsz, buf)
+fp_setpos(f u64, pos u64) u64:
+	c_call<u64>(ld8(f + (56 as! u64)), f, pos)
+fp_getinfo(f u64, guid u64, bsz u64, buf u64) u64:
+	c_call<u64>(ld8(f + (64 as! u64)), f, guid, bsz, buf)
+export "amni_efi_file_init" file_init(ctx u64, bs u64, img u64) i32:
+	if ctx == (0 as! u64) || bs == (0 as! u64): return 0 as! i32
+	hzero(ctx, 24 as! u64)
+	st8(ctx + (8 as! u64), bs)
+	sfs_g byte[16] ~= []; sgp u64 := bptr(sfs_g[..])
+	set_guid(sgp, 0x964e5b22 as! u32, 0x6459 as! u16, 0x11d2 as! u16, 0x8e as! u8, 0x39 as! u8, 0x00 as! u8, 0xa0 as! u8, 0xc9 as! u8, 0x69 as! u8, 0x72 as! u8, 0x3b as! u8)
+	li_g byte[16] ~= []; lgp u64 := bptr(li_g[..])
+	set_guid(lgp, 0x5b1b31a1 as! u32, 0x9562 as! u16, 0x11d2 as! u16, 0x8e as! u8, 0x3f as! u8, 0x00 as! u8, 0xa0 as! u8, 0xc9 as! u8, 0x69 as! u8, 0x72 as! u8, 0x3b as! u8)
+	sfs_b byte[8] ~= []; sfsp u64 := bptr(sfs_b[..]); st8(sfsp, 0 as! u64)
+	li_b byte[8] ~= []; lip u64 := bptr(li_b[..]); st8(lip, 0 as! u64)
+	if bs_handle_proto(bs, img, lgp, lip) == (0 as! u64) && ld8(lip) != (0 as! u64):
+		dev u64 := ld8(ld8(lip) + (24 as! u64))
+		r u64 := bs_handle_proto(bs, dev, sgp, sfsp)
+	if ld8(sfsp) == (0 as! u64):
+		cnt_b byte[8] ~= []; cntp u64 := bptr(cnt_b[..]); st8(cntp, 0 as! u64)
+		hb_b byte[8] ~= []; hbp u64 := bptr(hb_b[..]); st8(hbp, 0 as! u64)
+		if bs_loc_hbuf(bs, 2 as! u32, sgp, 0 as! u64, cntp, hbp) == (0 as! u64) && ld8(cntp) > (0 as! u64):
+			cnt u64 := ld8(cntp); hs u64 := ld8(hbp); i u64 ~= 0 as! u64
+			while i < cnt:
+				st8(sfsp, 0 as! u64)
+				if bs_handle_proto(bs, ld8(hs + (i * (8 as! u64))), sgp, sfsp) == (0 as! u64) && ld8(sfsp) != (0 as! u64):
+					if sfs_open_vol(ld8(sfsp), ctx) == (0 as! u64) && ld8(ctx) != (0 as! u64):
+						st1(ctx + (16 as! u64), 1 as! u8)
+						fr u64 := bs_free_pool(bs, hs)
+						return 1 as! i32
+				i = i + (1 as! u64)
+			fr u64 := bs_free_pool(bs, hs)
+	sfs u64 := ld8(sfsp)
+	if sfs == (0 as! u64): return 0 as! i32
+	if sfs_open_vol(sfs, ctx) != (0 as! u64) || ld8(ctx) == (0 as! u64): return 0 as! i32
+	st1(ctx + (16 as! u64), 1 as! u8)
+	1 as! i32
+export "amni_efi_file_read" file_read(ctx u64, path u64, out_data u64, out_size u64) i32:
+	if ctx == (0 as! u64) || ld8(ctx + (16 as! u64)) == (0 as! u64) || path == (0 as! u64) || out_data == (0 as! u64) || out_size == (0 as! u64):
+		if ctx == (0 as! u64) || path == (0 as! u64) || out_data == (0 as! u64) || out_size == (0 as! u64): return 0 as! i32
+		if (ld8(ctx + (16 as! u64)) & (255 as! u64)) == (0 as! u64): return 0 as! i32
+	root u64 := ld8(ctx); bs u64 := ld8(ctx + (8 as! u64))
+	fb byte[8] ~= []; fbp u64 := bptr(fb[..]); st8(fbp, 0 as! u64)
+	s u64 ~= 0x8000000000000007 as! u64
+	for oa 64:
+		st8(fbp, 0 as! u64)
+		s = fp_open(root, fbp, path, 1 as! u64, 0 as! u64)
+		if s == (0 as! u64) && ld8(fbp) != (0 as! u64): break
+	file u64 ~= ld8(fbp)
+	if s != (0 as! u64) || file == (0 as! u64): return 0 as! i32
+	fi_g byte[16] ~= []; fgp u64 := bptr(fi_g[..])
+	set_guid(fgp, 0x09576e92 as! u32, 0x6d3f as! u16, 0x11d2 as! u16, 0x8e as! u8, 0x39 as! u8, 0x00 as! u8, 0xa0 as! u8, 0xc9 as! u8, 0x69 as! u8, 0x72 as! u8, 0x3b as! u8)
+	ibuf byte[256] ~= []; ibp u64 := bptr(ibuf[..]); hzero(ibp, 256 as! u64)
+	isz_b byte[8] ~= []; iszp u64 := bptr(isz_b[..]); st8(iszp, 256 as! u64)
+	if fp_getinfo(file, fgp, iszp, ibp) != (0 as! u64):
+		cl u64 := fp_close(file); return 0 as! i32
+	if (ld8(ibp + (72 as! u64)) & (0x10 as! u64)) != (0 as! u64):
+		cl u64 := fp_close(file); return 0 as! i32
+	fsize u64 := ld8(ibp + (8 as! u64))
+	if fsize == (0 as! u64):
+		cl u64 := fp_close(file); return 0 as! i32
+	buf_b byte[8] ~= []; bufp u64 := bptr(buf_b[..]); st8(bufp, 0 as! u64)
+	if bs_alloc_pool(bs, 2 as! u32, fsize, bufp) != (0 as! u64) || ld8(bufp) == (0 as! u64):
+		cl u64 := fp_close(file); return 0 as! i32
+	buf u64 := ld8(bufp); done u64 ~= 0 as! u64; zr ~= 0
+	ch_b byte[8] ~= []; chp u64 := bptr(ch_b[..])
+	while done < fsize:
+		chunk u64 ~= fsize - done
+		if chunk > (0x1000000 as! u64): chunk = 0x1000000 as! u64
+		st8(chp, chunk)
+		if fp_read(file, chp, buf + done) != (0 as! u64):
+			fr u64 := bs_free_pool(bs, buf); cl u64 := fp_close(file); return 0 as! i32
+		got u64 := ld8(chp)
+		if got == (0 as! u64):
+			zr += 1
+			if zr > 64:
+				fr u64 := bs_free_pool(bs, buf); cl u64 := fp_close(file); return 0 as! i32
+			cl u64 := fp_close(file); st8(fbp, 0 as! u64)
+			if fp_open(root, fbp, path, 1 as! u64, 0 as! u64) != (0 as! u64) || ld8(fbp) == (0 as! u64):
+				fr u64 := bs_free_pool(bs, buf); return 0 as! i32
+			file = ld8(fbp)
+			sp u64 := fp_setpos(file, done)
+			continue
+		zr = 0; done = done + got
+	cl u64 := fp_close(file)
+	if done != fsize:
+		fr u64 := bs_free_pool(bs, buf); return 0 as! i32
+	st8(out_data, buf); st8(out_size, done)
+	1 as! i32
+export "amni_efi_file_free" file_free(ctx u64, data u64):
+	if ctx != (0 as! u64) && ld8(ctx + (8 as! u64)) != (0 as! u64) && data != (0 as! u64):
+		fr u64 := bs_free_pool(ld8(ctx + (8 as! u64)), data)
+export "amni_efi_file_list" file_list(ctx u64, dir_path u64, entries u64, max_entries i32) i32:
+	if ctx == (0 as! u64) || (ld8(ctx + (16 as! u64)) & (255 as! u64)) == (0 as! u64) || entries == (0 as! u64) || max_entries <= (0 as! i32): return 0 as! i32
+	root u64 := ld8(ctx)
+	db byte[8] ~= []; dbp u64 := bptr(db[..]); st8(dbp, 0 as! u64)
+	if fp_open(root, dbp, dir_path, 1 as! u64, 0 as! u64) != (0 as! u64) || ld8(dbp) == (0 as! u64): return -1 as! i32
+	dir u64 := ld8(dbp); cnt i32 ~= 0 as! i32
+	buf byte[512] ~= []; bp u64 := bptr(buf[..])
+	bsz_b byte[8] ~= []; bszp u64 := bptr(bsz_b[..])
+	while cnt < max_entries:
+		st8(bszp, 512 as! u64)
+		if fp_read(dir, bszp, bp) != (0 as! u64) || ld8(bszp) == (0 as! u64): break
+		ep u64 := entries + ((cnt as! u64) * (144 as! u64))
+		st8(ep + (128 as! u64), ld8(bp + (8 as! u64)))
+		isd u8 := if (ld8(bp + (72 as! u64)) & (0x10 as! u64)) != (0 as! u64): 1 as! u8 else: 0 as! u8
+		st1(ep + (136 as! u64), isd)
+		j ~= 0
+		while j < 63:
+			ch u16 := ld2(bp + (80 as! u64) + ((j as! u64) * (2 as! u64)))
+			if ch == (0 as! u16): break
+			st2(ep + ((j as! u64) * (2 as! u64)), ch); j += 1
+		st2(ep + ((j as! u64) * (2 as! u64)), 0 as! u16)
+		c0 u16 := ld2(ep); c1 u16 := ld2(ep + (2 as! u64)); c2 u16 := ld2(ep + (4 as! u64))
+		if c0 == (46 as! u16) && (c1 == (0 as! u16) || (c1 == (46 as! u16) && c2 == (0 as! u16))): continue
+		cnt = cnt + (1 as! i32)
+	cl u64 := fp_close(dir)
+	cnt
+export "amni_efi_file_write" file_write(ctx u64, path u64, data u64, sz u64) i32:
+	if ctx == (0 as! u64) || (ld8(ctx + (16 as! u64)) & (255 as! u64)) == (0 as! u64) || path == (0 as! u64) || data == (0 as! u64): return 0 as! i32
+	root u64 := ld8(ctx)
+	ob byte[8] ~= []; obp u64 := bptr(ob[..]); st8(obp, 0 as! u64)
+	if fp_open(root, obp, path, 3 as! u64, 0 as! u64) == (0 as! u64) && ld8(obp) != (0 as! u64):
+		dl u64 := fp_del(ld8(obp))
+	fb byte[8] ~= []; fbp u64 := bptr(fb[..]); st8(fbp, 0 as! u64)
+	if fp_open(root, fbp, path, 0x8000000000000003 as! u64, 0 as! u64) != (0 as! u64) || ld8(fbp) == (0 as! u64): return 0 as! i32
+	file u64 := ld8(fbp)
+	wsz_b byte[8] ~= []; wszp u64 := bptr(wsz_b[..]); st8(wszp, sz)
+	s u64 := fp_write(file, wszp, data)
+	cl u64 := fp_close(file)
+	if s == (0 as! u64) && ld8(wszp) == sz: 1 as! i32 else: 0 as! i32
+export "amni_efi_file_create" file_create(ctx u64, path u64) i32:
+	if ctx == (0 as! u64) || (ld8(ctx + (16 as! u64)) & (255 as! u64)) == (0 as! u64) || path == (0 as! u64): return 0 as! i32
+	fb byte[8] ~= []; fbp u64 := bptr(fb[..]); st8(fbp, 0 as! u64)
+	if fp_open(ld8(ctx), fbp, path, 0x8000000000000003 as! u64, 0 as! u64) != (0 as! u64) || ld8(fbp) == (0 as! u64): return 0 as! i32
+	cl u64 := fp_close(ld8(fbp))
+	1 as! i32
+export "amni_efi_dir_create" dir_create(ctx u64, path u64) i32:
+	if ctx == (0 as! u64) || (ld8(ctx + (16 as! u64)) & (255 as! u64)) == (0 as! u64) || path == (0 as! u64): return 0 as! i32
+	fb byte[8] ~= []; fbp u64 := bptr(fb[..]); st8(fbp, 0 as! u64)
+	if fp_open(ld8(ctx), fbp, path, 0x8000000000000003 as! u64, 0x10 as! u64) != (0 as! u64) || ld8(fbp) == (0 as! u64): return 0 as! i32
+	cl u64 := fp_close(ld8(fbp))
+	1 as! i32
+export "amni_efi_file_delete" file_delete(ctx u64, path u64) i32:
+	if ctx == (0 as! u64) || (ld8(ctx + (16 as! u64)) & (255 as! u64)) == (0 as! u64) || path == (0 as! u64): return 0 as! i32
+	fb byte[8] ~= []; fbp u64 := bptr(fb[..]); st8(fbp, 0 as! u64)
+	if fp_open(ld8(ctx), fbp, path, 3 as! u64, 0 as! u64) != (0 as! u64) || ld8(fbp) == (0 as! u64): return 0 as! i32
+	if fp_del(ld8(fbp)) == (0 as! u64): 1 as! i32 else: 0 as! i32
+main(): return

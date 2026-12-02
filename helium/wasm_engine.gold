@@ -1,0 +1,11 @@
+# wasm_engine
+
+Complete freestanding WebAssembly 1.0 interpreter with sign-extension, saturating float-to-int truncation, bulk memory/table operations, and reference types for Amni-Core.
+
+`wasm_parse(bytes, len, env, out_status)` parses all WebAssembly binary sections (Type, Import, Function, Table, Memory, Global, Export, Start, Element, Code, Data) into a heap-allocated `wasm_module_t` using the caller's injected `wasm_env_t` allocator, copy, fill, and log callbacks. `wasm_module_free(m)` releases all module allocations.
+
+`wasm_instantiate(m, out_status)` allocates linear memory (64 KiB pages), evaluates global initializers, populates active element and data segments, and prepares import binding slots; `wasm_instance_free(inst)` releases them.
+
+`wasm_register_import(inst, mod, name, fn, user)` binds host callbacks by `(module, name)`. `wasm_find_export_func`, `wasm_has_export`, `wasm_memory`, `wasm_memory_size_bytes`, `wasm_force_exit`, `wasm_status_str`, `amni_wasm_set_budget`, and `amni_wasm_get_steps` expose instance inspection and step-budget enforcement.
+
+`wasm_call(inst, name, args, nargs, results, nresults)` executes an exported function through the frame/value-stack interpreter supporting control flow (`block`, `loop`, `if`/`else`, `br`, `br_if`, `br_table`, `call`, `call_indirect`), full i32/i64/f32/f64 load/store/arithmetic/comparison/conversion opcodes, `0xfc` saturating truncations and bulk memory/table ops, and deterministic trap reporting.

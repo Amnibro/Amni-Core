@@ -1,0 +1,589 @@
+extern ld1(p u64) u8 = "hr_ld1"
+extern st1(p u64, v u8) = "hr_st1"
+extern st4(p u64, v u32) = "hr_st4"
+extern hzero(d u64, n u64) = "hr_zero"
+extern fptr(s str) u64 = "hr_ffi_ptr"
+extern bptr(b const byte[:]) u64 = "hr_ffi_ptr"
+g_valid i32 ~= 0 as! i32
+g_board_kind i32 ~= 0 as! i32
+g_mem_base u64 ~= 0 as! u64
+g_mem_size u64 ~= 0 as! u64
+g_fb_base u64 ~= 0 as! u64
+g_fb_w u32 ~= 0 as! u32
+g_fb_h u32 ~= 0 as! u32
+g_fb_stride u32 ~= 0 as! u32
+g_fb_bpp u32 ~= 0 as! u32
+g_uart_base u64 ~= 0 as! u64
+g_gic_dist u64 ~= 0 as! u64
+g_has_sdhci i32 ~= 0 as! i32
+g_has_xhci i32 ~= 0 as! i32
+g_has_touch i32 ~= 0 as! i32
+g_has_wifi i32 ~= 0 as! i32
+g_has_bt i32 ~= 0 as! i32
+g_model byte[128] ~= []
+g_model_inited i32 ~= 0 as! i32
+g_ac byte[32] ~= []
+g_sc byte[32] ~= []
+g_sc_set byte[32] ~= []
+g_rng_depth i32 ~= 0 as! i32
+g_rng_cnt i32 ~= 0 as! i32
+g_rng_child u64[8] ~= []
+g_rng_parent u64[8] ~= []
+g_rng_len u64[8] ~= []
+g_cur_name byte[64] ~= []
+g_cur_depth i32 ~= 0 as! i32
+g_cur_dirty i32 ~= 0 as! i32
+g_cur_flags u32 ~= 0 as! u32
+g_cur_has_reg i32 ~= 0 as! i32
+g_cur_reg_base u64 ~= 0 as! u64
+g_cur_reg_size u64 ~= 0 as! u64
+g_cur_fb_w u32 ~= 0 as! u32
+g_cur_fb_h u32 ~= 0 as! u32
+g_cur_fb_stride u32 ~= 0 as! u32
+g_cur_fb_bpp u32 ~= 0 as! u32
+be32(p u64) u32:
+	b0 u32 := ld1(p) as! u32
+	b1 u32 := ld1(p + (1 as! u64)) as! u32
+	b2 u32 := ld1(p + (2 as! u64)) as! u32
+	b3 u32 := ld1(p + (3 as! u64)) as! u32
+	(b0 << (24 as! u32)) | (b1 << (16 as! u32)) | (b2 << (8 as! u32)) | b3
+be64(p u64) u64:
+	hi u64 := be32(p) as! u64
+	lo u64 := be32(p + (4 as! u64)) as! u64
+	(hi << (32 as! u64)) | lo
+ascii_lower(c u8) u8:
+	if c >= (65 as! u8) && c <= (90 as! u8): return c + (32 as! u8)
+	c
+cstr_eq_lit(p u64, lim u64, lit str) i32:
+	lp u64 := fptr(lit)
+	ln u64 := len(lit) as! u64
+	if ln >= lim: return 0 as! i32
+	i u64 ~= 0 as! u64
+	while i < ln:
+		if ld1(p + i) != ld1(lp + i): return 0 as! i32
+		i = i + (1 as! u64)
+	if ld1(p + ln) == (0 as! u8): return 1 as! i32
+	0 as! i32
+cstr_prefix_lit(p u64, lim u64, lit str) i32:
+	lp u64 := fptr(lit)
+	ln u64 := len(lit) as! u64
+	if ln > lim: return 0 as! i32
+	i u64 ~= 0 as! u64
+	while i < ln:
+		if ld1(p + i) != ld1(lp + i): return 0 as! i32
+		i = i + (1 as! u64)
+	1 as! i32
+mem_contains_ci(p u64, plen u64, lit str) i32:
+	lp u64 := fptr(lit)
+	ln u64 := len(lit) as! u64
+	if ln == (0 as! u64) || plen < ln: return 0 as! i32
+	last u64 := plen - ln
+	i u64 ~= 0 as! u64
+	while i <= last:
+		j u64 ~= 0 as! u64
+		ok i32 ~= 1 as! i32
+		while j < ln:
+			ca u8 := ascii_lower(ld1(p + i + j))
+			cb u8 := ascii_lower(ld1(lp + j))
+			if ca != cb:
+				ok = 0 as! i32
+				break
+			j = j + (1 as! u64)
+		if ok != (0 as! i32): return 1 as! i32
+		i = i + (1 as! u64)
+	0 as! i32
+copy_str_to(dst u64, cap i32, src u64, slen u64):
+	if dst == (0 as! u64) || cap <= (0 as! i32): return
+	m u64 ~= (cap - (1 as! i32)) as! u64
+	if slen < m: m = slen
+	i u64 ~= 0 as! u64
+	while i < m:
+		c u8 := ld1(src + i)
+		if c == (0 as! u8): break
+		st1(dst + i, c)
+		i = i + (1 as! u64)
+	st1(dst + i, 0 as! u8)
+copy_lit_to(dst u64, cap i32, lit str):
+	copy_str_to(dst, cap, fptr(lit), len(lit) as! u64)
+ensure_model_default():
+	if g_model_inited == (0 as! i32):
+		copy_lit_to(bptr(g_model[..]), 128 as! i32, "x86-64 UEFI")
+		g_model_inited = 1 as! i32
+reset_cur_node():
+	hzero(bptr(g_cur_name[..]), 64 as! u64)
+	g_cur_flags = 0 as! u32
+	g_cur_has_reg = 0 as! i32
+	g_cur_reg_base = 0 as! u64
+	g_cur_reg_size = 0 as! u64
+	g_cur_fb_w = 0 as! u32
+	g_cur_fb_h = 0 as! u32
+	g_cur_fb_stride = 0 as! u32
+	g_cur_fb_bpp = 0 as! u32
+reset_dtb_state():
+	g_valid = 0 as! i32
+	g_board_kind = 0 as! i32
+	g_mem_base = 0 as! u64
+	g_mem_size = 0 as! u64
+	g_fb_base = 0 as! u64
+	g_fb_w = 0 as! u32
+	g_fb_h = 0 as! u32
+	g_fb_stride = 0 as! u32
+	g_fb_bpp = 0 as! u32
+	g_uart_base = 0 as! u64
+	g_gic_dist = 0 as! u64
+	g_has_sdhci = 0 as! i32
+	g_has_xhci = 0 as! i32
+	g_has_touch = 0 as! i32
+	g_has_wifi = 0 as! i32
+	g_has_bt = 0 as! i32
+	g_rng_depth = 0 as! i32
+	g_rng_cnt = 0 as! i32
+	g_cur_depth = 0 as! i32
+	g_cur_dirty = 0 as! i32
+	hzero(bptr(g_model[..]), 128 as! u64)
+	copy_lit_to(bptr(g_model[..]), 128 as! i32, "x86-64 UEFI")
+	g_model_inited = 1 as! i32
+	i i32 ~= 0 as! i32
+	while i < (32 as! i32):
+		g_ac[i as! int] = 2 as! byte
+		g_sc[i as! int] = 1 as! byte
+		g_sc_set[i as! int] = 0 as! byte
+		i = i + (1 as! i32)
+	reset_cur_node()
+classify_board_bytes(p u64, n u64):
+	if n == (0 as! u64): return
+	if mem_contains_ci(p, n, "raspberrypi,5") != (0 as! i32) || mem_contains_ci(p, n, "bcm2712") != (0 as! i32) || mem_contains_ci(p, n, "raspberry pi 5") != (0 as! i32):
+		g_board_kind = 2 as! i32
+		return
+	if mem_contains_ci(p, n, "raspberrypi,4") != (0 as! i32) || mem_contains_ci(p, n, "bcm2711") != (0 as! i32) || mem_contains_ci(p, n, "raspberry pi 4") != (0 as! i32):
+		g_board_kind = 1 as! i32
+		return
+	if mem_contains_ci(p, n, "pine64,pinephone") != (0 as! i32) || mem_contains_ci(p, n, "pinephone") != (0 as! i32) || mem_contains_ci(p, n, "sun50i-a64") != (0 as! i32):
+		g_board_kind = 4 as! i32
+		return
+	if mem_contains_ci(p, n, "qcom,") != (0 as! i32) || mem_contains_ci(p, n, "qualcomm") != (0 as! i32) || mem_contains_ci(p, n, "snapdragon") != (0 as! i32):
+		g_board_kind = 3 as! i32
+		return
+	if mem_contains_ci(p, n, "apple,") != (0 as! i32) || mem_contains_ci(p, n, "apple silicon") != (0 as! i32):
+		g_board_kind = 5 as! i32
+		return
+	if mem_contains_ci(p, n, "x86") != (0 as! i32) && mem_contains_ci(p, n, "uefi") != (0 as! i32):
+		g_board_kind = 0 as! i32
+translate_reg_base(raw_base u64, depth i32) u64:
+	if g_rng_cnt <= (0 as! i32) || depth <= g_rng_depth: return raw_base
+	i i32 ~= 0 as! i32
+	while i < g_rng_cnt:
+		cb u64 := g_rng_child[i as! int]
+		ln u64 := g_rng_len[i as! int]
+		if raw_base >= cb && (raw_base - cb) < ln:
+			return g_rng_parent[i as! int] + (raw_base - cb)
+		i = i + (1 as! i32)
+	raw_base
+classify_compat_item(p u64, n u64):
+	if n == (0 as! u64): return
+	if mem_contains_ci(p, n, "simple-framebuffer") != (0 as! i32):
+		g_cur_flags = g_cur_flags | (2 as! u32)
+	if mem_contains_ci(p, n, "arm,pl011") != (0 as! i32) || mem_contains_ci(p, n, "ns16550") != (0 as! i32) || mem_contains_ci(p, n, "dw-apb-uart") != (0 as! i32) || mem_contains_ci(p, n, "aux-uart") != (0 as! i32) || mem_contains_ci(p, n, "s5l-uart") != (0 as! i32) || mem_contains_ci(p, n, "msm-uart") != (0 as! i32):
+		g_cur_flags = g_cur_flags | (4 as! u32)
+	if mem_contains_ci(p, n, "arm,gic-400") != (0 as! i32) || mem_contains_ci(p, n, "arm,gic-v3") != (0 as! i32) || mem_contains_ci(p, n, "arm,gic-v2") != (0 as! i32) || mem_contains_ci(p, n, "cortex-a15-gic") != (0 as! i32) || mem_contains_ci(p, n, "apple,aic") != (0 as! i32):
+		g_cur_flags = g_cur_flags | (8 as! u32)
+	if mem_contains_ci(p, n, "sdhci") != (0 as! i32) || mem_contains_ci(p, n, "emmc") != (0 as! i32) || mem_contains_ci(p, n, "sdhost") != (0 as! i32) || mem_contains_ci(p, n, "-mmc") != (0 as! i32):
+		g_cur_flags = g_cur_flags | (16 as! u32)
+	if mem_contains_ci(p, n, "xhci") != (0 as! i32) || mem_contains_ci(p, n, "dwc3") != (0 as! i32):
+		g_cur_flags = g_cur_flags | (32 as! u32)
+	if mem_contains_ci(p, n, "touchscreen") != (0 as! i32) || mem_contains_ci(p, n, "goodix") != (0 as! i32) || mem_contains_ci(p, n, "ft5") != (0 as! i32) || mem_contains_ci(p, n, "focaltech") != (0 as! i32) || mem_contains_ci(p, n, "maxtouch") != (0 as! i32) || mem_contains_ci(p, n, "synaptics") != (0 as! i32):
+		g_cur_flags = g_cur_flags | (64 as! u32)
+	if mem_contains_ci(p, n, "wifi") != (0 as! i32) || mem_contains_ci(p, n, "wlan") != (0 as! i32) || mem_contains_ci(p, n, "fmac") != (0 as! i32) || mem_contains_ci(p, n, "cyw43") != (0 as! i32) || mem_contains_ci(p, n, "ath1") != (0 as! i32) || mem_contains_ci(p, n, "wlcore") != (0 as! i32) || mem_contains_ci(p, n, "wcn") != (0 as! i32):
+		g_cur_flags = g_cur_flags | (128 as! u32)
+	if mem_contains_ci(p, n, "bluetooth") != (0 as! i32) || mem_contains_ci(p, n, "-bt") != (0 as! i32) || mem_contains_ci(p, n, "hci-uart") != (0 as! i32) || mem_contains_ci(p, n, "bcm4345c5") != (0 as! i32):
+		g_cur_flags = g_cur_flags | (256 as! u32)
+commit_cur_node():
+	if g_cur_dirty == (0 as! i32): return
+	np u64 := bptr(g_cur_name[..])
+	if cstr_eq_lit(np, 64 as! u64, "memory") != (0 as! i32) || cstr_prefix_lit(np, 64 as! u64, "memory@") != (0 as! i32):
+		g_cur_flags = g_cur_flags | (1 as! u32)
+	if cstr_prefix_lit(np, 64 as! u64, "framebuffer") != (0 as! i32):
+		g_cur_flags = g_cur_flags | (2 as! u32)
+	if cstr_prefix_lit(np, 64 as! u64, "mmc") != (0 as! i32) || cstr_prefix_lit(np, 64 as! u64, "sdhci") != (0 as! i32) || cstr_prefix_lit(np, 64 as! u64, "emmc") != (0 as! i32):
+		g_cur_flags = g_cur_flags | (16 as! u32)
+	if cstr_prefix_lit(np, 64 as! u64, "xhci") != (0 as! i32) || cstr_prefix_lit(np, 64 as! u64, "usb@") != (0 as! i32):
+		g_cur_flags = g_cur_flags | (32 as! u32)
+	if mem_contains_ci(np, 64 as! u64, "touch") != (0 as! i32):
+		g_cur_flags = g_cur_flags | (64 as! u32)
+	if mem_contains_ci(np, 64 as! u64, "wifi") != (0 as! i32) || mem_contains_ci(np, 64 as! u64, "wlan") != (0 as! i32):
+		g_cur_flags = g_cur_flags | (128 as! u32)
+	if cstr_eq_lit(np, 64 as! u64, "bluetooth") != (0 as! i32) || cstr_prefix_lit(np, 64 as! u64, "bluetooth@") != (0 as! i32):
+		g_cur_flags = g_cur_flags | (256 as! u32)
+	tbase u64 := translate_reg_base(g_cur_reg_base, g_cur_depth)
+	if (g_cur_flags & (1 as! u32)) != (0 as! u32) && g_cur_has_reg != (0 as! i32) && g_cur_reg_size > (0 as! u64):
+		if g_mem_size == (0 as! u64) || g_cur_reg_size > g_mem_size:
+			g_mem_base = g_cur_reg_base
+			g_mem_size = g_cur_reg_size
+	if (g_cur_flags & (2 as! u32)) != (0 as! u32):
+		if g_cur_has_reg != (0 as! i32) && g_fb_base == (0 as! u64):
+			g_fb_base = tbase
+		if g_cur_fb_w > (0 as! u32) && g_cur_fb_h > (0 as! u32):
+			g_fb_w = g_cur_fb_w
+			g_fb_h = g_cur_fb_h
+			bpp u32 ~= g_cur_fb_bpp
+			stride u32 ~= g_cur_fb_stride
+			if bpp == (0 as! u32):
+				if stride >= g_fb_w:
+					bpp = (stride / g_fb_w) * (8 as! u32)
+				if bpp != (16 as! u32) && bpp != (24 as! u32) && bpp != (32 as! u32):
+					bpp = 32 as! u32
+			if stride == (0 as! u32):
+				stride = g_fb_w * (bpp / (8 as! u32))
+			g_fb_bpp = bpp
+			g_fb_stride = stride
+	if (g_cur_flags & (4 as! u32)) != (0 as! u32) && g_cur_has_reg != (0 as! i32) && g_uart_base == (0 as! u64):
+		g_uart_base = tbase
+	if (g_cur_flags & (8 as! u32)) != (0 as! u32) && g_cur_has_reg != (0 as! i32) && g_gic_dist == (0 as! u64):
+		g_gic_dist = tbase
+	if (g_cur_flags & (16 as! u32)) != (0 as! u32): g_has_sdhci = 1 as! i32
+	if (g_cur_flags & (32 as! u32)) != (0 as! u32): g_has_xhci = 1 as! i32
+	if (g_cur_flags & (64 as! u32)) != (0 as! u32): g_has_touch = 1 as! i32
+	if (g_cur_flags & (128 as! u32)) != (0 as! u32): g_has_wifi = 1 as! i32
+	if (g_cur_flags & (256 as! u32)) != (0 as! u32): g_has_bt = 1 as! i32
+	g_cur_dirty = 0 as! i32
+read_cells(vp u64, ncells i32) u64:
+	if ncells == (1 as! i32): return be32(vp) as! u64
+	if ncells == (2 as! i32): return be64(vp)
+	if ncells == (3 as! i32): return be64(vp + (4 as! u64))
+	0 as! u64
+parse_reg_prop(vp u64, plen u32, depth i32):
+	pidx i32 ~= 0 as! i32
+	if depth > (1 as! i32): pidx = depth - (1 as! i32)
+	if pidx >= (32 as! i32): pidx = 31 as! i32
+	ac i32 ~= g_ac[pidx as! int] as! i32
+	sc i32 ~= g_sc[pidx as! int] as! i32
+	if ac < (1 as! i32) || ac > (3 as! i32): ac = 2 as! i32
+	if sc < (0 as! i32) || sc > (2 as! i32): sc = 1 as! i32
+	if g_sc_set[pidx as! int] == (0 as! byte) && ac == (2 as! i32) && sc == (1 as! i32) && plen == (16 as! u32):
+		sc = 2 as! i32
+	need u32 := ((ac + sc) * (4 as! i32)) as! u32
+	if plen < need:
+		if plen >= (16 as! u32):
+			ac = 2 as! i32
+			sc = 2 as! i32
+		else if plen >= (12 as! u32):
+			ac = 2 as! i32
+			sc = 1 as! i32
+		else if plen >= (8 as! u32):
+			ac = 1 as! i32
+			sc = 1 as! i32
+		else if plen >= (4 as! u32):
+			ac = 1 as! i32
+			sc = 0 as! i32
+		else:
+			return
+	g_cur_reg_base = read_cells(vp, ac)
+	if sc > (0 as! i32):
+		g_cur_reg_size = read_cells(vp + ((ac * (4 as! i32)) as! u64), sc)
+	else:
+		g_cur_reg_size = 0 as! u64
+	g_cur_has_reg = 1 as! i32
+parse_ranges_prop(vp u64, plen u32, depth i32):
+	if depth <= (1 as! i32) || depth >= (32 as! i32) || plen == (0 as! u32): return
+	cac i32 ~= g_ac[depth as! int] as! i32
+	csc i32 ~= g_sc[depth as! int] as! i32
+	pac i32 ~= g_ac[(depth - (1 as! i32)) as! int] as! i32
+	if cac < (1 as! i32) || cac > (3 as! i32) || pac < (1 as! i32) || pac > (3 as! i32) || csc < (1 as! i32) || csc > (2 as! i32): return
+	stride u32 := ((cac + pac + csc) * (4 as! i32)) as! u32
+	if stride == (0 as! u32) || plen < stride: return
+	g_rng_depth = depth
+	g_rng_cnt = 0 as! i32
+	off u32 ~= 0 as! u32
+	while (off + stride) <= plen && g_rng_cnt < (8 as! i32):
+		ep u64 := vp + (off as! u64)
+		g_rng_child[g_rng_cnt as! int] = read_cells(ep, cac)
+		g_rng_parent[g_rng_cnt as! int] = read_cells(ep + ((cac * (4 as! i32)) as! u64), pac)
+		g_rng_len[g_rng_cnt as! int] = read_cells(ep + (((cac + pac) * (4 as! i32)) as! u64), csc)
+		g_rng_cnt = g_rng_cnt + (1 as! i32)
+		off = off + stride
+handle_prop(pname u64, plim u64, vp u64, plen u32, depth i32):
+	didx i32 ~= depth
+	if didx < (0 as! i32): didx = 0 as! i32
+	if didx >= (32 as! i32): didx = 31 as! i32
+	if cstr_eq_lit(pname, plim, "#address-cells") != (0 as! i32) && plen >= (4 as! u32):
+		v u32 := be32(vp)
+		if v >= (1 as! u32) && v <= (3 as! u32):
+			g_ac[didx as! int] = v as! byte
+		return
+	if cstr_eq_lit(pname, plim, "#size-cells") != (0 as! i32) && plen >= (4 as! u32):
+		v u32 := be32(vp)
+		if v <= (2 as! u32):
+			g_sc[didx as! int] = v as! byte
+			g_sc_set[didx as! int] = 1 as! byte
+		return
+	if cstr_eq_lit(pname, plim, "ranges") != (0 as! i32):
+		parse_ranges_prop(vp, plen, depth)
+		return
+	if depth == (1 as! i32) && cstr_eq_lit(pname, plim, "model") != (0 as! i32) && plen > (0 as! u32):
+		copy_str_to(bptr(g_model[..]), 128 as! i32, vp, plen as! u64)
+		classify_board_bytes(vp, plen as! u64)
+		return
+	if cstr_eq_lit(pname, plim, "compatible") != (0 as! i32) && plen > (0 as! u32):
+		off u64 ~= 0 as! u64
+		pl u64 := plen as! u64
+		while off < pl:
+			start u64 := off
+			while off < pl && ld1(vp + off) != (0 as! u8):
+				off = off + (1 as! u64)
+			item_len u64 := off - start
+			if item_len > (0 as! u64):
+				if depth == (1 as! i32):
+					classify_board_bytes(vp + start, item_len)
+				else:
+					classify_compat_item(vp + start, item_len)
+			off = off + (1 as! u64)
+		return
+	if cstr_eq_lit(pname, plim, "device_type") != (0 as! i32) && plen > (0 as! u32):
+		if mem_contains_ci(vp, plen as! u64, "memory") != (0 as! i32):
+			g_cur_flags = g_cur_flags | (1 as! u32)
+		return
+	if cstr_eq_lit(pname, plim, "reg") != (0 as! i32) && plen >= (4 as! u32):
+		parse_reg_prop(vp, plen, depth)
+		return
+	if cstr_eq_lit(pname, plim, "width") != (0 as! i32) && plen >= (4 as! u32):
+		g_cur_fb_w = be32(vp)
+		return
+	if cstr_eq_lit(pname, plim, "height") != (0 as! i32) && plen >= (4 as! u32):
+		g_cur_fb_h = be32(vp)
+		return
+	if cstr_eq_lit(pname, plim, "stride") != (0 as! i32) && plen >= (4 as! u32):
+		g_cur_fb_stride = be32(vp)
+		return
+	if cstr_eq_lit(pname, plim, "bpp") != (0 as! i32) || cstr_eq_lit(pname, plim, "bits-per-pixel") != (0 as! i32):
+		if plen >= (4 as! u32):
+			g_cur_fb_bpp = be32(vp)
+		return
+	if cstr_eq_lit(pname, plim, "format") != (0 as! i32) && plen > (0 as! u32):
+		if mem_contains_ci(vp, plen as! u64, "8888") != (0 as! i32) || mem_contains_ci(vp, plen as! u64, "a8r8g8b8") != (0 as! i32) || mem_contains_ci(vp, plen as! u64, "x8r8g8b8") != (0 as! i32) || mem_contains_ci(vp, plen as! u64, "a8b8g8r8") != (0 as! i32) || mem_contains_ci(vp, plen as! u64, "x8b8g8r8") != (0 as! i32) || mem_contains_ci(vp, plen as! u64, "r8g8b8a8") != (0 as! i32) || mem_contains_ci(vp, plen as! u64, "a2r10g10b10") != (0 as! i32):
+			g_cur_fb_bpp = 32 as! u32
+		else if mem_contains_ci(vp, plen as! u64, "r8g8b8") != (0 as! i32):
+			g_cur_fb_bpp = 24 as! u32
+		else if mem_contains_ci(vp, plen as! u64, "565") != (0 as! i32) || mem_contains_ci(vp, plen as! u64, "555") != (0 as! i32):
+			g_cur_fb_bpp = 16 as! u32
+export "amni_dtb_parse" dtb_parse(dtb_addr u64) i32:
+	reset_dtb_state()
+	if dtb_addr == (0 as! u64): return 0 as! i32
+	magic u32 := be32(dtb_addr)
+	if magic != (0xD00DFEED as! u32): return 0 as! i32
+	totalsize u32 := be32(dtb_addr + (4 as! u64))
+	off_struct u32 := be32(dtb_addr + (8 as! u64))
+	off_strings u32 := be32(dtb_addr + (12 as! u64))
+	version u32 := be32(dtb_addr + (20 as! u64))
+	size_strings u32 := be32(dtb_addr + (32 as! u64))
+	size_struct u32 := be32(dtb_addr + (36 as! u64))
+	if totalsize < (40 as! u32) || totalsize > (0x04000000 as! u32): return 0 as! i32
+	if version < (16 as! u32): return 0 as! i32
+	if off_struct < (40 as! u32) || off_struct >= totalsize: return 0 as! i32
+	if off_strings < (40 as! u32) || off_strings > totalsize: return 0 as! i32
+	st_len u64 ~= size_struct as! u64
+	if st_len == (0 as! u64): st_len = (totalsize - off_struct) as! u64
+	str_len u64 ~= size_strings as! u64
+	if str_len == (0 as! u64): str_len = (totalsize - off_strings) as! u64
+	if ((off_struct as! u64) + st_len) > (totalsize as! u64): return 0 as! i32
+	if ((off_strings as! u64) + str_len) > (totalsize as! u64): return 0 as! i32
+	g_board_kind = 7 as! i32
+	st1(bptr(g_model[..]), 0 as! u8)
+	pos u64 ~= dtb_addr + (off_struct as! u64)
+	end_pos u64 := pos + st_len
+	str_base u64 := dtb_addr + (off_strings as! u64)
+	depth i32 ~= 0 as! i32
+	saw_end i32 ~= 0 as! i32
+	steps i32 ~= 0 as! i32
+	while (pos + (4 as! u64)) <= end_pos && steps < (65536 as! i32):
+		steps = steps + (1 as! i32)
+		tok u32 := be32(pos)
+		pos = pos + (4 as! u64)
+		if tok == (1 as! u32):
+			if g_cur_dirty != (0 as! i32):
+				commit_cur_node()
+			nstart u64 := pos
+			while pos < end_pos && ld1(pos) != (0 as! u8):
+				pos = pos + (1 as! u64)
+			if pos >= end_pos: break
+			nlen u64 := pos - nstart
+			pos = pos + (1 as! u64)
+			rem u64 := (pos - dtb_addr) & (3 as! u64)
+			if rem != (0 as! u64): pos = pos + ((4 as! u64) - rem)
+			depth = depth + (1 as! i32)
+			if depth < (32 as! i32):
+				g_ac[depth as! int] = 2 as! byte
+				g_sc[depth as! int] = 1 as! byte
+				g_sc_set[depth as! int] = 0 as! byte
+			reset_cur_node()
+			g_cur_depth = depth
+			g_cur_dirty = 1 as! i32
+			copy_str_to(bptr(g_cur_name[..]), 64 as! i32, nstart, nlen)
+		else if tok == (2 as! u32):
+			if g_cur_dirty != (0 as! i32):
+				commit_cur_node()
+			if depth == g_rng_depth:
+				g_rng_cnt = 0 as! i32
+				g_rng_depth = 0 as! i32
+			if depth > (0 as! i32): depth = depth - (1 as! i32)
+		else if tok == (3 as! u32):
+			if (pos + (8 as! u64)) > end_pos: break
+			plen u32 := be32(pos)
+			nameoff u32 := be32(pos + (4 as! u64))
+			pos = pos + (8 as! u64)
+			vp u64 := pos
+			aligned u64 := ((plen as! u64) + (3 as! u64)) & (~(3 as! u64))
+			if (pos + aligned) > end_pos: break
+			pos = pos + aligned
+			if (nameoff as! u64) < str_len:
+				pname u64 := str_base + (nameoff as! u64)
+				plim u64 := str_len - (nameoff as! u64)
+				handle_prop(pname, plim, vp, plen, depth)
+		else if tok == (4 as! u32):
+			steps = steps
+		else if tok == (9 as! u32):
+			if g_cur_dirty != (0 as! i32):
+				commit_cur_node()
+			saw_end = 1 as! i32
+			break
+		else:
+			break
+	if saw_end == (0 as! i32):
+		reset_dtb_state()
+		return 0 as! i32
+	if ld1(bptr(g_model[..])) == (0 as! u8):
+		if g_board_kind == (1 as! i32): copy_lit_to(bptr(g_model[..]), 128 as! i32, "Raspberry Pi 4")
+		else if g_board_kind == (2 as! i32): copy_lit_to(bptr(g_model[..]), 128 as! i32, "Raspberry Pi 5")
+		else if g_board_kind == (3 as! i32): copy_lit_to(bptr(g_model[..]), 128 as! i32, "Qualcomm ARM64")
+		else if g_board_kind == (4 as! i32): copy_lit_to(bptr(g_model[..]), 128 as! i32, "PinePhone")
+		else if g_board_kind == (5 as! i32): copy_lit_to(bptr(g_model[..]), 128 as! i32, "Apple Silicon")
+		else if g_board_kind == (0 as! i32): copy_lit_to(bptr(g_model[..]), 128 as! i32, "x86-64 UEFI")
+		else: copy_lit_to(bptr(g_model[..]), 128 as! i32, "Generic ARM64")
+	g_valid = 1 as! i32
+	1 as! i32
+export "amni_dtb_valid" dtb_valid() i32:
+	g_valid
+export "amni_dtb_mem_base" dtb_mem_base() u64:
+	g_mem_base
+export "amni_dtb_mem_size" dtb_mem_size() u64:
+	g_mem_size
+export "amni_dtb_fb_base" dtb_fb_base() u64:
+	g_fb_base
+export "amni_dtb_fb_info" dtb_fb_info(ow u64, oh u64, ostride u64, obpp u64) i32:
+	if ow != (0 as! u64): st4(ow, g_fb_w)
+	if oh != (0 as! u64): st4(oh, g_fb_h)
+	if ostride != (0 as! u64): st4(ostride, g_fb_stride)
+	if obpp != (0 as! u64): st4(obpp, g_fb_bpp)
+	if g_fb_w > (0 as! u32) && g_fb_h > (0 as! u32): return 1 as! i32
+	0 as! i32
+export "amni_dtb_uart_base" dtb_uart_base() u64:
+	g_uart_base
+export "amni_dtb_gic_dist" dtb_gic_dist() u64:
+	g_gic_dist
+export "amni_dtb_model_ptr" dtb_model_ptr() u64:
+	ensure_model_default()
+	bptr(g_model[..])
+export "amni_dtb_board_kind" dtb_board_kind() i32:
+	g_board_kind
+buf_ch(buf u64, pos i32, cap i32, ch u8) i32:
+	if buf == (0 as! u64) || cap <= (0 as! i32): return pos
+	p i32 ~= pos
+	if p < (cap - (1 as! i32)):
+		st1(buf + (p as! u64), ch)
+		p = p + (1 as! i32)
+	st1(buf + (p as! u64), 0 as! u8)
+	p
+buf_lit(buf u64, pos i32, cap i32, s str) i32:
+	sp u64 := fptr(s)
+	n i32 := len(s) as! i32
+	p i32 ~= pos
+	i i32 ~= 0 as! i32
+	while i < n:
+		p = buf_ch(buf, p, cap, ld1(sp + (i as! u64)))
+		i = i + (1 as! i32)
+	p
+buf_cstr(buf u64, pos i32, cap i32, s u64, maxn i32) i32:
+	if s == (0 as! u64): return pos
+	p i32 ~= pos
+	i i32 ~= 0 as! i32
+	while i < maxn:
+		c u8 := ld1(s + (i as! u64))
+		if c == (0 as! u8): break
+		p = buf_ch(buf, p, cap, c)
+		i = i + (1 as! i32)
+	p
+buf_u64(buf u64, pos i32, cap i32, vin u64) i32:
+	if vin == (0 as! u64): return buf_ch(buf, pos, cap, 48 as! u8)
+	tmp byte[24] ~= []
+	hzero(bptr(tmp[..]), 24 as! u64)
+	v u64 ~= vin
+	k i32 ~= 0 as! i32
+	while v > (0 as! u64) && k < (24 as! i32):
+		d u64 := v % (10 as! u64)
+		tmp[k as! int] = ((48 as! u64) + d) as! byte
+		v = v / (10 as! u64)
+		k = k + (1 as! i32)
+	p i32 ~= pos
+	while k > (0 as! i32):
+		k = k - (1 as! i32)
+		p = buf_ch(buf, p, cap, tmp[k as! int] as! u8)
+	p
+buf_hex(buf u64, pos i32, cap i32, vin u64) i32:
+	p i32 ~= buf_lit(buf, pos, cap, "0x")
+	if vin == (0 as! u64): return buf_ch(buf, p, cap, 48 as! u8)
+	tmp byte[20] ~= []
+	hzero(bptr(tmp[..]), 20 as! u64)
+	v u64 ~= vin
+	k i32 ~= 0 as! i32
+	while v > (0 as! u64) && k < (16 as! i32):
+		nib u64 := v & (15 as! u64)
+		ch u8 ~= (48 as! u8) + (nib as! u8)
+		if nib >= (10 as! u64): ch = (87 as! u8) + (nib as! u8)
+		tmp[k as! int] = ch as! byte
+		v = v >> (4 as! u64)
+		k = k + (1 as! i32)
+	while k > (0 as! i32):
+		k = k - (1 as! i32)
+		p = buf_ch(buf, p, cap, tmp[k as! int] as! u8)
+	p
+export "amni_dtb_summary" dtb_summary(out u64, cap i32) i32:
+	if out == (0 as! u64) || cap <= (0 as! i32): return 0 as! i32
+	st1(out, 0 as! u8)
+	ensure_model_default()
+	p i32 ~= 0 as! i32
+	if g_valid == (0 as! i32):
+		p = buf_lit(out, p, cap, "x86-64 UEFI (no DTB)")
+		return p
+	p = buf_cstr(out, p, cap, bptr(g_model[..]), 128 as! i32)
+	p = buf_lit(out, p, cap, " [")
+	if g_board_kind == (1 as! i32): p = buf_lit(out, p, cap, "RPi4")
+	else if g_board_kind == (2 as! i32): p = buf_lit(out, p, cap, "RPi5")
+	else if g_board_kind == (3 as! i32): p = buf_lit(out, p, cap, "Qualcomm")
+	else if g_board_kind == (4 as! i32): p = buf_lit(out, p, cap, "PinePhone")
+	else if g_board_kind == (5 as! i32): p = buf_lit(out, p, cap, "AppleSilicon")
+	else if g_board_kind == (0 as! i32): p = buf_lit(out, p, cap, "x86_UEFI")
+	else: p = buf_lit(out, p, cap, "ARM64")
+	p = buf_lit(out, p, cap, "]")
+	if g_mem_size > (0 as! u64):
+		p = buf_lit(out, p, cap, " RAM=")
+		p = buf_u64(out, p, cap, g_mem_size >> (20 as! u64))
+		p = buf_lit(out, p, cap, "MB")
+	if g_fb_w > (0 as! u32) && g_fb_h > (0 as! u32):
+		p = buf_lit(out, p, cap, " FB=")
+		p = buf_u64(out, p, cap, g_fb_w as! u64)
+		p = buf_ch(out, p, cap, 120 as! u8)
+		p = buf_u64(out, p, cap, g_fb_h as! u64)
+		p = buf_ch(out, p, cap, 64 as! u8)
+		p = buf_u64(out, p, cap, g_fb_bpp as! u64)
+	if g_uart_base != (0 as! u64):
+		p = buf_lit(out, p, cap, " UART=")
+		p = buf_hex(out, p, cap, g_uart_base)
+	if g_gic_dist != (0 as! u64):
+		p = buf_lit(out, p, cap, " GIC=")
+		p = buf_hex(out, p, cap, g_gic_dist)
+	if g_has_sdhci != (0 as! i32): p = buf_lit(out, p, cap, " SDHCI")
+	if g_has_xhci != (0 as! i32): p = buf_lit(out, p, cap, " XHCI")
+	if g_has_touch != (0 as! i32): p = buf_lit(out, p, cap, " TOUCH")
+	if g_has_wifi != (0 as! i32): p = buf_lit(out, p, cap, " WIFI")
+	if g_has_bt != (0 as! i32): p = buf_lit(out, p, cap, " BT")
+	p
+main(): return

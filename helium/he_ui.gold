@@ -1,0 +1,9 @@
+# he_ui
+
+Native immediate-mode UI widget, layout, toast notification, and Spotlight command palette library for Amni-Core OS, rendering directly onto `gfx_ctx_t` backbuffers with frosted-glass aesthetics.
+
+`amni_heui_begin`, `amni_heui_end`, `amni_heui_row`, `amni_heui_next_x`, and `amni_heui_next_y` manage frame viewport bounds, responsive horizontal row layout, and mouse hover/click edge detection directly from `gfx_ctx_t` pointer state (`mx`, `my`, `ml`, `ml_prev`).
+
+Widget exports cover frosted-glass rounded cards (`amni_heui_card`), interactive pill buttons (`amni_heui_pill`), rounded toggle switches (`amni_heui_toggle`), draggable horizontal sliders with live numeric readouts (`amni_heui_slider`), glossy progress bars (`amni_heui_progress`), telemetry sparkline graphs with shaded area fill (`amni_heui_sparkline`), comma-separated segmented tab bars (`amni_heui_tabs`), top-right auto-fading toast notifications (`amni_heui_toast_push`, `amni_heui_toast_draw`), and a fuzzy-matching Spotlight/Arch command palette overlay (`amni_heui_palette_draw`) indexing built-in commands (`he`, `terminal`, `files`, `explore`, `settings`, `theme`, `dhcp`, `browser`, `taskmgr`, `notepad`, `calc`, `reboot`).
+
+All rendering uses anti-aliased rounded geometry, alpha-blended glass tinting, vertical top sheen, rim highlights, and proportional UI font metrics from `gfx_fui_adv_ptr` and `gfx_str_ui` without dynamic heap allocation.

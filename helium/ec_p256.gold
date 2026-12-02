@@ -1,0 +1,7 @@
+use std
+into helium/ec_p256.he
+lang he
+
+This module implements NIST P-256 (secp256r1) ECDSA signature verification in freestanding Helium using 8-limb 256-bit modular arithmetic and Jacobian curve coordinates.
+
+`amni_ecdsa_p256_verify(Qx, Qy, hash, r, s)` decodes the 32-byte big-endian public key coordinates, message hash and signature components, rejects zero or out-of-range r or s, computes w as s inverse modulo the curve order n, u1 as hash times w modulo n and u2 as r times w modulo n, computes u1 times generator G plus u2 times public key Q in Jacobian coordinates, rejects point at infinity, recovers affine x by multiplying X by Z squared inverse modulo p, reduces x modulo n and returns 1 when x equals r or 0 otherwise.

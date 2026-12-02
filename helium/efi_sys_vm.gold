@@ -1,0 +1,9 @@
+# efi_sys_vm
+
+Freestanding x86-64 virtual memory, paging, copy-on-write fork, per-process address spaces, exception/fault recovery, and `mmap`/`munmap`/`brk` subsystem for Amni-Core UEFI syscalls.
+
+Manages per-process CR3 registries (`amni_new_user_cr3`, `amni_fork_cow_cr3`, `amni_dump_pml4`, `amni_ppvm_selftest`), physical and demand-zero page-table mapping (`amni_map_phys`, `amni_map_zero_ro`, `amni_wine_img_mirror`), UEFI Boot Services page-allocation guards (`esys_bs_ap`, `esys_bs_fp`) that avoid entering OVMF on non-boot CR3s, image/window metadata (`amni_efi_record_image`, `amni_efi_get_sourced`, `amni_efi_syscalls_set_window`), and the low 2 GiB Wine arena reservation (`amni_wine_arena_reserve`).
+
+Implements the IDT exception installers and handlers wired to the assembly ISR stubs in `hw.S`: page fault demand paging, CoW splitting, and software GPR/CMP/SSE instruction emulation (`amni_lazy_pf`, `amni_lazy_pf_install`, `amni_lazy_pf_uninstall`), double-fault logging (`amni_df_log`, `amni_df_install`), invalid-opcode recovery (`amni_ud_dump`, `amni_ud_install`), debug-trap resume (`amni_db_fix`), divide-error recovery (`amni_de_fix`, `amni_de_install`), and general-protection/stack-fault recovery (`amni_gp_fix`).
+
+Populates the kernel syscall API table via `amni_efi_syscalls_init` (writing `version`, `table_size`, invoking `esys_fd_populate_api`, and installing `sys_mmap`, `sys_mmap_fd`, `sys_munmap`, and `sys_brk`) and exports `esys_mmap` for cross-module callers.

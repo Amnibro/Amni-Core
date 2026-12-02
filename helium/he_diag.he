@@ -1,0 +1,228 @@
+extern ld1(p u64) u8 = "hr_ld1"
+extern st1(p u64, v u8) = "hr_st1"
+extern st2(p u64, v u16) = "hr_st2"
+extern ld4(p u64) u32 = "hr_ld4"
+extern ld8(p u64) u64 = "hr_ld8"
+extern st8(p u64, v u64) = "hr_st8"
+extern hzero(d u64, n u64) = "hr_zero"
+extern rdtsc() u64 = "hr_rdtsc"
+extern fptr(s str) u64 = "hr_ffi_ptr"
+extern bptr(b const byte[:]) u64 = "hr_ffi_ptr"
+extern os_state() u64 = "hr_os_state"
+extern ser_puts(s u64) = "efi_ser_puts"
+extern file_write(ctx u64, path u64, data u64, sz u64) i32 = "amni_efi_file_write"
+extern dir_create(ctx u64, path u64) i32 = "amni_efi_dir_create"
+extern dtb_summary(out u64, cap i32) i32 = "amni_dtb_summary"
+extern conn_status(out u64, cap i32) i32 = "amni_conn_status_line"
+extern hegpu_stats(cmds u64, tiles u64, frames u64, hw u64) = "amni_hegpu_stats"
+extern sym_host_kind() i32 = "amni_symphony_host_kind"
+extern share_peers() i32 = "amni_share_peer_count"
+extern chat_count() i32 = "amni_chat_count"
+extern mail_count() i32 = "amni_mail_count"
+g_ring byte[8192] ~= []
+g_head int ~= 0
+g_total int ~= 0
+g_inited int ~= 0
+g_rep byte[8192] ~= []
+g_tmp byte[256] ~= []
+g_wpath byte[96] ~= []
+app_ch(out u64, pos int, cap int, ch u8) int:
+	if pos + 1 >= cap:
+		return pos
+	st1(out + (pos as! u64), ch)
+	return pos + 1
+app_str(out u64, pos int, cap int, s u64) int:
+	if s == (0 as! u64):
+		return pos
+	p := pos
+	i := 0
+	while p + 1 < cap:
+		ch u8 := ld1(s + (i as! u64))
+		if ch == (0 as! u8):
+			break
+		st1(out + (p as! u64), ch)
+		p = p + 1
+		i = i + 1
+	return p
+app_u64(out u64, pos int, cap int, v_in u64) int:
+	if v_in == (0 as! u64):
+		return app_ch(out, pos, cap, 48 as! u8)
+	tb byte[24] ~= []
+	v u64 := v_in
+	n := 0
+	while v > (0 as! u64) && n < 22:
+		st1(bptr(tb) + (n as! u64), ((48 as! u64) + (v % (10 as! u64))) as! u8)
+		v = v / (10 as! u64)
+		n = n + 1
+	p := pos
+	while n > 0:
+		n = n - 1
+		p = app_ch(out, p, cap, ld1(bptr(tb) + (n as! u64)))
+	return p
+ensure_init():
+	if g_inited != 0:
+		return
+	g_inited = 1
+	g_head = 0
+	g_total = 0
+	hzero(bptr(g_ring), 8192 as! u64)
+export "amni_diag_init" diag_init():
+	g_inited = 0
+	ensure_init()
+	diag_log(0 as! i32, fptr("DIAG"), fptr("Diagnostic ring buffer initialized (privacy-safe mode)"))
+export "amni_diag_clear" diag_clear():
+	ensure_init()
+	g_head = 0
+	g_total = 0
+	hzero(bptr(g_ring), 8192 as! u64)
+export "amni_diag_log" diag_log(lvl i32, tag u64, msg u64):
+	ensure_init()
+	slot := g_head % 64
+	ep u64 := bptr(g_ring) + ((slot * 128) as! u64)
+	hzero(ep, 128 as! u64)
+	st8(ep, rdtsc())
+	lv u8 := if lvl < (0 as! i32): 0 as! u8 else: if lvl > (2 as! i32): 2 as! u8 else: lvl as! u8
+	st1(ep + (8 as! u64), lv)
+	if tag != (0 as! u64):
+		ti := 0
+		while ti < 14:
+			ch u8 := ld1(tag + (ti as! u64))
+			if ch == (0 as! u8):
+				break
+			st1(ep + (9 as! u64) + (ti as! u64), ch)
+			ti = ti + 1
+		st1(ep + (9 as! u64) + (ti as! u64), 0 as! u8)
+	if msg != (0 as! u64):
+		mi := 0
+		while mi < 102:
+			ch u8 := ld1(msg + (mi as! u64))
+			if ch == (0 as! u8):
+				break
+			st1(ep + (24 as! u64) + (mi as! u64), ch)
+			mi = mi + 1
+		st1(ep + (24 as! u64) + (mi as! u64), 0 as! u8)
+	g_head = g_head + 1
+	if g_total < 64:
+		g_total = g_total + 1
+export "amni_diag_log_u64" diag_log_u64(lvl i32, tag u64, msg u64, val u64):
+	mb byte[104] ~= []
+	hzero(bptr(mb), 104 as! u64)
+	p := app_str(bptr(mb), 0, 102, msg)
+	p = app_ch(bptr(mb), p, 102, 61 as! u8)
+	p = app_u64(bptr(mb), p, 102, val)
+	st1(bptr(mb) + (p as! u64), 0 as! u8)
+	diag_log(lvl, tag, bptr(mb))
+export "amni_diag_count" diag_count() i32:
+	ensure_init()
+	return g_total as! i32
+export "amni_diag_export" diag_export(out u64, cap_in i32) i32:
+	ensure_init()
+	cap := cap_in as! int
+	if out == (0 as! u64) || cap < 32:
+		return 0 as! i32
+	p := 0
+	p = app_str(out, p, cap, fptr("=== BEGIN AMNI-CORE DEBUG REPORT ===\n"))
+	p = app_str(out, p, cap, fptr("OS: Amni-Core v0.17 (100% Pure Freestanding Helium, GF(17) Native)\n"))
+	p = app_str(out, p, cap, fptr("Privacy: No passwords, keys, chat payloads, or phone numbers included.\n"))
+	p = app_str(out, p, cap, fptr("Hardware: "))
+	hzero(bptr(g_tmp), 256 as! u64)
+	_ := dtb_summary(bptr(g_tmp), 250 as! i32)
+	p = app_str(out, p, cap, bptr(g_tmp))
+	p = app_ch(out, p, cap, 10 as! u8)
+	st u64 := os_state()
+	p = app_str(out, p, cap, fptr("RAM_MB: "))
+	p = app_u64(out, p, cap, ld8(st + (120 as! u64)))
+	c u64 := ld8(st + (64 as! u64))
+	if c != (0 as! u64):
+		p = app_str(out, p, cap, fptr("  Display: "))
+		p = app_u64(out, p, cap, ld4(c + (24 as! u64)) as! u64)
+		p = app_ch(out, p, cap, 120 as! u8)
+		p = app_u64(out, p, cap, ld4(c + (28 as! u64)) as! u64)
+		p = app_str(out, p, cap, fptr(" stride="))
+		p = app_u64(out, p, cap, ld4(c + (32 as! u64)) as! u64)
+		p = app_str(out, p, cap, fptr(" frames="))
+		p = app_u64(out, p, cap, ld4(c + (1384 as! u64)) as! u64)
+	p = app_ch(out, p, cap, 10 as! u8)
+	s0 byte[8] ~= []
+	s1 byte[8] ~= []
+	s2 byte[8] ~= []
+	s3 byte[8] ~= []
+	st8(bptr(s0), 0 as! u64)
+	st8(bptr(s1), 0 as! u64)
+	st8(bptr(s2), 0 as! u64)
+	st8(bptr(s3), 0 as! u64)
+	hegpu_stats(bptr(s0), bptr(s1), bptr(s2), bptr(s3))
+	p = app_str(out, p, cap, fptr("GPU: cmds="))
+	p = app_u64(out, p, cap, ld8(bptr(s0)))
+	p = app_str(out, p, cap, fptr(" tiles="))
+	p = app_u64(out, p, cap, ld8(bptr(s1)))
+	p = app_str(out, p, cap, fptr(" frames="))
+	p = app_u64(out, p, cap, ld8(bptr(s2)))
+	p = app_str(out, p, cap, fptr(" hw="))
+	p = app_u64(out, p, cap, ld8(bptr(s3)))
+	p = app_ch(out, p, cap, 10 as! u8)
+	p = app_str(out, p, cap, fptr("Connectivity: "))
+	hzero(bptr(g_tmp), 256 as! u64)
+	_ := conn_status(bptr(g_tmp), 250 as! i32)
+	p = app_str(out, p, cap, bptr(g_tmp))
+	p = app_ch(out, p, cap, 10 as! u8)
+	p = app_str(out, p, cap, fptr("Comms: host_kind="))
+	p = app_u64(out, p, cap, sym_host_kind() as! u64)
+	p = app_str(out, p, cap, fptr(" share_peers="))
+	p = app_u64(out, p, cap, share_peers() as! u64)
+	p = app_str(out, p, cap, fptr(" chat_msgs="))
+	p = app_u64(out, p, cap, chat_count() as! u64)
+	p = app_str(out, p, cap, fptr(" mail_msgs="))
+	p = app_u64(out, p, cap, mail_count() as! u64)
+	p = app_ch(out, p, cap, 10 as! u8)
+	p = app_str(out, p, cap, fptr("--- Event Log ("))
+	p = app_u64(out, p, cap, g_total as! u64)
+	p = app_str(out, p, cap, fptr(" entries) ---\n"))
+	start := if g_head > 64: g_head - 64 else: 0
+	i := 0
+	while i < g_total && p + 64 < cap:
+		slot := (start + i) % 64
+		ep u64 := bptr(g_ring) + ((slot * 128) as! u64)
+		tk u64 := ld8(ep)
+		lv u8 := ld1(ep + (8 as! u64))
+		p = app_ch(out, p, cap, 91 as! u8)
+		p = app_u64(out, p, cap, tk)
+		lstr u64 := if lv == (2 as! u8): fptr("] [ERR]  [") else: if lv == (1 as! u8): fptr("] [WARN] [") else: fptr("] [INFO] [")
+		p = app_str(out, p, cap, lstr)
+		p = app_str(out, p, cap, ep + (9 as! u64))
+		p = app_str(out, p, cap, fptr("] "))
+		p = app_str(out, p, cap, ep + (24 as! u64))
+		p = app_ch(out, p, cap, 10 as! u8)
+		i = i + 1
+	p = app_str(out, p, cap, fptr("Submit report: https://github.com/Amnibro/Amni-Core/issues\n"))
+	p = app_str(out, p, cap, fptr("=== END AMNI-CORE DEBUG REPORT ===\n"))
+	st1(out + (p as! u64), 0 as! u8)
+	return p as! i32
+export "amni_diag_dump_serial" diag_dump_serial() i32:
+	hzero(bptr(g_rep), 8192 as! u64)
+	n i32 := diag_export(bptr(g_rep), 8180 as! i32)
+	ser_puts(bptr(g_rep))
+	return n
+write_wstr(dst u64, src u64):
+	hzero(dst, 96 as! u64)
+	i := 0
+	while i < 46:
+		ch u8 := ld1(src + (i as! u64))
+		st2(dst + ((i * 2) as! u64), ch as! u16)
+		if ch == (0 as! u8):
+			break
+		i = i + 1
+export "amni_diag_save_efi" diag_save_efi() i32:
+	hzero(bptr(g_rep), 8192 as! u64)
+	n i32 := diag_export(bptr(g_rep), 8180 as! i32)
+	ser_puts(bptr(g_rep))
+	fs u64 := ld8(os_state() + (72 as! u64))
+	if fs == (0 as! u64) || ld4(fs) == (0 as! u32):
+		return -1 as! i32
+	write_wstr(bptr(g_wpath), fptr("\\EFI\\amni"))
+	_ := dir_create(fs, bptr(g_wpath))
+	write_wstr(bptr(g_wpath), fptr("\\EFI\\amni\\amni_debug_report.txt"))
+	rc i32 := file_write(fs, bptr(g_wpath), bptr(g_rep), n as! u64)
+	res i32 := if rc != (0 as! i32): n else: -1 as! i32
+	return res
+main(): return

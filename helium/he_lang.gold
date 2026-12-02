@@ -1,0 +1,9 @@
+# he_lang
+
+Freestanding in-OS Helium language runtime, recursive-descent evaluator, and Helium Graphics script engine for Amni-Core.
+
+Provides three exported C-ABI entry points with zero external library dependencies. `amni_he_set_canvas(fb, w, h, stride)` binds an optional 32-bit BGRA framebuffer for graphics scripts. `amni_he_run(src, slen, out, ocap)` tokenizes and executes a Helium program or one-liner, writing NUL-terminated formatted output to `out` and returning the byte count or a negative error code on syntax, runtime, or step-limit failure (guarded at 500,000 steps). `amni_he_eval_i64(src, slen)` evaluates an expression or program and returns its final or returned 64-bit integer value.
+
+The lexer and parser support hash and double-slash comments, newline and semicolon statement separators, both indentation-delimited and braced blocks, single-line colon blocks, immutable and mutable variable bindings, compound assignments, up to 512 scoped variable slots across 32 nested call frames, 64-bit decimal and hexadecimal integer literals, escaped strings, booleans (`true`, `false`), fixed integer arrays with indexing, mutation, and `len`, full logical, bitwise, comparison, shift, arithmetic, and unary operator precedence with short-circuit evaluation, inline conditional expressions, conditional branches (`if`, `else if`, `else`), loops (`while`, `for` count and range), `break`, `continue`, `return`, and user-defined recursive functions with optional type annotations.
+
+Built-in runtime functions cover formatted output (`print`, `println`), formatting and math (`hex`, `b17`, `abs`, `min`, `max`, `sqrt`, `sin1000`, `cos1000`, `len`, `chr`, `ord`), finite-field GF(17) arithmetic (`gf_add`, `gf_sub`, `gf_mul`, `gf_inv`), and direct framebuffer drawing primitives (`gfx_clear`, `gfx_rect`, `gfx_round`, `gfx_circle`, `gfx_line`, `gfx_grad`, `gfx_px`, `gfx_w`, `gfx_h`).

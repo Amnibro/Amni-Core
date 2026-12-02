@@ -1,0 +1,96 @@
+extern ld1(p u64) u8 = "hr_ld1"
+extern st1(p u64, v u8) = "hr_st1"
+extern st2(p u64, v u16) = "hr_st2"
+extern ld4(p u64) u32 = "hr_ld4"
+extern st4(p u64, v u32) = "hr_st4"
+extern st8(p u64, v u64) = "hr_st8"
+extern hcopy(d u64, s u64, n u64) = "hr_copy"
+extern hzero(d u64, n u64) = "hr_zero"
+extern rdcs() u64 = "hr_rdcs"
+extern sgdt(p u64) = "hr_sgdt"
+extern p_oldg() u64 = "hr_ptr_seg32_oldg"
+extern p_newg() u64 = "hr_ptr_seg32_newg"
+extern probe_asm(sent u64, fwd u64, bp u64) = "hr_seg32_probe_asm"
+extern bptr(b const byte[:]) u64 = "hr_ffi_ptr"
+export "seg32_make_desc" seg32_make_desc(d u64, base u32, lim u32, acc u8, fl u8):
+	st1(d, (lim & (0xFF as! u32)) as! u8)
+	st1(d + (1 as! u64), ((lim >> (8 as! u32)) & (0xFF as! u32)) as! u8)
+	st1(d + (2 as! u64), (base & (0xFF as! u32)) as! u8)
+	st1(d + (3 as! u64), ((base >> (8 as! u32)) & (0xFF as! u32)) as! u8)
+	st1(d + (4 as! u64), ((base >> (16 as! u32)) & (0xFF as! u32)) as! u8)
+	st1(d + (5 as! u64), acc)
+	st1(d + (6 as! u64), (fl & (0xF0 as! u8)) | (((lim >> (16 as! u32)) & (0x0F as! u32)) as! u8))
+	st1(d + (7 as! u64), ((base >> (24 as! u32)) & (0xFF as! u32)) as! u8)
+export "seg32_encode_stub" seg32_encode_stub(b u64, sent u32, bp u32) i32:
+	st1(b, 0xB8 as! u8); st4(b + (1 as! u64), sent)
+	st1(b + (5 as! u64), 0x89 as! u8); st1(b + (6 as! u64), 0x07 as! u8)
+	st1(b + (7 as! u64), 0xFF as! u8); st1(b + (8 as! u64), 0x2D as! u8); st4(b + (9 as! u64), bp)
+	13 as! i32
+export "seg32_read_cs" seg32_read_cs() u64:
+	rdcs()
+export "seg32_read_gdtr" seg32_read_gdtr(lim u64, base u64):
+	g byte[10] ~= []; gp u64 := bptr(g[..]); hzero(gp, 10 as! u64)
+	sgdt(gp)
+	l u16 := (ld1(gp) as! u16) | ((ld1(gp + (1 as! u64)) as! u16) << (8 as! u16))
+	st2(lim, l)
+	b u64 ~= 0 as! u64
+	for i 8: b = b | ((ld1(gp + (2 as! u64) + (i as! u64)) as! u64) << ((i * 8) as! u64))
+	st8(base, b)
+tramp_handler(a u32, b u32) u32:
+	(a << (8 as! u32)) | b
+export "seg32_emit_tramp" seg32_emit_tramp(page u64, base32 u32, sel32c u16, cs64 u16):
+	caller_abs u32 := base32 + (0x400 as! u32); tramp_abs u32 := base32 + (0x460 as! u32); land_abs u32 := base32 + (0x480 as! u32)
+	res_abs u32 := base32 + (0x528 as! u32); bp_abs u32 := base32 + (0x508 as! u32); disp_abs u32 := base32 + (0x510 as! u32)
+	ret_abs u32 := base32 + (0x518 as! u32); esp_abs u32 := base32 + (0x520 as! u32)
+	o u64 ~= 0x400 as! u64
+	st1(page + o, 0xBC as! u8); o = o + (1 as! u64); st4(page + o, base32 + (0x400 as! u32)); o = o + (4 as! u64)
+	st1(page + o, 0x6A as! u8); st1(page + o + (1 as! u64), 0x07 as! u8); st1(page + o + (2 as! u64), 0x6A as! u8); st1(page + o + (3 as! u64), 0x11 as! u8); o = o + (4 as! u64)
+	st1(page + o, 0xE8 as! u8); o = o + (1 as! u64)
+	after u32 := base32 + (o as! u32) + (4 as! u32); st4(page + o, tramp_abs - after); o = o + (4 as! u64)
+	caller_cont u32 := base32 + (o as! u32)
+	st1(page + o, 0xA3 as! u8); o = o + (1 as! u64); st4(page + o, res_abs); o = o + (4 as! u64)
+	st1(page + o, 0xFF as! u8); st1(page + o + (1 as! u64), 0x2D as! u8); o = o + (2 as! u64); st4(page + o, bp_abs)
+	o = 0x460 as! u64
+	st1(page + o, 0xFF as! u8); st1(page + o + (1 as! u64), 0x2D as! u8); st4(page + o + (2 as! u64), disp_abs)
+	o = 0x480 as! u64
+	st1(page + o, 0x89 as! u8); st1(page + o + (1 as! u64), 0xE4 as! u8); o = o + (2 as! u64)
+	st1(page + o, 0x8B as! u8); st1(page + o + (1 as! u64), 0x4C as! u8); st1(page + o + (2 as! u64), 0x24 as! u8); st1(page + o + (3 as! u64), 0x04 as! u8); o = o + (4 as! u64)
+	st1(page + o, 0x8B as! u8); st1(page + o + (1 as! u64), 0x54 as! u8); st1(page + o + (2 as! u64), 0x24 as! u8); st1(page + o + (3 as! u64), 0x08 as! u8); o = o + (4 as! u64)
+	st1(page + o, 0x48 as! u8); st1(page + o + (1 as! u64), 0xBF as! u8); o = o + (2 as! u64); st8(page + o, esp_abs as! u64); o = o + (8 as! u64)
+	st1(page + o, 0x48 as! u8); st1(page + o + (1 as! u64), 0x89 as! u8); st1(page + o + (2 as! u64), 0x27 as! u8); o = o + (3 as! u64)
+	st1(page + o, 0x48 as! u8); st1(page + o + (1 as! u64), 0x83 as! u8); st1(page + o + (2 as! u64), 0xE4 as! u8); st1(page + o + (3 as! u64), 0xF0 as! u8); o = o + (4 as! u64)
+	st1(page + o, 0x48 as! u8); st1(page + o + (1 as! u64), 0x83 as! u8); st1(page + o + (2 as! u64), 0xEC as! u8); st1(page + o + (3 as! u64), 0x20 as! u8); o = o + (4 as! u64)
+	st1(page + o, 0x48 as! u8); st1(page + o + (1 as! u64), 0xB8 as! u8); o = o + (2 as! u64); st8(page + o, c_callback(tramp_handler)); o = o + (8 as! u64)
+	st1(page + o, 0xFF as! u8); st1(page + o + (1 as! u64), 0xD0 as! u8); o = o + (2 as! u64)
+	st1(page + o, 0x48 as! u8); st1(page + o + (1 as! u64), 0xBF as! u8); o = o + (2 as! u64); st8(page + o, esp_abs as! u64); o = o + (8 as! u64)
+	st1(page + o, 0x48 as! u8); st1(page + o + (1 as! u64), 0x8B as! u8); st1(page + o + (2 as! u64), 0x27 as! u8); o = o + (3 as! u64)
+	st1(page + o, 0x48 as! u8); st1(page + o + (1 as! u64), 0x83 as! u8); st1(page + o + (2 as! u64), 0xC4 as! u8); st1(page + o + (3 as! u64), 0x0C as! u8); o = o + (4 as! u64)
+	st1(page + o, 0xFF as! u8); st1(page + o + (1 as! u64), 0x2C as! u8); st1(page + o + (2 as! u64), 0x25 as! u8); o = o + (3 as! u64); st4(page + o, ret_abs)
+	st4(page + (0x500 as! u64), caller_abs); st2(page + (0x504 as! u64), sel32c)
+	st2(page + (0x50C as! u64), cs64)
+	st4(page + (0x510 as! u64), land_abs); st2(page + (0x514 as! u64), cs64)
+	st4(page + (0x518 as! u64), caller_cont); st2(page + (0x51C as! u64), sel32c)
+	st4(page + (0x528 as! u64), 0 as! u32)
+export "seg32_probe" seg32_probe(sent u64, fwd6 u64, bp6 u64, oldg u64, newg u64) i32:
+	st4(sent, 0 as! u32)
+	hcopy(p_oldg(), oldg, 10 as! u64)
+	hcopy(p_newg(), newg, 10 as! u64)
+	probe_asm(sent, fwd6, bp6)
+	ld4(sent) as! i32
+export "seg32_run_tramp_probe" seg32_run_tramp_probe(page u64, base32 u32, glim u16, gbase u64, cs64 u16) i32:
+	hzero(page, 4096 as! u64)
+	gdtsz u32 := (glim as! u32) + (1 as! u32)
+	cp u64 := if gdtsz < (2048 as! u32): gdtsz as! u64 else: 2048 as! u64
+	hcopy(page, gbase, cp)
+	seg32_make_desc(page + (gdtsz as! u64), 0 as! u32, 0xFFFFF as! u32, 0x9A as! u8, 0xC0 as! u8)
+	seg32_make_desc(page + (gdtsz as! u64) + (8 as! u64), 0 as! u32, 0xFFFFF as! u32, 0x92 as! u8, 0xC0 as! u8)
+	sel32c u16 := gdtsz as! u16
+	newlim u16 := (gdtsz + (15 as! u32)) as! u16
+	seg32_emit_tramp(page, base32, sel32c, cs64)
+	oldg byte[10] ~= []; ogp u64 := bptr(oldg[..])
+	newg byte[10] ~= []; ngp u64 := bptr(newg[..])
+	st2(ogp, glim); st8(ogp + (2 as! u64), gbase)
+	st2(ngp, newlim); st8(ngp + (2 as! u64), base32 as! u64)
+	r i32 := seg32_probe(page + (0x528 as! u64), page + (0x500 as! u64), page + (0x508 as! u64), ogp, ngp)
+	ld4(page + (0x528 as! u64)) as! i32
+main(): return

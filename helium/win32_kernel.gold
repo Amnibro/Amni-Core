@@ -1,0 +1,7 @@
+# win32_kernel
+
+Win32 Kernel32 volume, filesystem, stream enumeration, toolhelp snapshot, and file-time shims for loaded PE images on Amni-Core.
+
+`win32_kernel_resolve(func)` matches Kernel32 export names for disk space, volume info, logical drives, change notifications, stream and process snapshots, hard links, file moves, file times, locale ID, and device I/O control, returning the Win64 callable address or zero when unmatched.
+
+Handle-returning functions (`FindFirstStreamW`, `CreateToolhelp32Snapshot`, `FindFirstChangeNotificationW`) return `INVALID_HANDLE_VALUE` (`~0`) on failure rather than zero so callers do not dereference invalid handles. Volume queries report the `Amni` NTFS drive `C:\` with 20 GiB total and 10 GiB free space.

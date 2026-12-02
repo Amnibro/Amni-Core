@@ -25,6 +25,9 @@ extern void amni_web_stats(uint64_t onodes, uint64_t ocss, uint64_t ocons, uint6
 extern int32_t amni_web_console_get(int32_t idx, uint64_t out, int32_t cap);
 extern int32_t amni_web_get_text_by_id(uint64_t id, uint64_t out, int32_t cap);
 extern int32_t amni_web_click_id(uint64_t id);
+extern void amni_web_add_css(uint64_t css, int32_t ln);
+extern int32_t amni_web_extract_css_link(uint64_t html, int32_t ln, uint64_t base_url, int32_t idx, uint64_t out, int32_t cap);
+extern int32_t amni_web_try_hydrate(uint64_t url, uint64_t html, int32_t ln, uint64_t out, int32_t cap);
 
 static int fails = 0, passes = 0;
 static int has_sub(const char *h, const char *n) {
@@ -120,6 +123,25 @@ int main(void) {
     memset(fake_ctx, 0, sizeof(fake_ctx));
     amni_web_draw((uint64_t)(uintptr_t)fake_ctx, 10, 10, 600, 420);
     check(g_fills > 0 && g_rounds > 0 && g_rects > 0 && g_strs > 0, "viewport layout & Helium GPU paint");
+
+    const char *ext_css = ":root { --bg: #08090B; --accent: #C89B4E; } body { background: var(--bg); } a { color: var(--accent); }";
+    amni_web_add_css((uint64_t)(uintptr_t)ext_css, (int32_t)strlen(ext_css));
+    amni_web_stats((uint64_t)(uintptr_t)&wn, (uint64_t)(uintptr_t)&wc, (uint64_t)(uintptr_t)&wcons, (uint64_t)(uintptr_t)&wcv);
+    check(wc >= 5, "external CSS + :root vars loaded");
+
+    const char *link_html = "<head><link rel=\"stylesheet\" href=\"css/style.css?v=b270\"></head>";
+    amni_web_extract_css_link((uint64_t)(uintptr_t)link_html, (int32_t)strlen(link_html), (uint64_t)(uintptr_t)"https://amni-scient.com/", 0, (uint64_t)(uintptr_t)buf, sizeof(buf));
+    check(strcmp(buf, "https://amni-scient.com/css/style.css?v=b270") == 0, "external stylesheet URL resolved");
+
+    const char *yt_raw = "<html><script>var ytInitialPlayerResponse = {\"videoDetails\":{\"videoId\":\"abc12345678\",\"title\":\"Helium OS Demo\",\"lengthSeconds\":\"125\",\"author\":\"Amni\",\"viewCount\":\"42000\",\"shortDescription\":\"Pure Helium\"}}; var ytInitialData = {\"contentId\":\"xyz98765432\",\"contentType\":\"LOCKUP_CONTENT_TYPE_VIDEO\",\"title\":{\"content\":\"Next Video\"},\"metadataRows\":[{\"content\":\"Amni Channel\"}]};</script></html>";
+    char hyd[4096] = {0};
+    int32_t hn = amni_web_try_hydrate((uint64_t)(uintptr_t)"https://www.youtube.com/watch?v=abc12345678", (uint64_t)(uintptr_t)yt_raw, (int32_t)strlen(yt_raw), (uint64_t)(uintptr_t)hyd, sizeof(hyd));
+    check(hn > 100 && has_sub(hyd, "Helium OS Demo") && has_sub(hyd, "2:05") && has_sub(hyd, "Next Video"), "YouTube watch + lockupViewModel hydrated");
+
+    const char *gh_raw = "<html><head><meta property=\"og:title\" content=\"Amnibro/Amni-Core\"><meta property=\"og:description\" content=\"Pure Helium OS\"></head><body><a href=\"/Amnibro/Amni-Core/tree/master/helium\">helium</a><a href=\"/Amnibro/Amni-Core/tree/master/helium\">helium</a></body></html>";
+    memset(hyd, 0, sizeof(hyd));
+    hn = amni_web_try_hydrate((uint64_t)(uintptr_t)"https://github.com/Amnibro/Amni-Core", (uint64_t)(uintptr_t)gh_raw, (int32_t)strlen(gh_raw), (uint64_t)(uintptr_t)hyd, sizeof(hyd));
+    check(hn > 100 && has_sub(hyd, "Amnibro/Amni-Core") && has_sub(hyd, "/Amnibro/Amni-Core/tree/master/helium"), "GitHub repo + deduplicated links hydrated");
 
     printf("test_web_dom: %d passed, %d failed\n", passes, fails);
     return fails ? 1 : 0;

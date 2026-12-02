@@ -43,24 +43,32 @@ static int has_sub(const char *h, const char *n){
     return 0;
 }
 int32_t amni_host_fetch(uint64_t url,int32_t ulen,uint64_t out,int32_t omax){
-    (void)ulen;
+    if(!url || !out || omax <= 1) return -1;
     const char *u = (const char*)(uintptr_t)url;
-    const char *html = "<html><head><title>Amni-Scient Live Portal</title></head><body>"
-        "<h1>Amni-Scient -- Pure Helium Ecosystem</h1>"
-        "<p>Welcome to Amni-Browse running natively on Amni-Core OS with zero Chromium and zero JavaScript bloat.</p>"
-        "<h3>Verified Transport & Security</h3>"
-        "<p>Connected via TLS 1.3 + X25519 + ChaCha20-Poly1305 with LinkGuard active.</p>"
-        "<a href=\"https://example.com/\">Open Example.com Connectivity Check</a>"
-        "<a href=\"amni://home\">Back to Amni-Core Home</a>"
-        "</body></html>";
-    if (u && has_sub(u, "amni-scient")) {
-        int n = (int)strlen(html);
-        if (n >= omax) n = omax - 1;
-        memcpy((void*)(uintptr_t)out, html, (size_t)n);
-        ((char*)(uintptr_t)out)[n] = 0;
-        return n;
+    char safe[320]; int si = 0;
+    int lim = (ulen > 0 && ulen < 300) ? ulen : (int)strlen(u);
+    if(lim > 300) lim = 300;
+    for(int i=0; i<lim && si<300; i++){
+        unsigned char c = (unsigned char)u[i];
+        if(c == '\'' || c == '"' || c == '`' || c == '$' || c == ';' || c == '|' || c == '\n' || c == '\r') continue;
+        safe[si++] = (char)c;
     }
-    return -1;
+    safe[si] = 0;
+    char cmd[512];
+    snprintf(cmd, sizeof(cmd), "curl -sS -L --max-time 10 -H 'Accept-Encoding: identity' -A 'Mozilla/5.0 (X11; Amni-Core Helium) AppleWebKit/537.36' '%s'", safe);
+    FILE *fp = popen(cmd, "r");
+    if(!fp) return -1;
+    char *dst = (char*)(uintptr_t)out;
+    int tot = 0;
+    while(tot < omax - 1){
+        size_t r = fread(dst + tot, 1, (size_t)(omax - 1 - tot), fp);
+        if(r == 0) break;
+        tot += (int)r;
+    }
+    dst[tot] = 0;
+    pclose(fp);
+    printf("LIVE FETCH %s -> %d bytes\n", safe, tot);
+    return tot > 0 ? tot : -1;
 }
 int32_t amni_efi_file_read(uint64_t ctx,uint64_t wp,uint64_t odata,uint64_t osz){ (void)ctx;(void)wp;(void)odata;(void)osz; return 0; }
 void amni_efi_file_free(uint64_t ctx,uint64_t data){ (void)ctx;(void)data; }
@@ -321,6 +329,37 @@ int main(void){
     if(!check_fb_health("05_studio_settings_palette.png", fb, W, H)) return 1;
     save_bgra_png("screenshots/05_studio_settings_palette.png", fb, W, H);
 
-    printf("ALL 5 REAL HELIUM OS SCREENSHOTS RENDERED & VALIDATED!\n");
+    close_all_wins(&g);
+    efi_apps_open((uint64_t)(uintptr_t)&g, 12);
+    g.wins[0].x = 120; g.wins[0].y = 20; g.wins[0].w = 1040; g.wins[0].h = 636;
+    g.mx = 120 + 6 + (1040 - 12) - 40; g.my = 20 + 30 + 36 + 12; g.ml = 1; g.ml_prev = 0; g.frame_cnt = 230;
+    render_desktop_base(&g, &tm, &parts, W, H);
+    g.ml = 0; g.ml_prev = 1;
+
+    amni_browser_open((uint64_t)(uintptr_t)"https://amni-scient.com/");
+    g.mx = 960; g.my = 320; g.frame_cnt = 240;
+    render_desktop_base(&g, &tm, &parts, W, H);
+    gfx_cursor(&g);
+    gfx_flip(&g);
+    if(!check_fb_health("06_real_amniscient.png", fb, W, H)) return 1;
+    save_bgra_png("screenshots/06_real_amniscient.png", fb, W, H);
+
+    amni_browser_open((uint64_t)(uintptr_t)"https://github.com/torvalds/linux");
+    g.frame_cnt = 270;
+    render_desktop_base(&g, &tm, &parts, W, H);
+    gfx_cursor(&g);
+    gfx_flip(&g);
+    if(!check_fb_health("07_real_github.png", fb, W, H)) return 1;
+    save_bgra_png("screenshots/07_real_github.png", fb, W, H);
+
+    amni_browser_open((uint64_t)(uintptr_t)"https://www.youtube.com/watch?v=dQw4w9WgXcQ");
+    g.frame_cnt = 300;
+    render_desktop_base(&g, &tm, &parts, W, H);
+    gfx_cursor(&g);
+    gfx_flip(&g);
+    if(!check_fb_health("08_real_youtube.png", fb, W, H)) return 1;
+    save_bgra_png("screenshots/08_real_youtube.png", fb, W, H);
+
+    printf("ALL 8 REAL HELIUM OS SCREENSHOTS (INCLUDING LIVE AMNI-SCIENT, GITHUB & YOUTUBE) RENDERED & VALIDATED!\n");
     return 0;
 }

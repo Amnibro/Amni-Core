@@ -109,11 +109,11 @@ g_https_rxt u32 ~= 0 as! u32
 g_https_tls byte[12984] ~= []
 g_https_fullrec byte[18000] ~= []
 g_https_pt byte[18000] ~= []
-g_https_req byte[800] ~= []
-g_https_rec byte[1024] ~= []
+g_https_req byte[1024] ~= []
+g_https_rec byte[1280] ~= []
 g_x509_ctx byte[40] ~= []
 g_x509_cert byte[704] ~= []
-g_dl_buf byte[262144] ~= []
+g_dl_buf byte[1572864] ~= []
 g_browse_txt byte[16384] ~= []
 g_host_fetched i32 ~= 0 as! i32
 g_roots_der byte[9061] ~= []
@@ -2353,7 +2353,7 @@ https_run_to(meth u64, body u64, blen u32, xhdr u64, trust i32, out u64, ocap u3
 	st1(rp + (rl as! u64), 32 as! u8)
 	rl = rl + 1
 	rl = buf_append(rp, rl, 300, bptr(g_fetch_path))
-	rl = buf_append(rp, rl, 340, fptr(" HTTP/1.0\r\nHost: "))
+	rl = buf_append(rp, rl, 340, fptr(" HTTP/1.1\r\nHost: "))
 	rl = buf_append(rp, rl, 420, bptr(g_fetch_host))
 	if body != (0 as! u64) && blen > (0 as! u32):
 		if hdr_has(xhdr, "content-type:") == 0:
@@ -2363,15 +2363,15 @@ https_run_to(meth u64, body u64, blen u32, xhdr u64, trust i32, out u64, ocap u3
 	if xhdr != (0 as! u64) && ld1(xhdr) != (0 as! u8):
 		rl = buf_append(rp, rl, 524, fptr("\r\n"))
 		rl = buf_append(rp, rl, 640, xhdr)
-	rl = buf_append(rp, rl, 700, fptr("\r\nUser-Agent: Amni-Core/1.0\r\nConnection: close\r\n\r\n"))
+	rl = buf_append(rp, rl, 920, fptr("\r\nAccept: text/html,application/xhtml+xml,text/css,*/*;q=0.8\r\nAccept-Encoding: identity\r\nAccept-Language: en-US,en;q=0.9\r\nUser-Agent: Mozilla/5.0 (X11; Amni-Core Helium) AppleWebKit/537.36\r\nConnection: close\r\n\r\n"))
 	if body != (0 as! u64) && blen > (0 as! u32):
 		bi u32 ~= 0 as! u32
-		while bi < blen && rl < 796:
+		while bi < blen && rl < 1018:
 			st1(rp + (rl as! u64), ld1(body + (bi as! u64)))
 			rl = rl + 1
 			bi = bi + (1 as! u32)
 	reclen_b byte[4] ~= []
-	if tls_wrap(tlsp, 23 as! u8, rp, rl as! u32, bptr(g_https_rec), 1024 as! u32, bptr(reclen_b)) == (0 as! i32):
+	if tls_wrap(tlsp, 23 as! u8, rp, rl as! u32, bptr(g_https_rec), 1280 as! u32, bptr(reclen_b)) == (0 as! i32):
 		return -1
 	if https_send_cb(0 as! u64, bptr(g_https_rec), ld4(bptr(reclen_b))) == (0 as! i32):
 		return -1
@@ -2587,43 +2587,171 @@ strip_html_to_text(src u64, bs int, got int, dst u64, cap int):
 			lastsp = 0
 		i = i + 1
 	st1(dst + (o as! u64), 0 as! u8)
+http_resp_status(buf u64, got int) int:
+	if got < 12:
+		return 0
+	i := 0
+	while i < got && i < 16 && ld1(buf + (i as! u64)) != (32 as! u8):
+		i = i + 1
+	i = i + 1
+	code := 0
+	k := 0
+	while k < 3 && i + k < got:
+		ch u8 := ld1(buf + ((i + k) as! u64))
+		if ch < (48 as! u8) || ch > (57 as! u8):
+			return 0
+		code = code * 10 + ((ch - (48 as! u8)) as! int)
+		k = k + 1
+	return code
+http_hdr_val(buf u64, hdr_end int, key u64, out u64, cap int) int:
+	st1(out, 0 as! u8)
+	kl := cstrlen(key)
+	i := 0
+	while i + kl + 2 < hdr_end:
+		if ld1(buf + (i as! u64)) == (10 as! u8):
+			ls := i + 1
+			ok := 1
+			k := 0
+			while k < kl:
+				ca u8 := ld1(buf + ((ls + k) as! u64))
+				if ca >= (65 as! u8) && ca <= (90 as! u8): ca = ca + (32 as! u8)
+				cb u8 := ld1(key + (k as! u64))
+				if cb >= (65 as! u8) && cb <= (90 as! u8): cb = cb + (32 as! u8)
+				if ca != cb:
+					ok = 0
+					break
+				k = k + 1
+			if ok != 0 && ld1(buf + ((ls + kl) as! u64)) == (58 as! u8):
+				p := ls + kl + 1
+				while p < hdr_end && (ld1(buf + (p as! u64)) == (32 as! u8) || ld1(buf + (p as! u64)) == (9 as! u8)):
+					p = p + 1
+				o := 0
+				while p < hdr_end && o < cap - 1:
+					ch u8 := ld1(buf + (p as! u64))
+					if ch == (13 as! u8) || ch == (10 as! u8):
+						break
+					st1(out + (o as! u64), ch)
+					o = o + 1
+					p = p + 1
+				st1(out + (o as! u64), 0 as! u8)
+				return o
+		i = i + 1
+	return 0
+http_is_chunked(buf u64, hdr_end int) int:
+	te byte[64] ~= []
+	hzero(bptr(te), 64 as! u64)
+	if http_hdr_val(buf, hdr_end, fptr("transfer-encoding"), bptr(te), 63) <= 0:
+		return 0
+	i := 0
+	while i < 56 && ld1(bptr(te) + (i as! u64)) != (0 as! u8):
+		c0 u8 := ld1(bptr(te) + (i as! u64)) | (32 as! u8)
+		c1 u8 := ld1(bptr(te) + ((i + 1) as! u64)) | (32 as! u8)
+		c2 u8 := ld1(bptr(te) + ((i + 2) as! u64)) | (32 as! u8)
+		c3 u8 := ld1(bptr(te) + ((i + 3) as! u64)) | (32 as! u8)
+		if c0 == (99 as! u8) && c1 == (104 as! u8) && c2 == (117 as! u8) && c3 == (110 as! u8):
+			return 1
+		i = i + 1
+	return 0
+http_dechunk_copy(src u64, bs int, got int, dst u64, cap int) int:
+	p := bs
+	o := 0
+	lim := cap - 1
+	while p < got && o < lim:
+		while p < got && (ld1(src + (p as! u64)) == (13 as! u8) || ld1(src + (p as! u64)) == (10 as! u8) || ld1(src + (p as! u64)) == (32 as! u8)):
+			p = p + 1
+		if p >= got:
+			break
+		csz := 0
+		hd := 0
+		while p < got:
+			ch u8 := ld1(src + (p as! u64))
+			d := -1
+			if ch >= (48 as! u8) && ch <= (57 as! u8): d = (ch - (48 as! u8)) as! int
+			elif ch >= (97 as! u8) && ch <= (102 as! u8): d = 10 + ((ch - (97 as! u8)) as! int)
+			elif ch >= (65 as! u8) && ch <= (70 as! u8): d = 10 + ((ch - (65 as! u8)) as! int)
+			if d < 0:
+				break
+			csz = csz * 16 + d
+			hd = 1
+			p = p + 1
+		if hd == 0:
+			break
+		while p < got && ld1(src + (p as! u64)) != (10 as! u8):
+			p = p + 1
+		if p < got:
+			p = p + 1
+		if csz <= 0:
+			break
+		cp := csz
+		if p + cp > got:
+			cp = got - p
+		if o + cp > lim:
+			cp = lim - o
+		if cp > 0:
+			hcopy(dst + (o as! u64), src + (p as! u64), cp as! u64)
+			o = o + cp
+		p = p + csz
+	st1(dst + (o as! u64), 0 as! u8)
+	return o
 export "amni_host_fetch" amni_host_fetch(url u64, url_len i32, out u64, out_max i32) i32:
-	if out == (0 as! u64) || out_max <= (0 as! i32):
-		return 0 as! i32
-	if g_host_fetched == (0 as! i32):
-		g_host_fetched = 1 as! i32
+	if url == (0 as! u64) || out == (0 as! u64) || out_max <= (1 as! i32):
+		return -1 as! i32
+	if net_up() == 0:
+		return -1 as! i32
+	cur_url byte[320] ~= []
+	hzero(bptr(cur_url), 320 as! u64)
+	cl := url_len as! int
+	if cl > 318: cl = 318
+	if cl > 0:
+		hcopy(bptr(cur_url), url, cl as! u64)
+	st1(bptr(cur_url) + (cl as! u64), 0 as! u8)
+	hop := 0
+	while hop < 4:
 		host byte[128] ~= []
 		path byte[256] ~= []
 		port_b byte[4] ~= []
 		https_b byte[4] ~= []
-		hi := parse_url_parts(url, url_len as! int, bptr(host), bptr(path), bptr(port_b), bptr(https_b))
-		if net_up() == 0:
-			o := buf_append(bptr(g_browse_txt), 0, 16000, fptr("Network not up (no NIC attached)."))
-			st1(bptr(g_browse_txt) + (o as! u64), 0 as! u8)
-		elif hi == 0:
-			o := buf_append(bptr(g_browse_txt), 0, 16000, fptr("Bad URL."))
-			st1(bptr(g_browse_txt) + (o as! u64), 0 as! u8)
-		else:
-			ip byte[4] ~= []
-			if amni_net_dns_resolve(bptr(host), bptr(ip)) != (0 as! i32):
-				o := buf_append(bptr(g_browse_txt), 0, 16000, fptr("DNS resolve failed for "))
-				o = buf_append(bptr(g_browse_txt), o, 16000, bptr(host))
-				st1(bptr(g_browse_txt) + (o as! u64), 0 as! u8)
-			else:
-				got i32 := amni_net_https_req(bptr(ip), ld4(bptr(port_b)) as! u16, bptr(host), bptr(path), fptr("GET"), 0 as! u64, 0 as! u32, 0 as! u64, 0 as! i32, bptr(g_dl_buf), 262143 as! u32)
-				if got <= (0 as! i32):
-					o := buf_append(bptr(g_browse_txt), 0, 16000, fptr("Fetch failed (no response)."))
-					st1(bptr(g_browse_txt) + (o as! u64), 0 as! u8)
+		hzero(bptr(host), 128 as! u64)
+		hzero(bptr(path), 256 as! u64)
+		hi := parse_url_parts(bptr(cur_url), cstrlen(bptr(cur_url)), bptr(host), bptr(path), bptr(port_b), bptr(https_b))
+		if hi == 0:
+			return -1 as! i32
+		ip byte[4] ~= []
+		if amni_net_dns_resolve(bptr(host), bptr(ip)) != (0 as! i32):
+			return -2 as! i32
+		got i32 := amni_net_https_req(bptr(ip), ld4(bptr(port_b)) as! u16, bptr(host), bptr(path), fptr("GET"), 0 as! u64, 0 as! u32, 0 as! u64, 0 as! i32, bptr(g_dl_buf), 1572860 as! u32)
+		if got <= (0 as! i32):
+			return -3 as! i32
+		bs := find_http_body(bptr(g_dl_buf), got as! int)
+		st_code := http_resp_status(bptr(g_dl_buf), got as! int)
+		if st_code == 301 || st_code == 302 || st_code == 303 || st_code == 307 || st_code == 308:
+			loc byte[320] ~= []
+			hzero(bptr(loc), 320 as! u64)
+			if http_hdr_val(bptr(g_dl_buf), bs, fptr("location"), bptr(loc), 318) > 0:
+				if ld1(bptr(loc)) == (47 as! u8):
+					hzero(bptr(cur_url), 320 as! u64)
+					u0 := buf_append(bptr(cur_url), 0, 318, fptr("https://"))
+					u0 = buf_append(bptr(cur_url), u0, 318, bptr(host))
+					u0 = buf_append(bptr(cur_url), u0, 318, bptr(loc))
+					st1(bptr(cur_url) + (u0 as! u64), 0 as! u8)
 				else:
-					bs := find_http_body(bptr(g_dl_buf), got as! int)
-					strip_html_to_text(bptr(g_dl_buf), bs, got as! int, bptr(g_browse_txt), 16000)
-	n := 0
-	lim := (out_max as! int) - 1
-	while n < lim && ld1(bptr(g_browse_txt) + (n as! u64)) != (0 as! u8):
-		st1(out + (n as! u64), ld1(bptr(g_browse_txt) + (n as! u64)))
-		n = n + 1
-	st1(out + (n as! u64), 0 as! u8)
-	return n as! i32
+					hzero(bptr(cur_url), 320 as! u64)
+					u0 := buf_append(bptr(cur_url), 0, 318, bptr(loc))
+					st1(bptr(cur_url) + (u0 as! u64), 0 as! u8)
+				hop = hop + 1
+				continue
+		if http_is_chunked(bptr(g_dl_buf), bs) != 0:
+			dn := http_dechunk_copy(bptr(g_dl_buf), bs, got as! int, out, out_max as! int)
+			return dn as! i32
+		blen := (got as! int) - bs
+		if blen < 0: blen = 0
+		lim := (out_max as! int) - 1
+		if blen > lim: blen = lim
+		if blen > 0:
+			hcopy(out, bptr(g_dl_buf) + (bs as! u64), blen as! u64)
+		st1(out + (blen as! u64), 0 as! u8)
+		return blen as! i32
+	return -4 as! i32
 pci_cfg_addr(bus u8, dev u8, func u8, reg u8) u32:
 	return (0x80000000 as! u32) | ((bus as! u32) << (16 as! u32)) | ((dev as! u32) << (11 as! u32)) | ((func as! u32) << (8 as! u32)) | ((reg as! u32) & (0xFC as! u32))
 pci_cfg_read(bus u8, dev u8, func u8, reg u8) u32:

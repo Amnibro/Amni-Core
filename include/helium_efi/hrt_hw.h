@@ -831,4 +831,7 @@ extern void amni_web_stats(uint64_t onodes,uint64_t ocss,uint64_t ocons,uint64_t
 extern int32_t amni_web_console_get(int32_t idx,uint64_t out,int32_t cap);
 extern int32_t amni_web_get_text_by_id(uint64_t id,uint64_t out,int32_t cap);
 extern int32_t amni_web_click_id(uint64_t id);
+extern void amni_web_add_css(uint64_t css,int32_t ln);
+extern int32_t amni_web_extract_css_link(uint64_t html,int32_t ln,uint64_t base_url,int32_t idx,uint64_t out,int32_t cap);
+extern int32_t amni_web_try_hydrate(uint64_t url,uint64_t html,int32_t ln,uint64_t out,int32_t cap);
 #endif

@@ -19,37 +19,41 @@ extern heui_toast(msg u64, kind i32, ttl i32) = "amni_heui_toast_push"
 extern he_run(src u64, slen i32, out u64, ocap i32) i32 = "amni_he_run"
 extern diag_log(lvl i32, tag u64, msg u64) = "amni_diag_log"
 g_ncnt int ~= 0
-g_nt byte[128] ~= []
-g_parent byte[512] ~= []
-g_sub byte[128] ~= []
-g_id byte[4096] ~= []
-g_cls byte[6144] ~= []
-g_txt byte[24576] ~= []
-g_href byte[12288] ~= []
-g_name byte[4096] ~= []
-g_onclk byte[12288] ~= []
-g_fg byte[512] ~= []
-g_bg byte[512] ~= []
-g_bd byte[512] ~= []
-g_bdl byte[512] ~= []
-g_pad byte[512] ~= []
-g_rad byte[512] ~= []
-g_gap byte[512] ~= []
-g_mtop byte[512] ~= []
-g_mbot byte[512] ~= []
-g_req_w byte[512] ~= []
-g_req_h byte[512] ~= []
-g_disp byte[128] ~= []
-g_align byte[128] ~= []
-g_bold byte[128] ~= []
-g_chk byte[128] ~= []
-g_bx byte[512] ~= []
-g_by byte[512] ~= []
-g_bw byte[512] ~= []
-g_bh byte[512] ~= []
+g_nt byte[384] ~= []
+g_parent byte[1536] ~= []
+g_sub byte[384] ~= []
+g_id byte[12288] ~= []
+g_cls byte[18432] ~= []
+g_txt byte[73728] ~= []
+g_href byte[36864] ~= []
+g_name byte[12288] ~= []
+g_onclk byte[36864] ~= []
+g_inlst byte[36864] ~= []
+g_fg byte[1536] ~= []
+g_bg byte[1536] ~= []
+g_bd byte[1536] ~= []
+g_bdl byte[1536] ~= []
+g_pad byte[1536] ~= []
+g_rad byte[1536] ~= []
+g_gap byte[1536] ~= []
+g_mtop byte[1536] ~= []
+g_mbot byte[1536] ~= []
+g_req_w byte[1536] ~= []
+g_req_h byte[1536] ~= []
+g_disp byte[384] ~= []
+g_align byte[384] ~= []
+g_bold byte[384] ~= []
+g_chk byte[384] ~= []
+g_bx byte[1536] ~= []
+g_by byte[1536] ~= []
+g_bw byte[1536] ~= []
+g_bh byte[1536] ~= []
 g_css_cnt int ~= 0
-g_css_sel byte[2304] ~= []
-g_css_decl byte[9216] ~= []
+g_css_sel byte[7680] ~= []
+g_css_decl byte[30720] ~= []
+g_cvar_cnt int ~= 0
+g_cvar_name byte[1536] ~= []
+g_cvar_val byte[3072] ~= []
 g_cv_cnt int ~= 0
 g_cv_node byte[256] ~= []
 g_cv_op byte[64] ~= []
@@ -61,7 +65,7 @@ g_cv_col byte[256] ~= []
 g_cv_txt byte[3072] ~= []
 g_cv_cur_col u32 ~= 0xFF38BDF8 as! u32
 g_cv_cur_node int ~= -1
-g_scr_buf byte[4096] ~= []
+g_scr_buf byte[8192] ~= []
 g_scr_len int ~= 0
 g_jv_cnt int ~= 0
 g_jv_name byte[1152] ~= []
@@ -75,9 +79,9 @@ g_jf_off byte[96] ~= []
 g_jf_len byte[96] ~= []
 g_con_cnt int ~= 0
 g_con_buf byte[1280] ~= []
-g_title byte[96] ~= []
-g_base_url byte[160] ~= []
-g_nav_req byte[160] ~= []
+g_title byte[128] ~= []
+g_base_url byte[256] ~= []
+g_nav_req byte[256] ~= []
 g_focus_node int ~= -1
 g_scroll_y int ~= 0
 g_content_h int ~= 0
@@ -233,6 +237,16 @@ c_istarts(s u64, pref u64) int:
 			return 0
 		i = i + 1
 	return 0
+c_has(s u64, sub u64) int:
+	sl := c_len(sub)
+	if sl == 0:
+		return 1
+	i ~= 0
+	while ld1(s + (i as! u64)) != (0 as! u8):
+		if c_istarts(s + (i as! u64), sub) != 0:
+			return 1
+		i = i + 1
+	return 0
 cls_contains(cls_list u64, target u64) int:
 	tl := c_len(target)
 	if tl == 0:
@@ -315,10 +329,57 @@ hex_dig(ch u8) int:
 	if lc >= (97 as! u8) && lc <= (102 as! u8):
 		return 10 + ((lc - (97 as! u8)) as! int)
 	return -1
+cvar_set(nm u64, val u64):
+	if nm == (0 as! u64) || ld1(nm) != (45 as! u8):
+		return
+	i ~= 0
+	while i < g_cvar_cnt:
+		if c_eq(bptr(g_cvar_name) + ((i * 32) as! u64), nm) != 0:
+			_ := c_cpy(bptr(g_cvar_val) + ((i * 64) as! u64), val, 63)
+			return
+		i = i + 1
+	if g_cvar_cnt >= 48:
+		return
+	idx := g_cvar_cnt
+	g_cvar_cnt = g_cvar_cnt + 1
+	_ := c_cpy(bptr(g_cvar_name) + ((idx * 32) as! u64), nm, 31)
+	_ := c_cpy(bptr(g_cvar_val) + ((idx * 64) as! u64), val, 63)
+cvar_get(nm u64) u64:
+	i ~= 0
+	while i < g_cvar_cnt:
+		if c_eq(bptr(g_cvar_name) + ((i * 32) as! u64), nm) != 0:
+			return bptr(g_cvar_val) + ((i * 64) as! u64)
+		i = i + 1
+	return 0 as! u64
+resolve_css_var(s u64, out u64, cap int) u64:
+	if s == (0 as! u64):
+		return s
+	p u64 ~= s
+	while is_sp(ld1(p)) != 0:
+		p = p + (1 as! u64)
+	if c_istarts(p, fptr("var(")) == 0:
+		return p
+	vn byte[32] ~= []
+	hzero(bptr(vn), 32 as! u64)
+	k ~= 0
+	q u64 ~= p + (4 as! u64)
+	while ld1(q) != (0 as! u8) && ld1(q) != (41 as! u8) && ld1(q) != (44 as! u8) && k < 30:
+		if is_sp(ld1(q)) == 0:
+			st1(bptr(vn) + (k as! u64), ld1(q))
+			k = k + 1
+		q = q + (1 as! u64)
+	st1(bptr(vn) + (k as! u64), 0 as! u8)
+	vp u64 := cvar_get(bptr(vn))
+	if vp != (0 as! u64):
+		_ := c_cpy(out, vp, cap)
+		return out
+	return p
 parse_color(s_in u64) u32:
 	if s_in == (0 as! u64):
 		return 0 as! u32
-	s u64 ~= s_in
+	vbuf byte[64] ~= []
+	hzero(bptr(vbuf), 64 as! u64)
+	s u64 ~= resolve_css_var(s_in, bptr(vbuf), 63)
 	while is_sp(ld1(s)) != 0:
 		s = s + (1 as! u64)
 	if ld1(s) == (35 as! u8):
@@ -392,6 +453,8 @@ node_name_p(idx int) u64:
 	return bptr(g_name) + ((idx * 32) as! u64)
 node_onclk_p(idx int) u64:
 	return bptr(g_onclk) + ((idx * 96) as! u64)
+node_inlst_p(idx int) u64:
+	return bptr(g_inlst) + ((idx * 96) as! u64)
 find_by_id(id u64) int:
 	if id == (0 as! u64) || ld1(id) == (0 as! u8):
 		return -1
@@ -402,7 +465,7 @@ find_by_id(id u64) int:
 		i = i + 1
 	return -1
 alloc_node(nt u8, par int) int:
-	if g_ncnt >= 128:
+	if g_ncnt >= 384:
 		return -1
 	idx := g_ncnt
 	g_ncnt = g_ncnt + 1
@@ -415,6 +478,7 @@ alloc_node(nt u8, par int) int:
 	st1(node_href_p(idx), 0 as! u8)
 	st1(node_name_p(idx), 0 as! u8)
 	st1(node_onclk_p(idx), 0 as! u8)
+	st1(node_inlst_p(idx), 0 as! u8)
 	stu(bptr(g_fg), idx, 0 as! u32)
 	stu(bptr(g_bg), idx, 0 as! u32)
 	stu(bptr(g_bd), idx, 0 as! u32)
@@ -494,14 +558,26 @@ alloc_node(nt u8, par int) int:
 		sti(bptr(g_req_h), idx, 96)
 		sti(bptr(g_mbot), idx, 6)
 	elif nt == (20 as! u8):
-		stu(bptr(g_bg), idx, rgb(24, 34, 56))
-		stu(bptr(g_bd), idx, rgb(71, 85, 105))
-		sti(bptr(g_pad), idx, 8)
+		stu(bptr(g_bg), idx, rgb(20, 28, 46))
+		stu(bptr(g_bd), idx, rgb(58, 72, 100))
+		sti(bptr(g_pad), idx, 7)
 		sti(bptr(g_rad), idx, 6)
 		sti(bptr(g_mbot), idx, 6)
 	return idx
 apply_css_prop(idx int, prop u64, val u64):
 	if idx < 0 || idx >= g_ncnt:
+		return
+	if ld1(prop) == (45 as! u8) && ld1(prop + (1 as! u64)) == (45 as! u8):
+		if c_ieq(prop, fptr("--tint")) != 0:
+			tcl u32 := parse_color(val)
+			if tcl != (0 as! u32):
+				stu(bptr(g_bdl), idx, tcl)
+				if ldu(bptr(g_bg), idx) == (0 as! u32):
+					stu(bptr(g_bg), idx, rgb(17, 20, 28))
+				if ldi(bptr(g_pad), idx) < 6:
+					sti(bptr(g_pad), idx, 8)
+				if ldi(bptr(g_rad), idx) < 4:
+					sti(bptr(g_rad), idx, 6)
 		return
 	if c_ieq(prop, fptr("color")) != 0:
 		cl u32 := parse_color(val)
@@ -573,13 +649,15 @@ apply_css_prop(idx int, prop u64, val u64):
 		if mv >= 0 && mv <= 40:
 			sti(bptr(g_mbot), idx, mv)
 	elif c_ieq(prop, fptr("width")) != 0:
-		wv := parse_int(val)
-		if wv > 10 && wv <= 1200:
-			sti(bptr(g_req_w), idx, wv)
+		if c_has(val, fptr("%")) == 0 && c_has(val, fptr("vw")) == 0 && c_has(val, fptr("rem")) == 0 && c_has(val, fptr("em")) == 0 && c_has(val, fptr("auto")) == 0:
+			wv := parse_int(val)
+			if wv > 24 && wv <= 1200:
+				sti(bptr(g_req_w), idx, wv)
 	elif c_ieq(prop, fptr("height")) != 0:
-		hv := parse_int(val)
-		if hv > 10 && hv <= 600:
-			sti(bptr(g_req_h), idx, hv)
+		if c_has(val, fptr("%")) == 0 && c_has(val, fptr("vh")) == 0 && c_has(val, fptr("rem")) == 0 && c_has(val, fptr("em")) == 0 && c_has(val, fptr("auto")) == 0:
+			hv := parse_int(val)
+			if hv > 16 && hv <= 600:
+				sti(bptr(g_req_h), idx, hv)
 	elif c_ieq(prop, fptr("display")) != 0:
 		if c_istarts(val, fptr("flex")) != 0 || c_istarts(val, fptr("grid")) != 0:
 			st1(bptr(g_disp) + (idx as! u64), 1 as! u8)
@@ -638,9 +716,44 @@ apply_css_decls(idx int, decls u64):
 		st1(bptr(v_buf) + (vk as! u64), 0 as! u8)
 		if pk > 0 && vk > 0:
 			apply_css_prop(idx, bptr(p_buf), bptr(v_buf))
+extract_root_vars(decls u64, ln int):
+	p_buf byte[32] ~= []
+	v_buf byte[64] ~= []
+	i ~= 0
+	while i < ln:
+		while i < ln && (is_sp(ld1(decls + (i as! u64))) != 0 || ld1(decls + (i as! u64)) == (59 as! u8)):
+			i = i + 1
+		if i >= ln:
+			break
+		hzero(bptr(p_buf), 32 as! u64)
+		hzero(bptr(v_buf), 64 as! u64)
+		pk ~= 0
+		while i < ln && ld1(decls + (i as! u64)) != (58 as! u8) && ld1(decls + (i as! u64)) != (59 as! u8):
+			ch u8 := ld1(decls + (i as! u64))
+			if is_sp(ch) == 0 && pk < 30:
+				st1(bptr(p_buf) + (pk as! u64), ch)
+				pk = pk + 1
+			i = i + 1
+		st1(bptr(p_buf) + (pk as! u64), 0 as! u8)
+		if i >= ln || ld1(decls + (i as! u64)) != (58 as! u8):
+			continue
+		i = i + 1
+		while i < ln && is_sp(ld1(decls + (i as! u64))) != 0:
+			i = i + 1
+		vk ~= 0
+		while i < ln && ld1(decls + (i as! u64)) != (59 as! u8):
+			if vk < 62:
+				st1(bptr(v_buf) + (vk as! u64), ld1(decls + (i as! u64)))
+				vk = vk + 1
+			i = i + 1
+		while vk > 0 && is_sp(ld1(bptr(v_buf) + ((vk - 1) as! u64))) != 0:
+			vk = vk - 1
+		st1(bptr(v_buf) + (vk as! u64), 0 as! u8)
+		if pk > 2 && ld1(bptr(p_buf)) == (45 as! u8) && ld1(bptr(p_buf) + (1 as! u64)) == (45 as! u8):
+			cvar_set(bptr(p_buf), bptr(v_buf))
 parse_stylesheet(css u64, ln int):
 	i ~= 0
-	while i < ln && g_css_cnt < 48:
+	while i < ln && g_css_cnt < 160:
 		while i < ln && is_sp(ld1(css + (i as! u64))) != 0:
 			i = i + 1
 		if i >= ln:
@@ -651,34 +764,53 @@ parse_stylesheet(css u64, ln int):
 				i = i + 1
 			i = i + 2
 			continue
-		sp u64 := bptr(g_css_sel) + ((g_css_cnt * 48) as! u64)
+		if ld1(css + (i as! u64)) == (64 as! u8):
+			while i < ln && ld1(css + (i as! u64)) != (123 as! u8) && ld1(css + (i as! u64)) != (59 as! u8):
+				i = i + 1
+			if i < ln && ld1(css + (i as! u64)) == (123 as! u8):
+				d ~= 1
+				i = i + 1
+				while i < ln && d > 0:
+					if ld1(css + (i as! u64)) == (123 as! u8): d = d + 1
+					elif ld1(css + (i as! u64)) == (125 as! u8): d = d - 1
+					i = i + 1
+			elif i < ln:
+				i = i + 1
+			continue
+		sel_tmp byte[64] ~= []
+		hzero(bptr(sel_tmp), 64 as! u64)
 		sk ~= 0
 		while i < ln && ld1(css + (i as! u64)) != (123 as! u8):
-			if sk < 46:
-				st1(sp + (sk as! u64), ld1(css + (i as! u64)))
+			if sk < 62:
+				st1(bptr(sel_tmp) + (sk as! u64), ld1(css + (i as! u64)))
 				sk = sk + 1
 			i = i + 1
-		while sk > 0 && is_sp(ld1(sp + ((sk - 1) as! u64))) != 0:
+		while sk > 0 && is_sp(ld1(bptr(sel_tmp) + ((sk - 1) as! u64))) != 0:
 			sk = sk - 1
-		st1(sp + (sk as! u64), 0 as! u8)
+		st1(bptr(sel_tmp) + (sk as! u64), 0 as! u8)
 		if i >= ln:
 			break
 		i = i + 1
-		dp u64 := bptr(g_css_decl) + ((g_css_cnt * 192) as! u64)
-		dk ~= 0
+		ds := i
 		while i < ln && ld1(css + (i as! u64)) != (125 as! u8):
-			if dk < 190:
-				st1(dp + (dk as! u64), ld1(css + (i as! u64)))
-				dk = dk + 1
 			i = i + 1
-		st1(dp + (dk as! u64), 0 as! u8)
+		de := i
 		if i < ln:
 			i = i + 1
+		if c_ieq(bptr(sel_tmp), fptr(":root")) != 0 || c_ieq(bptr(sel_tmp), fptr("html")) != 0:
+			extract_root_vars(css + (ds as! u64), de - ds)
+			continue
+		if c_has(bptr(sel_tmp), fptr("[data-theme=\"light\"]")) != 0 || c_has(bptr(sel_tmp), fptr(":hover")) != 0 || c_has(bptr(sel_tmp), fptr("::before")) != 0 || c_has(bptr(sel_tmp), fptr("::after")) != 0:
+			continue
+		sp u64 := bptr(g_css_sel) + ((g_css_cnt * 48) as! u64)
+		dp u64 := bptr(g_css_decl) + ((g_css_cnt * 192) as! u64)
+		_ := c_cpy(sp, bptr(sel_tmp), 47)
+		dk := c_ncpy(dp, css + (ds as! u64), de - ds, 191)
 		if sk > 0 && dk > 0:
 			g_css_cnt = g_css_cnt + 1
 tag_name_matches(nt u8, sel u64) int:
 	if nt == (1 as! u8) && c_ieq(sel, fptr("body")) != 0: return 1
-	if nt == (2 as! u8) && (c_ieq(sel, fptr("div")) != 0 || c_ieq(sel, fptr("section")) != 0 || c_ieq(sel, fptr("nav")) != 0 || c_ieq(sel, fptr("header")) != 0 || c_ieq(sel, fptr("footer")) != 0 || c_ieq(sel, fptr("main")) != 0 || c_ieq(sel, fptr("form")) != 0): return 1
+	if nt == (2 as! u8) && (c_ieq(sel, fptr("div")) != 0 || c_ieq(sel, fptr("section")) != 0 || c_ieq(sel, fptr("nav")) != 0 || c_ieq(sel, fptr("header")) != 0 || c_ieq(sel, fptr("footer")) != 0 || c_ieq(sel, fptr("main")) != 0 || c_ieq(sel, fptr("form")) != 0 || c_ieq(sel, fptr("article")) != 0): return 1
 	if nt == (3 as! u8) && c_ieq(sel, fptr("h1")) != 0: return 1
 	if nt == (4 as! u8) && c_ieq(sel, fptr("h2")) != 0: return 1
 	if nt == (5 as! u8) && (c_ieq(sel, fptr("h3")) != 0 || c_ieq(sel, fptr("h4")) != 0): return 1
@@ -696,14 +828,40 @@ tag_name_matches(nt u8, sel u64) int:
 	if nt == (19 as! u8) && c_ieq(sel, fptr("canvas")) != 0: return 1
 	return 0
 sel_matches(idx int, sel u64) int:
-	ch0 u8 := ld1(sel)
+	if sel == (0 as! u64) || ld1(sel) == (0 as! u8):
+		return 0
+	sl := c_len(sel)
+	st ~= sl
+	while st > 0:
+		ch u8 := ld1(sel + ((st - 1) as! u64))
+		if ch == (32 as! u8) || ch == (62 as! u8) || ch == (43 as! u8) || ch == (126 as! u8):
+			break
+		st = st - 1
+	part u64 := sel + (st as! u64)
+	ch0 u8 := ld1(part)
 	if ch0 == (0 as! u8):
 		return 0
 	if ch0 == (46 as! u8):
-		return cls_contains(node_cls_p(idx), sel + (1 as! u64))
+		return cls_contains(node_cls_p(idx), part + (1 as! u64))
 	if ch0 == (35 as! u8):
-		return c_eq(node_id_p(idx), sel + (1 as! u64))
-	return tag_name_matches(ld1(bptr(g_nt) + (idx as! u64)), sel)
+		return c_eq(node_id_p(idx), part + (1 as! u64))
+	dot ~= -1
+	k ~= 0
+	while ld1(part + (k as! u64)) != (0 as! u8):
+		if ld1(part + (k as! u64)) == (46 as! u8):
+			dot = k
+			break
+		k = k + 1
+	if dot > 0:
+		tb byte[24] ~= []
+		hzero(bptr(tb), 24 as! u64)
+		_ := c_ncpy(bptr(tb), part, dot, 23)
+		if tag_name_matches(ld1(bptr(g_nt) + (idx as! u64)), bptr(tb)) != 0 && cls_contains(node_cls_p(idx), part + ((dot + 1) as! u64)) != 0:
+			return 1
+		return 0
+	if st > 0:
+		return 0
+	return tag_name_matches(ld1(bptr(g_nt) + (idx as! u64)), part)
 apply_rules_to_node(idx int):
 	r ~= 0
 	while r < g_css_cnt:
@@ -728,6 +886,17 @@ apply_rules_to_node(idx int):
 				apply_css_decls(idx, dp)
 				break
 		r = r + 1
+	if ld1(node_inlst_p(idx)) != (0 as! u8):
+		apply_css_decls(idx, node_inlst_p(idx))
+export "amni_web_add_css" web_add_css(css u64, ln i32):
+	if css == (0 as! u64) || ln <= (0 as! i32):
+		return
+	parse_stylesheet(css, ln as! int)
+	i ~= 0
+	while i < g_ncnt:
+		apply_rules_to_node(i)
+		i = i + 1
+	g_dirty = 1
 extract_attr(tag u64, tlen int, aname u64, out u64, cap int) int:
 	st1(out, 0 as! u8)
 	al := c_len(aname)
@@ -798,6 +967,7 @@ decode_entity(buf u64, pos int, ln int, och u64) int:
 	if c_ieq(bptr(eb), fptr("apos")) != 0 || c_eq(bptr(eb), fptr("#39")) != 0: st1(och, 39 as! u8); return e - pos + 1
 	if c_ieq(bptr(eb), fptr("nbsp")) != 0: st1(och, 32 as! u8); return e - pos + 1
 	if c_ieq(bptr(eb), fptr("mdash")) != 0 || c_ieq(bptr(eb), fptr("ndash")) != 0: st1(och, 45 as! u8); return e - pos + 1
+	if c_ieq(bptr(eb), fptr("middot")) != 0: st1(och, 124 as! u8); return e - pos + 1
 	if c_ieq(bptr(eb), fptr("rarr")) != 0: st1(och, 62 as! u8); return e - pos + 1
 	if c_ieq(bptr(eb), fptr("copy")) != 0: st1(och, 99 as! u8); return e - pos + 1
 	if ld1(bptr(eb)) == (35 as! u8):
@@ -808,10 +978,10 @@ decode_entity(buf u64, pos int, ln int, och u64) int:
 	return 0
 tag_kind(tname u64) u8:
 	if c_ieq(tname, fptr("body")) != 0: return 1 as! u8
-	if c_ieq(tname, fptr("div")) != 0 || c_ieq(tname, fptr("section")) != 0 || c_ieq(tname, fptr("main")) != 0 || c_ieq(tname, fptr("header")) != 0 || c_ieq(tname, fptr("footer")) != 0 || c_ieq(tname, fptr("nav")) != 0 || c_ieq(tname, fptr("article")) != 0 || c_ieq(tname, fptr("form")) != 0: return 2 as! u8
+	if c_ieq(tname, fptr("div")) != 0 || c_ieq(tname, fptr("section")) != 0 || c_ieq(tname, fptr("main")) != 0 || c_ieq(tname, fptr("header")) != 0 || c_ieq(tname, fptr("footer")) != 0 || c_ieq(tname, fptr("nav")) != 0 || c_ieq(tname, fptr("article")) != 0 || c_ieq(tname, fptr("form")) != 0 || c_ieq(tname, fptr("details")) != 0: return 2 as! u8
 	if c_ieq(tname, fptr("h1")) != 0: return 3 as! u8
 	if c_ieq(tname, fptr("h2")) != 0: return 4 as! u8
-	if c_ieq(tname, fptr("h3")) != 0 || c_ieq(tname, fptr("h4")) != 0 || c_ieq(tname, fptr("h5")) != 0: return 5 as! u8
+	if c_ieq(tname, fptr("h3")) != 0 || c_ieq(tname, fptr("h4")) != 0 || c_ieq(tname, fptr("h5")) != 0 || c_ieq(tname, fptr("summary")) != 0: return 5 as! u8
 	if c_ieq(tname, fptr("p")) != 0: return 6 as! u8
 	if c_ieq(tname, fptr("a")) != 0: return 7 as! u8
 	if c_ieq(tname, fptr("span")) != 0 || c_ieq(tname, fptr("b")) != 0 || c_ieq(tname, fptr("strong")) != 0 || c_ieq(tname, fptr("i")) != 0 || c_ieq(tname, fptr("em")) != 0 || c_ieq(tname, fptr("small")) != 0 || c_ieq(tname, fptr("mark")) != 0 || c_ieq(tname, fptr("label")) != 0: return 8 as! u8
@@ -829,8 +999,20 @@ tag_kind(tname u64) u8:
 	if c_ieq(tname, fptr("img")) != 0: return 20 as! u8
 	if c_ieq(tname, fptr("textarea")) != 0: return 21 as! u8
 	return 0 as! u8
+is_inline_text_tag(tname u64) int:
+	if c_ieq(tname, fptr("span")) != 0 || c_ieq(tname, fptr("b")) != 0 || c_ieq(tname, fptr("strong")) != 0 || c_ieq(tname, fptr("i")) != 0 || c_ieq(tname, fptr("em")) != 0 || c_ieq(tname, fptr("small")) != 0 || c_ieq(tname, fptr("mark")) != 0:
+		return 1
+	return 0
+is_text_host_node(nt u8) int:
+	if nt == (3 as! u8) || nt == (4 as! u8) || nt == (5 as! u8) || nt == (6 as! u8) || nt == (7 as! u8) || nt == (12 as! u8) || nt == (14 as! u8) || nt == (18 as! u8):
+		return 1
+	return 0
 is_void_tag(tname u64) int:
-	if c_ieq(tname, fptr("hr")) != 0 || c_ieq(tname, fptr("br")) != 0 || c_ieq(tname, fptr("input")) != 0 || c_ieq(tname, fptr("img")) != 0 || c_ieq(tname, fptr("meta")) != 0 || c_ieq(tname, fptr("link")) != 0:
+	if c_ieq(tname, fptr("hr")) != 0 || c_ieq(tname, fptr("br")) != 0 || c_ieq(tname, fptr("input")) != 0 || c_ieq(tname, fptr("img")) != 0 || c_ieq(tname, fptr("meta")) != 0 || c_ieq(tname, fptr("link")) != 0 || c_ieq(tname, fptr("source")) != 0:
+		return 1
+	return 0
+is_hidden_class(cls u64) int:
+	if c_has(cls, fptr("nav-dd-menu")) != 0 || c_has(cls, fptr("dropdown-menu")) != 0 || c_has(cls, fptr("sr-only")) != 0 || c_has(cls, fptr("visually-hidden")) != 0 || c_has(cls, fptr("hamburger")) != 0 || c_has(cls, fptr("masthead-ground")) != 0 || c_has(cls, fptr("skip-to-content")) != 0:
 		return 1
 	return 0
 append_node_text(idx int, buf u64, st int, en int, keep_nl int):
@@ -838,6 +1020,17 @@ append_node_text(idx int, buf u64, st int, en int, keep_nl int):
 		return
 	dst u64 := node_txt_p(idx)
 	cl ~= c_len(dst)
+	if cl > 0 && keep_nl == 0 && ld1(dst + ((cl - 1) as! u64)) != (32 as! u8) && cl < 186:
+		nt u8 := ld1(bptr(g_nt) + (idx as! u64))
+		fc u8 := ld1(buf + (st as! u64))
+		if nt == (7 as! u8) && fc != (45 as! u8) && cls_contains(node_cls_p(idx), fptr("logo")) == 0:
+			st1(dst + (cl as! u64), 32 as! u8)
+			st1(dst + ((cl + 1) as! u64), 45 as! u8)
+			st1(dst + ((cl + 2) as! u64), 32 as! u8)
+			cl = cl + 3
+		elif nt != (3 as! u8) && fc != (45 as! u8) && cls_contains(node_cls_p(idx), fptr("logo")) == 0:
+			st1(dst + (cl as! u64), 32 as! u8)
+			cl = cl + 1
 	in_sp ~= if cl == 0: 1 else: 0
 	ent_ch byte[4] ~= []
 	hzero(bptr(ent_ch), 4 as! u64)
@@ -852,6 +1045,30 @@ append_node_text(idx int, buf u64, st int, en int, keep_nl int):
 				in_sp = 0
 				i = i + adv
 				continue
+		if ch == (0xC2 as! u8) && i + 1 < en:
+			c1 u8 := ld1(buf + ((i + 1) as! u64))
+			if c1 == (0xB7 as! u8):
+				st1(dst + (cl as! u64), 124 as! u8)
+				cl = cl + 1
+				in_sp = 0
+			elif c1 == (0xA0 as! u8) && in_sp == 0:
+				st1(dst + (cl as! u64), 32 as! u8)
+				cl = cl + 1
+				in_sp = 1
+			i = i + 2
+			continue
+		if ch == (0xE2 as! u8) && i + 2 < en && ld1(buf + ((i + 1) as! u64)) == (0x80 as! u8):
+			c2 u8 := ld1(buf + ((i + 2) as! u64))
+			mc u8 ~= 0 as! u8
+			if c2 == (0x93 as! u8) || c2 == (0x94 as! u8): mc = 45 as! u8
+			elif c2 == (0x98 as! u8) || c2 == (0x99 as! u8): mc = 39 as! u8
+			elif c2 == (0x9C as! u8) || c2 == (0x9D as! u8): mc = 34 as! u8
+			if mc != (0 as! u8):
+				st1(dst + (cl as! u64), mc)
+				cl = cl + 1
+				in_sp = 0
+			i = i + 3
+			continue
 		if keep_nl != 0:
 			if ch == (10 as! u8) || (ch >= (32 as! u8) && ch < (127 as! u8)):
 				st1(dst + (cl as! u64), ch)
@@ -1385,7 +1602,7 @@ js_exec_block(src u64, st int, en int):
 			p = js_skip_ws(src, p, en)
 			if p < en && ld1(src + (p as! u64)) == (123 as! u8):
 				eb := js_find_match(src, p, en, 123 as! u8, 125 as! u8)
-				if g_jf_cnt < 24 && src >= bptr(g_scr_buf) && src < bptr(g_scr_buf) + (4096 as! u64):
+				if g_jf_cnt < 24 && src >= bptr(g_scr_buf) && src < bptr(g_scr_buf) + (8192 as! u64):
 					fi := jf_find(bptr(fn_nm))
 					slot := if fi >= 0: fi else: g_jf_cnt
 					if fi < 0:
@@ -1482,7 +1699,7 @@ js_exec_block(src u64, st int, en int):
 				q = q + 1
 			if q < se:
 				_ := js_eval_expr(src, q + 1, se)
-				_ := c_cpy(bptr(g_nav_req), bptr(g_eval_str), 158)
+				_ := c_cpy(bptr(g_nav_req), bptr(g_eval_str), 254)
 			p = if se < en: se + 1 else: en
 			continue
 		if c_eq(bptr(tok), fptr("document")) != 0:
@@ -1496,7 +1713,7 @@ js_exec_block(src u64, st int, en int):
 					p = js_skip_ws(src, p, se)
 					if p < se && ld1(src + (p as! u64)) == (61 as! u8):
 						_ := js_eval_expr(src, p + 1, se)
-						_ := c_cpy(bptr(g_title), bptr(g_eval_str), 94)
+						_ := c_cpy(bptr(g_title), bptr(g_eval_str), 126)
 				elif c_eq(bptr(m), fptr("getElementById")) != 0:
 					p = js_skip_ws(src, p, se)
 					if p < se && ld1(src + (p as! u64)) == (40 as! u8):
@@ -1535,7 +1752,7 @@ js_exec_block(src u64, st int, en int):
 						jv_set_num(pa, g_eval_num)
 				bo := ldi(bptr(g_jf_off), fi)
 				bl := ldi(bptr(g_jf_len), fi)
-				if bo >= 0 && bl > 0 && bo + bl <= 4096:
+				if bo >= 0 && bl > 0 && bo + bl <= 8192:
 					js_exec_block(bptr(g_scr_buf), bo, bo + bl)
 			p = if se < en: se + 1 else: en
 			continue
@@ -1582,6 +1799,7 @@ js_exec_block(src u64, st int, en int):
 reset_all():
 	g_ncnt = 0
 	g_css_cnt = 0
+	g_cvar_cnt = 0
 	g_cv_cnt = 0
 	g_cv_cur_node = -1
 	g_cv_cur_col = rgb(56, 189, 248)
@@ -1598,22 +1816,23 @@ reset_all():
 	g_page_fg = rgb(226, 232, 240)
 	st1(bptr(g_title), 0 as! u8)
 	st1(bptr(g_nav_req), 0 as! u8)
-	hzero(bptr(g_scr_buf), 4096 as! u64)
+	hzero(bptr(g_scr_buf), 8192 as! u64)
 export "amni_web_reset" web_reset():
 	reset_all()
 export "amni_web_load_html" web_load_html(html u64, ln_in i32, base_url u64) i32:
 	reset_all()
 	if base_url != (0 as! u64):
-		_ := c_cpy(bptr(g_base_url), base_url, 158)
+		_ := c_cpy(bptr(g_base_url), base_url, 254)
 	ln := ln_in as! int
 	if html == (0 as! u64) || ln <= 0:
 		return 0 as! i32
 	root := alloc_node(1 as! u8, -1)
-	stk byte[128] ~= []
-	hzero(bptr(stk), 128 as! u64)
+	stk byte[256] ~= []
+	hzero(bptr(stk), 256 as! u64)
 	sp ~= 0
 	sti(bptr(stk), 0, root)
 	in_head ~= 0
+	skip_depth ~= 0
 	i ~= 0
 	while i < ln:
 		cur_n := ldi(bptr(stk), sp)
@@ -1656,12 +1875,29 @@ export "amni_web_load_html" web_load_html(html u64, ln_in i32, base_url u64) i32
 				ts = ts + 1
 			st1(bptr(tname) + (tk as! u64), 0 as! u8)
 			self_cl := if te > i + 1 && ld1(html + ((te - 1) as! u64)) == (47 as! u8): 1 else: 0
+			if skip_depth > 0:
+				if is_close != 0:
+					skip_depth = skip_depth - 1
+				elif self_cl == 0 && is_void_tag(bptr(tname)) == 0:
+					skip_depth = skip_depth + 1
+				i = if te < ln: te + 1 else: ln
+				continue
 			if is_close != 0:
 				if c_eq(bptr(tname), fptr("head")) != 0:
 					in_head = 0
+				elif is_inline_text_tag(bptr(tname)) != 0 && is_text_host_node(ld1(bptr(g_nt) + (cur_n as! u64))) != 0:
+					i = if te < ln: te + 1 else: ln
+					continue
 				elif sp > 0 && tag_kind(bptr(tname)) != (0 as! u8) && tag_kind(bptr(tname)) != (1 as! u8):
 					sp = sp - 1
 				i = if te < ln: te + 1 else: ln
+				continue
+			if c_eq(bptr(tname), fptr("svg")) != 0 || c_eq(bptr(tname), fptr("noscript")) != 0 || c_eq(bptr(tname), fptr("template")) != 0 || c_eq(bptr(tname), fptr("iframe")) != 0:
+				ct := find_close_tag(html, te + 1, ln, bptr(tname))
+				i = ct
+				while i < ln && ld1(html + (i as! u64)) != (62 as! u8):
+					i = i + 1
+				i = i + 1
 				continue
 			if c_eq(bptr(tname), fptr("head")) != 0:
 				in_head = 1
@@ -1669,7 +1905,35 @@ export "amni_web_load_html" web_load_html(html u64, ln_in i32, base_url u64) i32
 				continue
 			if c_eq(bptr(tname), fptr("title")) != 0:
 				ct := find_close_tag(html, te + 1, ln, fptr("title"))
-				_ := c_ncpy(bptr(g_title), html + ((te + 1) as! u64), ct - (te + 1), 94)
+				st1(bptr(g_title), 0 as! u8)
+				to_k ~= 0
+				ti_p ~= te + 1
+				ent_t byte[4] ~= []
+				hzero(bptr(ent_t), 4 as! u64)
+				while ti_p < ct && to_k < 124:
+					tch u8 := ld1(html + (ti_p as! u64))
+					if tch == (38 as! u8):
+						adv := decode_entity(html, ti_p, ct, bptr(ent_t))
+						if adv > 0:
+							st1(bptr(g_title) + (to_k as! u64), ld1(bptr(ent_t)))
+							to_k = to_k + 1
+							ti_p = ti_p + adv
+							continue
+					if tch == (0xE2 as! u8) && ti_p + 2 < ct && ld1(html + ((ti_p + 1) as! u64)) == (0x80 as! u8):
+						st1(bptr(g_title) + (to_k as! u64), 45 as! u8)
+						to_k = to_k + 1
+						ti_p = ti_p + 3
+						continue
+					if tch == (0xC2 as! u8) && ti_p + 1 < ct:
+						st1(bptr(g_title) + (to_k as! u64), 124 as! u8)
+						to_k = to_k + 1
+						ti_p = ti_p + 2
+						continue
+					if tch >= (32 as! u8) && tch < (127 as! u8):
+						st1(bptr(g_title) + (to_k as! u64), tch)
+						to_k = to_k + 1
+					ti_p = ti_p + 1
+				st1(bptr(g_title) + (to_k as! u64), 0 as! u8)
 				i = ct
 				while i < ln && ld1(html + (i as! u64)) != (62 as! u8):
 					i = i + 1
@@ -1694,12 +1958,13 @@ export "amni_web_load_html" web_load_html(html u64, ln_in i32, base_url u64) i32
 					hn := he_run(html + ((te + 1) as! u64), slen as! i32, bptr(g_he_out), 500 as! i32) as! int
 					if hn > 0:
 						con_push(bptr(g_he_out))
-				elif slen > 0 && g_scr_len + slen + 2 < 4096:
-					hcpy(bptr(g_scr_buf) + (g_scr_len as! u64), html + ((te + 1) as! u64), slen as! u64)
-					g_scr_len = g_scr_len + slen
-					st1(bptr(g_scr_buf) + (g_scr_len as! u64), 10 as! u8)
-					g_scr_len = g_scr_len + 1
-					st1(bptr(g_scr_buf) + (g_scr_len as! u64), 0 as! u8)
+				elif slen > 0 && slen < 4096 && g_scr_len + slen + 2 < 8192:
+					if ld1(bptr(stype)) == (0 as! u8) || c_has(bptr(stype), fptr("javascript")) != 0:
+						hcpy(bptr(g_scr_buf) + (g_scr_len as! u64), html + ((te + 1) as! u64), slen as! u64)
+						g_scr_len = g_scr_len + slen
+						st1(bptr(g_scr_buf) + (g_scr_len as! u64), 10 as! u8)
+						g_scr_len = g_scr_len + 1
+						st1(bptr(g_scr_buf) + (g_scr_len as! u64), 0 as! u8)
 				i = ct
 				while i < ln && ld1(html + (i as! u64)) != (62 as! u8):
 					i = i + 1
@@ -1709,22 +1974,40 @@ export "amni_web_load_html" web_load_html(html u64, ln_in i32, base_url u64) i32
 				in_head = 0
 				_ := extract_attr(html + (ts as! u64), te - ts, fptr("id"), node_id_p(root), 31)
 				_ := extract_attr(html + (ts as! u64), te - ts, fptr("class"), node_cls_p(root), 47)
-				if extract_attr(html + (ts as! u64), te - ts, fptr("style"), bptr(g_attr_tmp), 190) != 0:
-					apply_css_decls(root, bptr(g_attr_tmp))
+				if extract_attr(html + (ts as! u64), te - ts, fptr("style"), node_inlst_p(root), 95) != 0:
+					apply_css_decls(root, node_inlst_p(root))
 				i = if te < ln: te + 1 else: ln
 				continue
 			if c_eq(bptr(tname), fptr("br")) != 0:
 				_ := c_cat(node_txt_p(cur_n), fptr("\n"), 190)
 				i = if te < ln: te + 1 else: ln
 				continue
+			if is_inline_text_tag(bptr(tname)) != 0 && is_text_host_node(ld1(bptr(g_nt) + (cur_n as! u64))) != 0:
+				i = if te < ln: te + 1 else: ln
+				continue
 			nt u8 := tag_kind(bptr(tname))
 			if nt != (0 as! u8) && in_head == 0:
+				ap u64 := html + (ts as! u64)
+				al := te - ts
+				cls_chk byte[64] ~= []
+				hzero(bptr(cls_chk), 64 as! u64)
+				_ := extract_attr(ap, al, fptr("class"), bptr(cls_chk), 63)
+				ah_chk byte[16] ~= []
+				hzero(bptr(ah_chk), 16 as! u64)
+				is_hid := is_hidden_class(bptr(cls_chk))
+				if extract_attr(ap, al, fptr("aria-hidden"), bptr(ah_chk), 15) != 0 && c_ieq(bptr(ah_chk), fptr("true")) != 0:
+					is_hid = 1
+				if extract_attr(ap, al, fptr("hidden"), bptr(ah_chk), 15) != 0:
+					is_hid = 1
+				if is_hid != 0:
+					if self_cl == 0 && is_void_tag(bptr(tname)) == 0:
+						skip_depth = 1
+					i = if te < ln: te + 1 else: ln
+					continue
 				ni := alloc_node(nt, cur_n)
 				if ni >= 0:
-					ap u64 := html + (ts as! u64)
-					al := te - ts
 					_ := extract_attr(ap, al, fptr("id"), node_id_p(ni), 31)
-					_ := extract_attr(ap, al, fptr("class"), node_cls_p(ni), 47)
+					_ := c_cpy(node_cls_p(ni), bptr(cls_chk), 47)
 					_ := extract_attr(ap, al, fptr("name"), node_name_p(ni), 31)
 					if extract_attr(ap, al, fptr("href"), node_href_p(ni), 95) == 0:
 						if extract_attr(ap, al, fptr("action"), node_href_p(ni), 95) == 0:
@@ -1735,8 +2018,19 @@ export "amni_web_load_html" web_load_html(html u64, ln_in i32, base_url u64) i32
 							_ := extract_attr(ap, al, fptr("onsubmit"), node_onclk_p(ni), 95)
 					if extract_attr(ap, al, fptr("value"), bptr(g_attr_tmp), 190) != 0:
 						_ := c_cpy(node_txt_p(ni), bptr(g_attr_tmp), 190)
+					if c_eq(bptr(tname), fptr("nav")) != 0 || cls_contains(bptr(cls_chk), fptr("links")) != 0:
+						st1(bptr(g_disp) + (ni as! u64), 1 as! u8)
+						st1(bptr(g_sub) + (ni as! u64), 2 as! u8)
+					if cls_contains(bptr(cls_chk), fptr("masthead-picks")) != 0 || cls_contains(bptr(cls_chk), fptr("masthead-meta")) != 0 || cls_contains(bptr(cls_chk), fptr("grid")) != 0 || cls_contains(bptr(cls_chk), fptr("yt-grid")) != 0:
+						st1(bptr(g_disp) + (ni as! u64), 1 as! u8)
+					if cls_contains(bptr(cls_chk), fptr("tile")) != 0 || cls_contains(bptr(cls_chk), fptr("card")) != 0 || cls_contains(bptr(cls_chk), fptr("masthead")) != 0:
+						stu(bptr(g_bg), ni, rgb(17, 20, 26))
+						stu(bptr(g_bd), ni, rgb(38, 44, 56))
+						sti(bptr(g_pad), ni, 9)
+						sti(bptr(g_rad), ni, 8)
+						sti(bptr(g_mbot), ni, 8)
 					if nt == (20 as! u8):
-						if extract_attr(ap, al, fptr("alt"), bptr(g_attr_tmp), 190) != 0:
+						if extract_attr(ap, al, fptr("alt"), bptr(g_attr_tmp), 190) != 0 && ld1(bptr(g_attr_tmp)) != (0 as! u8):
 							_ := c_cpy(node_txt_p(ni), bptr(g_attr_tmp), 190)
 						else:
 							_ := c_cpy(node_txt_p(ni), fptr("[Image]"), 190)
@@ -1771,10 +2065,9 @@ export "amni_web_load_html" web_load_html(html u64, ln_in i32, base_url u64) i32
 						hv := parse_int(bptr(g_attr_tmp))
 						if hv > 10 && hv <= 600:
 							sti(bptr(g_req_h), ni, hv)
+					_ := extract_attr(ap, al, fptr("style"), node_inlst_p(ni), 95)
 					apply_rules_to_node(ni)
-					if extract_attr(ap, al, fptr("style"), bptr(g_attr_tmp), 190) != 0:
-						apply_css_decls(ni, bptr(g_attr_tmp))
-					if self_cl == 0 && is_void_tag(bptr(tname)) == 0 && sp < 30:
+					if self_cl == 0 && is_void_tag(bptr(tname)) == 0 && sp < 62:
 						sp = sp + 1
 						sti(bptr(stk), sp, ni)
 			i = if te < ln: te + 1 else: ln
@@ -1782,7 +2075,7 @@ export "amni_web_load_html" web_load_html(html u64, ln_in i32, base_url u64) i32
 			ts := i
 			while i < ln && ld1(html + (i as! u64)) != (60 as! u8):
 				i = i + 1
-			if in_head == 0:
+			if in_head == 0 && skip_depth == 0:
 				keep := if ld1(bptr(g_nt) + (cur_n as! u64)) == (9 as! u8): 1 else: 0
 				append_node_text(cur_n, html, ts, i, keep)
 	apply_rules_to_node(root)
@@ -1878,9 +2171,9 @@ layout_node(idx int, x int, y int, avail_w int) int:
 		sub u8 := ld1(bptr(g_sub) + (idx as! u64))
 		if sub == (2 as! u8):
 			tw := 26 + (gfx_str_ui_w(node_txt_p(idx)) as! int)
+			cw_cb := if tw > avail_w: avail_w else: tw
 			sti(bptr(g_bx), idx, x)
 			sti(bptr(g_by), idx, y)
-			cw_cb := if tw > avail_w: avail_w else: tw
 			sti(bptr(g_bw), idx, cw_cb)
 			sti(bptr(g_bh), idx, 24)
 			return 24
@@ -1906,10 +2199,19 @@ layout_node(idx int, x int, y int, avail_w int) int:
 		sti(bptr(g_bw), idx, cw)
 		sti(bptr(g_bh), idx, ch)
 		return ch
+	if nt == (20 as! u8):
+		th := measure_wrapped_h(node_txt_p(idx), bw - pd * 2 - 26, 18)
+		ih := if th + pd * 2 < 34: 34 else: th + pd * 2 + 4
+		sti(bptr(g_bx), idx, x)
+		sti(bptr(g_by), idx, y)
+		sti(bptr(g_bw), idx, bw)
+		sti(bptr(g_bh), idx, ih)
+		return ih
 	inner_w := bw - pd * 2
 	cy ~= y + pd
 	txt u64 := node_txt_p(idx)
-	if ld1(txt) != (0 as! u8):
+	has_txt := if ld1(txt) != (0 as! u8): 1 else: 0
+	if has_txt != 0:
 		lh := if nt == (3 as! u8): 24 else: if nt == (4 as! u8): 22 else: 19
 		tw_eff := if nt == (12 as! u8): inner_w - 16 else: inner_w
 		th := measure_wrapped_h(txt, tw_eff, lh)
@@ -1919,8 +2221,9 @@ layout_node(idx int, x int, y int, avail_w int) int:
 	cc := count_children(idx)
 	if cc > 0:
 		disp u8 := ld1(bptr(g_disp) + (idx as! u64))
+		sub_f u8 := ld1(bptr(g_sub) + (idx as! u64))
 		gap := ldi(bptr(g_gap), idx)
-		if nt == (17 as! u8) || disp == (1 as! u8):
+		if nt == (17 as! u8):
 			col_w := (inner_w - gap * (cc - 1)) / cc
 			cx ~= x + pd
 			max_h ~= 0
@@ -1938,6 +2241,60 @@ layout_node(idx int, x int, y int, avail_w int) int:
 					sti(bptr(g_bh), ci, max_h)
 				ci = ci + 1
 			cy = cy + max_h
+		elif disp == (1 as! u8) && sub_f == (2 as! u8):
+			ix ~= x + pd
+			rh_n ~= 0
+			ci ~= 0
+			while ci < g_ncnt:
+				if ldi(bptr(g_parent), ci) == idx && ld1(bptr(g_disp) + (ci as! u64)) != (3 as! u8):
+					cnt_t u64 := node_txt_p(ci)
+					if ld1(cnt_t) != (0 as! u8) || count_children(ci) > 0:
+						tw_i := if ld1(cnt_t) != (0 as! u8): (gfx_str_ui_w(cnt_t) as! int) + 14 else: inner_w
+						if tw_i > inner_w: tw_i = inner_w
+						if ix > x + pd && ix + tw_i > x + pd + inner_w:
+							cy = cy + rh_n + 4
+							ix = x + pd
+							rh_n = 0
+						ch := layout_node(ci, ix, cy, tw_i)
+						if ch > 0:
+							ix = ix + ldi(bptr(g_bw), ci) + 8
+							if ch > rh_n: rh_n = ch
+				ci = ci + 1
+			if rh_n > 0:
+				cy = cy + rh_n
+		elif disp == (1 as! u8):
+			cols := if cc <= 3: cc else: if inner_w >= 460: 2 else: 1
+			col_w := (inner_w - gap * (cols - 1)) / cols
+			row_ids byte[16] ~= []
+			hzero(bptr(row_ids), 16 as! u64)
+			rc ~= 0
+			cx ~= x + pd
+			max_h ~= 0
+			ci ~= 0
+			while ci < g_ncnt:
+				if ldi(bptr(g_parent), ci) == idx && ld1(bptr(g_disp) + (ci as! u64)) != (3 as! u8):
+					ch := layout_node(ci, cx, cy, col_w)
+					if ch > 0:
+						sti(bptr(row_ids), rc, ci)
+						rc = rc + 1
+						if ch > max_h: max_h = ch
+						cx = cx + col_w + gap
+						if rc >= cols:
+							rk ~= 0
+							while rk < rc:
+								sti(bptr(g_bh), ldi(bptr(row_ids), rk), max_h)
+								rk = rk + 1
+							cy = cy + max_h + gap
+							rc = 0
+							cx = x + pd
+							max_h = 0
+				ci = ci + 1
+			if rc > 0:
+				rk ~= 0
+				while rk < rc:
+					sti(bptr(g_bh), ldi(bptr(row_ids), rk), max_h)
+					rk = rk + 1
+				cy = cy + max_h
 		else:
 			inline_x ~= x + pd
 			inline_h ~= 0
@@ -1962,17 +2319,21 @@ layout_node(idx int, x int, y int, avail_w int) int:
 							cy = cy + inline_h + 6
 							inline_x = x + pd
 							inline_h = 0
-						cy = cy + ldi(bptr(g_mtop), ci)
-						ch := layout_node(ci, x + pd, cy, inner_w)
-						cy = cy + ch + ldi(bptr(g_mbot), ci)
+						ch := layout_node(ci, x + pd, cy + ldi(bptr(g_mtop), ci), inner_w)
+						if ch > 0:
+							cy = cy + ldi(bptr(g_mtop), ci) + ch + ldi(bptr(g_mbot), ci)
 				ci = ci + 1
 			if inline_h > 0:
 				cy = cy + inline_h
+	if idx > 0 && has_txt == 0 && cy == y + pd && rh == 0:
+		sti(bptr(g_bx), idx, x)
+		sti(bptr(g_by), idx, y)
+		sti(bptr(g_bw), idx, 0)
+		sti(bptr(g_bh), idx, 0)
+		return 0
 	total_h ~= (cy - y) + pd
 	if rh > total_h:
 		total_h = rh
-	if total_h < 18 && nt == (20 as! u8):
-		total_h = 30
 	sti(bptr(g_bx), idx, x)
 	sti(bptr(g_by), idx, y)
 	sti(bptr(g_bw), idx, bw)
@@ -1994,6 +2355,10 @@ resolve_url(href u64, out u64, cap int):
 	if c_istarts(href, fptr("http://")) != 0 || c_istarts(href, fptr("https://")) != 0 || c_istarts(href, fptr("amni://")) != 0:
 		_ := c_cpy(out, href, cap)
 		return
+	if ld1(href) == (47 as! u8) && ld1(href + (1 as! u64)) == (47 as! u8):
+		_ := c_cpy(out, fptr("https:"), cap)
+		_ := c_cat(out, href, cap)
+		return
 	if ld1(href) == (47 as! u8):
 		st1(out, 0 as! u8)
 		bu u64 := bptr(g_base_url)
@@ -2008,7 +2373,19 @@ resolve_url(href u64, out u64, cap int):
 		_ := c_ncpy(out, bu, s, cap)
 		_ := c_cat(out, href, cap)
 		return
-	_ := c_cpy(out, bptr(g_base_url), cap)
+	bu u64 := bptr(g_base_url)
+	bl := c_len(bu)
+	last_s ~= -1
+	k ~= 0
+	while k < bl:
+		if ld1(bu + (k as! u64)) == (47 as! u8):
+			last_s = k
+		k = k + 1
+	if last_s > 7:
+		_ := c_ncpy(out, bu, last_s + 1, cap)
+	else:
+		_ := c_cpy(out, bu, cap)
+		_ := c_cat(out, fptr("/"), cap)
 	_ := c_cat(out, href, cap)
 submit_form_from(nidx int):
 	fidx ~= nidx
@@ -2023,9 +2400,9 @@ submit_form_from(nidx int):
 	if ld1(node_onclk_p(fidx)) != (0 as! u8):
 		_ := web_eval_js(node_onclk_p(fidx), c_len(node_onclk_p(fidx)) as! i32)
 		return
-	url byte[160] ~= []
-	hzero(bptr(url), 160 as! u64)
-	resolve_url(node_href_p(fidx), bptr(url), 158)
+	url byte[256] ~= []
+	hzero(bptr(url), 256 as! u64)
+	resolve_url(node_href_p(fidx), bptr(url), 254)
 	first ~= 1
 	i ~= 0
 	while i < g_ncnt:
@@ -2039,16 +2416,16 @@ submit_form_from(nidx int):
 				p = ldi(bptr(g_parent), p)
 			if in_f != 0 && ld1(node_name_p(i)) != (0 as! u8):
 				if first != 0:
-					_ := c_cat(bptr(url), fptr("?"), 158)
+					_ := c_cat(bptr(url), fptr("?"), 254)
 					first = 0
 				else:
-					_ := c_cat(bptr(url), fptr("&"), 158)
-				_ := c_cat(bptr(url), node_name_p(i), 158)
-				_ := c_cat(bptr(url), fptr("="), 158)
+					_ := c_cat(bptr(url), fptr("&"), 254)
+				_ := c_cat(bptr(url), node_name_p(i), 254)
+				_ := c_cat(bptr(url), fptr("="), 254)
 				tv u64 := node_txt_p(i)
 				k ~= 0
 				ul ~= c_len(bptr(url))
-				while ld1(tv + (k as! u64)) != (0 as! u8) && ul < 155:
+				while ld1(tv + (k as! u64)) != (0 as! u8) && ul < 250:
 					cc u8 := ld1(tv + (k as! u64))
 					if cc == (32 as! u8):
 						st1(bptr(url) + (ul as! u64), 43 as! u8)
@@ -2058,7 +2435,7 @@ submit_form_from(nidx int):
 					k = k + 1
 				st1(bptr(url) + (ul as! u64), 0 as! u8)
 		i = i + 1
-	_ := c_cpy(bptr(g_nav_req), bptr(url), 158)
+	_ := c_cpy(bptr(g_nav_req), bptr(url), 254)
 trigger_node_click(idx int):
 	if idx < 0 || idx >= g_ncnt:
 		return
@@ -2067,7 +2444,7 @@ trigger_node_click(idx int):
 		if ld1(node_onclk_p(idx)) != (0 as! u8):
 			_ := web_eval_js(node_onclk_p(idx), c_len(node_onclk_p(idx)) as! i32)
 		if ld1(node_href_p(idx)) != (0 as! u8) && ld1(node_href_p(idx)) != (35 as! u8):
-			resolve_url(node_href_p(idx), bptr(g_nav_req), 158)
+			resolve_url(node_href_p(idx), bptr(g_nav_req), 254)
 	elif nt == (14 as! u8):
 		if ld1(node_onclk_p(idx)) != (0 as! u8):
 			_ := web_eval_js(node_onclk_p(idx), c_len(node_onclk_p(idx)) as! i32)
@@ -2180,6 +2557,8 @@ paint_node(c u64, idx int, vx int, vy int, vw int, vh int, mx int, my int, click
 	sy := vy + ldi(bptr(g_by), idx) - g_scroll_y
 	sw := ldi(bptr(g_bw), idx)
 	sh := ldi(bptr(g_bh), idx)
+	if idx > 0 && (sw <= 0 || sh <= 0):
+		return
 	vy0 := vy
 	vy1 := vy + vh
 	nt u8 := ld1(bptr(g_nt) + (idx as! u64))
@@ -2260,6 +2639,14 @@ paint_node(c u64, idx int, vx int, vy int, vw int, vh int, mx int, my int, click
 								gfx_fill(c, (sx + 8) as! i32, (sy + 7) as! i32, 2 as! i32, 14 as! i32, rgb(56, 189, 248))
 				if hov != 0 && clicked != 0:
 					trigger_node_click(idx)
+			elif nt == (20 as! u8):
+				if sy >= vy0 && sy + sh <= vy1:
+					gfx_fill_round(c, sx as! i32, sy as! i32, sw as! i32, sh as! i32, rad as! i32, bg, 15 as! u8)
+					gfx_rect_round(c, sx as! i32, sy as! i32, sw as! i32, sh as! i32, rad as! i32, bd, 15 as! u8)
+					gfx_fill_round(c, (sx + 8) as! i32, (sy + 8) as! i32, 18 as! i32, 18 as! i32, 4 as! i32, rgb(42, 64, 96), 15 as! u8)
+					gfx_fill(c, (sx + 11) as! i32, (sy + 18) as! i32, 5 as! i32, 5 as! i32, rgb(56, 189, 248))
+					gfx_fill(c, (sx + 16) as! i32, (sy + 14) as! i32, 7 as! i32, 9 as! i32, rgb(200, 155, 78))
+					draw_wrapped_clipped(c, sx + 32, sy + pd, sw - 40, 18, node_txt_p(idx), rgb(186, 200, 224), 0, 0 as! u8, 0, vy0, vy1)
 			else:
 				if bg != (0 as! u32):
 					if rad > 0 && sy >= vy0 && sy + sh <= vy1:

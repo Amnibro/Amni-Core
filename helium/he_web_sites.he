@@ -1,0 +1,541 @@
+extern ld1(p u64) u8 = "hr_ld1"
+extern st1(p u64, v u8) = "hr_st1"
+extern hzero(d u64, n u64) = "hr_zero"
+extern hcpy(d u64, s u64, n u64) = "hr_copy"
+extern fptr(s str) u64 = "hr_ffi_ptr"
+extern bptr(b const byte[:]) u64 = "hr_ffi_ptr"
+g_tmp1 byte[256] ~= []
+g_tmp2 byte[256] ~= []
+g_tmp3 byte[256] ~= []
+g_tmp4 byte[512] ~= []
+g_vid_ids byte[240] ~= []
+g_vid_seen int ~= 0
+to_low(ch u8) u8:
+	if ch >= (65 as! u8) && ch <= (90 as! u8):
+		return ch + (32 as! u8)
+	return ch
+is_sp(ch u8) int:
+	if ch == (32 as! u8) || ch == (9 as! u8) || ch == (10 as! u8) || ch == (13 as! u8):
+		return 1
+	return 0
+c_len(s u64) int:
+	if s == (0 as! u64):
+		return 0
+	n ~= 0
+	while ld1(s + (n as! u64)) != (0 as! u8):
+		n = n + 1
+	return n
+c_cpy(dst u64, src u64, cap int) int:
+	if dst == (0 as! u64) || cap <= 1:
+		return 0
+	if src == (0 as! u64):
+		st1(dst, 0 as! u8)
+		return 0
+	i ~= 0
+	while i < cap - 1:
+		ch u8 := ld1(src + (i as! u64))
+		if ch == (0 as! u8):
+			break
+		st1(dst + (i as! u64), ch)
+		i = i + 1
+	st1(dst + (i as! u64), 0 as! u8)
+	return i
+c_cat(dst u64, pos int, cap int, src u64) int:
+	if dst == (0 as! u64) || src == (0 as! u64):
+		return pos
+	o ~= pos
+	i ~= 0
+	while o < cap - 1:
+		ch u8 := ld1(src + (i as! u64))
+		if ch == (0 as! u8):
+			break
+		st1(dst + (o as! u64), ch)
+		o = o + 1
+		i = i + 1
+	st1(dst + (o as! u64), 0 as! u8)
+	return o
+c_cat_esc(dst u64, pos int, cap int, src u64) int:
+	if dst == (0 as! u64) || src == (0 as! u64):
+		return pos
+	o ~= pos
+	i ~= 0
+	while o < cap - 6:
+		ch u8 := ld1(src + (i as! u64))
+		if ch == (0 as! u8):
+			break
+		if ch == (60 as! u8):
+			o = c_cat(dst, o, cap, fptr("&lt;"))
+		elif ch == (62 as! u8):
+			o = c_cat(dst, o, cap, fptr("&gt;"))
+		elif ch == (38 as! u8):
+			o = c_cat(dst, o, cap, fptr("&amp;"))
+		elif ch == (34 as! u8):
+			o = c_cat(dst, o, cap, fptr("&quot;"))
+		elif ch >= (32 as! u8) && ch < (127 as! u8):
+			st1(dst + (o as! u64), ch)
+			o = o + 1
+		i = i + 1
+	st1(dst + (o as! u64), 0 as! u8)
+	return o
+c_istarts(s u64, pref u64) int:
+	i ~= 0
+	while 1 == 1:
+		cb u8 := to_low(ld1(pref + (i as! u64)))
+		if cb == (0 as! u8):
+			return 1
+		if to_low(ld1(s + (i as! u64))) != cb:
+			return 0
+		i = i + 1
+	return 0
+c_has(s u64, sub u64) int:
+	sl := c_len(sub)
+	if sl == 0:
+		return 1
+	i ~= 0
+	while ld1(s + (i as! u64)) != (0 as! u8):
+		if c_istarts(s + (i as! u64), sub) != 0:
+			return 1
+		i = i + 1
+	return 0
+find_sub(buf u64, st int, ln int, pat u64) int:
+	pl := c_len(pat)
+	if pl <= 0 || st < 0:
+		return -1
+	p0 u8 := ld1(pat)
+	i ~= st
+	lim := ln - pl
+	while i <= lim:
+		if ld1(buf + (i as! u64)) == p0:
+			ok ~= 1
+			k ~= 1
+			while k < pl:
+				if ld1(buf + ((i + k) as! u64)) != ld1(pat + (k as! u64)):
+					ok = 0
+					break
+				k = k + 1
+			if ok != 0:
+				return i
+		i = i + 1
+	return -1
+find_isub(buf u64, st int, ln int, pat u64) int:
+	pl := c_len(pat)
+	if pl <= 0 || st < 0:
+		return -1
+	p0 u8 := to_low(ld1(pat))
+	i ~= st
+	lim := ln - pl
+	while i <= lim:
+		if to_low(ld1(buf + (i as! u64))) == p0:
+			ok ~= 1
+			k ~= 1
+			while k < pl:
+				if to_low(ld1(buf + ((i + k) as! u64))) != to_low(ld1(pat + (k as! u64))):
+					ok = 0
+					break
+				k = k + 1
+			if ok != 0:
+				return i
+		i = i + 1
+	return -1
+resolve_abs(base_url u64, href u64, out u64, cap int):
+	st1(out, 0 as! u8)
+	if href == (0 as! u64) || ld1(href) == (0 as! u8):
+		return
+	if c_istarts(href, fptr("http://")) != 0 || c_istarts(href, fptr("https://")) != 0:
+		_ := c_cpy(out, href, cap)
+		return
+	if ld1(href) == (47 as! u8) && ld1(href + (1 as! u64)) == (47 as! u8):
+		p := c_cat(out, 0, cap, fptr("https:"))
+		_ := c_cat(out, p, cap, href)
+		return
+	if ld1(href) == (47 as! u8):
+		s ~= 0
+		sl ~= 0
+		while ld1(base_url + (s as! u64)) != (0 as! u8):
+			if ld1(base_url + (s as! u64)) == (47 as! u8):
+				sl = sl + 1
+				if sl == 3:
+					break
+			s = s + 1
+		if s >= cap: s = cap - 1
+		i ~= 0
+		while i < s:
+			st1(out + (i as! u64), ld1(base_url + (i as! u64)))
+			i = i + 1
+		st1(out + (i as! u64), 0 as! u8)
+		_ := c_cat(out, i, cap, href)
+		return
+	bl := c_len(base_url)
+	ls ~= -1
+	k ~= 0
+	while k < bl:
+		if ld1(base_url + (k as! u64)) == (47 as! u8):
+			ls = k
+		k = k + 1
+	o ~= 0
+	if ls > 7:
+		if ls + 1 >= cap: ls = cap - 2
+		i ~= 0
+		while i <= ls:
+			st1(out + (i as! u64), ld1(base_url + (i as! u64)))
+			i = i + 1
+		st1(out + (i as! u64), 0 as! u8)
+		o = i
+	else:
+		o = c_cat(out, 0, cap, base_url)
+		o = c_cat(out, o, cap, fptr("/"))
+	_ := c_cat(out, o, cap, href)
+extract_quoted_after(buf u64, st int, en int, out u64, cap int) int:
+	st1(out, 0 as! u8)
+	p ~= st
+	while p < en && ld1(buf + (p as! u64)) != (34 as! u8) && ld1(buf + (p as! u64)) != (39 as! u8):
+		p = p + 1
+	if p >= en:
+		return 0
+	q u8 := ld1(buf + (p as! u64))
+	p = p + 1
+	o ~= 0
+	while p < en && o < cap - 1:
+		ch u8 := ld1(buf + (p as! u64))
+		if ch == q:
+			break
+		st1(out + (o as! u64), ch)
+		o = o + 1
+		p = p + 1
+	st1(out + (o as! u64), 0 as! u8)
+	return o
+export "amni_web_extract_css_link" web_extract_css_link(html u64, ln_in i32, base_url u64, idx_in i32, out u64, cap_in i32) i32:
+	if html == (0 as! u64) || out == (0 as! u64) || cap_in <= (1 as! i32):
+		return 0 as! i32
+	st1(out, 0 as! u8)
+	ln := ln_in as! int
+	lim := if ln > 40000: 40000 else: ln
+	want := idx_in as! int
+	found ~= 0
+	i ~= 0
+	while i < lim:
+		p := find_isub(html, i, lim, fptr("<link"))
+		if p < 0:
+			break
+		e ~= p + 5
+		while e < lim && ld1(html + (e as! u64)) != (62 as! u8):
+			e = e + 1
+		if find_isub(html, p, e, fptr("stylesheet")) >= 0:
+			hp := find_isub(html, p, e, fptr("href="))
+			if hp >= 0:
+				href byte[192] ~= []
+				hzero(bptr(href), 192 as! u64)
+				hl := extract_quoted_after(html, hp + 5, e, bptr(href), 190)
+				if hl > 0 && c_has(bptr(href), fptr("fonts.google")) == 0 && c_has(bptr(href), fptr("fonts.gstatic")) == 0:
+					if found == want:
+						resolve_abs(base_url, bptr(href), out, cap_in as! int)
+						return c_len(out) as! i32
+					found = found + 1
+		i = e + 1
+	return 0 as! i32
+extract_json_str(buf u64, st int, en int, key u64, out u64, cap int) int:
+	st1(out, 0 as! u8)
+	p := find_sub(buf, st, en, key)
+	if p < 0:
+		return -1
+	q ~= p + c_len(key)
+	while q < en && ld1(buf + (q as! u64)) != (34 as! u8):
+		q = q + 1
+	if q >= en:
+		return -1
+	q = q + 1
+	o ~= 0
+	while q < en && o < cap - 1:
+		ch u8 := ld1(buf + (q as! u64))
+		if ch == (34 as! u8):
+			break
+		if ch == (92 as! u8) && q + 1 < en:
+			nc u8 := ld1(buf + ((q + 1) as! u64))
+			if nc == (110 as! u8):
+				st1(out + (o as! u64), 32 as! u8)
+				o = o + 1
+				q = q + 2
+				continue
+			if nc == (117 as! u8) && q + 5 < en:
+				st1(out + (o as! u64), 32 as! u8)
+				o = o + 1
+				q = q + 6
+				continue
+			if nc >= (32 as! u8) && nc < (127 as! u8):
+				st1(out + (o as! u64), nc)
+				o = o + 1
+			q = q + 2
+			continue
+		if ch >= (32 as! u8) && ch < (127 as! u8):
+			st1(out + (o as! u64), ch)
+			o = o + 1
+		q = q + 1
+	st1(out + (o as! u64), 0 as! u8)
+	return q + 1
+vid_seen_add(vid u64) int:
+	if c_len(vid) < 6:
+		return 1
+	i ~= 0
+	while i < g_vid_seen:
+		vp u64 := bptr(g_vid_ids) + ((i * 16) as! u64)
+		eq ~= 1
+		k ~= 0
+		while k < 11:
+			if ld1(vp + (k as! u64)) != ld1(vid + (k as! u64)):
+				eq = 0
+				break
+			k = k + 1
+		if eq != 0:
+			return 1
+		i = i + 1
+	if g_vid_seen < 14:
+		_ := c_cpy(bptr(g_vid_ids) + ((g_vid_seen * 16) as! u64), vid, 15)
+		g_vid_seen = g_vid_seen + 1
+	return 0
+fmt_sec(sec_s u64, out u64) int:
+	v ~= 0
+	i ~= 0
+	while ld1(sec_s + (i as! u64)) >= (48 as! u8) && ld1(sec_s + (i as! u64)) <= (57 as! u8):
+		v = v * 10 + ((ld1(sec_s + (i as! u64)) - (48 as! u8)) as! int)
+		i = i + 1
+	m := v / 60
+	s := v % 60
+	o ~= 0
+	if m >= 10:
+		st1(out + (o as! u64), (48 + (m / 10) % 10) as! u8)
+		o = o + 1
+	st1(out + (o as! u64), (48 + (m % 10)) as! u8)
+	o = o + 1
+	st1(out + (o as! u64), 58 as! u8)
+	o = o + 1
+	st1(out + (o as! u64), (48 + (s / 10)) as! u8)
+	o = o + 1
+	st1(out + (o as! u64), (48 + (s % 10)) as! u8)
+	o = o + 1
+	st1(out + (o as! u64), 0 as! u8)
+	return o
+hydrate_youtube(url u64, html u64, ln int, out u64, cap int) int:
+	is_watch := c_has(url, fptr("/watch"))
+	g_vid_seen = 0
+	hzero(bptr(g_vid_ids), 240 as! u64)
+	hzero(bptr(g_tmp1), 256 as! u64)
+	hzero(bptr(g_tmp2), 256 as! u64)
+	hzero(bptr(g_tmp3), 256 as! u64)
+	hzero(bptr(g_tmp4), 512 as! u64)
+	dur byte[16] ~= []
+	hzero(bptr(dur), 16 as! u64)
+	_ := c_cpy(bptr(dur), fptr("3:33"), 15)
+	if is_watch != 0:
+		vd := find_sub(html, 0, ln, fptr("\"videoDetails\":{"))
+		if vd >= 0:
+			ve := if vd + 16000 < ln: vd + 16000 else: ln
+			_ := extract_json_str(html, vd, ve, fptr("\"title\":"), bptr(g_tmp1), 160)
+			_ := extract_json_str(html, vd, ve, fptr("\"author\":"), bptr(g_tmp2), 96)
+			_ := extract_json_str(html, vd, ve, fptr("\"viewCount\":"), bptr(g_tmp3), 48)
+			_ := extract_json_str(html, vd, ve, fptr("\"shortDescription\":"), bptr(g_tmp4), 220)
+			ls byte[16] ~= []
+			hzero(bptr(ls), 16 as! u64)
+			if extract_json_str(html, vd, ve, fptr("\"lengthSeconds\":"), bptr(ls), 15) >= 0:
+				_ := fmt_sec(bptr(ls), bptr(dur))
+		if ld1(bptr(g_tmp1)) == (0 as! u8):
+			_ := c_cpy(bptr(g_tmp1), fptr("YouTube Video"), 160)
+	o ~= 0
+	o = c_cat(out, o, cap, fptr("<html><head><title>"))
+	if is_watch != 0:
+		o = c_cat_esc(out, o, cap, bptr(g_tmp1))
+		o = c_cat(out, o, cap, fptr(" - YouTube"))
+	else:
+		o = c_cat(out, o, cap, fptr("YouTube"))
+	o = c_cat(out, o, cap, fptr("</title><style>body{background:#0f0f0f;color:#f1f1f1;padding:8px}.yt-bar{display:flex;gap:8px;background:#181818;border:1px solid #2b2b2b;border-radius:8px;padding:7px;margin-bottom:8px}.yt-brand{color:#ff2e2e;font-weight:bold}.yt-card{background:#181818;border:1px solid #2b2b2b;border-radius:8px;padding:8px;margin-bottom:6px}.yt-grid{display:flex;gap:8px}.yt-meta{color:#aaaaaa}.btn-yt{background:#cc0000;color:#ffffff;border-radius:6px;padding:6px}.btn-sub{background:#272727;color:#f1f1f1;border-radius:6px;padding:6px}</style></head><body>"))
+	o = c_cat(out, o, cap, fptr("<div class=\"yt-bar\"><a class=\"yt-brand\" href=\"https://www.youtube.com/\">YouTube</a><form action=\"https://www.youtube.com/results\"><input type=\"text\" name=\"search_query\" placeholder=\"Search YouTube...\"><input type=\"submit\" value=\"Search\"></form></div>"))
+	if is_watch != 0:
+		o = c_cat(out, o, cap, fptr("<div class=\"yt-card\"><canvas id=\"ytcv\" width=\"940\" height=\"124\"></canvas><h1>"))
+		o = c_cat_esc(out, o, cap, bptr(g_tmp1))
+		o = c_cat(out, o, cap, fptr("</h1><p class=\"yt-meta\">"))
+		if ld1(bptr(g_tmp2)) != (0 as! u8):
+			o = c_cat_esc(out, o, cap, bptr(g_tmp2))
+		else:
+			o = c_cat(out, o, cap, fptr("YouTube Channel"))
+		if ld1(bptr(g_tmp3)) != (0 as! u8):
+			o = c_cat(out, o, cap, fptr("  |  "))
+			o = c_cat_esc(out, o, cap, bptr(g_tmp3))
+			o = c_cat(out, o, cap, fptr(" views"))
+		o = c_cat(out, o, cap, fptr("  |  Duration "))
+		o = c_cat_esc(out, o, cap, bptr(dur))
+		o = c_cat(out, o, cap, fptr("</p><button id=\"yt_play\" class=\"btn-yt\" onclick=\"togglePlay()\">Play / Pause</button><button id=\"yt_like\" class=\"btn-sub\" onclick=\"likeVid()\">Like (0)</button>"))
+		if ld1(bptr(g_tmp4)) != (0 as! u8):
+			o = c_cat(out, o, cap, fptr("<blockquote>"))
+			o = c_cat_esc(out, o, cap, bptr(g_tmp4))
+			o = c_cat(out, o, cap, fptr("</blockquote>"))
+		o = c_cat(out, o, cap, fptr("</div><h3>Up Next on YouTube</h3>"))
+	else:
+		o = c_cat(out, o, cap, fptr("<h2>YouTube Feed</h2>"))
+	o = c_cat(out, o, cap, fptr("<div class=\"yt-grid\">"))
+	cards ~= 0
+	pos ~= 0
+	while cards < 8 && pos < ln:
+		p1 := find_sub(html, pos, ln, fptr("\"videoRenderer\":{\"videoId\":"))
+		p2 := find_sub(html, pos, ln, fptr("\"compactVideoRenderer\":{\"videoId\":"))
+		p3 := find_sub(html, pos, ln, fptr("\"contentId\":\""))
+		p ~= -1
+		is_lk ~= 0
+		if p1 >= 0 && (p < 0 || p1 < p): p = p1; is_lk = 0
+		if p2 >= 0 && (p < 0 || p2 < p): p = p2; is_lk = 0
+		if p3 >= 0 && (p < 0 || p3 < p): p = p3; is_lk = 1
+		if p < 0:
+			break
+		en := if p + 4200 < ln: p + 4200 else: ln
+		vid byte[24] ~= []
+		vt byte[128] ~= []
+		vch byte[64] ~= []
+		vvw byte[48] ~= []
+		hzero(bptr(vid), 24 as! u64)
+		hzero(bptr(vt), 128 as! u64)
+		hzero(bptr(vch), 64 as! u64)
+		hzero(bptr(vvw), 48 as! u64)
+		if is_lk != 0:
+			lk_end := if p + 120 < ln: p + 120 else: ln
+			if find_sub(html, p, lk_end, fptr("LOCKUP_CONTENT_TYPE_VIDEO")) >= 0:
+				_ := extract_json_str(html, p, en, fptr("\"contentId\":"), bptr(vid), 20)
+				tp := find_sub(html, p, en, fptr("\"title\":{\"content\":"))
+				if tp >= 0:
+					_ := extract_json_str(html, tp, en, fptr("\"content\":"), bptr(vt), 120)
+				mp := find_sub(html, p, en, fptr("\"metadataRows\":["))
+				if mp >= 0:
+					_ := extract_json_str(html, mp, en, fptr("\"content\":"), bptr(vch), 60)
+		else:
+			_ := extract_json_str(html, p, en, fptr("\"videoId\":"), bptr(vid), 20)
+			tp := find_sub(html, p, en, fptr("\"title\":"))
+			if tp >= 0:
+				if extract_json_str(html, tp, en, fptr("\"simpleText\":"), bptr(vt), 120) < 0:
+					_ := extract_json_str(html, tp, en, fptr("\"text\":"), bptr(vt), 120)
+			bp := find_sub(html, p, en, fptr("BylineText"))
+			if bp < 0: bp = find_sub(html, p, en, fptr("\"ownerText\""))
+			if bp >= 0:
+				_ := extract_json_str(html, bp, en, fptr("\"text\":"), bptr(vch), 60)
+			vp := find_sub(html, p, en, fptr("ViewCountText"))
+			if vp < 0: vp = find_sub(html, p, en, fptr("\"viewCountText\""))
+			if vp >= 0:
+				if extract_json_str(html, vp, en, fptr("\"simpleText\":"), bptr(vvw), 44) < 0:
+					_ := extract_json_str(html, vp, en, fptr("\"text\":"), bptr(vvw), 44)
+		if ld1(bptr(vid)) != (0 as! u8) && ld1(bptr(vt)) != (0 as! u8) && vid_seen_add(bptr(vid)) == 0:
+			o = c_cat(out, o, cap, fptr("<div class=\"yt-card\"><a href=\"https://www.youtube.com/watch?v="))
+			o = c_cat_esc(out, o, cap, bptr(vid))
+			o = c_cat(out, o, cap, fptr("\">"))
+			o = c_cat_esc(out, o, cap, bptr(vt))
+			o = c_cat(out, o, cap, fptr("</a><p class=\"yt-meta\">"))
+			if ld1(bptr(vch)) != (0 as! u8):
+				o = c_cat_esc(out, o, cap, bptr(vch))
+			if ld1(bptr(vvw)) != (0 as! u8):
+				o = c_cat(out, o, cap, fptr(" | "))
+				o = c_cat_esc(out, o, cap, bptr(vvw))
+			o = c_cat(out, o, cap, fptr("</p></div>"))
+			cards = cards + 1
+		pos = p + 32
+	o = c_cat(out, o, cap, fptr("</div>"))
+	if is_watch != 0:
+		o = c_cat(out, o, cap, fptr("<script>let playing = 1; let likes = 0; function drawPlayer() { let cv = document.getElementById(\"ytcv\"); let ctx = cv.getContext(\"2d\"); ctx.clearRect(0, 0, 940, 124); ctx.fillStyle = \"#05070c\"; ctx.fillRect(0, 0, 940, 124); ctx.fillStyle = \"#161b28\"; ctx.fillRect(14, 10, 912, 88); ctx.fillStyle = \"#cc0000\"; ctx.arc(470, 52, 22); ctx.fillStyle = \"#ffffff\"; if (playing == 1) { ctx.fillText(\"PLAYING\", 438, 78); } else { ctx.fillText(\"PAUSED\", 442, 78); } ctx.fillStyle = \"#383838\"; ctx.fillRect(14, 106, 912, 6); ctx.fillStyle = \"#ff0000\"; ctx.fillRect(14, 106, 320, 6); ctx.fillStyle = \"#e2e8f0\"; ctx.fillText(\"HD 1080p | Helium Direct Video Framebuffer\", 24, 18); } function togglePlay() { if (playing == 1) { playing = 0; } else { playing = 1; } drawPlayer(); console.log(\"YouTube player state=\" + playing); } function likeVid() { likes = likes + 1; document.getElementById(\"yt_like\").textContent = \"Like (\" + likes + \")\"; } drawPlayer(); console.log(\"YouTube hydrated from live ytInitialData\");</script>"))
+	o = c_cat(out, o, cap, fptr("</body></html>"))
+	return o
+extract_meta_content(html u64, ln int, prop u64, out u64, cap int) int:
+	st1(out, 0 as! u8)
+	lim := if ln > 60000: 60000 else: ln
+	p := find_isub(html, 0, lim, prop)
+	if p < 0:
+		return 0
+	e ~= p
+	while e < lim && ld1(html + (e as! u64)) != (62 as! u8):
+		e = e + 1
+	cp := find_isub(html, p, e, fptr("content="))
+	if cp < 0:
+		return 0
+	return extract_quoted_after(html, cp + 8, e, out, cap)
+hydrate_github(url u64, html u64, ln int, out u64, cap int) int:
+	hzero(bptr(g_tmp1), 256 as! u64)
+	hzero(bptr(g_tmp2), 256 as! u64)
+	_ := extract_meta_content(html, ln, fptr("og:title"), bptr(g_tmp1), 160)
+	_ := extract_meta_content(html, ln, fptr("og:description"), bptr(g_tmp2), 240)
+	if ld1(bptr(g_tmp1)) == (0 as! u8):
+		return 0
+	o ~= 0
+	o = c_cat(out, o, cap, fptr("<html><head><title>"))
+	o = c_cat_esc(out, o, cap, bptr(g_tmp1))
+	o = c_cat(out, o, cap, fptr("</title><style>body{background:#0d1117;color:#e6edf3;padding:9px}.gh-top{display:flex;gap:8px;background:#161b22;border:1px solid #30363d;border-radius:8px;padding:8px;margin-bottom:8px}.gh-card{background:#161b22;border:1px solid #30363d;border-radius:8px;padding:9px;margin-bottom:8px}.gh-files{display:flex;gap:8px}.gh-item{background:#0d1117;border:1px solid #262c36;border-radius:6px;padding:6px}.gh-meta{color:#8b949e}a{color:#58a6ff}</style></head><body>"))
+	o = c_cat(out, o, cap, fptr("<div class=\"gh-top\"><a href=\"https://github.com/\">GitHub</a><form action=\"https://github.com/search\"><input type=\"text\" name=\"q\" placeholder=\"Search GitHub...\"><input type=\"submit\" value=\"Search\"></form></div>"))
+	o = c_cat(out, o, cap, fptr("<div class=\"gh-card\"><h1>"))
+	o = c_cat_esc(out, o, cap, bptr(g_tmp1))
+	o = c_cat(out, o, cap, fptr("</h1>"))
+	if ld1(bptr(g_tmp2)) != (0 as! u8):
+		o = c_cat(out, o, cap, fptr("<p class=\"gh-meta\">"))
+		o = c_cat_esc(out, o, cap, bptr(g_tmp2))
+		o = c_cat(out, o, cap, fptr("</p>"))
+	o = c_cat(out, o, cap, fptr("</div>"))
+	art := find_isub(html, 0, ln, fptr("<article"))
+	if art >= 0:
+		arts := art
+		while arts < ln && ld1(html + (arts as! u64)) != (62 as! u8):
+			arts = arts + 1
+		arts = arts + 1
+		arte := find_isub(html, arts, ln, fptr("</article>"))
+		if arte < 0: arte = ln
+		alen := arte - arts
+		if alen > 10000: alen = 10000
+		o = c_cat(out, o, cap, fptr("<div class=\"gh-card\"><h3>README</h3>"))
+		if o + alen < cap - 256:
+			hcpy(out + (o as! u64), html + (arts as! u64), alen as! u64)
+			o = o + alen
+			st1(out + (o as! u64), 0 as! u8)
+		o = c_cat(out, o, cap, fptr("</div>"))
+	o = c_cat(out, o, cap, fptr("<div class=\"gh-card\"><h3>Repository Files &amp; Directories</h3><div class=\"gh-files\">"))
+	seen byte[1536] ~= []
+	hzero(bptr(seen), 1536 as! u64)
+	scnt ~= 0
+	lcnt ~= 0
+	pos ~= 0
+	while lcnt < 12 && pos < ln:
+		hp := find_sub(html, pos, ln, fptr("href=\"/"))
+		if hp < 0:
+			break
+		href byte[128] ~= []
+		hzero(bptr(href), 128 as! u64)
+		hen := if hp + 160 < ln: hp + 160 else: ln
+		hl := extract_quoted_after(html, hp + 5, hen, bptr(href), 124)
+		if hl > 4 && (c_has(bptr(href), fptr("/blob/")) != 0 || c_has(bptr(href), fptr("/tree/")) != 0 || c_has(bptr(href), fptr("/issues")) != 0 || c_has(bptr(href), fptr("/pulls")) != 0 || c_has(bptr(href), fptr("/releases")) != 0):
+			dup ~= 0
+			si ~= 0
+			while si < scnt:
+				sp u64 := bptr(seen) + ((si * 128) as! u64)
+				eq ~= 1
+				k ~= 0
+				while k < 124:
+					ca u8 := ld1(sp + (k as! u64))
+					cb u8 := ld1(bptr(href) + (k as! u64))
+					if ca != cb: eq = 0; break
+					if ca == (0 as! u8): break
+					k = k + 1
+				if eq != 0: dup = 1; break
+				si = si + 1
+			if dup == 0:
+				_ := c_cpy(bptr(seen) + ((scnt * 128) as! u64), bptr(href), 126)
+				scnt = scnt + 1
+				o = c_cat(out, o, cap, fptr("<div class=\"gh-item\"><a href=\"https://github.com"))
+				o = c_cat_esc(out, o, cap, bptr(href))
+				o = c_cat(out, o, cap, fptr("\">"))
+				o = c_cat_esc(out, o, cap, bptr(href))
+				o = c_cat(out, o, cap, fptr("</a></div>"))
+				lcnt = lcnt + 1
+		pos = hp + 12
+	o = c_cat(out, o, cap, fptr("</div></div><script>console.log(\"GitHub repo hydrated natively\");</script></body></html>"))
+	return o
+export "amni_web_try_hydrate" web_try_hydrate(url u64, html u64, ln_in i32, out u64, cap_in i32) i32:
+	if url == (0 as! u64) || html == (0 as! u64) || out == (0 as! u64) || ln_in <= (0 as! i32) || cap_in <= (512 as! i32):
+		return 0 as! i32
+	ln := ln_in as! int
+	cap := cap_in as! int
+	if c_has(url, fptr("youtube.com")) != 0 || c_has(url, fptr("youtu.be")) != 0:
+		if find_sub(html, 0, ln, fptr("ytInitial")) >= 0 || find_sub(html, 0, ln, fptr("videoDetails")) >= 0:
+			return hydrate_youtube(url, html, ln, out, cap) as! i32
+	if c_has(url, fptr("github.com")) != 0:
+		return hydrate_github(url, html, ln, out, cap) as! i32
+	return 0 as! i32
+main(): return

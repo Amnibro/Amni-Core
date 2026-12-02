@@ -1,0 +1,11 @@
+# Amni-Core Real-Web External Stylesheet Extractor and SPA Hydrator
+
+This module complements the native Helium DOM engine so real production websites render cleanly on bare metal without external browser engines.
+
+## External Stylesheet Discovery
+
+The stylesheet scanner inspects fetched HTML documents for linked external CSS resources, skips remote font packages, resolves relative and protocol-relative stylesheet paths against the page base URL, and returns absolute fetch targets so the browser can load and cascade site stylesheets into the DOM engine.
+
+## Structured Hydrators for Dynamic Web Applications
+
+For JavaScript-heavy single-page platforms whose visible content is embedded inside initial JSON payloads or buried beneath large hidden navigation wrappers, the hydrator parses the live fetched document in pure freestanding Helium. On YouTube pages it extracts live video metadata, playback duration, channel details, and related or feed video entries from embedded initial player and data structures to produce a styled interactive watch player, search bar, and clickable video grid. On GitHub repositories it extracts Open Graph metadata, repository file links, and rendered markdown article content into a clean dark repository view. Standard static and server-rendered websites bypass hydration and render directly through the native HTML and CSS engine.

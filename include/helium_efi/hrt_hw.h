@@ -834,4 +834,10 @@ extern int32_t amni_web_click_id(uint64_t id);
 extern void amni_web_add_css(uint64_t css,int32_t ln);
 extern int32_t amni_web_extract_css_link(uint64_t html,int32_t ln,uint64_t base_url,int32_t idx,uint64_t out,int32_t cap);
 extern int32_t amni_web_try_hydrate(uint64_t url,uint64_t html,int32_t ln,uint64_t out,int32_t cap);
+extern int32_t amni_web_get_img_url(int32_t idx,uint64_t out,int32_t cap);
+extern void amni_img_reset(void);
+extern int32_t amni_img_find(uint64_t url);
+extern int32_t amni_img_dims(int32_t slot,uint64_t ow,uint64_t oh);
+extern int32_t amni_img_decode_jpeg(uint64_t url,uint64_t data,int32_t ln);
+extern void amni_img_blit(uint64_t c,int32_t slot,int32_t dx,int32_t dy,int32_t dw,int32_t dh,int32_t rad,int32_t vy0,int32_t vy1);
 #endif

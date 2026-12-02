@@ -1,0 +1,577 @@
+extern ld1(p u64) u8 = "hr_ld1"
+extern st1(p u64, v u8) = "hr_st1"
+extern ld4(p u64) u32 = "hr_ld4"
+extern st4(p u64, v u32) = "hr_st4"
+extern ld8(p u64) u64 = "hr_ld8"
+extern hzero(d u64, n u64) = "hr_zero"
+extern bptr(b const byte[:]) u64 = "hr_ffi_ptr"
+g_img_cnt int ~= 0
+g_img_url byte[2048] ~= []
+g_img_w byte[32] ~= []
+g_img_h byte[32] ~= []
+g_img_px byte[2654208] ~= []
+g_qt byte[1024] ~= []
+g_huff_cnt byte[1024] ~= []
+g_huff_val byte[2048] ~= []
+g_huff_min byte[512] ~= []
+g_huff_max byte[512] ~= []
+g_huff_off byte[512] ~= []
+g_c_id byte[16] ~= []
+g_c_h byte[16] ~= []
+g_c_v byte[16] ~= []
+g_c_qt byte[16] ~= []
+g_c_dc byte[16] ~= []
+g_c_ac byte[16] ~= []
+g_c_pred byte[16] ~= []
+g_blk byte[256] ~= []
+g_mcu_y byte[1024] ~= []
+g_mcu_cb byte[256] ~= []
+g_mcu_cr byte[256] ~= []
+g_bs_ptr u64 ~= 0 as! u64
+g_bs_pos int ~= 0
+g_bs_len int ~= 0
+g_bs_buf u32 ~= 0 as! u32
+g_bs_cnt int ~= 0
+g_bs_err int ~= 0
+ldi(arr u64, idx int) int:
+	return (ld4(arr + ((idx * 4) as! u64)) as! i32) as! int
+sti(arr u64, idx int, v int):
+	st4(arr + ((idx * 4) as! u64), v as! u32)
+clamp8(v int) int:
+	if v < 0: return 0
+	if v > 255: return 255
+	return v
+c_eq(a u64, b u64) int:
+	if a == (0 as! u64) || b == (0 as! u64):
+		return 0
+	i ~= 0
+	while 1 == 1:
+		ca u8 := ld1(a + (i as! u64))
+		cb u8 := ld1(b + (i as! u64))
+		if ca != cb:
+			return 0
+		if ca == (0 as! u8):
+			return 1
+		i = i + 1
+	return 0
+c_cpy(dst u64, src u64, cap int):
+	if dst == (0 as! u64) || src == (0 as! u64) || cap <= 1:
+		return
+	i ~= 0
+	while i < cap - 1:
+		ch u8 := ld1(src + (i as! u64))
+		if ch == (0 as! u8):
+			break
+		st1(dst + (i as! u64), ch)
+		i = i + 1
+	st1(dst + (i as! u64), 0 as! u8)
+zz_idx(k int) int:
+	if k == 0: return 0
+	if k == 1: return 1
+	if k == 2: return 8
+	if k == 3: return 16
+	if k == 4: return 9
+	if k == 5: return 2
+	if k == 6: return 3
+	if k == 7: return 10
+	if k == 8: return 17
+	if k == 9: return 24
+	if k == 10: return 32
+	if k == 11: return 25
+	if k == 12: return 18
+	if k == 13: return 11
+	if k == 14: return 4
+	if k == 15: return 5
+	if k == 16: return 12
+	if k == 17: return 19
+	if k == 18: return 26
+	if k == 19: return 33
+	if k == 20: return 40
+	if k == 21: return 48
+	if k == 22: return 41
+	if k == 23: return 34
+	if k == 24: return 27
+	if k == 25: return 20
+	if k == 26: return 13
+	if k == 27: return 6
+	if k == 28: return 7
+	if k == 29: return 14
+	if k == 30: return 21
+	if k == 31: return 28
+	if k == 32: return 35
+	if k == 33: return 42
+	if k == 34: return 49
+	if k == 35: return 56
+	if k == 36: return 57
+	if k == 37: return 50
+	if k == 38: return 43
+	if k == 39: return 36
+	if k == 40: return 29
+	if k == 41: return 22
+	if k == 42: return 15
+	if k == 43: return 23
+	if k == 44: return 30
+	if k == 45: return 37
+	if k == 46: return 44
+	if k == 47: return 51
+	if k == 48: return 58
+	if k == 49: return 59
+	if k == 50: return 52
+	if k == 51: return 45
+	if k == 52: return 38
+	if k == 53: return 31
+	if k == 54: return 39
+	if k == 55: return 46
+	if k == 56: return 53
+	if k == 57: return 60
+	if k == 58: return 61
+	if k == 59: return 54
+	if k == 60: return 47
+	if k == 61: return 55
+	if k == 62: return 62
+	return 63
+bs_fill():
+	while g_bs_cnt <= 24:
+		if g_bs_pos >= g_bs_len:
+			g_bs_buf = g_bs_buf << (8 as! u32)
+			g_bs_cnt = g_bs_cnt + 8
+			continue
+		b u8 := ld1(g_bs_ptr + (g_bs_pos as! u64))
+		g_bs_pos = g_bs_pos + 1
+		if b == (0xFF as! u8):
+			if g_bs_pos < g_bs_len:
+				nb u8 := ld1(g_bs_ptr + (g_bs_pos as! u64))
+				if nb == (0x00 as! u8):
+					g_bs_pos = g_bs_pos + 1
+				elif nb >= (0xD0 as! u8) && nb <= (0xD7 as! u8):
+					g_bs_pos = g_bs_pos + 1
+					continue
+				else:
+					g_bs_pos = g_bs_pos - 1
+					b = 0 as! u8
+		g_bs_buf = (g_bs_buf << (8 as! u32)) | (b as! u32)
+		g_bs_cnt = g_bs_cnt + 8
+bs_get_bits(n int) int:
+	if n <= 0:
+		return 0
+	if g_bs_cnt < n:
+		bs_fill()
+	g_bs_cnt = g_bs_cnt - n
+	sh u32 := g_bs_cnt as! u32
+	msk u32 := ((1 as! u32) << (n as! u32)) - (1 as! u32)
+	return ((g_bs_buf >> sh) & msk) as! int
+huff_build(tid int):
+	code ~= 0
+	off ~= 0
+	l ~= 0
+	while l < 16:
+		cnt := ldi(bptr(g_huff_cnt), tid * 16 + l)
+		sti(bptr(g_huff_off), tid * 16 + l, off)
+		if cnt > 0:
+			sti(bptr(g_huff_min), tid * 16 + l, code)
+			sti(bptr(g_huff_max), tid * 16 + l, code + cnt - 1)
+			code = code + cnt
+			off = off + cnt
+		else:
+			sti(bptr(g_huff_min), tid * 16 + l, 0)
+			sti(bptr(g_huff_max), tid * 16 + l, -1)
+		code = code * 2
+		l = l + 1
+huff_decode(tid int) int:
+	code ~= 0
+	l ~= 0
+	while l < 16:
+		bit := bs_get_bits(1)
+		code = (code * 2) | bit
+		mx := ldi(bptr(g_huff_max), tid * 16 + l)
+		if code <= mx:
+			mn := ldi(bptr(g_huff_min), tid * 16 + l)
+			if code >= mn:
+				idx := ldi(bptr(g_huff_off), tid * 16 + l) + (code - mn)
+				return ld1(bptr(g_huff_val) + ((tid * 256 + idx) as! u64)) as! int
+		l = l + 1
+	g_bs_err = 1
+	return 0
+extend_sign(v int, n int) int:
+	if n <= 0:
+		return 0
+	half := 1 << (n - 1)
+	if v < half:
+		return v - ((1 << n) - 1)
+	return v
+idct_1d(p u64, st int, stride int, shift int):
+	s0 := ldi(p, st)
+	s1 := ldi(p, st + stride)
+	s2 := ldi(p, st + stride * 2)
+	s3 := ldi(p, st + stride * 3)
+	s4 := ldi(p, st + stride * 4)
+	s5 := ldi(p, st + stride * 5)
+	s6 := ldi(p, st + stride * 6)
+	s7 := ldi(p, st + stride * 7)
+	if s1 == 0 && s2 == 0 && s3 == 0 && s4 == 0 && s5 == 0 && s6 == 0 && s7 == 0:
+		dc := if shift == 0: s0 * 4 else: (s0 + 16) / 32
+		k ~= 0
+		while k < 8:
+			sti(p, st + stride * k, dc)
+			k = k + 1
+		return
+	p1 := (s2 + s6) * 2217
+	t2 := p1 + s6 * (-7568)
+	t3 := p1 + s2 * 3135
+	t0 := (s0 + s4) * 4096
+	t1 := (s0 - s4) * 4096
+	x0 := t0 + t3
+	x3 := t0 - t3
+	x1 := t1 + t2
+	x2 := t1 - t2
+	b0 := s7 + s1
+	b1 := s5 + s3
+	b2 := s7 + s3
+	b3 := s5 + s1
+	b4 := (b2 + b3) * 4816
+	r0 := s7 * 1223
+	r1 := s5 * 8410
+	r2 := s3 * 12586
+	r3 := s1 * 6149
+	p3 := b0 * (-3686)
+	p4 := b1 * (-10498)
+	p5 := b2 * (-8035) + b4
+	p6 := b3 * (-1598) + b4
+	u0 := r0 + p3 + p5
+	u1 := r1 + p4 + p6
+	u2 := r2 + p4 + p5
+	u3 := r3 + p3 + p6
+	div := if shift == 0: 1024 else: 131072
+	rnd := div / 2
+	sti(p, st, (x0 + u3 + rnd) / div)
+	sti(p, st + stride, (x1 + u2 + rnd) / div)
+	sti(p, st + stride * 2, (x2 + u1 + rnd) / div)
+	sti(p, st + stride * 3, (x3 + u0 + rnd) / div)
+	sti(p, st + stride * 4, (x3 - u0 + rnd) / div)
+	sti(p, st + stride * 5, (x2 - u1 + rnd) / div)
+	sti(p, st + stride * 6, (x1 - u2 + rnd) / div)
+	sti(p, st + stride * 7, (x0 - u3 + rnd) / div)
+decode_block(comp int, out_p u64, out_off int):
+	hzero(bptr(g_blk), 256 as! u64)
+	qt_id := ld1(bptr(g_c_qt) + (comp as! u64)) as! int
+	dc_id := ld1(bptr(g_c_dc) + (comp as! u64)) as! int
+	ac_id := 4 + (ld1(bptr(g_c_ac) + (comp as! u64)) as! int)
+	s := huff_decode(dc_id)
+	diff := if s > 0: extend_sign(bs_get_bits(s), s) else: 0
+	dc := ldi(bptr(g_c_pred), comp) + diff
+	sti(bptr(g_c_pred), comp, dc)
+	sti(bptr(g_blk), 0, dc * ldi(bptr(g_qt), qt_id * 64))
+	k ~= 1
+	while k < 64 && g_bs_err == 0:
+		rs := huff_decode(ac_id)
+		if rs == 0:
+			break
+		run := (rs >> 4) & 15
+		sz := rs & 15
+		if sz == 0:
+			if run == 15:
+				k = k + 16
+				continue
+			break
+		k = k + run
+		if k >= 64:
+			break
+		v := extend_sign(bs_get_bits(sz), sz)
+		zi := zz_idx(k)
+		sti(bptr(g_blk), zi, v * ldi(bptr(g_qt), qt_id * 64 + k))
+		k = k + 1
+	r ~= 0
+	while r < 8:
+		idct_1d(bptr(g_blk), r * 8, 1, 0)
+		r = r + 1
+	c ~= 0
+	while c < 8:
+		idct_1d(bptr(g_blk), c, 8, 1)
+		c = c + 1
+	i ~= 0
+	while i < 64:
+		v := clamp8(ldi(bptr(g_blk), i) + 128)
+		sti(out_p, out_off + i, v)
+		i = i + 1
+export "amni_img_reset" img_reset():
+	g_img_cnt = 0
+	hzero(bptr(g_img_url), 2048 as! u64)
+export "amni_img_find" img_find(url u64) i32:
+	if url == (0 as! u64) || ld1(url) == (0 as! u8):
+		return -1 as! i32
+	i ~= 0
+	while i < g_img_cnt:
+		if c_eq(bptr(g_img_url) + ((i * 256) as! u64), url) != 0:
+			return i as! i32
+		i = i + 1
+	return -1 as! i32
+export "amni_img_dims" img_dims(slot_in i32, ow u64, oh u64) i32:
+	s := slot_in as! int
+	if s < 0 || s >= g_img_cnt:
+		return 0 as! i32
+	if ow != (0 as! u64): st4(ow, ldi(bptr(g_img_w), s) as! u32)
+	if oh != (0 as! u64): st4(oh, ldi(bptr(g_img_h), s) as! u32)
+	return 1 as! i32
+export "amni_img_decode_jpeg" img_decode_jpeg(url u64, data u64, ln_in i32) i32:
+	if data == (0 as! u64) || ln_in < (32 as! i32):
+		return -1 as! i32
+	ex := img_find(url) as! int
+	if ex >= 0:
+		return ex as! i32
+	ln := ln_in as! int
+	if ld1(data) != (0xFF as! u8) || ld1(data + (1 as! u64)) != (0xD8 as! u8):
+		return -1 as! i32
+	hzero(bptr(g_qt), 1024 as! u64)
+	hzero(bptr(g_huff_cnt), 1024 as! u64)
+	hzero(bptr(g_huff_val), 2048 as! u64)
+	hzero(bptr(g_c_pred), 16 as! u64)
+	w ~= 0
+	h ~= 0
+	ncomp ~= 0
+	rst_int ~= 0
+	pos ~= 2
+	sos_pos ~= -1
+	while pos + 3 < ln:
+		if ld1(data + (pos as! u64)) != (0xFF as! u8):
+			pos = pos + 1
+			continue
+		while pos < ln && ld1(data + (pos as! u64)) == (0xFF as! u8):
+			pos = pos + 1
+		if pos >= ln:
+			break
+		mk u8 := ld1(data + (pos as! u64))
+		pos = pos + 1
+		if mk == (0xD9 as! u8) || mk == (0x00 as! u8):
+			break
+		if mk >= (0xD0 as! u8) && mk <= (0xD7 as! u8):
+			continue
+		if pos + 2 > ln:
+			break
+		seg_len := ((ld1(data + (pos as! u64)) as! int) << 8) | (ld1(data + ((pos + 1) as! u64)) as! int)
+		if seg_len < 2 || pos + seg_len > ln:
+			break
+		sp := pos + 2
+		se := pos + seg_len
+		if mk == (0xDB as! u8):
+			p ~= sp
+			while p < se:
+				pq := ld1(data + (p as! u64)) as! int
+				p = p + 1
+				prec := (pq >> 4) & 15
+				tid := pq & 3
+				if prec == 0 && p + 64 <= se:
+					k ~= 0
+					while k < 64:
+						sti(bptr(g_qt), tid * 64 + k, ld1(data + ((p + k) as! u64)) as! int)
+						k = k + 1
+					p = p + 64
+				else:
+					p = se
+		elif mk == (0xC0 as! u8):
+			h = ((ld1(data + ((sp + 1) as! u64)) as! int) << 8) | (ld1(data + ((sp + 2) as! u64)) as! int)
+			w = ((ld1(data + ((sp + 3) as! u64)) as! int) << 8) | (ld1(data + ((sp + 4) as! u64)) as! int)
+			ncomp = ld1(data + ((sp + 5) as! u64)) as! int
+			if ncomp > 3: ncomp = 3
+			ci ~= 0
+			while ci < ncomp && sp + 6 + ci * 3 + 2 < se:
+				off := sp + 6 + ci * 3
+				st1(bptr(g_c_id) + (ci as! u64), ld1(data + (off as! u64)))
+				hv := ld1(data + ((off + 1) as! u64)) as! int
+				st1(bptr(g_c_h) + (ci as! u64), ((hv >> 4) & 15) as! u8)
+				st1(bptr(g_c_v) + (ci as! u64), (hv & 15) as! u8)
+				st1(bptr(g_c_qt) + (ci as! u64), (ld1(data + ((off + 2) as! u64)) & (3 as! u8)))
+				ci = ci + 1
+		elif mk == (0xC2 as! u8):
+			return -1 as! i32
+		elif mk == (0xC4 as! u8):
+			p ~= sp
+			while p + 17 <= se:
+				tc_th := ld1(data + (p as! u64)) as! int
+				p = p + 1
+				tc := (tc_th >> 4) & 1
+				th := tc_th & 3
+				tid := tc * 4 + th
+				tot ~= 0
+				l ~= 0
+				while l < 16:
+					c := ld1(data + ((p + l) as! u64)) as! int
+					sti(bptr(g_huff_cnt), tid * 16 + l, c)
+					tot = tot + c
+					l = l + 1
+				p = p + 16
+				if p + tot > se:
+					break
+				k ~= 0
+				while k < tot && k < 256:
+					st1(bptr(g_huff_val) + ((tid * 256 + k) as! u64), ld1(data + ((p + k) as! u64)))
+					k = k + 1
+				p = p + tot
+				huff_build(tid)
+		elif mk == (0xDD as! u8):
+			rst_int = ((ld1(data + (sp as! u64)) as! int) << 8) | (ld1(data + ((sp + 1) as! u64)) as! int)
+		elif mk == (0xDA as! u8):
+			ns := ld1(data + (sp as! u64)) as! int
+			si ~= 0
+			while si < ns && sp + 1 + si * 2 + 1 < se:
+				cid := ld1(data + ((sp + 1 + si * 2) as! u64))
+				da := ld1(data + ((sp + 2 + si * 2) as! u64)) as! int
+				ci ~= 0
+				while ci < ncomp:
+					if ld1(bptr(g_c_id) + (ci as! u64)) == cid:
+						st1(bptr(g_c_dc) + (ci as! u64), ((da >> 4) & 3) as! u8)
+						st1(bptr(g_c_ac) + (ci as! u64), (da & 3) as! u8)
+					ci = ci + 1
+				si = si + 1
+			sos_pos = se
+			break
+		pos = se
+	if sos_pos < 0 || w <= 0 || h <= 0 || ncomp <= 0:
+		return -1 as! i32
+	slot := if g_img_cnt < 8: g_img_cnt else: 7
+	if g_img_cnt < 8:
+		g_img_cnt = g_img_cnt + 1
+	tw ~= w
+	th ~= h
+	if tw > 384:
+		th = (th * 384) / tw
+		tw = 384
+	if th > 216:
+		tw = (tw * 216) / th
+		th = 216
+	if tw < 1: tw = 1
+	if th < 1: th = 1
+	sti(bptr(g_img_w), slot, tw)
+	sti(bptr(g_img_h), slot, th)
+	c_cpy(bptr(g_img_url) + ((slot * 256) as! u64), url, 255)
+	dst u64 := bptr(g_img_px) + ((slot * 82944 * 4) as! u64)
+	hzero(dst, (tw * th * 4) as! u64)
+	h0 := ld1(bptr(g_c_h)) as! int
+	v0 := ld1(bptr(g_c_v)) as! int
+	if h0 < 1: h0 = 1
+	if h0 > 2: h0 = 2
+	if v0 < 1: v0 = 1
+	if v0 > 2: v0 = 2
+	mcu_w := h0 * 8
+	mcu_h := v0 * 8
+	mcus_x := (w + mcu_w - 1) / mcu_w
+	mcus_y := (h + mcu_h - 1) / mcu_h
+	g_bs_ptr = data
+	g_bs_pos = sos_pos
+	g_bs_len = ln
+	g_bs_buf = 0 as! u32
+	g_bs_cnt = 0
+	g_bs_err = 0
+	mcu_idx ~= 0
+	my ~= 0
+	while my < mcus_y && g_bs_err == 0:
+		mx ~= 0
+		while mx < mcus_x && g_bs_err == 0:
+			if rst_int > 0 && mcu_idx > 0 && (mcu_idx % rst_int) == 0:
+				g_bs_cnt = 0
+				g_bs_buf = 0 as! u32
+				sti(bptr(g_c_pred), 0, 0)
+				sti(bptr(g_c_pred), 1, 0)
+				sti(bptr(g_c_pred), 2, 0)
+			by ~= 0
+			while by < v0:
+				bx ~= 0
+				while bx < h0:
+					decode_block(0, bptr(g_mcu_y), (by * 2 + bx) * 64)
+					bx = bx + 1
+				by = by + 1
+			if ncomp >= 3:
+				decode_block(1, bptr(g_mcu_cb), 0)
+				decode_block(2, bptr(g_mcu_cr), 0)
+			base_x := mx * mcu_w
+			base_y := my * mcu_h
+			dy0 := (base_y * th) / h
+			dy1 := ((base_y + mcu_h) * th + h - 1) / h
+			if dy1 > th: dy1 = th
+			dx0 := (base_x * tw) / w
+			dx1 := ((base_x + mcu_w) * tw + w - 1) / w
+			if dx1 > tw: dx1 = tw
+			py ~= dy0
+			while py < dy1:
+				sy := (py * h) / th - base_y
+				if sy >= 0 && sy < mcu_h:
+					px ~= dx0
+					while px < dx1:
+						sx := (px * w) / tw - base_x
+						if sx >= 0 && sx < mcu_w:
+							bi := (sy / 8) * 2 + (sx / 8)
+							yv := ldi(bptr(g_mcu_y), bi * 64 + (sy & 7) * 8 + (sx & 7))
+							rr ~= yv
+							gg ~= yv
+							bb ~= yv
+							if ncomp >= 3:
+								csx := sx / h0
+								csy := sy / v0
+								cb := ldi(bptr(g_mcu_cb), csy * 8 + csx) - 128
+								cr := ldi(bptr(g_mcu_cr), csy * 8 + csx) - 128
+								rr = clamp8(yv + (cr * 359) / 256)
+								gg = clamp8(yv - (cb * 88 + cr * 183) / 256)
+								bb = clamp8(yv + (cb * 454) / 256)
+							cl u32 := (0xFF000000 as! u32) | ((rr as! u32) << (16 as! u32)) | ((gg as! u32) << (8 as! u32)) | (bb as! u32)
+							st4(dst + (((py * tw + px) * 4) as! u64), cl)
+						px = px + 1
+				py = py + 1
+			mcu_idx = mcu_idx + 1
+			mx = mx + 1
+		my = my + 1
+	return slot as! i32
+export "amni_img_blit" img_blit(c u64, slot_in i32, dx_in i32, dy_in i32, dw_in i32, dh_in i32, rad_in i32, vy0_in i32, vy1_in i32):
+	s := slot_in as! int
+	if c == (0 as! u64) || s < 0 || s >= g_img_cnt:
+		return
+	bb u64 := ld8(c + (8 as! u64))
+	cw := ld4(c + (24 as! u64)) as! int
+	ch := ld4(c + (28 as! u64)) as! int
+	st := ld4(c + (32 as! u64)) as! int
+	if bb == (0 as! u64) || cw <= 0 || ch <= 0:
+		return
+	tw := ldi(bptr(g_img_w), s)
+	th := ldi(bptr(g_img_h), s)
+	if tw <= 0 || th <= 0:
+		return
+	src u64 := bptr(g_img_px) + ((s * 82944 * 4) as! u64)
+	dx := dx_in as! int
+	dy := dy_in as! int
+	dw := dw_in as! int
+	dh := dh_in as! int
+	rad := rad_in as! int
+	vy0 := vy0_in as! int
+	vy1 := vy1_in as! int
+	if dw <= 0 || dh <= 0:
+		return
+	y0 := if dy < vy0: vy0 else: dy
+	y0c := if y0 < 0: 0 else: y0
+	y1 := if dy + dh > vy1: vy1 else: dy + dh
+	y1c := if y1 > ch: ch else: y1
+	x0 := if dx < 0: 0 else: dx
+	x1 := if dx + dw > cw: cw else: dx + dw
+	if x1 <= x0 || y1c <= y0c:
+		return
+	r2 := rad * rad
+	py ~= y0c
+	while py < y1c:
+		ly := py - dy
+		sy := (ly * th) / dh
+		if sy >= th: sy = th - 1
+		drow u64 := bb + (((py * st) * 4) as! u64)
+		srow u64 := src + (((sy * tw) * 4) as! u64)
+		ry_d := if ly < rad: rad - ly else: if ly >= dh - rad: ly - (dh - 1 - rad) else: 0
+		px ~= x0
+		while px < x1:
+			lx := px - dx
+			skip ~= 0
+			if rad > 0 && ry_d > 0:
+				rx_d := if lx < rad: rad - lx else: if lx >= dw - rad: lx - (dw - 1 - rad) else: 0
+				if rx_d > 0 && rx_d * rx_d + ry_d * ry_d > r2:
+					skip = 1
+			if skip == 0:
+				sx := (lx * tw) / dw
+				if sx >= tw: sx = tw - 1
+				st4(drow + ((px * 4) as! u64), ld4(srow + ((sx * 4) as! u64)))
+			px = px + 1
+		py = py + 1
+main(): return

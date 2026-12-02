@@ -30,6 +30,9 @@ extern web_take_nav(out u64, cap i32) i32 = "amni_web_take_nav"
 extern web_get_title(out u64, cap i32) i32 = "amni_web_get_title"
 extern web_stats(onodes u64, ocss u64, ocons u64, ocv u64) = "amni_web_stats"
 extern web_console_get(idx i32, out u64, cap i32) i32 = "amni_web_console_get"
+extern web_get_img_url(idx i32, out u64, cap i32) i32 = "amni_web_get_img_url"
+extern img_reset() = "amni_img_reset"
+extern img_decode_jpeg(url u64, data u64, ln i32) i32 = "amni_img_decode_jpeg"
 g_br_inited int ~= 0
 g_url byte[256] ~= []
 g_url_len int ~= 0
@@ -40,6 +43,7 @@ g_raw byte[1572864] ~= []
 g_raw_len int ~= 0
 g_hyd byte[32768] ~= []
 g_css_buf byte[65536] ~= []
+g_img_buf byte[204800] ~= []
 g_css_url byte[256] ~= []
 g_lg_state int ~= 0
 g_status byte[96] ~= []
@@ -177,15 +181,18 @@ do_fetch(push_hist int):
 		_ := c_cpy(bptr(g_hist) + ((g_hist_pos * 256) as! u64), bptr(g_url), 254)
 		g_hist_cnt = g_hist_pos + 1
 	if c_starts(bptr(g_url), fptr("amni://demo")) != 0:
+		img_reset()
 		load_demo_page()
 		return
 	if c_starts(bptr(g_url), fptr("amni://")) != 0:
+		img_reset()
 		load_home_page()
 		return
 	n i32 := host_fetch(bptr(g_url), g_url_len as! i32, bptr(g_raw), 1572860 as! i32)
 	if n > (0 as! i32):
 		g_raw_len = n as! int
 		st1(bptr(g_raw) + (g_raw_len as! u64), 0 as! u8)
+		img_reset()
 		hzero(bptr(g_hyd), 32768 as! u64)
 		hn i32 := web_try_hydrate(bptr(g_url), bptr(g_raw), g_raw_len as! i32, bptr(g_hyd), 32760 as! i32)
 		if hn > (0 as! i32):
@@ -204,8 +211,19 @@ do_fetch(push_hist int):
 					web_add_css(bptr(g_css_buf), cn)
 				ci = ci + 1
 			_ := c_cpy(bptr(g_status), fptr("TLS 1.3 OK"), 95)
+		ii ~= 0
+		while ii < 7:
+			hzero(bptr(g_css_url), 256 as! u64)
+			iul := web_get_img_url(ii as! i32, bptr(g_css_url), 254 as! i32) as! int
+			if iul <= 0:
+				break
+			in_b i32 := host_fetch(bptr(g_css_url), iul as! i32, bptr(g_img_buf), 204790 as! i32)
+			if in_b > (32 as! i32):
+				_ := img_decode_jpeg(bptr(g_css_url), bptr(g_img_buf), in_b)
+			ii = ii + 1
 		diag_log(0 as! i32, fptr("BROWSE"), fptr("Loaded live web page via Helium DOM"))
 	else:
+		img_reset()
 		load_home_page()
 		_ := c_cpy(bptr(g_status), fptr("Offline (Local)"), 95)
 ensure_init():

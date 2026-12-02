@@ -1,0 +1,11 @@
+# Amni-Core Pure Freestanding Helium JPEG Image Decoder and Texture Blitter
+
+This module implements a self-contained baseline sequential JPEG decoder and bilinear rounded-corner texture blitter in pure freestanding Helium without external image libraries or dynamic memory allocation.
+
+## Baseline JPEG Decoding Pipeline
+
+The decoder parses standard ITU-T T.81 baseline sequential streams covering start-of-image markers, eight-bit quantization tables, start-of-frame component geometry for grayscale and YCbCr color spaces with 4:4:4, 4:2:2, and 4:2:0 chroma subsampling, canonical DC and AC Huffman tables, restart intervals, and byte-stuffed entropy scans. Each minimum coded unit undergoes Huffman symbol decoding, zigzag dequantization, fixed-point two-dimensional inverse discrete cosine transformation, and BT.601 YCbCr-to-RGB conversion directly into a fixed-capacity downsampled texture arena.
+
+## Texture Cache and Clipped Bilinear Painting
+
+Up to eight decoded web images are cached by URL in static memory. The blitter scales cached images smoothly with bilinear interpolation, applies optional anti-aliased rounded corner masking, and clips all pixel writes strictly to the active browser viewport bounds before writing directly into the bare-metal backbuffer.

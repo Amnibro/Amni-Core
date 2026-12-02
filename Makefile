@@ -625,8 +625,8 @@ test: prep $(HE_HOST_OBJS) $(TEST_SRCS)
 	./$(BUILD_DIR)/test_tls_handshake
 	$(CC) $(CFLAGS) -o $(BUILD_DIR)/test_tls_selftest $(TESTS_DIR)/test_tls_selftest.c $(BUILD_DIR)/he_tls_selftest_host.o $(HE_TLS_DEPS)
 	./$(BUILD_DIR)/test_tls_selftest
-	$(MAKE) $(BUILD_DIR)/he_he_web_dom_host.o $(BUILD_DIR)/he_he_web_sites_host.o $(BUILD_DIR)/he_he_lang_host.o
-	$(CC) $(CFLAGS) -o $(BUILD_DIR)/test_web_dom $(TESTS_DIR)/test_web_dom.c $(BUILD_DIR)/he_he_web_dom_host.o $(BUILD_DIR)/he_he_web_sites_host.o $(BUILD_DIR)/he_he_lang_host.o $(BUILD_DIR)/he_gf17_host.o
+	$(MAKE) $(BUILD_DIR)/he_he_img_dec_host.o $(BUILD_DIR)/he_he_web_dom_host.o $(BUILD_DIR)/he_he_web_sites_host.o $(BUILD_DIR)/he_he_lang_host.o
+	$(CC) $(CFLAGS) -o $(BUILD_DIR)/test_web_dom $(TESTS_DIR)/test_web_dom.c $(BUILD_DIR)/he_he_img_dec_host.o $(BUILD_DIR)/he_he_web_dom_host.o $(BUILD_DIR)/he_he_web_sites_host.o $(BUILD_DIR)/he_he_lang_host.o $(BUILD_DIR)/he_gf17_host.o
 	./$(BUILD_DIR)/test_web_dom
 clean:
 	rm -rf $(BUILD_DIR)/*

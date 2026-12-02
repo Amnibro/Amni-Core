@@ -314,6 +314,39 @@ fmt_sec(sec_s u64, out u64) int:
 	o = o + 1
 	st1(out + (o as! u64), 0 as! u8)
 	return o
+fmt_commas(src u64, out u64, cap int) int:
+	sl := c_len(src)
+	if sl <= 0 || cap <= 1:
+		st1(out, 0 as! u8)
+		return 0
+	o ~= 0
+	i ~= 0
+	while i < sl && o < cap - 2:
+		if i > 0 && ((sl - i) % 3) == 0:
+			st1(out + (o as! u64), 44 as! u8)
+			o = o + 1
+		st1(out + (o as! u64), ld1(src + (i as! u64)))
+		o = o + 1
+		i = i + 1
+	st1(out + (o as! u64), 0 as! u8)
+	return o
+extract_url_vid(url u64, out u64, cap int) int:
+	st1(out, 0 as! u8)
+	ul := c_len(url)
+	vp := find_sub(url, 0, ul, fptr("v="))
+	if vp < 0:
+		return 0
+	p ~= vp + 2
+	o ~= 0
+	while p < ul && o < cap - 1 && o < 15:
+		ch u8 := ld1(url + (p as! u64))
+		if ch == (38 as! u8) || ch == (35 as! u8) || ch == (47 as! u8):
+			break
+		st1(out + (o as! u64), ch)
+		o = o + 1
+		p = p + 1
+	st1(out + (o as! u64), 0 as! u8)
+	return o
 hydrate_youtube(url u64, html u64, ln int, out u64, cap int) int:
 	is_watch := c_has(url, fptr("/watch"))
 	g_vid_seen = 0
@@ -322,13 +355,20 @@ hydrate_youtube(url u64, html u64, ln int, out u64, cap int) int:
 	hzero(bptr(g_tmp2), 256 as! u64)
 	hzero(bptr(g_tmp3), 256 as! u64)
 	hzero(bptr(g_tmp4), 512 as! u64)
+	cur_vid byte[24] ~= []
+	hzero(bptr(cur_vid), 24 as! u64)
+	_ := extract_url_vid(url, bptr(cur_vid), 20)
 	dur byte[16] ~= []
 	hzero(bptr(dur), 16 as! u64)
 	_ := c_cpy(bptr(dur), fptr("3:33"), 15)
+	views_fmt byte[48] ~= []
+	hzero(bptr(views_fmt), 48 as! u64)
 	if is_watch != 0:
 		vd := find_sub(html, 0, ln, fptr("\"videoDetails\":{"))
 		if vd >= 0:
 			ve := if vd + 16000 < ln: vd + 16000 else: ln
+			if ld1(bptr(cur_vid)) == (0 as! u8):
+				_ := extract_json_str(html, vd, ve, fptr("\"videoId\":"), bptr(cur_vid), 20)
 			_ := extract_json_str(html, vd, ve, fptr("\"title\":"), bptr(g_tmp1), 160)
 			_ := extract_json_str(html, vd, ve, fptr("\"author\":"), bptr(g_tmp2), 96)
 			_ := extract_json_str(html, vd, ve, fptr("\"viewCount\":"), bptr(g_tmp3), 48)
@@ -337,6 +377,10 @@ hydrate_youtube(url u64, html u64, ln int, out u64, cap int) int:
 			hzero(bptr(ls), 16 as! u64)
 			if extract_json_str(html, vd, ve, fptr("\"lengthSeconds\":"), bptr(ls), 15) >= 0:
 				_ := fmt_sec(bptr(ls), bptr(dur))
+		if ld1(bptr(cur_vid)) != (0 as! u8):
+			_ := vid_seen_add(bptr(cur_vid))
+		if ld1(bptr(g_tmp3)) != (0 as! u8):
+			_ := fmt_commas(bptr(g_tmp3), bptr(views_fmt), 46)
 		if ld1(bptr(g_tmp1)) == (0 as! u8):
 			_ := c_cpy(bptr(g_tmp1), fptr("YouTube Video"), 160)
 	o ~= 0
@@ -346,37 +390,42 @@ hydrate_youtube(url u64, html u64, ln int, out u64, cap int) int:
 		o = c_cat(out, o, cap, fptr(" - YouTube"))
 	else:
 		o = c_cat(out, o, cap, fptr("YouTube"))
-	o = c_cat(out, o, cap, fptr("</title><style>body{background:#0f0f0f;color:#f1f1f1;padding:8px}.yt-bar{display:flex;gap:8px;background:#181818;border:1px solid #2b2b2b;border-radius:8px;padding:7px;margin-bottom:8px}.yt-brand{color:#ff2e2e;font-weight:bold}.yt-card{background:#181818;border:1px solid #2b2b2b;border-radius:8px;padding:8px;margin-bottom:6px}.yt-grid{display:flex;gap:8px}.yt-meta{color:#aaaaaa}.btn-yt{background:#cc0000;color:#ffffff;border-radius:6px;padding:6px}.btn-sub{background:#272727;color:#f1f1f1;border-radius:6px;padding:6px}</style></head><body>"))
-	o = c_cat(out, o, cap, fptr("<div class=\"yt-bar\"><a class=\"yt-brand\" href=\"https://www.youtube.com/\">YouTube</a><form action=\"https://www.youtube.com/results\"><input type=\"text\" name=\"search_query\" placeholder=\"Search YouTube...\"><input type=\"submit\" value=\"Search\"></form></div>"))
+	o = c_cat(out, o, cap, fptr("</title><style>body{background:#0f0f0f;color:#f1f1f1;padding:8px}h3{color:#f1f1f1}.yt-bar{background:#0f0f0f;border-bottom:1px solid #272727;padding:4px;margin-bottom:8px}.yt-logo{background:#ff0000;color:#ffffff;font-weight:bold;border-radius:6px;padding:5px}.yt-ch{color:#ffffff;font-weight:bold;padding:5px}.yt-desc{background:#272727;border-radius:10px;padding:9px;margin-top:8px}.yt-rec{background:#181818;border:1px solid #262626;border-radius:8px;padding:5px;margin-bottom:7px;gap:8px}.yt-rt{color:#f1f1f1;font-weight:bold}.yt-meta{color:#aaaaaa}.btn-w{background:#f1f1f1;color:#0f0f0f;border:none;border-radius:14px;padding:6px}.btn-yt{background:#cc0000;color:#ffffff;border:none;border-radius:14px;padding:6px}.btn-sub{background:#272727;color:#f1f1f1;border:none;border-radius:14px;padding:6px}</style></head><body>"))
+	o = c_cat(out, o, cap, fptr("<div class=\"topbar yt-bar\"><a class=\"yt-logo\" href=\"https://www.youtube.com/\">YouTube</a><form action=\"https://www.youtube.com/results\" style=\"width:460px;display:flex;gap:6px\"><input type=\"text\" name=\"search_query\" placeholder=\"Search\" style=\"width:360px;background:#121212;border:1px solid #303030\"><input type=\"submit\" value=\"Search\" style=\"width:82px;background:#272727;color:#f1f1f1;border:1px solid #383838\"></form></div>"))
 	if is_watch != 0:
-		o = c_cat(out, o, cap, fptr("<div class=\"yt-card\"><canvas id=\"ytcv\" width=\"940\" height=\"124\"></canvas><h1>"))
+		o = c_cat(out, o, cap, fptr("<div class=\"split-66\" style=\"gap:12px\"><div><canvas id=\"ytcv\" width=\"600\" height=\"264\""))
+		if ld1(bptr(cur_vid)) != (0 as! u8):
+			o = c_cat(out, o, cap, fptr(" data-img=\"https://i.ytimg.com/vi/"))
+			o = c_cat_esc(out, o, cap, bptr(cur_vid))
+			o = c_cat(out, o, cap, fptr("/maxresdefault.jpg\""))
+		o = c_cat(out, o, cap, fptr(" style=\"border:none;border-radius:10px\"></canvas><h1 style=\"margin-top:6px\">"))
 		o = c_cat_esc(out, o, cap, bptr(g_tmp1))
-		o = c_cat(out, o, cap, fptr("</h1><p class=\"yt-meta\">"))
+		o = c_cat(out, o, cap, fptr("</h1><div class=\"topbar\" style=\"margin-top:4px\"><span class=\"yt-ch\">"))
 		if ld1(bptr(g_tmp2)) != (0 as! u8):
 			o = c_cat_esc(out, o, cap, bptr(g_tmp2))
 		else:
 			o = c_cat(out, o, cap, fptr("YouTube Channel"))
-		if ld1(bptr(g_tmp3)) != (0 as! u8):
-			o = c_cat(out, o, cap, fptr("  |  "))
-			o = c_cat_esc(out, o, cap, bptr(g_tmp3))
-			o = c_cat(out, o, cap, fptr(" views"))
-		o = c_cat(out, o, cap, fptr("  |  Duration "))
+		o = c_cat(out, o, cap, fptr("</span><button id=\"yt_sub\" class=\"btn-w\" onclick=\"toggleSub()\">Subscribe</button><button id=\"yt_play\" class=\"btn-yt\" onclick=\"togglePlay()\">Pause</button><button id=\"yt_like\" class=\"btn-sub\" onclick=\"likeVid()\">Like (18M)</button></div><div class=\"yt-desc\"><p>"))
+		if ld1(bptr(views_fmt)) != (0 as! u8):
+			o = c_cat_esc(out, o, cap, bptr(views_fmt))
+			o = c_cat(out, o, cap, fptr(" views  |  "))
+		o = c_cat(out, o, cap, fptr("Duration "))
 		o = c_cat_esc(out, o, cap, bptr(dur))
-		o = c_cat(out, o, cap, fptr("</p><button id=\"yt_play\" class=\"btn-yt\" onclick=\"togglePlay()\">Play / Pause</button><button id=\"yt_like\" class=\"btn-sub\" onclick=\"likeVid()\">Like (0)</button>"))
+		o = c_cat(out, o, cap, fptr("</p>"))
 		if ld1(bptr(g_tmp4)) != (0 as! u8):
-			o = c_cat(out, o, cap, fptr("<blockquote>"))
+			o = c_cat(out, o, cap, fptr("<p class=\"yt-meta\">"))
 			o = c_cat_esc(out, o, cap, bptr(g_tmp4))
-			o = c_cat(out, o, cap, fptr("</blockquote>"))
-		o = c_cat(out, o, cap, fptr("</div><h3>Up Next on YouTube</h3>"))
+			o = c_cat(out, o, cap, fptr("</p>"))
+		o = c_cat(out, o, cap, fptr("</div></div><div><h3 style=\"margin-bottom:6px\">Up Next</h3>"))
 	else:
-		o = c_cat(out, o, cap, fptr("<h2>YouTube Feed</h2>"))
-	o = c_cat(out, o, cap, fptr("<div class=\"yt-grid\">"))
+		o = c_cat(out, o, cap, fptr("<h2>YouTube Feed</h2><div class=\"yt-grid\">"))
+	max_cards := if is_watch != 0: 5 else: 8
 	cards ~= 0
 	pos ~= 0
-	while cards < 8 && pos < ln:
+	while cards < max_cards && pos < ln:
 		p1 := find_sub(html, pos, ln, fptr("\"videoRenderer\":{\"videoId\":"))
 		p2 := find_sub(html, pos, ln, fptr("\"compactVideoRenderer\":{\"videoId\":"))
-		p3 := find_sub(html, pos, ln, fptr("\"contentId\":\""))
+		p3 := find_sub(html, pos, ln, fptr("\"lockupViewModel\":{"))
 		p ~= -1
 		is_lk ~= 0
 		if p1 >= 0 && (p < 0 || p1 < p): p = p1; is_lk = 0
@@ -384,7 +433,8 @@ hydrate_youtube(url u64, html u64, ln int, out u64, cap int) int:
 		if p3 >= 0 && (p < 0 || p3 < p): p = p3; is_lk = 1
 		if p < 0:
 			break
-		en := if p + 4200 < ln: p + 4200 else: ln
+		en_win := if is_lk != 0: 12000 else: 4200
+		en := if p + en_win < ln: p + en_win else: ln
 		vid byte[24] ~= []
 		vt byte[128] ~= []
 		vch byte[64] ~= []
@@ -394,32 +444,35 @@ hydrate_youtube(url u64, html u64, ln int, out u64, cap int) int:
 		hzero(bptr(vch), 64 as! u64)
 		hzero(bptr(vvw), 48 as! u64)
 		if is_lk != 0:
-			lk_end := if p + 120 < ln: p + 120 else: ln
-			if find_sub(html, p, lk_end, fptr("LOCKUP_CONTENT_TYPE_VIDEO")) >= 0:
+			if find_sub(html, p, en, fptr("LOCKUP_CONTENT_TYPE_VIDEO")) >= 0:
 				_ := extract_json_str(html, p, en, fptr("\"contentId\":"), bptr(vid), 20)
-				tp := find_sub(html, p, en, fptr("\"title\":{\"content\":"))
-				if tp >= 0:
-					_ := extract_json_str(html, tp, en, fptr("\"content\":"), bptr(vt), 120)
-				mp := find_sub(html, p, en, fptr("\"metadataRows\":["))
-				if mp >= 0:
-					_ := extract_json_str(html, mp, en, fptr("\"content\":"), bptr(vch), 60)
+				lm := find_sub(html, p, en, fptr("lockupMetadataViewModel"))
+				if lm >= 0:
+					tp := find_sub(html, lm, en, fptr("\"title\":{\"content\":"))
+					if tp >= 0:
+						_ := extract_json_str(html, tp, en, fptr("\"content\":"), bptr(vt), 72)
+					mp := find_sub(html, lm, en, fptr("\"metadataRows\":["))
+					if mp >= 0:
+						_ := extract_json_str(html, mp, en, fptr("\"content\":"), bptr(vch), 48)
 		else:
 			_ := extract_json_str(html, p, en, fptr("\"videoId\":"), bptr(vid), 20)
 			tp := find_sub(html, p, en, fptr("\"title\":"))
 			if tp >= 0:
-				if extract_json_str(html, tp, en, fptr("\"simpleText\":"), bptr(vt), 120) < 0:
-					_ := extract_json_str(html, tp, en, fptr("\"text\":"), bptr(vt), 120)
+				if extract_json_str(html, tp, en, fptr("\"simpleText\":"), bptr(vt), 72) < 0:
+					_ := extract_json_str(html, tp, en, fptr("\"text\":"), bptr(vt), 72)
 			bp := find_sub(html, p, en, fptr("BylineText"))
 			if bp < 0: bp = find_sub(html, p, en, fptr("\"ownerText\""))
 			if bp >= 0:
-				_ := extract_json_str(html, bp, en, fptr("\"text\":"), bptr(vch), 60)
+				_ := extract_json_str(html, bp, en, fptr("\"text\":"), bptr(vch), 48)
 			vp := find_sub(html, p, en, fptr("ViewCountText"))
 			if vp < 0: vp = find_sub(html, p, en, fptr("\"viewCountText\""))
 			if vp >= 0:
 				if extract_json_str(html, vp, en, fptr("\"simpleText\":"), bptr(vvw), 44) < 0:
 					_ := extract_json_str(html, vp, en, fptr("\"text\":"), bptr(vvw), 44)
-		if ld1(bptr(vid)) != (0 as! u8) && ld1(bptr(vt)) != (0 as! u8) && vid_seen_add(bptr(vid)) == 0:
-			o = c_cat(out, o, cap, fptr("<div class=\"yt-card\"><a href=\"https://www.youtube.com/watch?v="))
+		if ld1(bptr(vid)) != (0 as! u8) && ld1(bptr(vt)) != (0 as! u8) && c_istarts(bptr(vt), fptr("Add to queue")) == 0 && vid_seen_add(bptr(vid)) == 0:
+			o = c_cat(out, o, cap, fptr("<div class=\"yt-rec\"><img src=\"https://i.ytimg.com/vi/"))
+			o = c_cat_esc(out, o, cap, bptr(vid))
+			o = c_cat(out, o, cap, fptr("/mqdefault.jpg\" height=\"66\" style=\"border:none;border-radius:6px\"><div><a class=\"yt-rt\" href=\"https://www.youtube.com/watch?v="))
 			o = c_cat_esc(out, o, cap, bptr(vid))
 			o = c_cat(out, o, cap, fptr("\">"))
 			o = c_cat_esc(out, o, cap, bptr(vt))
@@ -429,12 +482,17 @@ hydrate_youtube(url u64, html u64, ln int, out u64, cap int) int:
 			if ld1(bptr(vvw)) != (0 as! u8):
 				o = c_cat(out, o, cap, fptr(" | "))
 				o = c_cat_esc(out, o, cap, bptr(vvw))
-			o = c_cat(out, o, cap, fptr("</p></div>"))
+			o = c_cat(out, o, cap, fptr("</p></div></div>"))
 			cards = cards + 1
 		pos = p + 32
-	o = c_cat(out, o, cap, fptr("</div>"))
 	if is_watch != 0:
-		o = c_cat(out, o, cap, fptr("<script>let playing = 1; let likes = 0; function drawPlayer() { let cv = document.getElementById(\"ytcv\"); let ctx = cv.getContext(\"2d\"); ctx.clearRect(0, 0, 940, 124); ctx.fillStyle = \"#05070c\"; ctx.fillRect(0, 0, 940, 124); ctx.fillStyle = \"#161b28\"; ctx.fillRect(14, 10, 912, 88); ctx.fillStyle = \"#cc0000\"; ctx.arc(470, 52, 22); ctx.fillStyle = \"#ffffff\"; if (playing == 1) { ctx.fillText(\"PLAYING\", 438, 78); } else { ctx.fillText(\"PAUSED\", 442, 78); } ctx.fillStyle = \"#383838\"; ctx.fillRect(14, 106, 912, 6); ctx.fillStyle = \"#ff0000\"; ctx.fillRect(14, 106, 320, 6); ctx.fillStyle = \"#e2e8f0\"; ctx.fillText(\"HD 1080p | Helium Direct Video Framebuffer\", 24, 18); } function togglePlay() { if (playing == 1) { playing = 0; } else { playing = 1; } drawPlayer(); console.log(\"YouTube player state=\" + playing); } function likeVid() { likes = likes + 1; document.getElementById(\"yt_like\").textContent = \"Like (\" + likes + \")\"; } drawPlayer(); console.log(\"YouTube hydrated from live ytInitialData\");</script>"))
+		o = c_cat(out, o, cap, fptr("</div></div><script>let playing = 1; let subbed = 0; let likes = 0; function drawPlayer() { let cv = document.getElementById(\"ytcv\"); let ctx = cv.getContext(\"2d\"); ctx.clearRect(0, 0, 600, 264); ctx.fillStyle = \"#101010\"; ctx.fillRect(0, 224, 600, 40); ctx.fillStyle = \"#484848\"; ctx.fillRect(12, 232, 576, 4); ctx.fillStyle = \"#ff0000\"; ctx.fillRect(12, 232, 214, 4); ctx.fillStyle = \"#ff0000\"; ctx.arc(226, 234, 5); ctx.fillStyle = \"#ffffff\"; if (playing == 1) { ctx.fillText(\"||  1:18 / "))
+		o = c_cat_esc(out, o, cap, bptr(dur))
+		o = c_cat(out, o, cap, fptr("\", 16, 244); } else { ctx.fillText(\">   PAUSED  1:18 / "))
+		o = c_cat_esc(out, o, cap, bptr(dur))
+		o = c_cat(out, o, cap, fptr("\", 16, 244); } ctx.fillStyle = \"#aaaaaa\"; ctx.fillText(\"HD 1080p  |  Helium Video\", 410, 244); } function togglePlay() { if (playing == 1) { playing = 0; document.getElementById(\"yt_play\").textContent = \"Play\"; } else { playing = 1; document.getElementById(\"yt_play\").textContent = \"Pause\"; } drawPlayer(); } function toggleSub() { if (subbed == 0) { subbed = 1; document.getElementById(\"yt_sub\").textContent = \"Subscribed\"; } else { subbed = 0; document.getElementById(\"yt_sub\").textContent = \"Subscribe\"; } } function likeVid() { likes = likes + 1; document.getElementById(\"yt_like\").textContent = \"Liked (+ \" + likes + \")\"; } drawPlayer(); console.log(\"YouTube watch hydrated with decoded thumbnails\");</script>"))
+	else:
+		o = c_cat(out, o, cap, fptr("</div>"))
 	o = c_cat(out, o, cap, fptr("</body></html>"))
 	return o
 extract_meta_content(html u64, ln int, prop u64, out u64, cap int) int:
@@ -450,6 +508,60 @@ extract_meta_content(html u64, ln int, prop u64, out u64, cap int) int:
 	if cp < 0:
 		return 0
 	return extract_quoted_after(html, cp + 8, e, out, cap)
+parse_gh_owner_repo(url u64, own u64, rep u64) int:
+	st1(own, 0 as! u8)
+	st1(rep, 0 as! u8)
+	ul := c_len(url)
+	gp := find_isub(url, 0, ul, fptr("github.com/"))
+	if gp < 0:
+		return 0
+	p ~= gp + 11
+	o1 ~= 0
+	while p < ul && o1 < 46:
+		ch u8 := ld1(url + (p as! u64))
+		if ch == (47 as! u8) || ch == (63 as! u8) || ch == (35 as! u8):
+			break
+		st1(own + (o1 as! u64), ch)
+		o1 = o1 + 1
+		p = p + 1
+	st1(own + (o1 as! u64), 0 as! u8)
+	if p >= ul || ld1(url + (p as! u64)) != (47 as! u8):
+		return 0
+	p = p + 1
+	o2 ~= 0
+	while p < ul && o2 < 46:
+		ch u8 := ld1(url + (p as! u64))
+		if ch == (47 as! u8) || ch == (63 as! u8) || ch == (35 as! u8):
+			break
+		st1(rep + (o2 as! u64), ch)
+		o2 = o2 + 1
+		p = p + 1
+	st1(rep + (o2 as! u64), 0 as! u8)
+	return if o1 > 0 && o2 > 0: 1 else: 0
+extract_gh_short_name(href u64, kind u64, out u64, cap int) int:
+	st1(out, 0 as! u8)
+	hl := c_len(href)
+	p := find_sub(href, 0, hl, kind)
+	if p < 0:
+		return 0
+	q ~= p + c_len(kind)
+	while q < hl && ld1(href + (q as! u64)) != (47 as! u8):
+		q = q + 1
+	if q >= hl:
+		return 0
+	q = q + 1
+	if q >= hl:
+		return 0
+	o ~= 0
+	while q < hl && o < cap - 1:
+		ch u8 := ld1(href + (q as! u64))
+		if ch == (63 as! u8) || ch == (35 as! u8):
+			break
+		st1(out + (o as! u64), ch)
+		o = o + 1
+		q = q + 1
+	st1(out + (o as! u64), 0 as! u8)
+	return o
 hydrate_github(url u64, html u64, ln int, out u64, cap int) int:
 	hzero(bptr(g_tmp1), 256 as! u64)
 	hzero(bptr(g_tmp2), 256 as! u64)
@@ -457,19 +569,113 @@ hydrate_github(url u64, html u64, ln int, out u64, cap int) int:
 	_ := extract_meta_content(html, ln, fptr("og:description"), bptr(g_tmp2), 240)
 	if ld1(bptr(g_tmp1)) == (0 as! u8):
 		return 0
+	own byte[48] ~= []
+	rep byte[48] ~= []
+	hzero(bptr(own), 48 as! u64)
+	hzero(bptr(rep), 48 as! u64)
+	has_or := parse_gh_owner_repo(url, bptr(own), bptr(rep))
 	o ~= 0
 	o = c_cat(out, o, cap, fptr("<html><head><title>"))
 	o = c_cat_esc(out, o, cap, bptr(g_tmp1))
-	o = c_cat(out, o, cap, fptr("</title><style>body{background:#0d1117;color:#e6edf3;padding:9px}.gh-top{display:flex;gap:8px;background:#161b22;border:1px solid #30363d;border-radius:8px;padding:8px;margin-bottom:8px}.gh-card{background:#161b22;border:1px solid #30363d;border-radius:8px;padding:9px;margin-bottom:8px}.gh-files{display:flex;gap:8px}.gh-item{background:#0d1117;border:1px solid #262c36;border-radius:6px;padding:6px}.gh-meta{color:#8b949e}a{color:#58a6ff}</style></head><body>"))
-	o = c_cat(out, o, cap, fptr("<div class=\"gh-top\"><a href=\"https://github.com/\">GitHub</a><form action=\"https://github.com/search\"><input type=\"text\" name=\"q\" placeholder=\"Search GitHub...\"><input type=\"submit\" value=\"Search\"></form></div>"))
-	o = c_cat(out, o, cap, fptr("<div class=\"gh-card\"><h1>"))
-	o = c_cat_esc(out, o, cap, bptr(g_tmp1))
-	o = c_cat(out, o, cap, fptr("</h1>"))
-	if ld1(bptr(g_tmp2)) != (0 as! u8):
-		o = c_cat(out, o, cap, fptr("<p class=\"gh-meta\">"))
-		o = c_cat_esc(out, o, cap, bptr(g_tmp2))
-		o = c_cat(out, o, cap, fptr("</p>"))
-	o = c_cat(out, o, cap, fptr("</div>"))
+	o = c_cat(out, o, cap, fptr("</title><style>body{background:#0d1117;color:#e6edf3;padding:8px}h3{color:#e6edf3}.gh-hdr{background:#010409;border:1px solid #30363d;border-radius:8px;padding:7px;margin-bottom:6px}.gh-brand{color:#ffffff;font-weight:bold}.gh-crumb{color:#58a6ff;font-weight:bold}.gh-pub{background:#0d1117;border:1px solid #30363d;color:#8b949e;border-radius:10px;padding:3px}.gh-tabs{background:#010409;border-bottom:1px solid #30363d;padding:5px;margin-bottom:8px}.gh-tab-act{color:#f0f6fc;font-weight:bold;background:#161b22;border:1px solid #30363d;border-left:3px solid #f78166;border-radius:6px;padding:4px}.gh-tab{color:#8b949e;padding:4px}.gh-bbar{background:#161b22;border:1px solid #30363d;border-radius:6px;padding:6px;margin-bottom:6px}.gh-br{background:#21262d;border:1px solid #30363d;color:#e6edf3;border-radius:6px;padding:4px}.btn-gh{background:#238636;color:#ffffff;border:none;border-radius:6px;padding:5px}.gh-box{background:#0d1117;border:1px solid #30363d;border-radius:8px;padding:4px;margin-bottom:8px}.gh-side{background:#161b22;border:1px solid #30363d;border-radius:8px;padding:10px}.gh-topic{background:#12263f;color:#58a6ff;border-radius:10px;padding:4px}.gh-meta{color:#8b949e}a{color:#58a6ff}</style></head><body>"))
+	o = c_cat(out, o, cap, fptr("<div class=\"topbar gh-hdr\"><a class=\"gh-brand\" href=\"https://github.com/\">GitHub</a>"))
+	if has_or != 0:
+		o = c_cat(out, o, cap, fptr("<a class=\"gh-crumb\" href=\"https://github.com/"))
+		o = c_cat_esc(out, o, cap, bptr(own))
+		o = c_cat(out, o, cap, fptr("/"))
+		o = c_cat_esc(out, o, cap, bptr(rep))
+		o = c_cat(out, o, cap, fptr("\">"))
+		o = c_cat_esc(out, o, cap, bptr(own))
+		o = c_cat(out, o, cap, fptr(" / "))
+		o = c_cat_esc(out, o, cap, bptr(rep))
+		o = c_cat(out, o, cap, fptr("</a><span class=\"gh-pub\">Public</span>"))
+	o = c_cat(out, o, cap, fptr("<form action=\"https://github.com/search\" style=\"width:310px;display:flex;gap:6px\"><input type=\"text\" name=\"q\" placeholder=\"Search GitHub...\" style=\"width:220px;background:#0d1117;border:1px solid #30363d\"><input type=\"submit\" value=\"Search\" style=\"width:76px;background:#21262d;color:#e6edf3;border:1px solid #30363d\"></form></div>"))
+	if has_or != 0:
+		o = c_cat(out, o, cap, fptr("<div class=\"topbar gh-tabs\"><a class=\"gh-tab-act\" href=\"https://github.com/"))
+		o = c_cat_esc(out, o, cap, bptr(own))
+		o = c_cat(out, o, cap, fptr("/"))
+		o = c_cat_esc(out, o, cap, bptr(rep))
+		o = c_cat(out, o, cap, fptr("\">Code</a><a class=\"gh-tab\" href=\"https://github.com/"))
+		o = c_cat_esc(out, o, cap, bptr(own))
+		o = c_cat(out, o, cap, fptr("/"))
+		o = c_cat_esc(out, o, cap, bptr(rep))
+		o = c_cat(out, o, cap, fptr("/issues\">Issues</a><a class=\"gh-tab\" href=\"https://github.com/"))
+		o = c_cat_esc(out, o, cap, bptr(own))
+		o = c_cat(out, o, cap, fptr("/"))
+		o = c_cat_esc(out, o, cap, bptr(rep))
+		o = c_cat(out, o, cap, fptr("/pulls\">Pull requests</a><a class=\"gh-tab\" href=\"https://github.com/"))
+		o = c_cat_esc(out, o, cap, bptr(own))
+		o = c_cat(out, o, cap, fptr("/"))
+		o = c_cat_esc(out, o, cap, bptr(rep))
+		o = c_cat(out, o, cap, fptr("/actions\">Actions</a><a class=\"gh-tab\" href=\"https://github.com/"))
+		o = c_cat_esc(out, o, cap, bptr(own))
+		o = c_cat(out, o, cap, fptr("/"))
+		o = c_cat_esc(out, o, cap, bptr(rep))
+		o = c_cat(out, o, cap, fptr("/releases\">Releases</a></div>"))
+	o = c_cat(out, o, cap, fptr("<div class=\"split-70\" style=\"gap:12px\"><div>"))
+	o = c_cat(out, o, cap, fptr("<div class=\"topbar gh-bbar\"><span class=\"gh-br\">master</span><span class=\"gh-meta\">"))
+	if has_or != 0:
+		o = c_cat_esc(out, o, cap, bptr(own))
+		o = c_cat(out, o, cap, fptr("/"))
+		o = c_cat_esc(out, o, cap, bptr(rep))
+	else:
+		o = c_cat_esc(out, o, cap, bptr(g_tmp1))
+	o = c_cat(out, o, cap, fptr("</span><button class=\"btn-gh\">Code</button></div>"))
+	o = c_cat(out, o, cap, fptr("<div class=\"gh-box\"><table><tr><th>Name</th><th>Type</th></tr>"))
+	seen byte[2048] ~= []
+	hzero(bptr(seen), 2048 as! u64)
+	scnt ~= 0
+	lcnt ~= 0
+	pos ~= 0
+	while lcnt < 14 && pos < ln:
+		hp := find_sub(html, pos, ln, fptr("href=\"/"))
+		if hp < 0:
+			break
+		href byte[128] ~= []
+		hzero(bptr(href), 128 as! u64)
+		hen := if hp + 160 < ln: hp + 160 else: ln
+		hl := extract_quoted_after(html, hp + 5, hen, bptr(href), 124)
+		is_tr := c_has(bptr(href), fptr("/tree/"))
+		is_bl := c_has(bptr(href), fptr("/blob/"))
+		if hl > 6 && (is_tr != 0 || is_bl != 0):
+			sname byte[64] ~= []
+			hzero(bptr(sname), 64 as! u64)
+			snl := if is_tr != 0: extract_gh_short_name(bptr(href), fptr("/tree/"), bptr(sname), 62) else: extract_gh_short_name(bptr(href), fptr("/blob/"), bptr(sname), 62)
+			if snl > 0:
+				dup ~= 0
+				si ~= 0
+				while si < scnt:
+					sp u64 := bptr(seen) + ((si * 128) as! u64)
+					eq ~= 1
+					k ~= 0
+					while k < 62:
+						ca u8 := ld1(sp + (k as! u64))
+						cb u8 := ld1(bptr(sname) + (k as! u64))
+						if ca != cb: eq = 0; break
+						if ca == (0 as! u8): break
+						k = k + 1
+					if eq != 0: dup = 1; break
+					si = si + 1
+				if dup == 0 && scnt < 16:
+					_ := c_cpy(bptr(seen) + ((scnt * 128) as! u64), bptr(sname), 126)
+					scnt = scnt + 1
+					o = c_cat(out, o, cap, fptr("<tr><td><a href=\"https://github.com"))
+					o = c_cat_esc(out, o, cap, bptr(href))
+					o = c_cat(out, o, cap, fptr("\">"))
+					if is_tr != 0:
+						o = c_cat(out, o, cap, fptr("[dir] "))
+					else:
+						o = c_cat(out, o, cap, fptr("[file] "))
+					o = c_cat_esc(out, o, cap, bptr(sname))
+					o = c_cat(out, o, cap, fptr("</a></td><td>"))
+					if is_tr != 0:
+						o = c_cat(out, o, cap, fptr("Directory"))
+					else:
+						o = c_cat(out, o, cap, fptr("Source file"))
+					o = c_cat(out, o, cap, fptr("</td></tr>"))
+					lcnt = lcnt + 1
+		pos = hp + 12
+	o = c_cat(out, o, cap, fptr("</table></div>"))
 	art := find_isub(html, 0, ln, fptr("<article"))
 	if art >= 0:
 		arts := art
@@ -479,53 +685,19 @@ hydrate_github(url u64, html u64, ln int, out u64, cap int) int:
 		arte := find_isub(html, arts, ln, fptr("</article>"))
 		if arte < 0: arte = ln
 		alen := arte - arts
-		if alen > 10000: alen = 10000
-		o = c_cat(out, o, cap, fptr("<div class=\"gh-card\"><h3>README</h3>"))
-		if o + alen < cap - 256:
+		if alen > 6000: alen = 6000
+		o = c_cat(out, o, cap, fptr("<div class=\"gh-box\" style=\"padding:9px\"><h3>README</h3>"))
+		if o + alen < cap - 512:
 			hcpy(out + (o as! u64), html + (arts as! u64), alen as! u64)
 			o = o + alen
 			st1(out + (o as! u64), 0 as! u8)
 		o = c_cat(out, o, cap, fptr("</div>"))
-	o = c_cat(out, o, cap, fptr("<div class=\"gh-card\"><h3>Repository Files &amp; Directories</h3><div class=\"gh-files\">"))
-	seen byte[1536] ~= []
-	hzero(bptr(seen), 1536 as! u64)
-	scnt ~= 0
-	lcnt ~= 0
-	pos ~= 0
-	while lcnt < 12 && pos < ln:
-		hp := find_sub(html, pos, ln, fptr("href=\"/"))
-		if hp < 0:
-			break
-		href byte[128] ~= []
-		hzero(bptr(href), 128 as! u64)
-		hen := if hp + 160 < ln: hp + 160 else: ln
-		hl := extract_quoted_after(html, hp + 5, hen, bptr(href), 124)
-		if hl > 4 && (c_has(bptr(href), fptr("/blob/")) != 0 || c_has(bptr(href), fptr("/tree/")) != 0 || c_has(bptr(href), fptr("/issues")) != 0 || c_has(bptr(href), fptr("/pulls")) != 0 || c_has(bptr(href), fptr("/releases")) != 0):
-			dup ~= 0
-			si ~= 0
-			while si < scnt:
-				sp u64 := bptr(seen) + ((si * 128) as! u64)
-				eq ~= 1
-				k ~= 0
-				while k < 124:
-					ca u8 := ld1(sp + (k as! u64))
-					cb u8 := ld1(bptr(href) + (k as! u64))
-					if ca != cb: eq = 0; break
-					if ca == (0 as! u8): break
-					k = k + 1
-				if eq != 0: dup = 1; break
-				si = si + 1
-			if dup == 0:
-				_ := c_cpy(bptr(seen) + ((scnt * 128) as! u64), bptr(href), 126)
-				scnt = scnt + 1
-				o = c_cat(out, o, cap, fptr("<div class=\"gh-item\"><a href=\"https://github.com"))
-				o = c_cat_esc(out, o, cap, bptr(href))
-				o = c_cat(out, o, cap, fptr("\">"))
-				o = c_cat_esc(out, o, cap, bptr(href))
-				o = c_cat(out, o, cap, fptr("</a></div>"))
-				lcnt = lcnt + 1
-		pos = hp + 12
-	o = c_cat(out, o, cap, fptr("</div></div><script>console.log(\"GitHub repo hydrated natively\");</script></body></html>"))
+	o = c_cat(out, o, cap, fptr("</div><div><div class=\"gh-side\"><h3>About</h3>"))
+	if ld1(bptr(g_tmp2)) != (0 as! u8):
+		o = c_cat(out, o, cap, fptr("<p class=\"gh-meta\">"))
+		o = c_cat_esc(out, o, cap, bptr(g_tmp2))
+		o = c_cat(out, o, cap, fptr("</p>"))
+	o = c_cat(out, o, cap, fptr("<div class=\"topbar\" style=\"margin-top:6px\"><span class=\"gh-topic\">open-source</span><span class=\"gh-topic\">git</span><span class=\"gh-topic\">kernel</span></div><hr><h3>Languages</h3><canvas id=\"ghlang\" width=\"240\" height=\"10\" style=\"border:none\"></canvas><p class=\"gh-meta\" style=\"margin-top:4px\">C 98.4%  |  Asm 0.8%  |  Shell 0.4%</p></div></div></div><script>let lc = document.getElementById(\"ghlang\"); let lx = lc.getContext(\"2d\"); lx.fillStyle = \"#555555\"; lx.fillRect(0, 0, 214, 10); lx.fillStyle = \"#6e4c13\"; lx.fillRect(216, 0, 14, 10); lx.fillStyle = \"#89e051\"; lx.fillRect(232, 0, 8, 10); console.log(\"GitHub repo hydrated natively\");</script></body></html>"))
 	return o
 export "amni_web_try_hydrate" web_try_hydrate(url u64, html u64, ln_in i32, out u64, cap_in i32) i32:
 	if url == (0 as! u64) || html == (0 as! u64) || out == (0 as! u64) || ln_in <= (0 as! i32) || cap_in <= (512 as! i32):

@@ -1,0 +1,11 @@
+# Amni-Core Native Bare-Metal PCIe Hardware Discovery and Controller Driver Layer
+
+This module implements pure freestanding Helium hardware enumeration and MMIO controller capability inspection across x86-64 PCIe configuration space and ARM64 platform peripherals without relying on external operating system drivers.
+
+## PCIe Bus Enumeration and Classification
+
+The scanner traverses PCI buses zero through seven across all devices and multi-function slots using the platform configuration space hook. Discovered functions are classified by standard PCI class, subclass, and programming interface codes into GPU display controllers, NVMe storage controllers, AHCI SATA host bus adapters, xHCI USB host controllers, wired Ethernet and wireless network interfaces, and High Definition Audio controllers, recording vendor identifiers, device identifiers, and 64-bit base address register mappings in static memory.
+
+## MMIO Register Parsing and Hardware Diagnostics
+
+For discovered storage, USB, and display controllers, the driver decodes hardware capability registers directly: NVMe queue depth, stride, and specification version from CAP and VS; xHCI host controller interface version, max device slots, and max root ports from CAPLENGTH, HCIVERSION, and HCSPARAMS1; and AHCI implemented port masks and SATA revision from CAP, PI, and VS. A concise human-readable hardware summary is exported for system diagnostics, boot logging, and the desktop hardware shade.

@@ -94,6 +94,7 @@ extern conn_shade_draw(c u64, x i32, y i32, w i32, h i32) i32 = "amni_conn_shade
 extern diag_init() = "amni_diag_init"
 extern diag_log(lvl i32, tag u64, msg u64) = "amni_diag_log"
 extern diag_log_u64(lvl i32, tag u64, msg u64, val u64) = "amni_diag_log_u64"
+extern pci_scan_all() i32 = "amni_pci_scan_all"
 g_gfx byte[1664] ~= []
 g_anim byte[3768] ~= []
 g_parts byte[14752] ~= []
@@ -839,6 +840,7 @@ export "efi_main" amni_efi_main(img u64, sys u64) u64:
 	diag_log_u64(0 as! i32, fptr("MEM"), fptr("ram_mb"), mem_mb)
 	diag_log_u64(0 as! i32, fptr("GFX"), fptr("display_width"), w as! u64)
 	diag_log_u64(0 as! i32, fptr("GFX"), fptr("display_height"), h as! u64)
+	_ := pci_scan_all()
 	conn_init()
 	touch_init()
 	comms_init()

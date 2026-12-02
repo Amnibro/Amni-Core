@@ -1,0 +1,260 @@
+extern ld1(p u64) u8 = "hr_ld1"
+extern st1(p u64, v u8) = "hr_st1"
+extern ld4(p u64) u32 = "hr_ld4"
+extern st4(p u64, v u32) = "hr_st4"
+extern ld8(p u64) u64 = "hr_ld8"
+extern st8(p u64, v u64) = "hr_st8"
+extern hzero(d u64, n u64) = "hr_zero"
+extern fptr(s str) u64 = "hr_ffi_ptr"
+extern bptr(b const byte[:]) u64 = "hr_ffi_ptr"
+extern pci_cfg_rd(bus u8, dev u8, func u8, reg u8) u32 = "amni_pci_cfg_read"
+extern diag_log(lvl i32, tag u64, msg u64) = "amni_diag_log"
+g_pci_cnt int ~= 0
+g_pci_bus byte[64] ~= []
+g_pci_dev byte[64] ~= []
+g_pci_fn byte[64] ~= []
+g_pci_kind byte[64] ~= []
+g_pci_ven byte[256] ~= []
+g_pci_did byte[256] ~= []
+g_pci_cls byte[256] ~= []
+g_pci_bar0 byte[512] ~= []
+g_gpu_ven u32 ~= 0 as! u32
+g_nic_ven u32 ~= 0 as! u32
+g_nvme_cnt int ~= 0
+g_nvme_ver u32 ~= 0 as! u32
+g_nvme_mqes int ~= 0
+g_ahci_cnt int ~= 0
+g_ahci_ports int ~= 0
+g_xhci_cnt int ~= 0
+g_xhci_ports int ~= 0
+g_xhci_slots int ~= 0
+g_xhci_ver u32 ~= 0 as! u32
+g_hda_cnt int ~= 0
+ldu(p u64, i int) u32:
+	return ld4(p + ((i * 4) as! u64))
+stu(p u64, i int, v u32):
+	st4(p + ((i * 4) as! u64), v)
+ld64i(p u64, i int) u64:
+	return ld8(p + ((i * 8) as! u64))
+st64i(p u64, i int, v u64):
+	st8(p + ((i * 8) as! u64), v)
+cat_str(dst u64, pos int, cap int, src u64) int:
+	o ~= pos
+	i ~= 0
+	while o < cap - 1:
+		ch u8 := ld1(src + (i as! u64))
+		if ch == (0 as! u8):
+			break
+		st1(dst + (o as! u64), ch)
+		o = o + 1
+		i = i + 1
+	st1(dst + (o as! u64), 0 as! u8)
+	return o
+cat_u32(dst u64, pos int, cap int, v_in int) int:
+	v ~= if v_in < 0: 0 else: v_in
+	tmp byte[16] ~= []
+	n ~= 0
+	if v == 0:
+		st1(bptr(tmp), 48 as! u8)
+		n = 1
+	else:
+		while v > 0 && n < 12:
+			st1(bptr(tmp) + (n as! u64), (48 + (v % 10)) as! u8)
+			v = v / 10
+			n = n + 1
+	o ~= pos
+	k ~= n - 1
+	while k >= 0 && o < cap - 1:
+		st1(dst + (o as! u64), ld1(bptr(tmp) + (k as! u64)))
+		o = o + 1
+		k = k - 1
+	st1(dst + (o as! u64), 0 as! u8)
+	return o
+popcnt32(v_in u32) int:
+	v u32 ~= v_in
+	c ~= 0
+	i ~= 0
+	while i < 32:
+		if (v & (1 as! u32)) != (0 as! u32):
+			c = c + 1
+		v = v >> (1 as! u32)
+		i = i + 1
+	return c
+export "amni_hw_vendor_name" hw_vendor_name(ven u32) u64:
+	if ven == (0x8086 as! u32): return fptr("Intel")
+	if ven == (0x1002 as! u32): return fptr("AMD")
+	if ven == (0x1022 as! u32): return fptr("AMD")
+	if ven == (0x10DE as! u32): return fptr("NVIDIA")
+	if ven == (0x10EC as! u32): return fptr("Realtek")
+	if ven == (0x14E4 as! u32): return fptr("Broadcom")
+	if ven == (0x168C as! u32) || ven == (0x17CB as! u32): return fptr("Qualcomm")
+	if ven == (0x1AF4 as! u32): return fptr("VirtIO")
+	if ven == (0x1234 as! u32): return fptr("Bochs")
+	if ven == (0x144D as! u32): return fptr("Samsung")
+	if ven == (0x15B7 as! u32): return fptr("WD")
+	return fptr("PCI")
+export "amni_hw_class_kind" hw_class_kind(cls_reg u32) i32:
+	cc := ((cls_reg >> (24 as! u32)) & (0xFF as! u32)) as! int
+	sc := ((cls_reg >> (16 as! u32)) & (0xFF as! u32)) as! int
+	pi := ((cls_reg >> (8 as! u32)) & (0xFF as! u32)) as! int
+	if cc == 3:
+		return 1 as! i32
+	if cc == 1 && sc == 8 && pi == 2:
+		return 2 as! i32
+	if cc == 1 && sc == 6 && pi == 1:
+		return 3 as! i32
+	if cc == 12 && sc == 3 && pi == 0x30:
+		return 4 as! i32
+	if cc == 2 && sc == 0:
+		return 5 as! i32
+	if cc == 2 && sc == 0x80:
+		return 6 as! i32
+	if cc == 4 && sc == 3:
+		return 7 as! i32
+	return 0 as! i32
+export "amni_hw_parse_nvme" hw_parse_nvme(cap_lo u32, cap_hi u32, vs u32, csts u32, out_mqes u64, out_ver u64, out_rdy u64) i32:
+	mqes := ((cap_lo & (0xFFFF as! u32)) as! int) + 1
+	dstrd := ((cap_hi & (0xF as! u32)) as! int)
+	mj u32 := (vs >> (16 as! u32)) & (0xFFFF as! u32)
+	mn u32 := (vs >> (8 as! u32)) & (0xFF as! u32)
+	ver u32 := ((mj << (8 as! u32)) | mn) as! u32
+	rdy := (csts & (1 as! u32)) as! int
+	if out_mqes != (0 as! u64): st4(out_mqes, mqes as! u32)
+	if out_ver != (0 as! u64): st4(out_ver, ver)
+	if out_rdy != (0 as! u64): st4(out_rdy, rdy as! u32)
+	return (dstrd + 1) as! i32
+export "amni_hw_parse_xhci" hw_parse_xhci(cap_reg0 u32, hcsparams1 u32, out_ver u64, out_slots u64, out_ports u64) i32:
+	caplen := (cap_reg0 & (0xFF as! u32)) as! int
+	ver u32 := ((cap_reg0 >> (16 as! u32)) & (0xFFFF as! u32)) as! u32
+	slots := (hcsparams1 & (0xFF as! u32)) as! int
+	ports := ((hcsparams1 >> (24 as! u32)) & (0xFF as! u32)) as! int
+	if out_ver != (0 as! u64): st4(out_ver, ver)
+	if out_slots != (0 as! u64): st4(out_slots, slots as! u32)
+	if out_ports != (0 as! u64): st4(out_ports, ports as! u32)
+	return caplen as! i32
+export "amni_hw_parse_ahci" hw_parse_ahci(cap u32, pi u32, vs u32, out_ports u64, out_slots u64, out_ver u64) i32:
+	nports := popcnt32(pi)
+	nslots := (((cap >> (8 as! u32)) & (0x1F as! u32)) as! int) + 1
+	if out_ports != (0 as! u64): st4(out_ports, nports as! u32)
+	if out_slots != (0 as! u64): st4(out_slots, nslots as! u32)
+	if out_ver != (0 as! u64): st4(out_ver, vs)
+	return nports as! i32
+read_bar64(bus u8, dev u8, func u8, reg u8) u64:
+	lo u32 := pci_cfg_rd(bus, dev, func, reg)
+	if (lo & (1 as! u32)) != (0 as! u32):
+		return (lo & (0xFFFFFFFC as! u32)) as! u64
+	is64 := ((lo >> (1 as! u32)) & (3 as! u32)) == (2 as! u32)
+	base u64 := (lo & (0xFFFFFFF0 as! u32)) as! u64
+	if is64:
+		hi u32 := pci_cfg_rd(bus, dev, func, reg + (4 as! u8))
+		base = base | ((hi as! u64) << (32 as! u64))
+	return base
+export "amni_pci_scan_all" pci_scan_all() i32:
+	g_pci_cnt = 0
+	g_gpu_ven = 0 as! u32
+	g_nic_ven = 0 as! u32
+	g_nvme_cnt = 0
+	g_nvme_ver = 0 as! u32
+	g_nvme_mqes = 0
+	g_ahci_cnt = 0
+	g_ahci_ports = 0
+	g_xhci_cnt = 0
+	g_xhci_ports = 0
+	g_xhci_slots = 0
+	g_xhci_ver = 0 as! u32
+	g_hda_cnt = 0
+	bus ~= 0
+	while bus < 8 && g_pci_cnt < 64:
+		dev ~= 0
+		while dev < 32 && g_pci_cnt < 64:
+			id0 u32 := pci_cfg_rd(bus as! u8, dev as! u8, 0 as! u8, 0 as! u8)
+			ven0 u32 := id0 & (0xFFFF as! u32)
+			if ven0 != (0xFFFF as! u32) && ven0 != (0 as! u32):
+				ht u32 := (pci_cfg_rd(bus as! u8, dev as! u8, 0 as! u8, 0x0C as! u8) >> (16 as! u32)) & (0xFF as! u32)
+				max_fn := if (ht & (0x80 as! u32)) != (0 as! u32): 8 else: 1
+				fnc ~= 0
+				while fnc < max_fn && g_pci_cnt < 64:
+					id u32 := if fnc == 0: id0 else: pci_cfg_rd(bus as! u8, dev as! u8, fnc as! u8, 0 as! u8)
+					ven u32 := id & (0xFFFF as! u32)
+					if ven != (0xFFFF as! u32) && ven != (0 as! u32):
+						did u32 := (id >> (16 as! u32)) & (0xFFFF as! u32)
+						clsr u32 := pci_cfg_rd(bus as! u8, dev as! u8, fnc as! u8, 0x08 as! u8)
+						kind := hw_class_kind(clsr) as! int
+						bar0 u64 := read_bar64(bus as! u8, dev as! u8, fnc as! u8, 0x10 as! u8)
+						idx := g_pci_cnt
+						st1(bptr(g_pci_bus) + (idx as! u64), bus as! u8)
+						st1(bptr(g_pci_dev) + (idx as! u64), dev as! u8)
+						st1(bptr(g_pci_fn) + (idx as! u64), fnc as! u8)
+						st1(bptr(g_pci_kind) + (idx as! u64), kind as! u8)
+						stu(bptr(g_pci_ven), idx, ven)
+						stu(bptr(g_pci_did), idx, did)
+						stu(bptr(g_pci_cls), idx, clsr)
+						st64i(bptr(g_pci_bar0), idx, bar0)
+						g_pci_cnt = g_pci_cnt + 1
+						if kind == 1 && g_gpu_ven == (0 as! u32):
+							g_gpu_ven = ven
+						elif kind == 2:
+							g_nvme_cnt = g_nvme_cnt + 1
+							if bar0 >= (0x100000 as! u64):
+								ob byte[12] ~= []
+								_ := hw_parse_nvme(ld4(bar0), ld4(bar0 + (4 as! u64)), ld4(bar0 + (8 as! u64)), ld4(bar0 + (0x1C as! u64)), bptr(ob), bptr(ob) + (4 as! u64), bptr(ob) + (8 as! u64))
+								g_nvme_mqes = ld4(bptr(ob)) as! int
+								g_nvme_ver = ld4(bptr(ob) + (4 as! u64))
+						elif kind == 3:
+							g_ahci_cnt = g_ahci_cnt + 1
+							abar u64 := read_bar64(bus as! u8, dev as! u8, fnc as! u8, 0x24 as! u8)
+							if abar >= (0x100000 as! u64):
+								ob byte[12] ~= []
+								_ := hw_parse_ahci(ld4(abar), ld4(abar + (0x0C as! u64)), ld4(abar + (0x10 as! u64)), bptr(ob), bptr(ob) + (4 as! u64), bptr(ob) + (8 as! u64))
+								g_ahci_ports = g_ahci_ports + (ld4(bptr(ob)) as! int)
+						elif kind == 4:
+							g_xhci_cnt = g_xhci_cnt + 1
+							if bar0 >= (0x100000 as! u64):
+								ob byte[12] ~= []
+								_ := hw_parse_xhci(ld4(bar0), ld4(bar0 + (4 as! u64)), bptr(ob), bptr(ob) + (4 as! u64), bptr(ob) + (8 as! u64))
+								g_xhci_ver = ld4(bptr(ob))
+								g_xhci_slots = g_xhci_slots + (ld4(bptr(ob) + (4 as! u64)) as! int)
+								g_xhci_ports = g_xhci_ports + (ld4(bptr(ob) + (8 as! u64)) as! int)
+						elif (kind == 5 || kind == 6) && g_nic_ven == (0 as! u32):
+							g_nic_ven = ven
+						elif kind == 7:
+							g_hda_cnt = g_hda_cnt + 1
+					fnc = fnc + 1
+			dev = dev + 1
+		bus = bus + 1
+	sb byte[160] ~= []
+	hzero(bptr(sb), 160 as! u64)
+	_ := hw_summary(bptr(sb), 158 as! i32)
+	diag_log(0 as! i32, fptr("PCI"), bptr(sb))
+	return g_pci_cnt as! i32
+export "amni_pci_dev_count" pci_dev_count() i32:
+	return g_pci_cnt as! i32
+export "amni_hw_summary" hw_summary(out u64, cap_in i32) i32:
+	if out == (0 as! u64) || cap_in <= (1 as! i32):
+		return 0 as! i32
+	cap := cap_in as! int
+	o ~= 0
+	o = cat_str(out, o, cap, fptr("PCI:"))
+	o = cat_u32(out, o, cap, g_pci_cnt)
+	if g_gpu_ven != (0 as! u32):
+		o = cat_str(out, o, cap, fptr(" GPU:"))
+		o = cat_str(out, o, cap, hw_vendor_name(g_gpu_ven))
+	if g_nvme_cnt > 0:
+		o = cat_str(out, o, cap, fptr(" NVMe:"))
+		o = cat_u32(out, o, cap, g_nvme_cnt)
+	if g_ahci_cnt > 0:
+		o = cat_str(out, o, cap, fptr(" AHCI:"))
+		o = cat_u32(out, o, cap, g_ahci_ports)
+		o = cat_str(out, o, cap, fptr("p"))
+	if g_xhci_cnt > 0:
+		o = cat_str(out, o, cap, fptr(" xHCI:"))
+		o = cat_u32(out, o, cap, g_xhci_ports)
+		o = cat_str(out, o, cap, fptr("p"))
+	if g_nic_ven != (0 as! u32):
+		o = cat_str(out, o, cap, fptr(" NIC:"))
+		o = cat_str(out, o, cap, hw_vendor_name(g_nic_ven))
+	if g_hda_cnt > 0:
+		o = cat_str(out, o, cap, fptr(" HDA:"))
+		o = cat_u32(out, o, cap, g_hda_cnt)
+	return o as! i32
+main(): return

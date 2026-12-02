@@ -844,4 +844,14 @@ extern int32_t amni_web_surface_open(uint64_t url,int32_t w,int32_t h);
 extern int32_t amni_web_surface_blit(uint64_t c,int32_t x,int32_t y,int32_t w,int32_t h);
 extern int32_t amni_web_surface_title(uint64_t out,int32_t cap);
 extern void amni_web_surface_input(int32_t kind,int32_t a,int32_t b,int32_t d);
+extern void amni_web_surface_set_peer(uint8_t a,uint8_t b,uint8_t c,uint8_t d,uint16_t port);
+extern uint32_t amni_pci_cfg_read(uint8_t bus,uint8_t dev,uint8_t func,uint8_t reg);
+extern uint64_t amni_hw_vendor_name(uint32_t ven);
+extern int32_t amni_hw_class_kind(uint32_t cls_reg);
+extern int32_t amni_hw_parse_nvme(uint32_t cap_lo,uint32_t cap_hi,uint32_t vs,uint32_t csts,uint64_t out_mqes,uint64_t out_ver,uint64_t out_rdy);
+extern int32_t amni_hw_parse_xhci(uint32_t cap_reg0,uint32_t hcsparams1,uint64_t out_ver,uint64_t out_slots,uint64_t out_ports);
+extern int32_t amni_hw_parse_ahci(uint32_t cap,uint32_t pi,uint32_t vs,uint64_t out_ports,uint64_t out_slots,uint64_t out_ver);
+extern int32_t amni_pci_scan_all(void);
+extern int32_t amni_pci_dev_count(void);
+extern int32_t amni_hw_summary(uint64_t out,int32_t cap);
 #endif

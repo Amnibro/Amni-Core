@@ -57,11 +57,11 @@ export "gfx_set_theme" g_set_theme(id_in i32):
   st1(gs(11), (id & 255) as! u8)
   sti32(gs(13), 0)
   if id == 1:
-    st4(gs(3), col(0, 120, 215)); st4(gs(4), col(28, 28, 34)); st4(gs(5), col(18, 18, 24)); st4(gs(6), col(32, 34, 40)); st4(gs(7), col(20, 20, 26)); st4(gs(8), col(70, 76, 90)); st4(gs(9), col(240, 240, 245))
+    st4(gs(3), col(200, 155, 78)); st4(gs(4), col(16, 16, 20)); st4(gs(5), col(10, 10, 13)); st4(gs(6), col(20, 20, 24)); st4(gs(7), col(13, 13, 17)); st4(gs(8), col(54, 50, 44)); st4(gs(9), col(244, 242, 236))
   else if id == 2:
-    st4(gs(3), col(203, 166, 247)); st4(gs(4), col(18, 18, 26)); st4(gs(5), col(12, 12, 18)); st4(gs(6), col(32, 33, 42)); st4(gs(7), col(20, 20, 30)); st4(gs(8), col(140, 115, 170)); st4(gs(9), col(205, 214, 244))
+    st4(gs(3), col(167, 139, 250)); st4(gs(4), col(15, 16, 26)); st4(gs(5), col(10, 11, 18)); st4(gs(6), col(20, 21, 34)); st4(gs(7), col(13, 14, 24)); st4(gs(8), col(56, 52, 82)); st4(gs(9), col(236, 240, 255))
   else:
-    st4(gs(3), col(112, 116, 126)); st4(gs(4), col(22, 20, 26)); st4(gs(5), col(15, 14, 18)); st4(gs(6), col(28, 25, 30)); st4(gs(7), col(15, 14, 18)); st4(gs(8), col(120, 134, 156)); st4(gs(9), col(255, 255, 255))
+    st4(gs(3), col(59, 130, 246)); st4(gs(4), col(13, 17, 26)); st4(gs(5), col(9, 12, 19)); st4(gs(6), col(18, 23, 35)); st4(gs(7), col(11, 14, 22)); st4(gs(8), col(44, 56, 80)); st4(gs(9), col(242, 246, 255))
 glass_tint(p u32, tr int, tg int, tb int, ta int) u32:
   ia := 255 - ta
   return cola((cr(p) * ia + tr * ta) / 255, (cg(p) * ia + tg * ta) / 255, (cb(p) * ia + tb * ta) / 255, ca(p))
@@ -186,16 +186,14 @@ irect_round(c u64, x int, y int, w int, h int, r_in int, cl u32, cm int):
 export "gfx_rect_round" g_rect_round(c u64, x i32, y i32, w i32, h i32, r i32, cl u32, cm u8): irect_round(c, x as! int, y as! int, w as! int, h as! int, r as! int, cl, cm as! int)
 iglass(c u64, x int, y int, w int, h int, r int, tint u32, ta int):
   blur := ld1(c + 1616) as! int
-  sheenH := (h * 42 / 100) + 1
   te ~= ta * ldi32(gs(2)) / 100
-  if te < 8: te = 8
+  if te < 24: te = 24
   if te > 250: te = 250
   cw := ld4(c + 24) as! int
   ch := ld4(c + 28) as! int
   st := ld4(c + 32) as! int
   bb u64 := ld8(c + 8)
   wht u32 := col(255, 255, 255)
-  blk u32 := col(0, 0, 0)
   j ~= y
   while j < y + h:
     i ~= x
@@ -215,17 +213,11 @@ iglass(c u64, x int, y int, w int, h int, r int, tint u32, ta int):
           orig u32 := ld4(bb + idx)
           p u32 ~= if blur != 0: iblur(c, i, j, 2) else: orig
           p = glass_tint(p, cb(tint), cg(tint), cr(tint), te)
-          ft := j - y
-          if ft < sheenH: p = iblend(p, wht, 30 * (sheenH - ft) / sheenH)
           outc u32 := if cov >= 255: p else: iblend(orig, p, cov)
           st4(bb + idx, outc)
       i = i + 1
     j = j + 1
-  irect_round(c, x, y, w, h, r, iblend(tint, wht, 18), 15)
-  irect_round(c, x, y, w, h, r, iblend(tint, wht, 52), 3)
-  if r < w / 2 && r < h / 2:
-    ifill(c, x + r, y + 1, w - 2 * r, 1, iblend(tint, wht, 70))
-    ifill(c, x + r, y + h - 2, w - 2 * r, 1, iblend(tint, blk, 46))
+  irect_round(c, x, y, w, h, r, iblend(tint, wht, 22), 15)
 export "gfx_glass_panel" g_glass_panel(c u64, x i32, y i32, w i32, h i32, r i32, tint u32, ta u8): iglass(c, x as! int, y as! int, w as! int, h as! int, r as! int, tint, ta as! int)
 igrim(c u64, x int, y int, w int, h int, r int, hi u32):
   rr := if r > 1: r else: 1
@@ -329,62 +321,49 @@ export "gfx_gen_wallpaper" g_gen_wallpaper(c u64):
     sti32(c + 1568, W); sti32(c + 1572, H)
   wd u64 := ld8(c + 1560)
   if wd == (0 as! u64): return
-  sunx := W * 72 / 100
-  suny := H * 70 / 100
-  sw := W * 32 / 100
-  sunr := sw * sw
-  vcx := W / 2
-  vcy := H / 2
-  vmax := vcx * vcx + vcy * vcy + 1
+  g1x := W * 78 / 100; g1y := H * 22 / 100
+  r1 := W * 46 / 100; r1sq := r1 * r1
+  g2x := W * 22 / 100; g2y := H * 82 / 100
+  r2 := W * 42 / 100; r2sq := r2 * r2
+  vcx := W / 2; vcy := H / 2; vmax := vcx * vcx + vcy * vcy + 1
   hdiv := if H > 1: H - 1 else: 1
   y ~= 0
   while y < H:
-    fy := y * 1000 / hdiv
-    sk ~= 0; k ~= 0
-    while k < 4:
-      if fy >= sky_y(k + 1): sk = k + 1
-      k = k + 1
-    span := sky_y(sk + 1) - sky_y(sk)
-    tt := if span > 0: (fy - sky_y(sk)) * 255 / span else: 0
-    sr := sky_r(sk) + (sky_r(sk + 1) - sky_r(sk)) * tt / 255
-    sg := sky_g(sk) + (sky_g(sk + 1) - sky_g(sk)) * tt / 255
-    sb := sky_b(sk) + (sky_b(sk + 1) - sky_b(sk)) * tt / 255
+    sr := 7 + (y * 7) / hdiv
+    sg := 10 + (y * 9) / hdiv
+    sb := 18 + (y * 16) / hdiv
     x ~= 0
     while x < W:
       r ~= sr; g ~= sg; b ~= sb
-      dxs := x - sunx; dys := y - suny
-      ds := dxs * dxs + dys * dys
-      if ds < sunr:
-        f := sunr - ds
-        a := (f * f / sunr) * 200 / sunr
-        r = r + 255 * a / 255; g = g + 216 * a / 255; b = b + 150 * a / 255
-      wh := wp_hash(x, y)
-      if y < H * 55 / 100 && (wh % (380 as! u32)) < (2 as! u32):
-        r = r + 140 + (((wh >> (8 as! u32)) % (110 as! u32)) as! int)
-        g = g + 140 + (((wh >> (12 as! u32)) % (110 as! u32)) as! int)
-        b = b + 150 + (((wh >> (16 as! u32)) % (100 as! u32)) as! int)
+      dx1 := x - g1x; dy1 := y - g1y; d1 := dx1 * dx1 + dy1 * dy1
+      if d1 < r1sq && r1sq > 0:
+        f1 := r1sq - d1
+        a1 := (f1 * f1 / r1sq) * 140 / r1sq
+        r = r + 24 * a1 / 255; g = g + 58 * a1 / 255; b = b + 146 * a1 / 255
+      dx2 := x - g2x; dy2 := y - g2y; d2 := dx2 * dx2 + dy2 * dy2
+      if d2 < r2sq && r2sq > 0:
+        f2 := r2sq - d2
+        a2 := (f2 * f2 / r2sq) * 110 / r2sq
+        r = r + 132 * a2 / 255; g = g + 92 * a2 / 255; b = b + 36 * a2 / 255
+      if (x % 32) == 0 && (y % 32) == 0:
+        r = r + 7; g = g + 9; b = b + 14
       L ~= 0
-      while L < 3:
-        mb := if L == 0: H * 77 / 100 else: if L == 1: H * 86 / 100 else: H * 95 / 100
-        ma := if L == 0: H * 9 / 100 else: if L == 1: H * 10 / 100 else: H * 11 / 100
-        mc := if L == 0: 210 else: if L == 1: 140 else: 96
-        ms := if L == 0: 11 else: if L == 1: 23 else: 37
+      while L < 2:
+        mb := if L == 0: H * 82 / 100 else: H * 91 / 100
+        ma := if L == 0: H * 7 / 100 else: H * 6 / 100
+        mc := if L == 0: 260 else: 180
+        ms := if L == 0: 17 else: 41
         rg := mb - ma * wp_vn(x, ms, mc) / 255
         if y >= rg:
-          if y < rg + 2:
-            r = 255; g = 190 + L * 10; b = 150
+          if y == rg:
+            r = r + 18; g = g + 26; b = b + 44
           else:
-            sh ~= 100 - (y - rg) * 26 / (H / 4 + 1)
-            if sh < 62: sh = 62
-            mr := if L == 0: 74 else: if L == 1: 48 else: 26
-            mg := if L == 0: 52 else: if L == 1: 34 else: 20
-            mbb := if L == 0: 104 else: if L == 1: 70 else: 44
-            r = mr * sh / 100; g = mg * sh / 100; b = mbb * sh / 100
+            r = if L == 0: 10 else: 7
+            g = if L == 0: 13 else: 9
+            b = if L == 0: 22 else: 16
         L = L + 1
-      gn := ((wh & (7 as! u32)) as! int) - 3
-      r = r + gn; g = g + gn; b = b + gn
       vd := (x - vcx) * (x - vcx) + (y - vcy) * (y - vcy)
-      vf := 100 - 30 * vd / vmax
+      vf := 100 - 18 * vd / vmax
       r = r * vf / 100; g = g * vf / 100; b = b * vf / 100
       if r < 0: r = 0
       if r > 255: r = 255
@@ -826,30 +805,32 @@ export "gfx_desktop" g_desktop(c u64):
       bx := ldi32(c + 1252 + ((i * 4) as! u64)); by := ldi32(c + 1312 + ((i * 4) as! u64))
       if mx >= bx - 4 && mx < bx + 60 && my >= by - 4 && my < by + 72: st1(c + 1248, i as! u8)
       hov := ldi8(c + 1248) == i
-      if hov: iglass(c, bx - 7, by - 7, 70, 82, 11, glass, 95)
+      if hov: ifill_round(c, bx - 6, by - 6, 68, 82, 12, col(24, 32, 50), 15)
       ishadow(c, bx + 2, by + 3, 56, 56)
       ac u32 := app_col(i)
-      aa := if hov: 188 else: 158
-      iglass(c, bx, by, 56, 56, 16, ac, aa)
-      igrim(c, bx, by, 56, 56, 16, iblend(ac, wht, 120))
-      idraw_icon(c, bx + 28, by + 28, i, wht)
+      tile_bg u32 := if hov: col(26, 33, 50) else: col(17, 22, 34)
+      tile_bd u32 := if hov: iblend(col(60, 74, 104), ac, 130) else: iblend(col(34, 43, 62), ac, 72)
+      ifill_round(c, bx, by, 56, 56, 14, tile_bg, 15)
+      irect_round(c, bx, by, 56, 56, 14, tile_bd, 15)
+      ifill_round(c, bx + 18, by + 3, 20, 2, 1, ac, 15)
+      idraw_icon(c, bx + 28, by + 29, i, wht)
       nm u64 := app_name(i); tw := istr_ui_w(nm)
       istr_ui(c, bx + 28 - tw / 2 + 1, by + 60, nm, col(4, 5, 8))
-      tc u32 := if hov: wht else: col(225, 232, 242)
+      tc u32 := if hov: wht else: col(212, 222, 240)
       istr_ui(c, bx + 28 - tw / 2, by + 59, nm, tc)
     i = i + 1
   if idrag >= 0 && idrag < 15:
     bx := ldi32(c + 1252 + ((idrag * 4) as! u64)); by := ldi32(c + 1312 + ((idrag * 4) as! u64))
-    ifill(c, bx - 2, by - 2, 60, 74, col(35, 50, 95)); ifill(c, bx, by, 56, 56, col(25, 38, 75))
-    irect(c, bx, by, 56, 56, col(90, 135, 220)); idraw_icon(c, bx + 28, by + 28, idrag, wht)
-    nm u64 := app_name(idrag); tw := istr_w(nm, 1)
-    istr(c, bx + 28 - tw / 2, by + 59, nm, wht, cola(0, 0, 0, 0), 1)
+    ifill_round(c, bx - 2, by - 2, 60, 74, 12, col(26, 36, 58), 15); ifill_round(c, bx, by, 56, 56, 14, col(22, 30, 48), 15)
+    irect_round(c, bx, by, 56, 56, 14, col(59, 130, 246), 15); idraw_icon(c, bx + 28, by + 29, idrag, wht)
+    nm u64 := app_name(idrag); tw := istr_ui_w(nm)
+    istr_ui(c, bx + 28 - tw / 2, by + 59, nm, wht)
 export "gfx_taskbar" g_taskbar(c u64, t u64):
   cw := ld4(c + 24) as! int; ch := ld4(c + 28) as! int; st := ld4(c + 32) as! int; bb u64 := ld8(c + 8)
   ty := ch - 50; tgc u64 := ld8(gs(24)); gmul := ldi32(gs(2)); fc u32 := ld4(c + 1384)
   reblur := g_tg_valid == 0 || tgc == (0 as! u64) || g_tg_w != cw || g_tg_mul != gmul || (fc % (30 as! u32)) == (0 as! u32)
   if reblur:
-    iglass(c, 0, ty, cw, 50, 6, ld4(gs(10)), 122)
+    iglass(c, 0, ty, cw, 50, 0, col(10, 13, 21), 226)
     if tgc != (0 as! u64):
       j ~= 0
       while j < 50:
@@ -871,7 +852,7 @@ export "gfx_taskbar" g_taskbar(c u64, t u64):
       j = j + 1
   acc u32 := ld4(gs(3)); tba u32 := ld4(gs(4)); tfg u32 := ld4(gs(9))
   wht u32 := col(255, 255, 255); blk u32 := col(0, 0, 0); trn u32 := cola(0, 0, 0, 0)
-  ifill(c, 0, ty, cw, 1, iblend(acc, wht, 30))
+  ifill(c, 0, ty, cw, 1, col(32, 40, 58))
   wcnt := ldi32(c + 1224); nw ~= 0; i ~= 0
   while i < wcnt:
     if ld1(c + 56 + ((i * 72) as! u64)) != (0 as! u8): nw = nw + 1
@@ -879,13 +860,17 @@ export "gfx_taskbar" g_taskbar(c u64, t u64):
   stw := ldi32(gs(15)); wsp := ldi32(gs(17)); ww := ldi32(gs(18))
   gw_ex := if nw > 0: 6 + (nw - 1) * wsp + ww else: 0
   groupW := stw + gw_ex
-  startX ~= if ldi32(gs(13)) != 0: (cw - groupW) / 2 else: 4
-  if startX < 4: startX = 4
-  sti32(gs(14), startX); winX0 := startX + stw + 6; sti32(gs(16), winX0)
-  ab u32 := if ld1(c + 1233) == (1 as! u8): iblend(acc, blk, 50) else: acc
-  ifill_round(c, startX, ty + 4, stw, 42, 6, ab, 15)
+  startX ~= if ldi32(gs(13)) != 0: (cw - groupW) / 2 else: 8
+  if startX < 8: startX = 8
+  sti32(gs(14), startX); winX0 := startX + stw + 8; sti32(gs(16), winX0)
+  s_open := ld1(c + 1233) == (1 as! u8)
+  ab u32 := if s_open: iblend(col(24, 34, 56), acc, 95) else: col(20, 26, 40)
+  abd u32 := if s_open: acc else: iblend(col(38, 48, 70), acc, 85)
+  ifill_round(c, startX, ty + 7, stw, 36, 9, ab, 15)
+  irect_round(c, startX, ty + 7, stw, 36, 9, abd, 15)
+  ifill_round(c, startX + 12, ty + 21, 8, 8, 4, acc, 15)
   amni_s u64 := fptr("Amni")
-  istr_ui(c, startX + (stw - istr_ui_w(amni_s)) / 2, ty + 12, amni_s, tfg)
+  istr_ui(c, startX + 26, ty + 12, amni_s, wht)
   fidx := ldi32(c + 1228); wx ~= winX0; i = 0
   tbuf byte[48] ~= []
   tbp u64 := bptr(tbuf[..])
@@ -893,11 +878,14 @@ export "gfx_taskbar" g_taskbar(c u64, t u64):
     wp := c + 56 + ((i * 72) as! u64)
     if ld1(wp) != (0 as! u8):
       ismin := ld1(wp + 3) != (0 as! u8)
-      bc u32 := if i == fidx: acc else: if ismin: iblend(tba, blk, 55) else: iblend(tba, acc, 70)
-      ifill_round(c, wx, ty + 4, ww, 42, 6, bc, 15)
-      if i == fidx: ifill_round(c, wx + 6, ty + 42, ww - 12, 2, 2, acc, 15)
+      bc u32 := if i == fidx: col(24, 32, 50) else: if ismin: col(13, 17, 26) else: col(17, 22, 35)
+      bbd u32 := if i == fidx: col(52, 66, 96) else: col(28, 36, 52)
+      ifill_round(c, wx, ty + 7, ww, 36, 9, bc, 15)
+      irect_round(c, wx, ty + 7, ww, 36, 9, bbd, 15)
+      if i == fidx: ifill_round(c, wx + 12, ty + 40, ww - 24, 2, 1, acc, 15)
       ttl u64 := ld8(wp + 56)
-      if istr_ui_w(ttl) <= ww - 18: istr_ui(c, wx + 9, ty + 12, ttl, tfg)
+      wtc u32 := if i == fidx: wht else: col(176, 188, 210)
+      if istr_ui_w(ttl) <= ww - 20: istr_ui(c, wx + 10, ty + 12, ttl, wtc)
       else:
         hzero(tbp, 48 as! u64)
         tk ~= 0
@@ -905,11 +893,11 @@ export "gfx_taskbar" g_taskbar(c u64, t u64):
           ch u8 := ld1(ttl + (tk as! u64))
           if ch == (0 as! u8): break
           st1(tbp + (tk as! u64), ch); st1(tbp + ((tk + 1) as! u64), 46 as! u8); st1(tbp + ((tk + 2) as! u64), 46 as! u8); st1(tbp + ((tk + 3) as! u64), 0 as! u8)
-          if istr_ui_w(tbp) > ww - 18:
+          if istr_ui_w(tbp) > ww - 20:
             st1(tbp + (tk as! u64), 46 as! u8); st1(tbp + ((tk + 1) as! u64), 46 as! u8); st1(tbp + ((tk + 2) as! u64), 0 as! u8)
             break
           tk = tk + 1
-        istr_ui(c, wx + 9, ty + 12, tbp, tfg)
+        istr_ui(c, wx + 10, ty + 12, tbp, wtc)
       wx = wx + wsp
     i = i + 1
   hm byte[6] ~= []; dbuf byte[6] ~= []
@@ -1130,41 +1118,39 @@ iwin_draw(c u64, idx int):
   wp := c + 56 + ((idx * 72) as! u64)
   if ld1(wp) == (0 as! u8) || ld1(wp + 3) != (0 as! u8): return
   wx := ldi32(wp + 8); wy := ldi32(wp + 12); ww := ldi32(wp + 16); wh := ldi32(wp + 20)
-  foc := ld1(wp + 1) != (0 as! u8); R := 14
+  foc := ld1(wp + 1) != (0 as! u8); R := 12
   if ld1(c + 1616) != (0 as! u8): ishadow(c, wx, wy, ww, wh)
-  iglass(c, wx, wy, ww, wh, R, col(51, 51, 51), 77)
-  iglass(c, wx, wy, ww, 28, R, cola(62, 62, 62, 0), 86)
-  igrim(c, wx, wy, ww, 28, R, col(255, 255, 255))
-  if foc: ifill(c, wx + 2, wy + 1, ww - 4, 2, col(150, 152, 158))
+  acc u32 := ld4(gs(3))
+  body_c u32 := ld4(gs(7))
+  hdr_c u32 := if foc: ld4(gs(6)) else: iblend(ld4(gs(7)), col(255, 255, 255), 8)
+  ifill_round(c, wx, wy, ww, wh, R, body_c, 15)
+  ifill_round(c, wx, wy, ww, 30, R, hdr_c, 3)
+  ifill(c, wx + 1, wy + 29, ww - 2, 1, col(32, 40, 58))
+  if foc: ifill_round(c, wx + 12, wy + 11, 7, 7, 3, acc, 15)
+  else: ifill_round(c, wx + 12, wy + 11, 7, 7, 3, col(64, 74, 96), 15)
   tt byte[48] ~= []; ttp u64 := bptr(tt[..]); ts u64 := ld8(wp + 56); tn ~= 0
   while tn < 47 && ld1(ts + (tn as! u64)) != (0 as! u8):
     st1(ttp + (tn as! u64), ld1(ts + (tn as! u64))); tn = tn + 1
   st1(ttp + (tn as! u64), 0 as! u8)
-  tmax ~= ww - 82
+  tmax ~= ww - 96
   if tmax < 6: tmax = 6
   while tn > 0 && istr_ui_w(ttp) > tmax:
     tn = tn - 1; st1(ttp + (tn as! u64), 0 as! u8)
-  istr_ui(c, wx + 12, wy + 6, ttp, col(255, 255, 255))
-  ds := 12; dty := wy + 8; cdx := wx + ww - 19; mdx := wx + ww - 43; ndx := wx + ww - 67
+  ttc u32 := if foc: col(242, 246, 255) else: col(152, 164, 186)
+  istr_ui(c, wx + 26, wy + 2, ttp, ttc)
+  ds := 12; dty := wy + 9; cdx := wx + ww - 22; mdx := wx + ww - 42; ndx := wx + ww - 62
   mx := ldi32(c + 40); my := ldi32(c + 44)
   hc := mx >= cdx - 3 && mx < cdx + 15 && my >= dty - 3 && my < dty + 15
   hm := mx >= mdx - 3 && mx < mdx + 15 && my >= dty - 3 && my < dty + 15
   hn := mx >= ndx - 3 && mx < ndx + 15 && my >= dty - 3 && my < dty + 15
-  bbg u32 := col(58, 58, 64); bhi u32 := col(86, 86, 94); bsym u32 := col(208, 210, 216)
-  cn u32 := if hn: bhi else: bbg
-  cm u32 := if hm: bhi else: bbg
-  cc u32 := if hc: bhi else: bbg
-  ifill_round(c, ndx, dty, ds, ds, 3, cn, 15); ifill(c, ndx + 3, dty + 7, 6, 2, bsym)
-  ifill_round(c, mdx, dty, ds, ds, 3, cm, 15); irect(c, mdx + 3, dty + 3, 6, 6, bsym)
-  ifill_round(c, cdx, dty, ds, ds, 3, cc, 15); iline(c, cdx + 3, dty + 3, cdx + 8, dty + 8, bsym); iline(c, cdx + 8, dty + 3, cdx + 3, dty + 8, bsym)
-  wbody u32 := ld4(gs(7))
-  if foc:
-    irect_round(c, wx - 3, wy - 3, ww + 6, wh + 6, R + 3, iblend(wbody, col(110, 112, 120), 55), 15)
-    irect_round(c, wx - 1, wy - 1, ww + 2, wh + 2, R + 1, iblend(wbody, col(110, 112, 120), 130), 15)
-  bc u32 := if foc: col(82, 84, 92) else: col(45, 45, 52)
+  cn u32 := if hn: col(250, 204, 21) else: if foc: col(214, 166, 36) else: col(54, 62, 82)
+  cm u32 := if hm: col(74, 222, 128) else: if foc: col(40, 186, 98) else: col(54, 62, 82)
+  cc u32 := if hc: col(248, 113, 113) else: if foc: col(224, 76, 86) else: col(54, 62, 82)
+  ifill_round(c, ndx, dty, ds, ds, 6, cn, 15)
+  ifill_round(c, mdx, dty, ds, ds, 6, cm, 15)
+  ifill_round(c, cdx, dty, ds, ds, 6, cc, 15)
+  bc u32 := if foc: iblend(ld4(gs(8)), acc, 52) else: col(32, 38, 54)
   irect_round(c, wx, wy, ww, wh, R, bc, 15)
-  rx := wx + ww - 11; ry := wy + wh - 11; gc u32 := col(140, 140, 150)
-  iline(c, rx + 1, ry + 9, rx + 9, ry + 1, gc); iline(c, rx + 4, ry + 9, rx + 9, ry + 4, gc); iline(c, rx + 7, ry + 9, rx + 9, ry + 7, gc)
 export "gfx_win_draw" g_win_draw(c u64, idx i32): iwin_draw(c, idx as! int)
 export "gfx_win_draw_all" g_win_draw_all(c u64):
   wcnt := ldi32(c + 1224); zi ~= 0

@@ -5,6 +5,10 @@
 #include <string.h>
 #include <unistd.h>
 #include <time.h>
+#include <errno.h>
+#include <arpa/inet.h>
+#include <netinet/in.h>
+#include <sys/socket.h>
 
 #include "include/cef_api_hash.h"
 #include "include/capi/cef_app_capi.h"
@@ -121,6 +125,128 @@ static void pump_ms(int ms) {
     }
 }
 
+static size_t rle_encode_bgra(const uint32_t *px, size_t n, uint8_t *out) {
+    size_t i = 0, o = 0;
+    while (i < n) {
+        size_t run = 1;
+        while (i + run < n && run < 128 && px[i + run] == px[i]) run++;
+        if (run >= 2) {
+            out[o++] = (uint8_t)(0x80u | (run - 1));
+            memcpy(out + o, &px[i], 4);
+            o += 4;
+            i += run;
+        } else {
+            size_t lit = 1;
+            while (i + lit < n && lit < 128) {
+                if (i + lit + 1 < n && px[i + lit] == px[i + lit + 1]) break;
+                lit++;
+            }
+            out[o++] = (uint8_t)(lit - 1);
+            memcpy(out + o, &px[i], lit * 4);
+            o += lit * 4;
+            i += lit;
+        }
+    }
+    return o;
+}
+
+static int send_all(int fd, const void *buf, size_t len) {
+    const uint8_t *p = (const uint8_t *)buf;
+    size_t sent = 0;
+    while (sent < len) {
+        ssize_t r = send(fd, p + sent, len - sent, MSG_NOSIGNAL);
+        if (r <= 0) {
+            if (r < 0 && errno == EINTR) continue;
+            return -1;
+        }
+        sent += (size_t)r;
+    }
+    return 0;
+}
+
+static int send_surface_tcp(int fd) {
+    if (!g_bgra || g_pw <= 0 || g_ph <= 0) return -1;
+    size_t npx = (size_t)g_pw * (size_t)g_ph;
+    uint8_t *rle = (uint8_t *)malloc(npx * 5 + 16);
+    if (!rle) return -1;
+    size_t rlen = rle_encode_bgra((const uint32_t *)g_bgra, npx, rle);
+    uint32_t tlen = (uint32_t)strlen(g_title);
+    uint32_t hdr[6];
+    hdr[0] = 0x41434546u;
+    hdr[1] = (uint32_t)g_pw;
+    hdr[2] = (uint32_t)g_ph;
+    hdr[3] = tlen;
+    hdr[4] = 1u;
+    hdr[5] = (uint32_t)rlen;
+    int rc = send_all(fd, hdr, sizeof(hdr));
+    if (rc == 0 && tlen > 0) rc = send_all(fd, g_title, tlen);
+    if (rc == 0) rc = send_all(fd, rle, rlen);
+    free(rle);
+    return rc;
+}
+
+static void navigate_and_settle(int nw, int nh, const char *url, int is_first) {
+    g_title[0] = 0;
+    g_load_done = 0;
+    g_loading = 1;
+    int start_paints = g_paints;
+    if (nw >= 64 && nh >= 64 && (nw != g_vw || nh != g_vh)) {
+        g_vw = nw; g_vh = nh;
+        if (g_browser) {
+            cef_browser_host_t *h = g_browser->get_host(g_browser);
+            if (h) h->was_resized(h);
+        }
+    }
+    if (!is_first && g_browser) {
+        cef_frame_t *fr = g_browser->get_main_frame(g_browser);
+        if (fr) {
+            cef_string_t us = {0};
+            cef_string_utf8_to_utf16(url, strlen(url), &us);
+            fr->load_url(fr, &us);
+            cef_string_utf16_clear(&us);
+        }
+    }
+    int64_t t0 = now_ms();
+    while (now_ms() - t0 < 12000) {
+        cef_do_message_loop_work();
+        usleep(4000);
+        if (g_browser && g_load_done && g_title[0] != 0 && g_paints > start_paints && now_ms() - t0 > 2400) break;
+    }
+    if (g_browser) {
+        cef_browser_host_t *h = g_browser->get_host(g_browser);
+        if (h) h->invalidate(h, PET_VIEW);
+    }
+    pump_ms(1400);
+}
+
+static void dispatch_input(int kind, int a, int b, int d) {
+    if (!g_browser) return;
+    cef_browser_host_t *h = g_browser->get_host(g_browser);
+    if (!h) return;
+    if (kind == 1) {
+        cef_mouse_event_t me;
+        memset(&me, 0, sizeof(me));
+        me.x = a; me.y = b;
+        h->send_mouse_click_event(h, &me, MBT_LEFT, 0, 1);
+        h->send_mouse_click_event(h, &me, MBT_LEFT, 1, 1);
+    } else if (kind == 2) {
+        cef_mouse_event_t me;
+        memset(&me, 0, sizeof(me));
+        me.x = g_vw / 2; me.y = g_vh / 2;
+        h->send_mouse_wheel_event(h, &me, a, b);
+    } else if (kind == 3 && b >= 32 && b < 127) {
+        cef_key_event_t ke;
+        memset(&ke, 0, sizeof(ke));
+        ke.type = KEYEVENT_CHAR;
+        ke.windows_key_code = b;
+        ke.character = (char16_t)b;
+        ke.unmodified_character = (char16_t)b;
+        h->send_key_event(h, &ke);
+    }
+    (void)d;
+    pump_ms(350);
+}
+
 static int save_surface(const char *path) {
     if (!g_bgra || g_pw <= 0 || g_ph <= 0) return -1;
     FILE *fp = fopen(path, "wb");
@@ -137,30 +263,107 @@ static int save_surface(const char *path) {
     return 0;
 }
 
+static void run_tcp_server(int port) {
+    int srv = socket(AF_INET, SOCK_STREAM, 0);
+    if (srv < 0) { perror("socket"); return; }
+    int opt = 1;
+    setsockopt(srv, SOL_SOCKET, SO_REUSEADDR, &opt, sizeof(opt));
+    struct sockaddr_in addr;
+    memset(&addr, 0, sizeof(addr));
+    addr.sin_family = AF_INET;
+    addr.sin_addr.s_addr = INADDR_ANY;
+    addr.sin_port = htons((uint16_t)port);
+    if (bind(srv, (struct sockaddr *)&addr, sizeof(addr)) < 0) { perror("bind"); close(srv); return; }
+    if (listen(srv, 4) < 0) { perror("listen"); close(srv); return; }
+    fprintf(stdout, "AMNI_CEF_SERVER_READY port=%d\n", port);
+    fflush(stdout);
+
+    int running = 1;
+    while (running) {
+        struct timeval tv = {0, 20000};
+        fd_set rfds;
+        FD_ZERO(&rfds);
+        FD_SET(srv, &rfds);
+        int sel = select(srv + 1, &rfds, NULL, NULL, &tv);
+        cef_do_message_loop_work();
+        if (sel <= 0 || !FD_ISSET(srv, &rfds)) continue;
+        int cli = accept(srv, NULL, NULL);
+        if (cli < 0) continue;
+        char line[1024];
+        size_t lpos = 0;
+        while (running) {
+            struct timeval ctv = {0, 20000};
+            fd_set cfds;
+            FD_ZERO(&cfds);
+            FD_SET(cli, &cfds);
+            int cs = select(cli + 1, &cfds, NULL, NULL, &ctv);
+            cef_do_message_loop_work();
+            if (cs < 0) break;
+            if (cs == 0) continue;
+            char ch = 0;
+            ssize_t r = recv(cli, &ch, 1, 0);
+            if (r <= 0) break;
+            if (ch == '\r') continue;
+            if (ch != '\n') {
+                if (lpos + 1 < sizeof(line)) line[lpos++] = ch;
+                continue;
+            }
+            line[lpos] = 0;
+            lpos = 0;
+            if (strncmp(line, "OPEN ", 5) == 0) {
+                int w = 996, h = 484;
+                char url[768] = {0};
+                if (sscanf(line + 5, "%d %d %767s", &w, &h, url) == 3) {
+                    navigate_and_settle(w, h, url, 0);
+                    send_surface_tcp(cli);
+                }
+            } else if (strncmp(line, "INPUT ", 6) == 0) {
+                int k = 0, a = 0, b = 0, d = 0;
+                if (sscanf(line + 6, "%d %d %d %d", &k, &a, &b, &d) >= 3) {
+                    dispatch_input(k, a, b, d);
+                    send_surface_tcp(cli);
+                }
+            } else if (strcmp(line, "QUIT") == 0) {
+                break;
+            } else if (strcmp(line, "SHUTDOWN") == 0) {
+                running = 0;
+                break;
+            }
+        }
+        close(cli);
+    }
+    close(srv);
+}
+
 int main(int argc, char **argv) {
     cef_api_hash(CEF_API_VERSION, 0);
     cef_main_args_t proc_args = { argc, argv };
     int ec = cef_execute_process(&proc_args, NULL, NULL);
     if (ec >= 0) return ec;
 
+    int serve_port = 0;
     Job jobs[16];
     int njobs = 0;
-    for (int i = 1; i + 3 < argc && njobs < 16; i += 4) {
-        if (argv[i][0] == '-') break;
-        jobs[njobs].w = atoi(argv[i]);
-        jobs[njobs].h = atoi(argv[i + 1]);
-        if (jobs[njobs].w < 64) jobs[njobs].w = 996;
-        if (jobs[njobs].h < 64) jobs[njobs].h = 484;
-        snprintf(jobs[njobs].outp, sizeof(jobs[njobs].outp), "%s", argv[i + 2]);
-        snprintf(jobs[njobs].url, sizeof(jobs[njobs].url), "%s", argv[i + 3]);
-        njobs++;
+    if (argc >= 2 && strcmp(argv[1], "--serve") == 0) {
+        serve_port = (argc >= 3) ? atoi(argv[2]) : 1718;
+        if (serve_port <= 0) serve_port = 1718;
+    } else {
+        for (int i = 1; i + 3 < argc && njobs < 16; i += 4) {
+            if (argv[i][0] == '-') break;
+            jobs[njobs].w = atoi(argv[i]);
+            jobs[njobs].h = atoi(argv[i + 1]);
+            if (jobs[njobs].w < 64) jobs[njobs].w = 996;
+            if (jobs[njobs].h < 64) jobs[njobs].h = 484;
+            snprintf(jobs[njobs].outp, sizeof(jobs[njobs].outp), "%s", argv[i + 2]);
+            snprintf(jobs[njobs].url, sizeof(jobs[njobs].url), "%s", argv[i + 3]);
+            njobs++;
+        }
     }
-    if (njobs == 0) {
-        fprintf(stderr, "usage: amni_cef_worker <w> <h> <out.bgra> <url> [...]\n");
+    if (serve_port == 0 && njobs == 0) {
+        fprintf(stderr, "usage: amni_cef_worker --serve <port> | <w> <h> <out.bgra> <url> [...]\n");
         return 2;
     }
-    g_vw = jobs[0].w;
-    g_vh = jobs[0].h;
+    if (njobs > 0) { g_vw = jobs[0].w; g_vh = jobs[0].h; }
 
     char *cargv[16];
     int cargc = 0;
@@ -235,46 +438,25 @@ int main(int argc, char **argv) {
     bs.windowless_frame_rate = 60;
     bs.background_color = 0xFF0E1422u;
 
+    const char *init_url = (njobs > 0) ? jobs[0].url : "about:blank";
     cef_string_t u0 = {0};
-    cef_string_utf8_to_utf16(jobs[0].url, strlen(jobs[0].url), &u0);
+    cef_string_utf8_to_utf16(init_url, strlen(init_url), &u0);
     cef_browser_host_create_browser(&wi, &g_client, &u0, &bs, NULL, NULL);
     cef_string_utf16_clear(&u0);
 
-    for (int j = 0; j < njobs; j++) {
-        g_title[0] = 0;
-        g_load_done = 0;
-        g_loading = 1;
-        int start_paints = g_paints;
-        if (j > 0 && g_browser) {
-            if (jobs[j].w != g_vw || jobs[j].h != g_vh) {
-                g_vw = jobs[j].w; g_vh = jobs[j].h;
-                cef_browser_host_t *h = g_browser->get_host(g_browser);
-                if (h) h->was_resized(h);
+    if (serve_port > 0) {
+        int64_t tw = now_ms();
+        while (!g_browser && now_ms() - tw < 5000) { cef_do_message_loop_work(); usleep(4000); }
+        run_tcp_server(serve_port);
+    } else {
+        for (int j = 0; j < njobs; j++) {
+            navigate_and_settle(jobs[j].w, jobs[j].h, jobs[j].url, j == 0);
+            if (save_surface(jobs[j].outp) == 0) {
+                fprintf(stdout, "CEF_OK %s -> %dx%d paints=%d title='%s'\n", jobs[j].url, g_pw, g_ph, g_paints, g_title);
+                fflush(stdout);
+            } else {
+                fprintf(stderr, "CEF_FAIL %s (paints=%d)\n", jobs[j].url, g_paints);
             }
-            cef_frame_t *fr = g_browser->get_main_frame(g_browser);
-            if (fr) {
-                cef_string_t us = {0};
-                cef_string_utf8_to_utf16(jobs[j].url, strlen(jobs[j].url), &us);
-                fr->load_url(fr, &us);
-                cef_string_utf16_clear(&us);
-            }
-        }
-        int64_t t0 = now_ms();
-        while (now_ms() - t0 < 12000) {
-            cef_do_message_loop_work();
-            usleep(4000);
-            if (g_browser && g_load_done && g_title[0] != 0 && g_paints > start_paints && now_ms() - t0 > 2400) break;
-        }
-        if (g_browser) {
-            cef_browser_host_t *h = g_browser->get_host(g_browser);
-            if (h) h->invalidate(h, PET_VIEW);
-        }
-        pump_ms(1400);
-        if (save_surface(jobs[j].outp) == 0) {
-            fprintf(stdout, "CEF_OK %s -> %dx%d paints=%d title='%s'\n", jobs[j].url, g_pw, g_ph, g_paints, g_title);
-            fflush(stdout);
-        } else {
-            fprintf(stderr, "CEF_FAIL %s (paints=%d)\n", jobs[j].url, g_paints);
         }
     }
 

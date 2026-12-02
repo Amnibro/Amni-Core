@@ -2754,7 +2754,7 @@ export "amni_host_fetch" amni_host_fetch(url u64, url_len i32, out u64, out_max 
 	return -4 as! i32
 pci_cfg_addr(bus u8, dev u8, func u8, reg u8) u32:
 	return (0x80000000 as! u32) | ((bus as! u32) << (16 as! u32)) | ((dev as! u32) << (11 as! u32)) | ((func as! u32) << (8 as! u32)) | ((reg as! u32) & (0xFC as! u32))
-pci_cfg_read(bus u8, dev u8, func u8, reg u8) u32:
+export "amni_pci_cfg_read" pci_cfg_read(bus u8, dev u8, func u8, reg u8) u32:
 	outl(0xCF8 as! u16, pci_cfg_addr(bus, dev, func, reg))
 	return inl(0xCFC as! u16)
 pci_cfg_write(bus u8, dev u8, func u8, reg u8, v u32):
@@ -3293,12 +3293,232 @@ preempt_timer():
 export "efi_hw_preempt_tests" efi_hw_preempt_tests():
 	preempt_seed()
 	preempt_timer()
-export "amni_web_surface_open" web_surface_open(url u64, w i32, h i32) i32:
-	return 0 as! i32
-export "amni_web_surface_blit" web_surface_blit(c u64, x i32, y i32, w i32, h i32) i32:
-	return 0 as! i32
-export "amni_web_surface_title" web_surface_title(out u64, cap i32) i32:
-	return 0 as! i32
+g_cef_peer_ip byte[4] ~= []
+g_cef_peer_port u16 ~= 1718 as! u16
+g_cef_sid i32 ~= -1 as! i32
+g_cef_w i32 ~= 0 as! i32
+g_cef_h i32 ~= 0 as! i32
+g_cef_title byte[128] ~= []
+g_cef_px byte[921600] ~= []
+g_cef_cmd byte[384] ~= []
+cef_fmt_i32(dst u64, pos int, cap int, v_in int) int:
+	o ~= pos
+	v ~= v_in
+	if v < 0:
+		if o < cap - 1:
+			st1(dst + (o as! u64), 45 as! u8)
+			o = o + 1
+		v = -v
+	tmp byte[16] ~= []
+	n ~= 0
+	if v == 0:
+		st1(bptr(tmp), 48 as! u8)
+		n = 1
+	else:
+		while v > 0 && n < 12:
+			st1(bptr(tmp) + (n as! u64), (48 + (v % 10)) as! u8)
+			v = v / 10
+			n = n + 1
+	k ~= n - 1
+	while k >= 0 && o < cap - 1:
+		st1(dst + (o as! u64), ld1(bptr(tmp) + (k as! u64)))
+		o = o + 1
+		k = k - 1
+	st1(dst + (o as! u64), 0 as! u8)
+	return o
+cef_recv_exact(sid i32, dst u64, want int) int:
+	got ~= 0
+	tries ~= 0
+	while got < want && tries < 2000:
+		r := amni_net_sock_recv(sid, dst + (got as! u64), (want - got) as! u32) as! int
+		if r > 0:
+			got = got + r
+			tries = 0
+		elif r < 0:
+			return -1
+		else:
+			tries = tries + 1
+	if got < want:
+		return -1
+	return got
+cef_rle_decode(src u64, slen int, dst u64, max_px int) int:
+	si ~= 0
+	di ~= 0
+	while si < slen && di < max_px:
+		tag := ld1(src + (si as! u64)) as! int
+		si = si + 1
+		if (tag & 128) != 0:
+			cnt := (tag & 127) + 1
+			if si + 4 > slen:
+				break
+			px u32 := ld4(src + (si as! u64))
+			si = si + 4
+			k ~= 0
+			while k < cnt && di < max_px:
+				st4(dst + ((di * 4) as! u64), px)
+				di = di + 1
+				k = k + 1
+		else:
+			cnt := tag + 1
+			k ~= 0
+			while k < cnt && si + 4 <= slen && di < max_px:
+				st4(dst + ((di * 4) as! u64), ld4(src + (si as! u64)))
+				si = si + 4
+				di = di + 1
+				k = k + 1
+	return di
+cef_read_frame(sid i32) i32:
+	hdr byte[24] ~= []
+	hzero(bptr(hdr), 24 as! u64)
+	if cef_recv_exact(sid, bptr(hdr), 24) < 24:
+		return 0 as! i32
+	if ld4(bptr(hdr)) != (0x41434546 as! u32):
+		return 0 as! i32
+	fw := ld4(bptr(hdr) + (4 as! u64)) as! int
+	fh := ld4(bptr(hdr) + (8 as! u64)) as! int
+	tlen := ld4(bptr(hdr) + (12 as! u64)) as! int
+	enc := ld4(bptr(hdr) + (16 as! u64)) as! int
+	plen := ld4(bptr(hdr) + (20 as! u64)) as! int
+	if fw <= 0 || fh <= 0 || fw * fh > 230400 || plen <= 0 || plen > 1572800:
+		return 0 as! i32
+	hzero(bptr(g_cef_title), 128 as! u64)
+	if tlen > 0:
+		tbuf byte[256] ~= []
+		hzero(bptr(tbuf), 256 as! u64)
+		tr := if tlen > 254: 254 else: tlen
+		if cef_recv_exact(sid, bptr(tbuf), tr) < tr:
+			return 0 as! i32
+		rem := tlen - tr
+		while rem > 0:
+			sk := if rem > 254: 254 else: rem
+			if cef_recv_exact(sid, bptr(tbuf), sk) < sk:
+				return 0 as! i32
+			rem = rem - sk
+		cp := if tr > 126: 126 else: tr
+		hcopy(bptr(g_cef_title), bptr(tbuf), cp as! u64)
+		st1(bptr(g_cef_title) + (cp as! u64), 0 as! u8)
+	if cef_recv_exact(sid, bptr(g_dl_buf), plen) < plen:
+		return 0 as! i32
+	if enc == 1:
+		_ := cef_rle_decode(bptr(g_dl_buf), plen, bptr(g_cef_px), fw * fh)
+	else:
+		nb := fw * fh * 4
+		if nb > plen: nb = plen
+		hcopy(bptr(g_cef_px), bptr(g_dl_buf), nb as! u64)
+	g_cef_w = fw as! i32
+	g_cef_h = fh as! i32
+	return 1 as! i32
+export "amni_web_surface_set_peer" web_surface_set_peer(a u8, b u8, c u8, d u8, port u16):
+	st1(bptr(g_cef_peer_ip), a)
+	st1(bptr(g_cef_peer_ip) + (1 as! u64), b)
+	st1(bptr(g_cef_peer_ip) + (2 as! u64), c)
+	st1(bptr(g_cef_peer_ip) + (3 as! u64), d)
+	g_cef_peer_port = if port != (0 as! u16): port else: 1718 as! u16
+	if g_cef_sid >= (0 as! i32):
+		amni_net_sock_close(g_cef_sid)
+		g_cef_sid = -1 as! i32
+export "amni_web_surface_open" web_surface_open(url u64, w_in i32, h_in i32) i32:
+	if net_up() == 0 || url == (0 as! u64) || ld1(bptr(g_cef_peer_ip)) == (0 as! u8):
+		return 0 as! i32
+	if g_cef_sid < (0 as! i32):
+		sid i32 := amni_net_sock_new(0 as! i32)
+		if sid < (0 as! i32):
+			return 0 as! i32
+		pip u64 := bptr(g_cef_peer_ip)
+		ppt u16 := g_cef_peer_port as! u16
+		if amni_net_sock_connect(sid as! i32, pip, ppt) != (0 as! i32):
+			amni_net_sock_close(sid)
+			return 0 as! i32
+		g_cef_sid = sid
+	rw ~= w_in as! int
+	rh ~= h_in as! int
+	if rw > 640: rw = 640
+	if rh > 360: rh = 360
+	if rw < 64: rw = 640
+	if rh < 64: rh = 360
+	hzero(bptr(g_cef_cmd), 384 as! u64)
+	o := buf_append(bptr(g_cef_cmd), 0, 380, fptr("OPEN "))
+	o = cef_fmt_i32(bptr(g_cef_cmd), o, 380, rw)
+	o = buf_append(bptr(g_cef_cmd), o, 380, fptr(" "))
+	o = cef_fmt_i32(bptr(g_cef_cmd), o, 380, rh)
+	o = buf_append(bptr(g_cef_cmd), o, 380, fptr(" "))
+	o = buf_append(bptr(g_cef_cmd), o, 380, url)
+	o = buf_append(bptr(g_cef_cmd), o, 380, fptr("\n"))
+	if amni_net_sock_send(g_cef_sid, bptr(g_cef_cmd), o as! u32) <= (0 as! i32):
+		amni_net_sock_close(g_cef_sid)
+		g_cef_sid = -1 as! i32
+		return 0 as! i32
+	if cef_read_frame(g_cef_sid) == (0 as! i32):
+		amni_net_sock_close(g_cef_sid)
+		g_cef_sid = -1 as! i32
+		return 0 as! i32
+	return 1 as! i32
+export "amni_web_surface_blit" web_surface_blit(c u64, dx_in i32, dy_in i32, dw_in i32, dh_in i32) i32:
+	if c == (0 as! u64) || g_cef_w <= (0 as! i32) || g_cef_h <= (0 as! i32):
+		return 0 as! i32
+	bb u64 := ld8(c + (8 as! u64))
+	cw := ld4(c + (24 as! u64)) as! int
+	ch := ld4(c + (28 as! u64)) as! int
+	st := ld4(c + (32 as! u64)) as! int
+	if bb == (0 as! u64) || cw <= 0 || ch <= 0:
+		return 0 as! i32
+	dx := dx_in as! int
+	dy := dy_in as! int
+	dw := dw_in as! int
+	dh := dh_in as! int
+	if dw <= 0 || dh <= 0:
+		return 0 as! i32
+	sw := g_cef_w as! int
+	sh := g_cef_h as! int
+	rad := 8
+	r2 := 64
+	ly ~= 0
+	while ly < dh:
+		py := dy + ly
+		if py >= 0 && py < ch:
+			sy := (ly * sh) / dh
+			if sy >= sh: sy = sh - 1
+			ry_d := if ly < rad: rad - ly else: if ly >= dh - rad: ly - (dh - 1 - rad) else: 0
+			drow u64 := bb + (((py * st) * 4) as! u64)
+			srow u64 := bptr(g_cef_px) + (((sy * sw) * 4) as! u64)
+			lx ~= 0
+			while lx < dw:
+				px := dx + lx
+				if px >= 0 && px < cw:
+					skip ~= 0
+					if ry_d > 0:
+						rx_d := if lx < rad: rad - lx else: if lx >= dw - rad: lx - (dw - 1 - rad) else: 0
+						if rx_d > 0 && rx_d * rx_d + ry_d * ry_d > r2:
+							skip = 1
+					if skip == 0:
+						sx := (lx * sw) / dw
+						if sx >= sw: sx = sw - 1
+						st4(drow + ((px * 4) as! u64), ld4(srow + ((sx * 4) as! u64)) | (0xFF000000 as! u32))
+				lx = lx + 1
+		ly = ly + 1
+	return 1 as! i32
+export "amni_web_surface_title" web_surface_title(out u64, cap_in i32) i32:
+	if out == (0 as! u64) || cap_in <= (1 as! i32) || ld1(bptr(g_cef_title)) == (0 as! u8):
+		return 0 as! i32
+	tl := cstrlen(bptr(g_cef_title))
+	lim := (cap_in as! int) - 1
+	if tl > lim: tl = lim
+	hcopy(out, bptr(g_cef_title), tl as! u64)
+	st1(out + (tl as! u64), 0 as! u8)
+	return tl as! i32
 export "amni_web_surface_input" web_surface_input(kind i32, a i32, b i32, d i32):
-	return
+	if g_cef_sid < (0 as! i32):
+		return
+	hzero(bptr(g_cef_cmd), 384 as! u64)
+	o := buf_append(bptr(g_cef_cmd), 0, 380, fptr("INPUT "))
+	o = cef_fmt_i32(bptr(g_cef_cmd), o, 380, kind as! int)
+	o = buf_append(bptr(g_cef_cmd), o, 380, fptr(" "))
+	o = cef_fmt_i32(bptr(g_cef_cmd), o, 380, a as! int)
+	o = buf_append(bptr(g_cef_cmd), o, 380, fptr(" "))
+	o = cef_fmt_i32(bptr(g_cef_cmd), o, 380, b as! int)
+	o = buf_append(bptr(g_cef_cmd), o, 380, fptr(" "))
+	o = cef_fmt_i32(bptr(g_cef_cmd), o, 380, d as! int)
+	o = buf_append(bptr(g_cef_cmd), o, 380, fptr("\n"))
+	if amni_net_sock_send(g_cef_sid, bptr(g_cef_cmd), o as! u32) > (0 as! i32):
+		_ := cef_read_frame(g_cef_sid)
 main(): return

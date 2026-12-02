@@ -3,6 +3,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#include <sys/socket.h>
+#include <netinet/in.h>
 #include <zlib.h>
 #include "amni_core/gfx.h"
 #include "amni_core/anim.h"
@@ -180,12 +182,88 @@ static uint32_t *g_cef_px = NULL;
 static int g_cef_w = 0, g_cef_h = 0;
 static char g_cef_title[256] = {0};
 
+static int g_cef_sock = -1;
+static int recv_all_fd(int fd, void *buf, size_t want){
+    uint8_t *p = (uint8_t *)buf;
+    size_t got = 0;
+    while(got < want){
+        ssize_t r = read(fd, p + got, want - got);
+        if(r <= 0) return -1;
+        got += (size_t)r;
+    }
+    return 0;
+}
+static void rle_dec_bgra(const uint8_t *src, size_t slen, uint32_t *dst, size_t max_px){
+    size_t si = 0, di = 0;
+    while(si < slen && di < max_px){
+        uint8_t tag = src[si++];
+        if(tag & 0x80u){
+            size_t cnt = (size_t)(tag & 0x7Fu) + 1;
+            if(si + 4 > slen) break;
+            uint32_t px; memcpy(&px, src + si, 4); si += 4;
+            for(size_t k = 0; k < cnt && di < max_px; k++) dst[di++] = px;
+        } else {
+            size_t cnt = (size_t)tag + 1;
+            for(size_t k = 0; k < cnt && si + 4 <= slen && di < max_px; k++){
+                uint32_t px; memcpy(&px, src + si, 4); si += 4;
+                dst[di++] = px;
+            }
+        }
+    }
+}
+static int cef_tcp_open(const char *u, int w, int h){
+    const char *ps = getenv("AMNI_CEF_PORT");
+    if(!ps || !ps[0]) return 0;
+    int port = atoi(ps);
+    if(port <= 0) return 0;
+    if(g_cef_sock < 0){
+        int s = socket(AF_INET, SOCK_STREAM, 0);
+        if(s < 0) return 0;
+        struct sockaddr_in sa;
+        memset(&sa, 0, sizeof(sa));
+        sa.sin_family = AF_INET;
+        sa.sin_port = htons((uint16_t)port);
+        sa.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        if(connect(s, (struct sockaddr *)&sa, sizeof(sa)) != 0){ close(s); return 0; }
+        g_cef_sock = s;
+    }
+    char cmd[1024];
+    int n = snprintf(cmd, sizeof(cmd), "OPEN %d %d %s\n", w, h, u);
+    if(write(g_cef_sock, cmd, (size_t)n) != n){ close(g_cef_sock); g_cef_sock = -1; return 0; }
+    uint32_t hdr[6] = {0};
+    if(recv_all_fd(g_cef_sock, hdr, sizeof(hdr)) != 0 || hdr[0] != 0x41434546u || hdr[1] < 16 || hdr[2] < 16 || hdr[1] > 2048 || hdr[2] > 2048){
+        close(g_cef_sock); g_cef_sock = -1; return 0;
+    }
+    g_cef_title[0] = 0;
+    if(hdr[3] > 0){
+        uint8_t *tb = (uint8_t *)malloc(hdr[3] + 1);
+        if(!tb || recv_all_fd(g_cef_sock, tb, hdr[3]) != 0){ free(tb); close(g_cef_sock); g_cef_sock = -1; return 0; }
+        size_t cp = hdr[3] < sizeof(g_cef_title) - 1 ? hdr[3] : sizeof(g_cef_title) - 1;
+        memcpy(g_cef_title, tb, cp); g_cef_title[cp] = 0;
+        free(tb);
+    }
+    uint8_t *pay = (uint8_t *)malloc(hdr[5] + 4);
+    if(!pay || recv_all_fd(g_cef_sock, pay, hdr[5]) != 0){ free(pay); close(g_cef_sock); g_cef_sock = -1; return 0; }
+    size_t npx = (size_t)hdr[1] * (size_t)hdr[2];
+    free(g_cef_px);
+    g_cef_px = (uint32_t *)malloc(npx * 4);
+    if(!g_cef_px){ free(pay); return 0; }
+    if(hdr[4] == 1u) rle_dec_bgra(pay, hdr[5], g_cef_px, npx);
+    else memcpy(g_cef_px, pay, npx * 4 < hdr[5] ? npx * 4 : hdr[5]);
+    free(pay);
+    g_cef_w = (int)hdr[1]; g_cef_h = (int)hdr[2];
+    printf("CEF 152 TCP RLE-BGRA %s -> %dx%d rle=%uB (%.1fx) title='%s'\n",
+           u, g_cef_w, g_cef_h, hdr[5], (double)(npx * 4) / (hdr[5] ? hdr[5] : 1), g_cef_title);
+    return 1;
+}
+
 int32_t amni_web_surface_open(uint64_t url, int32_t w, int32_t h){
     const char *u = (const char *)(uintptr_t)url;
     if(!u || !u[0]) return 0;
-    if(access("build/cef/amni_cef_worker", X_OK) != 0) return 0;
     if(w < 64) w = 1008;
     if(h < 64) h = 492;
+    if(cef_tcp_open(u, w, h)) return 1;
+    if(access("build/cef/amni_cef_worker", X_OK) != 0) return 0;
     const char *tmpf = "/tmp/amni_core_cef_surface.bgra";
     unlink(tmpf);
     char cmd[1024];

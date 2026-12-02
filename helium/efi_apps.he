@@ -47,6 +47,8 @@ extern suite_key(sc u16, uc u16) = "amni_suite_key"
 extern conn_shade_draw(c u64, x i32, y i32, w i32, h i32) i32 = "amni_conn_shade_draw"
 extern diag_save_efi() i32 = "amni_diag_save_efi"
 extern diag_dump_serial() i32 = "amni_diag_dump_serial"
+extern browser_draw(c u64, x i32, y i32, w i32, h i32) i32 = "amni_browser_draw"
+extern browser_key(sc u16, uc u16) = "amni_browser_key"
 g_suite_tab i32 ~= 0 as! i32
 g_term byte[6720] ~= []
 g_np_buf byte[4096] ~= []
@@ -318,25 +320,25 @@ export "efi_apps_open" apps_open(c u64, app_id i32):
 		ww = 480
 		wh = 360
 	elif aid == 9:
-		title = fptr("Device Manager")
-		ww = 520
-		wh = 360
+		title = fptr("Connectivity & Hardware")
+		ww = 560
+		wh = 440
 	elif aid == 10:
 		title = fptr("Paint")
 		ww = 520
 		wh = 380
 	elif aid == 11:
-		title = fptr("Claude AI")
-		ww = 560
-		wh = 400
+		title = fptr("Amni-Chat E2E")
+		ww = 700
+		wh = 520
 	elif aid == 12:
-		title = fptr("Web Browser")
-		ww = 640
-		wh = 440
+		title = fptr("Amni-Browse")
+		ww = 660
+		wh = 480
 	elif aid == 13:
-		title = fptr("Mail")
-		ww = 520
-		wh = 360
+		title = fptr("Amni Comms Suite")
+		ww = 700
+		wh = 520
 	elif aid == 14:
 		title = fptr("CoreExplore")
 		ww = 640
@@ -614,18 +616,7 @@ export "efi_apps_render" apps_render(c u64, idx i32):
 		g_suite_tab = suite_draw(c, bx as! i32, by as! i32, bw as! i32, bh as! i32, g_suite_tab, tick)
 		return
 	if aid == 12 || aid == 14:
-		ttl u64 := if aid == 14: fptr("CoreExplore") else: fptr("Amni Web Browser")
-		heui_card(c, bx as! i32, by as! i32, bw as! i32, bh as! i32, ttl, acc)
-		gfx_fill_round(c, (bx + 12) as! i32, (by + 34) as! i32, (bw - 94) as! i32, 24 as! i32, 6 as! i32, 0xFF101420 as! u32, 15 as! u8)
-		gfx_str_ui(c, (bx + 18) as! i32, (by + 39) as! i32, bptr(g_web_url), 0xFFE8F0FF as! u32)
-		if heui_pill(c, (bx + bw - 74) as! i32, (by + 34) as! i32, 62 as! i32, 24 as! i32, fptr("Go"), acc, 1 as! i32) != (0 as! i32):
-			hzero(bptr(g_web_body), 1536 as! u64)
-			n i32 := host_fetch(bptr(g_web_url), g_web_url_len as! i32, bptr(g_web_body), 1500 as! i32)
-			if n <= (0 as! i32):
-				msg u64 := fptr("Network offline -- run 'dhcp' in Terminal first.")
-				hcpy(bptr(g_web_body), msg, 49 as! u64)
-		gfx_fill(c, (bx + 12) as! i32, (by + 66) as! i32, (bw - 24) as! i32, (bh - 78) as! i32, 0xFF121622 as! u32)
-		gfx_str_ui(c, (bx + 18) as! i32, (by + 74) as! i32, bptr(g_web_body), 0xFFD0E0F8 as! u32)
+		_ := browser_draw(c, bx as! i32, by as! i32, bw as! i32, bh as! i32)
 		return
 	heui_card(c, bx as! i32, by as! i32, bw as! i32, bh as! i32, fptr("Amni-Core Native App"), acc)
 	gfx_str_ui(c, (bx + 16) as! i32, (by + 48) as! i32, fptr("Running natively in freestanding Helium (Zero Shims)."), 0xFFE0ECFF as! u32)
@@ -686,15 +677,5 @@ export "efi_apps_key" apps_key(c u64, focus_idx i32, sc u16, uc u16):
 		suite_key(sc, uc)
 		return
 	if aid == 12 || aid == 14:
-		if uc == (8 as! u16):
-			if g_web_url_len > 0:
-				g_web_url_len = g_web_url_len - 1
-				st1(bptr(g_web_url) + (g_web_url_len as! u64), 0 as! u8)
-		elif uc == (13 as! u16):
-			hzero(bptr(g_web_body), 1536 as! u64)
-			_ := host_fetch(bptr(g_web_url), g_web_url_len as! i32, bptr(g_web_body), 1500 as! i32)
-		elif uc >= (32 as! u16) && uc < (127 as! u16) && g_web_url_len < 124:
-			st1(bptr(g_web_url) + (g_web_url_len as! u64), uc as! u8)
-			g_web_url_len = g_web_url_len + 1
-			st1(bptr(g_web_url) + (g_web_url_len as! u64), 0 as! u8)
+		browser_key(sc, uc)
 main(): return

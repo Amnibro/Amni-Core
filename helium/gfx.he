@@ -324,7 +324,9 @@ sky_b(k int) int:
 export "gfx_gen_wallpaper" g_gen_wallpaper(c u64):
   W := ld4(c + 24) as! int
   H := (ld4(c + 28) as! int) - 50
-  _ := itex_new(c + 1560, c, W, H)
+  if ld8(c + 1560) == (0 as! u64): _ := itex_new(c + 1560, c, W, H)
+  else:
+    sti32(c + 1568, W); sti32(c + 1572, H)
   wd u64 := ld8(c + 1560)
   if wd == (0 as! u64): return
   sunx := W * 72 / 100
@@ -691,7 +693,8 @@ export "gfx_shadow" g_shadow(c u64, x i32, y i32, w i32, h i32): ishadow(c, x as
 export "gfx_flip" g_flip(c u64):
   fb u64 := ld8(c + 0); bb u64 := ld8(c + 8); sh u64 := ld8(c + 16)
   w u32 := ld4(c + 24); h u32 := ld4(c + 28); st u32 := ld4(c + 32)
-  if ldi32(gs(25)) != 0:
+  if ldi32(gs(25)) != 0 || ld8(c + 1624) == (0 as! u64):
+    if fb == (0 as! u64) || bb == (0 as! u64): return
     n := (h as! u64) * (st as! u64)
     i ~= 0 as! u64
     while i < n:

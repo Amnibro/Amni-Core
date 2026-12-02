@@ -540,12 +540,7 @@ export "efi_term_run_line" term_run_line(t u64, cmd u64):
 		term_puts(t, fptr(" devices (press F3 to pair).\n"))
 		return
 	if c_eq(p, fptr("vpn")) != 0:
-		ip4 byte[4] ~= []
-		st1(bptr(ip4), 10 as! u8)
-		st1(bptr(ip4) + (1 as! u64), 17 as! u8)
-		st1(bptr(ip4) + (2 as! u64), 0 as! u8)
-		st1(bptr(ip4) + (3 as! u64), 1 as! u8)
-		on i32 := vpn_toggle(bptr(ip4), 51820 as! u16)
+		on i32 := vpn_toggle(fptr("10.17.0.1"), 51820 as! u16)
 		vm u64 := if on != (0 as! i32): fptr("WireGuard+GF(17) VPN: UP\n") else: fptr("WireGuard+GF(17) VPN: OFF\n")
 		term_puts(t, vm)
 		return

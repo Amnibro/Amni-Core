@@ -813,4 +813,8 @@ extern int32_t amni_diag_export(uint64_t out,int32_t cap);
 extern int32_t amni_diag_save_efi(void);
 extern int32_t amni_diag_dump_serial(void);
 extern void amni_diag_clear(void);
+extern void amni_browser_init(void);
+extern void amni_browser_open(uint64_t url);
+extern int32_t amni_browser_draw(uint64_t c,int32_t x,int32_t y,int32_t w,int32_t h);
+extern void amni_browser_key(uint16_t sc,uint16_t uc);
 #endif

@@ -1,0 +1,11 @@
+# Amni-Core Native Freestanding Helium Web Browser
+
+This module implements a lightweight, memory-safe web browser in pure freestanding Helium without Chromium, WebKit, or JavaScript engines.
+
+## Navigation and Security
+
+The browser maintains a multi-entry back and forward history stack, quick bookmarks, an editable URL address bar, and live LinkGuard security badges that classify each target URL as safe, warning, or blocked before rendering. Network fetches use the OS TLS and HTTP client stack, falling back gracefully to a built-in local Amni-Core start page when offline.
+
+## HTML Parsing and Interactive Rendering
+
+Fetched HTML documents are parsed in a single pass that skips script and style blocks, decodes common entities, separates headings, paragraphs, list items, and hyperlinks, and renders scrollable styled blocks directly onto the bare-metal framebuffer with clickable link navigation.

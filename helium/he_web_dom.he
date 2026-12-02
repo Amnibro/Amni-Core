@@ -1,0 +1,2409 @@
+extern ld1(p u64) u8 = "hr_ld1"
+extern st1(p u64, v u8) = "hr_st1"
+extern ld4(p u64) u32 = "hr_ld4"
+extern st4(p u64, v u32) = "hr_st4"
+extern ld8(p u64) u64 = "hr_ld8"
+extern st8(p u64, v u64) = "hr_st8"
+extern hzero(d u64, n u64) = "hr_zero"
+extern hcpy(d u64, s u64, n u64) = "hr_copy"
+extern fptr(s str) u64 = "hr_ffi_ptr"
+extern bptr(b const byte[:]) u64 = "hr_ffi_ptr"
+extern gfx_fill(c u64, x i32, y i32, w i32, h i32, cl u32) = "gfx_fill"
+extern gfx_rect(c u64, x i32, y i32, w i32, h i32, cl u32) = "gfx_rect"
+extern gfx_fill_round(c u64, x i32, y i32, w i32, h i32, r i32, cl u32, cm u8) = "gfx_fill_round"
+extern gfx_rect_round(c u64, x i32, y i32, w i32, h i32, r i32, cl u32, cm u8) = "gfx_rect_round"
+extern gfx_str(c u64, x i32, y i32, s u64, fg u32, bg u32, scale i32) = "gfx_str"
+extern gfx_str_ui(c u64, x i32, y i32, s u64, fg u32) = "gfx_str_ui"
+extern gfx_str_ui_w(s u64) i32 = "gfx_str_ui_w"
+extern heui_toast(msg u64, kind i32, ttl i32) = "amni_heui_toast_push"
+extern he_run(src u64, slen i32, out u64, ocap i32) i32 = "amni_he_run"
+extern diag_log(lvl i32, tag u64, msg u64) = "amni_diag_log"
+g_ncnt int ~= 0
+g_nt byte[128] ~= []
+g_parent byte[512] ~= []
+g_sub byte[128] ~= []
+g_id byte[4096] ~= []
+g_cls byte[6144] ~= []
+g_txt byte[24576] ~= []
+g_href byte[12288] ~= []
+g_name byte[4096] ~= []
+g_onclk byte[12288] ~= []
+g_fg byte[512] ~= []
+g_bg byte[512] ~= []
+g_bd byte[512] ~= []
+g_bdl byte[512] ~= []
+g_pad byte[512] ~= []
+g_rad byte[512] ~= []
+g_gap byte[512] ~= []
+g_mtop byte[512] ~= []
+g_mbot byte[512] ~= []
+g_req_w byte[512] ~= []
+g_req_h byte[512] ~= []
+g_disp byte[128] ~= []
+g_align byte[128] ~= []
+g_bold byte[128] ~= []
+g_chk byte[128] ~= []
+g_bx byte[512] ~= []
+g_by byte[512] ~= []
+g_bw byte[512] ~= []
+g_bh byte[512] ~= []
+g_css_cnt int ~= 0
+g_css_sel byte[2304] ~= []
+g_css_decl byte[9216] ~= []
+g_cv_cnt int ~= 0
+g_cv_node byte[256] ~= []
+g_cv_op byte[64] ~= []
+g_cv_x byte[256] ~= []
+g_cv_y byte[256] ~= []
+g_cv_w byte[256] ~= []
+g_cv_h byte[256] ~= []
+g_cv_col byte[256] ~= []
+g_cv_txt byte[3072] ~= []
+g_cv_cur_col u32 ~= 0xFF38BDF8 as! u32
+g_cv_cur_node int ~= -1
+g_scr_buf byte[4096] ~= []
+g_scr_len int ~= 0
+g_jv_cnt int ~= 0
+g_jv_name byte[1152] ~= []
+g_jv_str byte[48] ~= []
+g_jv_num byte[384] ~= []
+g_jv_val byte[4608] ~= []
+g_jf_cnt int ~= 0
+g_jf_name byte[576] ~= []
+g_jf_param byte[576] ~= []
+g_jf_off byte[96] ~= []
+g_jf_len byte[96] ~= []
+g_con_cnt int ~= 0
+g_con_buf byte[1280] ~= []
+g_title byte[96] ~= []
+g_base_url byte[160] ~= []
+g_nav_req byte[160] ~= []
+g_focus_node int ~= -1
+g_scroll_y int ~= 0
+g_content_h int ~= 0
+g_layout_w int ~= 0
+g_dirty int ~= 1
+g_tick int ~= 0
+g_page_bg u32 ~= 0xFF0E1422 as! u32
+g_page_fg u32 ~= 0xFFE2E8F0 as! u32
+g_js_depth int ~= 0
+g_js_steps int ~= 0
+g_eval_str byte[192] ~= []
+g_eval_is_str int ~= 0
+g_eval_num i64 ~= 0 as! i64
+g_wrap_tmp byte[192] ~= []
+g_attr_tmp byte[192] ~= []
+g_he_out byte[512] ~= []
+ldi(arr u64, idx int) int:
+	return (ld4(arr + ((idx * 4) as! u64)) as! i32) as! int
+sti(arr u64, idx int, v int):
+	st4(arr + ((idx * 4) as! u64), v as! u32)
+ldu(arr u64, idx int) u32:
+	return ld4(arr + ((idx * 4) as! u64))
+stu(arr u64, idx int, v u32):
+	st4(arr + ((idx * 4) as! u64), v)
+ld64i(arr u64, idx int) i64:
+	return ld8(arr + ((idx * 8) as! u64)) as! i64
+st64i(arr u64, idx int, v i64):
+	st8(arr + ((idx * 8) as! u64), v as! u64)
+rgb(r int, g int, b int) u32:
+	rr u32 := (r & 255) as! u32
+	gg u32 := (g & 255) as! u32
+	bb u32 := (b & 255) as! u32
+	return (0xFF000000 as! u32) | (rr << (16 as! u32)) | (gg << (8 as! u32)) | bb
+blend_col(a u32, b u32, t int) u32:
+	tt := if t < 0: 0 else: if t > 255: 255 else: t
+	inv := 255 - tt
+	ar := ((a >> (16 as! u32)) & (255 as! u32)) as! int
+	ag := ((a >> (8 as! u32)) & (255 as! u32)) as! int
+	ab := (a & (255 as! u32)) as! int
+	br := ((b >> (16 as! u32)) & (255 as! u32)) as! int
+	bg := ((b >> (8 as! u32)) & (255 as! u32)) as! int
+	bb := (b & (255 as! u32)) as! int
+	return rgb((ar * inv + br * tt) / 255, (ag * inv + bg * tt) / 255, (ab * inv + bb * tt) / 255)
+is_sp(ch u8) int:
+	if ch == (32 as! u8) || ch == (9 as! u8) || ch == (10 as! u8) || ch == (13 as! u8):
+		return 1
+	return 0
+to_low(ch u8) u8:
+	if ch >= (65 as! u8) && ch <= (90 as! u8):
+		return ch + (32 as! u8)
+	return ch
+is_alnum(ch u8) int:
+	if (ch >= (48 as! u8) && ch <= (57 as! u8)) || (ch >= (65 as! u8) && ch <= (90 as! u8)) || (ch >= (97 as! u8) && ch <= (122 as! u8)) || ch == (95 as! u8) || ch == (45 as! u8):
+		return 1
+	return 0
+c_len(s u64) int:
+	if s == (0 as! u64):
+		return 0
+	n ~= 0
+	while ld1(s + (n as! u64)) != (0 as! u8):
+		n = n + 1
+	return n
+c_cpy(dst u64, src u64, cap int) int:
+	if dst == (0 as! u64) || cap <= 1:
+		return 0
+	if src == (0 as! u64):
+		st1(dst, 0 as! u8)
+		return 0
+	i ~= 0
+	while i < cap - 1:
+		ch u8 := ld1(src + (i as! u64))
+		if ch == (0 as! u8):
+			break
+		st1(dst + (i as! u64), ch)
+		i = i + 1
+	st1(dst + (i as! u64), 0 as! u8)
+	return i
+c_ncpy(dst u64, src u64, n int, cap int) int:
+	if dst == (0 as! u64) || cap <= 1:
+		return 0
+	m ~= n
+	if m > cap - 1:
+		m = cap - 1
+	if m < 0:
+		m = 0
+	i ~= 0
+	while i < m:
+		st1(dst + (i as! u64), ld1(src + (i as! u64)))
+		i = i + 1
+	st1(dst + (i as! u64), 0 as! u8)
+	return i
+c_cat(dst u64, src u64, cap int) int:
+	n ~= c_len(dst)
+	if src == (0 as! u64):
+		return n
+	i ~= 0
+	while n < cap - 1:
+		ch u8 := ld1(src + (i as! u64))
+		if ch == (0 as! u8):
+			break
+		st1(dst + (n as! u64), ch)
+		n = n + 1
+		i = i + 1
+	st1(dst + (n as! u64), 0 as! u8)
+	return n
+c_eq(a u64, b u64) int:
+	if a == (0 as! u64) || b == (0 as! u64):
+		return 0
+	i ~= 0
+	while 1 == 1:
+		ca u8 := ld1(a + (i as! u64))
+		cb u8 := ld1(b + (i as! u64))
+		if ca != cb:
+			return 0
+		if ca == (0 as! u8):
+			return 1
+		i = i + 1
+	return 0
+c_ieq(a u64, b u64) int:
+	if a == (0 as! u64) || b == (0 as! u64):
+		return 0
+	i ~= 0
+	while 1 == 1:
+		ca u8 := to_low(ld1(a + (i as! u64)))
+		cb u8 := to_low(ld1(b + (i as! u64)))
+		if ca != cb:
+			return 0
+		if ca == (0 as! u8):
+			return 1
+		i = i + 1
+	return 0
+c_starts(s u64, pref u64) int:
+	if s == (0 as! u64) || pref == (0 as! u64):
+		return 0
+	i ~= 0
+	while 1 == 1:
+		cb u8 := ld1(pref + (i as! u64))
+		if cb == (0 as! u8):
+			return 1
+		if ld1(s + (i as! u64)) != cb:
+			return 0
+		i = i + 1
+	return 0
+c_istarts(s u64, pref u64) int:
+	if s == (0 as! u64) || pref == (0 as! u64):
+		return 0
+	i ~= 0
+	while 1 == 1:
+		cb u8 := to_low(ld1(pref + (i as! u64)))
+		if cb == (0 as! u8):
+			return 1
+		if to_low(ld1(s + (i as! u64))) != cb:
+			return 0
+		i = i + 1
+	return 0
+cls_contains(cls_list u64, target u64) int:
+	tl := c_len(target)
+	if tl == 0:
+		return 0
+	i ~= 0
+	while ld1(cls_list + (i as! u64)) != (0 as! u8):
+		while is_sp(ld1(cls_list + (i as! u64))) != 0:
+			i = i + 1
+		if ld1(cls_list + (i as! u64)) == (0 as! u8):
+			break
+		st := i
+		while ld1(cls_list + (i as! u64)) != (0 as! u8) && is_sp(ld1(cls_list + (i as! u64))) == 0:
+			i = i + 1
+		if i - st == tl:
+			ok ~= 1
+			k ~= 0
+			while k < tl:
+				if ld1(cls_list + ((st + k) as! u64)) != ld1(target + (k as! u64)):
+					ok = 0
+					break
+				k = k + 1
+			if ok != 0:
+				return 1
+	return 0
+parse_int(s u64) int:
+	if s == (0 as! u64):
+		return 0
+	i ~= 0
+	while is_sp(ld1(s + (i as! u64))) != 0:
+		i = i + 1
+	neg ~= 0
+	if ld1(s + (i as! u64)) == (45 as! u8):
+		neg = 1
+		i = i + 1
+	elif ld1(s + (i as! u64)) == (43 as! u8):
+		i = i + 1
+	v ~= 0
+	while 1 == 1:
+		ch u8 := ld1(s + (i as! u64))
+		if ch < (48 as! u8) || ch > (57 as! u8):
+			break
+		v = v * 10 + ((ch - (48 as! u8)) as! int)
+		i = i + 1
+	if neg != 0:
+		return -v
+	return v
+fmt_i64(dst u64, v_in i64) int:
+	v i64 ~= v_in
+	neg ~= 0
+	if v < (0 as! i64):
+		neg = 1
+		v = -v
+	tmp byte[24] ~= []
+	hzero(bptr(tmp), 24 as! u64)
+	n ~= 0
+	if v == (0 as! i64):
+		st1(bptr(tmp), 48 as! u8)
+		n = 1
+	else:
+		while v > (0 as! i64) && n < 20:
+			d := (v % (10 as! i64)) as! int
+			st1(bptr(tmp) + (n as! u64), (48 + d) as! u8)
+			v = v / (10 as! i64)
+			n = n + 1
+	o ~= 0
+	if neg != 0:
+		st1(dst, 45 as! u8)
+		o = 1
+	k ~= n - 1
+	while k >= 0:
+		st1(dst + (o as! u64), ld1(bptr(tmp) + (k as! u64)))
+		o = o + 1
+		k = k - 1
+	st1(dst + (o as! u64), 0 as! u8)
+	return o
+hex_dig(ch u8) int:
+	if ch >= (48 as! u8) && ch <= (57 as! u8):
+		return (ch - (48 as! u8)) as! int
+	lc u8 := to_low(ch)
+	if lc >= (97 as! u8) && lc <= (102 as! u8):
+		return 10 + ((lc - (97 as! u8)) as! int)
+	return -1
+parse_color(s_in u64) u32:
+	if s_in == (0 as! u64):
+		return 0 as! u32
+	s u64 ~= s_in
+	while is_sp(ld1(s)) != 0:
+		s = s + (1 as! u64)
+	if ld1(s) == (35 as! u8):
+		hl ~= 0
+		while hex_dig(ld1(s + ((1 + hl) as! u64))) >= 0 && hl < 8:
+			hl = hl + 1
+		if hl == 3:
+			r := hex_dig(ld1(s + (1 as! u64))) * 17
+			g := hex_dig(ld1(s + (2 as! u64))) * 17
+			b := hex_dig(ld1(s + (3 as! u64))) * 17
+			return rgb(r, g, b)
+		if hl >= 6:
+			r := hex_dig(ld1(s + (1 as! u64))) * 16 + hex_dig(ld1(s + (2 as! u64)))
+			g := hex_dig(ld1(s + (3 as! u64))) * 16 + hex_dig(ld1(s + (4 as! u64)))
+			b := hex_dig(ld1(s + (5 as! u64))) * 16 + hex_dig(ld1(s + (6 as! u64)))
+			return rgb(r, g, b)
+		return 0 as! u32
+	if c_istarts(s, fptr("rgb(")) != 0 || c_istarts(s, fptr("rgba(")) != 0:
+		p ~= 4
+		if ld1(s + (3 as! u64)) == (97 as! u8) || ld1(s + (3 as! u64)) == (65 as! u8):
+			p = 5
+		r := parse_int(s + (p as! u64))
+		while ld1(s + (p as! u64)) != (0 as! u8) && ld1(s + (p as! u64)) != (44 as! u8):
+			p = p + 1
+		if ld1(s + (p as! u64)) == (44 as! u8):
+			p = p + 1
+		g := parse_int(s + (p as! u64))
+		while ld1(s + (p as! u64)) != (0 as! u8) && ld1(s + (p as! u64)) != (44 as! u8):
+			p = p + 1
+		if ld1(s + (p as! u64)) == (44 as! u8):
+			p = p + 1
+		b := parse_int(s + (p as! u64))
+		return rgb(r, g, b)
+	if c_istarts(s, fptr("white")) != 0: return rgb(255, 255, 255)
+	if c_istarts(s, fptr("black")) != 0: return rgb(10, 12, 18)
+	if c_istarts(s, fptr("red")) != 0: return rgb(239, 68, 68)
+	if c_istarts(s, fptr("green")) != 0: return rgb(34, 197, 94)
+	if c_istarts(s, fptr("emerald")) != 0: return rgb(16, 185, 129)
+	if c_istarts(s, fptr("blue")) != 0: return rgb(59, 130, 246)
+	if c_istarts(s, fptr("cyan")) != 0 || c_istarts(s, fptr("aqua")) != 0: return rgb(56, 189, 248)
+	if c_istarts(s, fptr("yellow")) != 0 || c_istarts(s, fptr("gold")) != 0: return rgb(250, 204, 21)
+	if c_istarts(s, fptr("orange")) != 0: return rgb(249, 115, 22)
+	if c_istarts(s, fptr("purple")) != 0 || c_istarts(s, fptr("violet")) != 0: return rgb(168, 85, 247)
+	if c_istarts(s, fptr("pink")) != 0: return rgb(244, 114, 182)
+	if c_istarts(s, fptr("teal")) != 0: return rgb(20, 184, 166)
+	if c_istarts(s, fptr("indigo")) != 0: return rgb(99, 102, 241)
+	if c_istarts(s, fptr("navy")) != 0: return rgb(23, 37, 84)
+	if c_istarts(s, fptr("slate")) != 0 || c_istarts(s, fptr("gray")) != 0 || c_istarts(s, fptr("grey")) != 0: return rgb(148, 163, 184)
+	return 0 as! u32
+con_push(msg u64):
+	if msg == (0 as! u64):
+		return
+	if g_con_cnt >= 16:
+		i ~= 0
+		while i < 15:
+			hcpy(bptr(g_con_buf) + ((i * 80) as! u64), bptr(g_con_buf) + (((i + 1) * 80) as! u64), 80 as! u64)
+			i = i + 1
+		g_con_cnt = 15
+	_ := c_cpy(bptr(g_con_buf) + ((g_con_cnt * 80) as! u64), msg, 79)
+	g_con_cnt = g_con_cnt + 1
+	diag_log(0 as! i32, fptr("WEB-JS"), msg)
+node_id_p(idx int) u64:
+	return bptr(g_id) + ((idx * 32) as! u64)
+node_cls_p(idx int) u64:
+	return bptr(g_cls) + ((idx * 48) as! u64)
+node_txt_p(idx int) u64:
+	return bptr(g_txt) + ((idx * 192) as! u64)
+node_href_p(idx int) u64:
+	return bptr(g_href) + ((idx * 96) as! u64)
+node_name_p(idx int) u64:
+	return bptr(g_name) + ((idx * 32) as! u64)
+node_onclk_p(idx int) u64:
+	return bptr(g_onclk) + ((idx * 96) as! u64)
+find_by_id(id u64) int:
+	if id == (0 as! u64) || ld1(id) == (0 as! u8):
+		return -1
+	i ~= 0
+	while i < g_ncnt:
+		if c_eq(node_id_p(i), id) != 0:
+			return i
+		i = i + 1
+	return -1
+alloc_node(nt u8, par int) int:
+	if g_ncnt >= 128:
+		return -1
+	idx := g_ncnt
+	g_ncnt = g_ncnt + 1
+	st1(bptr(g_nt) + (idx as! u64), nt)
+	sti(bptr(g_parent), idx, par)
+	st1(bptr(g_sub) + (idx as! u64), 0 as! u8)
+	st1(node_id_p(idx), 0 as! u8)
+	st1(node_cls_p(idx), 0 as! u8)
+	st1(node_txt_p(idx), 0 as! u8)
+	st1(node_href_p(idx), 0 as! u8)
+	st1(node_name_p(idx), 0 as! u8)
+	st1(node_onclk_p(idx), 0 as! u8)
+	stu(bptr(g_fg), idx, 0 as! u32)
+	stu(bptr(g_bg), idx, 0 as! u32)
+	stu(bptr(g_bd), idx, 0 as! u32)
+	stu(bptr(g_bdl), idx, 0 as! u32)
+	sti(bptr(g_pad), idx, 0)
+	sti(bptr(g_rad), idx, 0)
+	sti(bptr(g_gap), idx, 8)
+	sti(bptr(g_mtop), idx, 0)
+	sti(bptr(g_mbot), idx, 4)
+	sti(bptr(g_req_w), idx, 0)
+	sti(bptr(g_req_h), idx, 0)
+	st1(bptr(g_disp) + (idx as! u64), 0 as! u8)
+	st1(bptr(g_align) + (idx as! u64), 0 as! u8)
+	st1(bptr(g_bold) + (idx as! u64), 0 as! u8)
+	st1(bptr(g_chk) + (idx as! u64), 0 as! u8)
+	if nt == (1 as! u8):
+		sti(bptr(g_pad), idx, 10)
+		sti(bptr(g_mbot), idx, 0)
+	elif nt == (3 as! u8):
+		stu(bptr(g_fg), idx, rgb(248, 250, 255))
+		st1(bptr(g_bold) + (idx as! u64), 1 as! u8)
+		sti(bptr(g_mbot), idx, 8)
+	elif nt == (4 as! u8):
+		stu(bptr(g_fg), idx, rgb(224, 242, 254))
+		st1(bptr(g_bold) + (idx as! u64), 1 as! u8)
+		sti(bptr(g_mbot), idx, 6)
+	elif nt == (5 as! u8):
+		stu(bptr(g_fg), idx, rgb(125, 211, 252))
+		st1(bptr(g_bold) + (idx as! u64), 1 as! u8)
+		sti(bptr(g_mbot), idx, 5)
+	elif nt == (7 as! u8):
+		stu(bptr(g_fg), idx, rgb(56, 217, 169))
+		sti(bptr(g_mbot), idx, 4)
+	elif nt == (9 as! u8):
+		stu(bptr(g_fg), idx, rgb(148, 240, 200))
+		stu(bptr(g_bg), idx, rgb(12, 18, 30))
+		stu(bptr(g_bd), idx, rgb(42, 56, 82))
+		sti(bptr(g_pad), idx, 8)
+		sti(bptr(g_rad), idx, 6)
+		sti(bptr(g_mbot), idx, 6)
+	elif nt == (10 as! u8):
+		stu(bptr(g_bg), idx, rgb(20, 30, 48))
+		stu(bptr(g_bdl), idx, rgb(56, 189, 248))
+		sti(bptr(g_pad), idx, 8)
+		sti(bptr(g_rad), idx, 6)
+		sti(bptr(g_mbot), idx, 6)
+	elif nt == (14 as! u8):
+		stu(bptr(g_bg), idx, rgb(37, 99, 235))
+		stu(bptr(g_fg), idx, rgb(255, 255, 255))
+		stu(bptr(g_bd), idx, rgb(96, 165, 250))
+		sti(bptr(g_pad), idx, 8)
+		sti(bptr(g_rad), idx, 7)
+		st1(bptr(g_disp) + (idx as! u64), 2 as! u8)
+	elif nt == (15 as! u8) || nt == (21 as! u8):
+		stu(bptr(g_bg), idx, rgb(14, 20, 34))
+		stu(bptr(g_fg), idx, rgb(240, 246, 255))
+		stu(bptr(g_bd), idx, rgb(71, 85, 105))
+		sti(bptr(g_pad), idx, 6)
+		sti(bptr(g_rad), idx, 6)
+		sti(bptr(g_mbot), idx, 6)
+	elif nt == (16 as! u8):
+		stu(bptr(g_bg), idx, rgb(18, 25, 42))
+		stu(bptr(g_bd), idx, rgb(51, 65, 85))
+		sti(bptr(g_rad), idx, 6)
+		sti(bptr(g_mbot), idx, 8)
+	elif nt == (17 as! u8):
+		sti(bptr(g_gap), idx, 0)
+		sti(bptr(g_mbot), idx, 0)
+	elif nt == (18 as! u8):
+		sti(bptr(g_pad), idx, 4)
+		sti(bptr(g_mbot), idx, 0)
+	elif nt == (19 as! u8):
+		stu(bptr(g_bg), idx, rgb(10, 15, 28))
+		stu(bptr(g_bd), idx, rgb(56, 189, 248))
+		sti(bptr(g_rad), idx, 6)
+		sti(bptr(g_req_w), idx, 220)
+		sti(bptr(g_req_h), idx, 96)
+		sti(bptr(g_mbot), idx, 6)
+	elif nt == (20 as! u8):
+		stu(bptr(g_bg), idx, rgb(24, 34, 56))
+		stu(bptr(g_bd), idx, rgb(71, 85, 105))
+		sti(bptr(g_pad), idx, 8)
+		sti(bptr(g_rad), idx, 6)
+		sti(bptr(g_mbot), idx, 6)
+	return idx
+apply_css_prop(idx int, prop u64, val u64):
+	if idx < 0 || idx >= g_ncnt:
+		return
+	if c_ieq(prop, fptr("color")) != 0:
+		cl u32 := parse_color(val)
+		if cl != (0 as! u32):
+			stu(bptr(g_fg), idx, cl)
+			if idx == 0:
+				g_page_fg = cl
+	elif c_ieq(prop, fptr("background")) != 0 || c_ieq(prop, fptr("background-color")) != 0:
+		if c_istarts(val, fptr("transparent")) != 0 || c_istarts(val, fptr("none")) != 0:
+			stu(bptr(g_bg), idx, 0 as! u32)
+		else:
+			cl u32 := parse_color(val)
+			if cl != (0 as! u32):
+				stu(bptr(g_bg), idx, cl)
+				if idx == 0:
+					g_page_bg = cl
+	elif c_ieq(prop, fptr("border-color")) != 0:
+		cl u32 := parse_color(val)
+		if cl != (0 as! u32):
+			stu(bptr(g_bd), idx, cl)
+	elif c_ieq(prop, fptr("border")) != 0:
+		if c_istarts(val, fptr("none")) != 0:
+			stu(bptr(g_bd), idx, 0 as! u32)
+		else:
+			p ~= 0
+			while ld1(val + (p as! u64)) != (0 as! u8):
+				cl u32 := parse_color(val + (p as! u64))
+				if cl != (0 as! u32):
+					stu(bptr(g_bd), idx, cl)
+					break
+				while ld1(val + (p as! u64)) != (0 as! u8) && is_sp(ld1(val + (p as! u64))) == 0:
+					p = p + 1
+				while is_sp(ld1(val + (p as! u64))) != 0:
+					p = p + 1
+	elif c_ieq(prop, fptr("border-left")) != 0:
+		p ~= 0
+		while ld1(val + (p as! u64)) != (0 as! u8):
+			cl u32 := parse_color(val + (p as! u64))
+			if cl != (0 as! u32):
+				stu(bptr(g_bdl), idx, cl)
+				break
+			while ld1(val + (p as! u64)) != (0 as! u8) && is_sp(ld1(val + (p as! u64))) == 0:
+				p = p + 1
+			while is_sp(ld1(val + (p as! u64))) != 0:
+				p = p + 1
+	elif c_ieq(prop, fptr("padding")) != 0:
+		pv := parse_int(val)
+		if pv >= 0 && pv <= 48:
+			sti(bptr(g_pad), idx, pv)
+	elif c_ieq(prop, fptr("border-radius")) != 0:
+		rv := parse_int(val)
+		if rv >= 0 && rv <= 24:
+			sti(bptr(g_rad), idx, rv)
+	elif c_ieq(prop, fptr("gap")) != 0:
+		gv := parse_int(val)
+		if gv >= 0 && gv <= 40:
+			sti(bptr(g_gap), idx, gv)
+	elif c_ieq(prop, fptr("margin")) != 0:
+		mv := parse_int(val)
+		if mv >= 0 && mv <= 40:
+			sti(bptr(g_mtop), idx, mv)
+			sti(bptr(g_mbot), idx, mv)
+	elif c_ieq(prop, fptr("margin-top")) != 0:
+		mv := parse_int(val)
+		if mv >= 0 && mv <= 40:
+			sti(bptr(g_mtop), idx, mv)
+	elif c_ieq(prop, fptr("margin-bottom")) != 0:
+		mv := parse_int(val)
+		if mv >= 0 && mv <= 40:
+			sti(bptr(g_mbot), idx, mv)
+	elif c_ieq(prop, fptr("width")) != 0:
+		wv := parse_int(val)
+		if wv > 10 && wv <= 1200:
+			sti(bptr(g_req_w), idx, wv)
+	elif c_ieq(prop, fptr("height")) != 0:
+		hv := parse_int(val)
+		if hv > 10 && hv <= 600:
+			sti(bptr(g_req_h), idx, hv)
+	elif c_ieq(prop, fptr("display")) != 0:
+		if c_istarts(val, fptr("flex")) != 0 || c_istarts(val, fptr("grid")) != 0:
+			st1(bptr(g_disp) + (idx as! u64), 1 as! u8)
+		elif c_istarts(val, fptr("inline")) != 0:
+			st1(bptr(g_disp) + (idx as! u64), 2 as! u8)
+		elif c_istarts(val, fptr("none")) != 0:
+			st1(bptr(g_disp) + (idx as! u64), 3 as! u8)
+		else:
+			st1(bptr(g_disp) + (idx as! u64), 0 as! u8)
+	elif c_ieq(prop, fptr("text-align")) != 0:
+		if c_istarts(val, fptr("center")) != 0:
+			st1(bptr(g_align) + (idx as! u64), 1 as! u8)
+		elif c_istarts(val, fptr("right")) != 0:
+			st1(bptr(g_align) + (idx as! u64), 2 as! u8)
+		else:
+			st1(bptr(g_align) + (idx as! u64), 0 as! u8)
+	elif c_ieq(prop, fptr("font-weight")) != 0:
+		if c_istarts(val, fptr("bold")) != 0 || parse_int(val) >= 600:
+			st1(bptr(g_bold) + (idx as! u64), 1 as! u8)
+		else:
+			st1(bptr(g_bold) + (idx as! u64), 0 as! u8)
+apply_css_decls(idx int, decls u64):
+	if decls == (0 as! u64):
+		return
+	p_buf byte[48] ~= []
+	v_buf byte[96] ~= []
+	hzero(bptr(p_buf), 48 as! u64)
+	hzero(bptr(v_buf), 96 as! u64)
+	i ~= 0
+	while ld1(decls + (i as! u64)) != (0 as! u8):
+		while is_sp(ld1(decls + (i as! u64))) != 0 || ld1(decls + (i as! u64)) == (59 as! u8):
+			i = i + 1
+		if ld1(decls + (i as! u64)) == (0 as! u8):
+			break
+		pk ~= 0
+		while ld1(decls + (i as! u64)) != (0 as! u8) && ld1(decls + (i as! u64)) != (58 as! u8) && ld1(decls + (i as! u64)) != (59 as! u8):
+			ch u8 := ld1(decls + (i as! u64))
+			if is_sp(ch) == 0 && pk < 46:
+				st1(bptr(p_buf) + (pk as! u64), ch)
+				pk = pk + 1
+			i = i + 1
+		st1(bptr(p_buf) + (pk as! u64), 0 as! u8)
+		if ld1(decls + (i as! u64)) != (58 as! u8):
+			continue
+		i = i + 1
+		while is_sp(ld1(decls + (i as! u64))) != 0:
+			i = i + 1
+		vk ~= 0
+		while ld1(decls + (i as! u64)) != (0 as! u8) && ld1(decls + (i as! u64)) != (59 as! u8):
+			if vk < 94:
+				st1(bptr(v_buf) + (vk as! u64), ld1(decls + (i as! u64)))
+				vk = vk + 1
+			i = i + 1
+		while vk > 0 && is_sp(ld1(bptr(v_buf) + ((vk - 1) as! u64))) != 0:
+			vk = vk - 1
+		st1(bptr(v_buf) + (vk as! u64), 0 as! u8)
+		if pk > 0 && vk > 0:
+			apply_css_prop(idx, bptr(p_buf), bptr(v_buf))
+parse_stylesheet(css u64, ln int):
+	i ~= 0
+	while i < ln && g_css_cnt < 48:
+		while i < ln && is_sp(ld1(css + (i as! u64))) != 0:
+			i = i + 1
+		if i >= ln:
+			break
+		if i + 1 < ln && ld1(css + (i as! u64)) == (47 as! u8) && ld1(css + ((i + 1) as! u64)) == (42 as! u8):
+			i = i + 2
+			while i + 1 < ln && !(ld1(css + (i as! u64)) == (42 as! u8) && ld1(css + ((i + 1) as! u64)) == (47 as! u8)):
+				i = i + 1
+			i = i + 2
+			continue
+		sp u64 := bptr(g_css_sel) + ((g_css_cnt * 48) as! u64)
+		sk ~= 0
+		while i < ln && ld1(css + (i as! u64)) != (123 as! u8):
+			if sk < 46:
+				st1(sp + (sk as! u64), ld1(css + (i as! u64)))
+				sk = sk + 1
+			i = i + 1
+		while sk > 0 && is_sp(ld1(sp + ((sk - 1) as! u64))) != 0:
+			sk = sk - 1
+		st1(sp + (sk as! u64), 0 as! u8)
+		if i >= ln:
+			break
+		i = i + 1
+		dp u64 := bptr(g_css_decl) + ((g_css_cnt * 192) as! u64)
+		dk ~= 0
+		while i < ln && ld1(css + (i as! u64)) != (125 as! u8):
+			if dk < 190:
+				st1(dp + (dk as! u64), ld1(css + (i as! u64)))
+				dk = dk + 1
+			i = i + 1
+		st1(dp + (dk as! u64), 0 as! u8)
+		if i < ln:
+			i = i + 1
+		if sk > 0 && dk > 0:
+			g_css_cnt = g_css_cnt + 1
+tag_name_matches(nt u8, sel u64) int:
+	if nt == (1 as! u8) && c_ieq(sel, fptr("body")) != 0: return 1
+	if nt == (2 as! u8) && (c_ieq(sel, fptr("div")) != 0 || c_ieq(sel, fptr("section")) != 0 || c_ieq(sel, fptr("nav")) != 0 || c_ieq(sel, fptr("header")) != 0 || c_ieq(sel, fptr("footer")) != 0 || c_ieq(sel, fptr("main")) != 0 || c_ieq(sel, fptr("form")) != 0): return 1
+	if nt == (3 as! u8) && c_ieq(sel, fptr("h1")) != 0: return 1
+	if nt == (4 as! u8) && c_ieq(sel, fptr("h2")) != 0: return 1
+	if nt == (5 as! u8) && (c_ieq(sel, fptr("h3")) != 0 || c_ieq(sel, fptr("h4")) != 0): return 1
+	if nt == (6 as! u8) && c_ieq(sel, fptr("p")) != 0: return 1
+	if nt == (7 as! u8) && c_ieq(sel, fptr("a")) != 0: return 1
+	if nt == (8 as! u8) && (c_ieq(sel, fptr("span")) != 0 || c_ieq(sel, fptr("label")) != 0): return 1
+	if nt == (9 as! u8) && (c_ieq(sel, fptr("pre")) != 0 || c_ieq(sel, fptr("code")) != 0): return 1
+	if nt == (10 as! u8) && c_ieq(sel, fptr("blockquote")) != 0: return 1
+	if nt == (11 as! u8) && (c_ieq(sel, fptr("ul")) != 0 || c_ieq(sel, fptr("ol")) != 0): return 1
+	if nt == (12 as! u8) && c_ieq(sel, fptr("li")) != 0: return 1
+	if nt == (13 as! u8) && c_ieq(sel, fptr("hr")) != 0: return 1
+	if nt == (14 as! u8) && c_ieq(sel, fptr("button")) != 0: return 1
+	if nt == (15 as! u8) && c_ieq(sel, fptr("input")) != 0: return 1
+	if nt == (16 as! u8) && c_ieq(sel, fptr("table")) != 0: return 1
+	if nt == (19 as! u8) && c_ieq(sel, fptr("canvas")) != 0: return 1
+	return 0
+sel_matches(idx int, sel u64) int:
+	ch0 u8 := ld1(sel)
+	if ch0 == (0 as! u8):
+		return 0
+	if ch0 == (46 as! u8):
+		return cls_contains(node_cls_p(idx), sel + (1 as! u64))
+	if ch0 == (35 as! u8):
+		return c_eq(node_id_p(idx), sel + (1 as! u64))
+	return tag_name_matches(ld1(bptr(g_nt) + (idx as! u64)), sel)
+apply_rules_to_node(idx int):
+	r ~= 0
+	while r < g_css_cnt:
+		sp u64 := bptr(g_css_sel) + ((r * 48) as! u64)
+		dp u64 := bptr(g_css_decl) + ((r * 192) as! u64)
+		tok byte[48] ~= []
+		hzero(bptr(tok), 48 as! u64)
+		i ~= 0
+		while ld1(sp + (i as! u64)) != (0 as! u8):
+			while is_sp(ld1(sp + (i as! u64))) != 0 || ld1(sp + (i as! u64)) == (44 as! u8):
+				i = i + 1
+			k ~= 0
+			while ld1(sp + (i as! u64)) != (0 as! u8) && ld1(sp + (i as! u64)) != (44 as! u8):
+				if k < 46:
+					st1(bptr(tok) + (k as! u64), ld1(sp + (i as! u64)))
+					k = k + 1
+				i = i + 1
+			while k > 0 && is_sp(ld1(bptr(tok) + ((k - 1) as! u64))) != 0:
+				k = k - 1
+			st1(bptr(tok) + (k as! u64), 0 as! u8)
+			if k > 0 && sel_matches(idx, bptr(tok)) != 0:
+				apply_css_decls(idx, dp)
+				break
+		r = r + 1
+extract_attr(tag u64, tlen int, aname u64, out u64, cap int) int:
+	st1(out, 0 as! u8)
+	al := c_len(aname)
+	i ~= 0
+	while i < tlen:
+		while i < tlen && is_sp(ld1(tag + (i as! u64))) != 0:
+			i = i + 1
+		if i >= tlen:
+			break
+		ks := i
+		while i < tlen && is_alnum(ld1(tag + (i as! u64))) != 0:
+			i = i + 1
+		ke := i
+		while i < tlen && is_sp(ld1(tag + (i as! u64))) != 0:
+			i = i + 1
+		match_k ~= 0
+		if ke - ks == al:
+			match_k = 1
+			m ~= 0
+			while m < al:
+				if to_low(ld1(tag + ((ks + m) as! u64))) != to_low(ld1(aname + (m as! u64))):
+					match_k = 0
+					break
+				m = m + 1
+		if i < tlen && ld1(tag + (i as! u64)) == (61 as! u8):
+			i = i + 1
+			while i < tlen && is_sp(ld1(tag + (i as! u64))) != 0:
+				i = i + 1
+			q u8 ~= 0 as! u8
+			if i < tlen && (ld1(tag + (i as! u64)) == (34 as! u8) || ld1(tag + (i as! u64)) == (39 as! u8)):
+				q = ld1(tag + (i as! u64))
+				i = i + 1
+			vs := i
+			if q != (0 as! u8):
+				while i < tlen && ld1(tag + (i as! u64)) != q:
+					i = i + 1
+			else:
+				while i < tlen && is_sp(ld1(tag + (i as! u64))) == 0 && ld1(tag + (i as! u64)) != (62 as! u8) && ld1(tag + (i as! u64)) != (47 as! u8):
+					i = i + 1
+			ve := i
+			if q != (0 as! u8) && i < tlen:
+				i = i + 1
+			if match_k != 0:
+				_ := c_ncpy(out, tag + (vs as! u64), ve - vs, cap)
+				return 1
+		else:
+			if match_k != 0:
+				_ := c_cpy(out, fptr("1"), cap)
+				return 1
+			if ke == ks:
+				i = i + 1
+	return 0
+decode_entity(buf u64, pos int, ln int, och u64) int:
+	if pos >= ln || ld1(buf + (pos as! u64)) != (38 as! u8):
+		return 0
+	e ~= pos + 1
+	while e < ln && e < pos + 10 && ld1(buf + (e as! u64)) != (59 as! u8):
+		e = e + 1
+	if e >= ln || ld1(buf + (e as! u64)) != (59 as! u8):
+		return 0
+	eb byte[12] ~= []
+	hzero(bptr(eb), 12 as! u64)
+	_ := c_ncpy(bptr(eb), buf + ((pos + 1) as! u64), e - pos - 1, 11)
+	if c_ieq(bptr(eb), fptr("amp")) != 0: st1(och, 38 as! u8); return e - pos + 1
+	if c_ieq(bptr(eb), fptr("lt")) != 0: st1(och, 60 as! u8); return e - pos + 1
+	if c_ieq(bptr(eb), fptr("gt")) != 0: st1(och, 62 as! u8); return e - pos + 1
+	if c_ieq(bptr(eb), fptr("quot")) != 0: st1(och, 34 as! u8); return e - pos + 1
+	if c_ieq(bptr(eb), fptr("apos")) != 0 || c_eq(bptr(eb), fptr("#39")) != 0: st1(och, 39 as! u8); return e - pos + 1
+	if c_ieq(bptr(eb), fptr("nbsp")) != 0: st1(och, 32 as! u8); return e - pos + 1
+	if c_ieq(bptr(eb), fptr("mdash")) != 0 || c_ieq(bptr(eb), fptr("ndash")) != 0: st1(och, 45 as! u8); return e - pos + 1
+	if c_ieq(bptr(eb), fptr("rarr")) != 0: st1(och, 62 as! u8); return e - pos + 1
+	if c_ieq(bptr(eb), fptr("copy")) != 0: st1(och, 99 as! u8); return e - pos + 1
+	if ld1(bptr(eb)) == (35 as! u8):
+		nv := parse_int(bptr(eb) + (1 as! u64))
+		if nv >= 32 && nv < 127:
+			st1(och, nv as! u8)
+			return e - pos + 1
+	return 0
+tag_kind(tname u64) u8:
+	if c_ieq(tname, fptr("body")) != 0: return 1 as! u8
+	if c_ieq(tname, fptr("div")) != 0 || c_ieq(tname, fptr("section")) != 0 || c_ieq(tname, fptr("main")) != 0 || c_ieq(tname, fptr("header")) != 0 || c_ieq(tname, fptr("footer")) != 0 || c_ieq(tname, fptr("nav")) != 0 || c_ieq(tname, fptr("article")) != 0 || c_ieq(tname, fptr("form")) != 0: return 2 as! u8
+	if c_ieq(tname, fptr("h1")) != 0: return 3 as! u8
+	if c_ieq(tname, fptr("h2")) != 0: return 4 as! u8
+	if c_ieq(tname, fptr("h3")) != 0 || c_ieq(tname, fptr("h4")) != 0 || c_ieq(tname, fptr("h5")) != 0: return 5 as! u8
+	if c_ieq(tname, fptr("p")) != 0: return 6 as! u8
+	if c_ieq(tname, fptr("a")) != 0: return 7 as! u8
+	if c_ieq(tname, fptr("span")) != 0 || c_ieq(tname, fptr("b")) != 0 || c_ieq(tname, fptr("strong")) != 0 || c_ieq(tname, fptr("i")) != 0 || c_ieq(tname, fptr("em")) != 0 || c_ieq(tname, fptr("small")) != 0 || c_ieq(tname, fptr("mark")) != 0 || c_ieq(tname, fptr("label")) != 0: return 8 as! u8
+	if c_ieq(tname, fptr("pre")) != 0 || c_ieq(tname, fptr("code")) != 0: return 9 as! u8
+	if c_ieq(tname, fptr("blockquote")) != 0: return 10 as! u8
+	if c_ieq(tname, fptr("ul")) != 0 || c_ieq(tname, fptr("ol")) != 0: return 11 as! u8
+	if c_ieq(tname, fptr("li")) != 0: return 12 as! u8
+	if c_ieq(tname, fptr("hr")) != 0: return 13 as! u8
+	if c_ieq(tname, fptr("button")) != 0: return 14 as! u8
+	if c_ieq(tname, fptr("input")) != 0: return 15 as! u8
+	if c_ieq(tname, fptr("table")) != 0: return 16 as! u8
+	if c_ieq(tname, fptr("tr")) != 0: return 17 as! u8
+	if c_ieq(tname, fptr("th")) != 0 || c_ieq(tname, fptr("td")) != 0: return 18 as! u8
+	if c_ieq(tname, fptr("canvas")) != 0: return 19 as! u8
+	if c_ieq(tname, fptr("img")) != 0: return 20 as! u8
+	if c_ieq(tname, fptr("textarea")) != 0: return 21 as! u8
+	return 0 as! u8
+is_void_tag(tname u64) int:
+	if c_ieq(tname, fptr("hr")) != 0 || c_ieq(tname, fptr("br")) != 0 || c_ieq(tname, fptr("input")) != 0 || c_ieq(tname, fptr("img")) != 0 || c_ieq(tname, fptr("meta")) != 0 || c_ieq(tname, fptr("link")) != 0:
+		return 1
+	return 0
+append_node_text(idx int, buf u64, st int, en int, keep_nl int):
+	if idx < 0 || idx >= g_ncnt || en <= st:
+		return
+	dst u64 := node_txt_p(idx)
+	cl ~= c_len(dst)
+	in_sp ~= if cl == 0: 1 else: 0
+	ent_ch byte[4] ~= []
+	hzero(bptr(ent_ch), 4 as! u64)
+	i ~= st
+	while i < en && cl < 188:
+		ch u8 := ld1(buf + (i as! u64))
+		if ch == (38 as! u8):
+			adv := decode_entity(buf, i, en, bptr(ent_ch))
+			if adv > 0:
+				st1(dst + (cl as! u64), ld1(bptr(ent_ch)))
+				cl = cl + 1
+				in_sp = 0
+				i = i + adv
+				continue
+		if keep_nl != 0:
+			if ch == (10 as! u8) || (ch >= (32 as! u8) && ch < (127 as! u8)):
+				st1(dst + (cl as! u64), ch)
+				cl = cl + 1
+		else:
+			if is_sp(ch) != 0:
+				if in_sp == 0:
+					st1(dst + (cl as! u64), 32 as! u8)
+					cl = cl + 1
+					in_sp = 1
+			elif ch >= (32 as! u8) && ch < (127 as! u8):
+				st1(dst + (cl as! u64), ch)
+				cl = cl + 1
+				in_sp = 0
+		i = i + 1
+	while cl > 0 && keep_nl == 0 && ld1(dst + ((cl - 1) as! u64)) == (32 as! u8):
+		cl = cl - 1
+	st1(dst + (cl as! u64), 0 as! u8)
+find_close_tag(buf u64, pos int, ln int, lit u64) int:
+	ll := c_len(lit)
+	i ~= pos
+	while i + ll + 2 <= ln:
+		if ld1(buf + (i as! u64)) == (60 as! u8) && ld1(buf + ((i + 1) as! u64)) == (47 as! u8):
+			ok ~= 1
+			k ~= 0
+			while k < ll:
+				if to_low(ld1(buf + ((i + 2 + k) as! u64))) != to_low(ld1(lit + (k as! u64))):
+					ok = 0
+					break
+				k = k + 1
+			if ok != 0:
+				return i
+		i = i + 1
+	return ln
+jv_find(nm u64) int:
+	i ~= 0
+	while i < g_jv_cnt:
+		if c_eq(bptr(g_jv_name) + ((i * 24) as! u64), nm) != 0:
+			return i
+		i = i + 1
+	return -1
+jv_set_num(nm u64, v i64):
+	idx ~= jv_find(nm)
+	if idx < 0:
+		if g_jv_cnt >= 48:
+			return
+		idx = g_jv_cnt
+		g_jv_cnt = g_jv_cnt + 1
+		_ := c_cpy(bptr(g_jv_name) + ((idx * 24) as! u64), nm, 23)
+	st1(bptr(g_jv_str) + (idx as! u64), 0 as! u8)
+	st64i(bptr(g_jv_num), idx, v)
+	_ := fmt_i64(bptr(g_jv_val) + ((idx * 96) as! u64), v)
+jv_set_str(nm u64, s u64):
+	idx ~= jv_find(nm)
+	if idx < 0:
+		if g_jv_cnt >= 48:
+			return
+		idx = g_jv_cnt
+		g_jv_cnt = g_jv_cnt + 1
+		_ := c_cpy(bptr(g_jv_name) + ((idx * 24) as! u64), nm, 23)
+	st1(bptr(g_jv_str) + (idx as! u64), 1 as! u8)
+	st64i(bptr(g_jv_num), idx, parse_int(s) as! i64)
+	_ := c_cpy(bptr(g_jv_val) + ((idx * 96) as! u64), s, 95)
+jf_find(nm u64) int:
+	i ~= 0
+	while i < g_jf_cnt:
+		if c_eq(bptr(g_jf_name) + ((i * 24) as! u64), nm) != 0:
+			return i
+		i = i + 1
+	return -1
+js_skip_ws(src u64, pos int, ln int) int:
+	p ~= pos
+	while p < ln:
+		ch u8 := ld1(src + (p as! u64))
+		if is_sp(ch) != 0:
+			p = p + 1
+		elif ch == (47 as! u8) && p + 1 < ln && ld1(src + ((p + 1) as! u64)) == (47 as! u8):
+			while p < ln && ld1(src + (p as! u64)) != (10 as! u8):
+				p = p + 1
+		elif ch == (47 as! u8) && p + 1 < ln && ld1(src + ((p + 1) as! u64)) == (42 as! u8):
+			p = p + 2
+			while p + 1 < ln && !(ld1(src + (p as! u64)) == (42 as! u8) && ld1(src + ((p + 1) as! u64)) == (47 as! u8)):
+				p = p + 1
+			p = p + 2
+		else:
+			break
+	return p
+js_find_match(src u64, pos int, ln int, op u8, cl u8) int:
+	d ~= 0
+	in_q u8 ~= 0 as! u8
+	i ~= pos
+	while i < ln:
+		ch u8 := ld1(src + (i as! u64))
+		if in_q != (0 as! u8):
+			if ch == (92 as! u8) && i + 1 < ln:
+				i = i + 2
+				continue
+			if ch == in_q:
+				in_q = 0 as! u8
+		else:
+			if ch == (34 as! u8) || ch == (39 as! u8) || ch == (96 as! u8):
+				in_q = ch
+			elif ch == op:
+				d = d + 1
+			elif ch == cl:
+				d = d - 1
+				if d == 0:
+					return i
+		i = i + 1
+	return ln
+js_read_ident(src u64, pos int, ln int, out u64, cap int) int:
+	p ~= js_skip_ws(src, pos, ln)
+	k ~= 0
+	while p < ln:
+		ch u8 := ld1(src + (p as! u64))
+		if is_alnum(ch) != 0 || ch == (36 as! u8):
+			if k < cap - 1:
+				st1(out + (k as! u64), ch)
+				k = k + 1
+			p = p + 1
+		else:
+			break
+	st1(out + (k as! u64), 0 as! u8)
+	return p
+js_eval_atom(src u64, pos_in int, ln int) int:
+	p ~= js_skip_ws(src, pos_in, ln)
+	g_eval_is_str = 0
+	g_eval_num = 0 as! i64
+	st1(bptr(g_eval_str), 0 as! u8)
+	if p >= ln:
+		return p
+	ch u8 := ld1(src + (p as! u64))
+	if ch == (34 as! u8) || ch == (39 as! u8) || ch == (96 as! u8):
+		q u8 := ch
+		p = p + 1
+		k ~= 0
+		while p < ln && ld1(src + (p as! u64)) != q:
+			cc u8 := ld1(src + (p as! u64))
+			if cc == (92 as! u8) && p + 1 < ln:
+				p = p + 1
+				cc = ld1(src + (p as! u64))
+				if cc == (110 as! u8):
+					cc = 10 as! u8
+			if k < 188:
+				st1(bptr(g_eval_str) + (k as! u64), cc)
+				k = k + 1
+			p = p + 1
+		st1(bptr(g_eval_str) + (k as! u64), 0 as! u8)
+		if p < ln:
+			p = p + 1
+		g_eval_is_str = 1
+		return p
+	if ch == (45 as! u8) && p + 1 < ln && ld1(src + ((p + 1) as! u64)) >= (48 as! u8) && ld1(src + ((p + 1) as! u64)) <= (57 as! u8):
+		p = p + 1
+		v i64 ~= 0 as! i64
+		while p < ln && ld1(src + (p as! u64)) >= (48 as! u8) && ld1(src + (p as! u64)) <= (57 as! u8):
+			v = v * (10 as! i64) + ((ld1(src + (p as! u64)) - (48 as! u8)) as! i64)
+			p = p + 1
+		g_eval_num = -v
+		_ := fmt_i64(bptr(g_eval_str), g_eval_num)
+		return p
+	if ch >= (48 as! u8) && ch <= (57 as! u8):
+		v i64 ~= 0 as! i64
+		while p < ln && ld1(src + (p as! u64)) >= (48 as! u8) && ld1(src + (p as! u64)) <= (57 as! u8):
+			v = v * (10 as! i64) + ((ld1(src + (p as! u64)) - (48 as! u8)) as! i64)
+			p = p + 1
+		g_eval_num = v
+		_ := fmt_i64(bptr(g_eval_str), g_eval_num)
+		return p
+	if ch == (40 as! u8):
+		ep := js_find_match(src, p, ln, 40 as! u8, 41 as! u8)
+		_ := js_eval_expr(src, p + 1, ep)
+		return if ep < ln: ep + 1 else: ln
+	if ch == (33 as! u8):
+		p = js_eval_atom(src, p + 1, ln)
+		if g_eval_is_str != 0:
+			g_eval_num = if ld1(bptr(g_eval_str)) == (0 as! u8): 1 as! i64 else: 0 as! i64
+		else:
+			g_eval_num = if g_eval_num == (0 as! i64): 1 as! i64 else: 0 as! i64
+		g_eval_is_str = 0
+		_ := fmt_i64(bptr(g_eval_str), g_eval_num)
+		return p
+	id byte[32] ~= []
+	hzero(bptr(id), 32 as! u64)
+	p = js_read_ident(src, p, ln, bptr(id), 31)
+	if c_eq(bptr(id), fptr("true")) != 0:
+		g_eval_num = 1 as! i64
+		_ := c_cpy(bptr(g_eval_str), fptr("true"), 190)
+		return p
+	if c_eq(bptr(id), fptr("false")) != 0:
+		g_eval_num = 0 as! i64
+		_ := c_cpy(bptr(g_eval_str), fptr("false"), 190)
+		return p
+	if c_eq(bptr(id), fptr("document")) != 0:
+		p = js_skip_ws(src, p, ln)
+		if p < ln && ld1(src + (p as! u64)) == (46 as! u8):
+			m byte[32] ~= []
+			hzero(bptr(m), 32 as! u64)
+			p = js_read_ident(src, p + 1, ln, bptr(m), 31)
+			if c_eq(bptr(m), fptr("getElementById")) != 0:
+				p = js_skip_ws(src, p, ln)
+				if p < ln && ld1(src + (p as! u64)) == (40 as! u8):
+					ep := js_find_match(src, p, ln, 40 as! u8, 41 as! u8)
+					_ := js_eval_expr(src, p + 1, ep)
+					nidx := find_by_id(bptr(g_eval_str))
+					p = if ep < ln: ep + 1 else: ln
+					p = js_skip_ws(src, p, ln)
+					if p < ln && ld1(src + (p as! u64)) == (46 as! u8):
+						prop byte[32] ~= []
+						hzero(bptr(prop), 32 as! u64)
+						p = js_read_ident(src, p + 1, ln, bptr(prop), 31)
+						if c_eq(bptr(prop), fptr("value")) != 0 || c_eq(bptr(prop), fptr("textContent")) != 0 || c_eq(bptr(prop), fptr("innerText")) != 0:
+							g_eval_is_str = 1
+							if nidx >= 0:
+								_ := c_cpy(bptr(g_eval_str), node_txt_p(nidx), 190)
+								g_eval_num = parse_int(bptr(g_eval_str)) as! i64
+							else:
+								st1(bptr(g_eval_str), 0 as! u8)
+							return p
+						if c_eq(bptr(prop), fptr("checked")) != 0:
+							g_eval_is_str = 0
+							if nidx >= 0:
+								g_eval_num = ld1(bptr(g_chk) + (nidx as! u64)) as! i64
+							_ := fmt_i64(bptr(g_eval_str), g_eval_num)
+							return p
+						if c_eq(bptr(prop), fptr("getContext")) != 0:
+							p = js_skip_ws(src, p, ln)
+							if p < ln && ld1(src + (p as! u64)) == (40 as! u8):
+								ep2 := js_find_match(src, p, ln, 40 as! u8, 41 as! u8)
+								p = if ep2 < ln: ep2 + 1 else: ln
+							g_cv_cur_node = nidx
+							g_eval_num = nidx as! i64
+							_ := fmt_i64(bptr(g_eval_str), g_eval_num)
+							return p
+					g_eval_num = nidx as! i64
+					_ := fmt_i64(bptr(g_eval_str), g_eval_num)
+					return p
+			if c_eq(bptr(m), fptr("title")) != 0:
+				g_eval_is_str = 1
+				_ := c_cpy(bptr(g_eval_str), bptr(g_title), 190)
+				return p
+		return p
+	p = js_skip_ws(src, p, ln)
+	if p < ln && ld1(src + (p as! u64)) == (46 as! u8):
+		prop byte[32] ~= []
+		hzero(bptr(prop), 32 as! u64)
+		p = js_read_ident(src, p + 1, ln, bptr(prop), 31)
+		vi := jv_find(bptr(id))
+		if c_eq(bptr(prop), fptr("getContext")) != 0:
+			p = js_skip_ws(src, p, ln)
+			if p < ln && ld1(src + (p as! u64)) == (40 as! u8):
+				ep := js_find_match(src, p, ln, 40 as! u8, 41 as! u8)
+				p = if ep < ln: ep + 1 else: ln
+			if vi >= 0:
+				nidx := ld64i(bptr(g_jv_num), vi) as! int
+				g_cv_cur_node = nidx
+				g_eval_num = nidx as! i64
+			return p
+		if c_eq(bptr(prop), fptr("length")) != 0 && vi >= 0:
+			g_eval_num = c_len(bptr(g_jv_val) + ((vi * 96) as! u64)) as! i64
+			_ := fmt_i64(bptr(g_eval_str), g_eval_num)
+			return p
+		if c_eq(bptr(prop), fptr("value")) != 0 || c_eq(bptr(prop), fptr("textContent")) != 0:
+			g_eval_is_str = 1
+			if vi >= 0:
+				nidx := ld64i(bptr(g_jv_num), vi) as! int
+				if nidx >= 0 && nidx < g_ncnt:
+					_ := c_cpy(bptr(g_eval_str), node_txt_p(nidx), 190)
+					g_eval_num = parse_int(bptr(g_eval_str)) as! i64
+			return p
+	vi := jv_find(bptr(id))
+	if vi >= 0:
+		g_eval_is_str = ld1(bptr(g_jv_str) + (vi as! u64)) as! int
+		g_eval_num = ld64i(bptr(g_jv_num), vi)
+		_ := c_cpy(bptr(g_eval_str), bptr(g_jv_val) + ((vi * 96) as! u64), 190)
+	return p
+js_eval_mul(src u64, pos_in int, ln int) int:
+	p ~= js_eval_atom(src, pos_in, ln)
+	while 1 == 1:
+		p = js_skip_ws(src, p, ln)
+		if p >= ln:
+			break
+		op u8 := ld1(src + (p as! u64))
+		if op != (42 as! u8) && op != (47 as! u8) && op != (37 as! u8):
+			break
+		lv i64 := g_eval_num
+		p = js_eval_atom(src, p + 1, ln)
+		rv i64 := g_eval_num
+		if op == (42 as! u8):
+			g_eval_num = lv * rv
+		elif op == (47 as! u8):
+			g_eval_num = if rv != (0 as! i64): lv / rv else: 0 as! i64
+		else:
+			g_eval_num = if rv != (0 as! i64): lv % rv else: 0 as! i64
+		g_eval_is_str = 0
+		_ := fmt_i64(bptr(g_eval_str), g_eval_num)
+	return p
+js_eval_add(src u64, pos_in int, ln int) int:
+	p ~= js_eval_mul(src, pos_in, ln)
+	while 1 == 1:
+		p = js_skip_ws(src, p, ln)
+		if p >= ln:
+			break
+		op u8 := ld1(src + (p as! u64))
+		if op != (43 as! u8) && op != (45 as! u8):
+			break
+		ls byte[192] ~= []
+		hzero(bptr(ls), 192 as! u64)
+		_ := c_cpy(bptr(ls), bptr(g_eval_str), 190)
+		l_is_s := g_eval_is_str
+		lv i64 := g_eval_num
+		p = js_eval_mul(src, p + 1, ln)
+		if op == (43 as! u8) && (l_is_s != 0 || g_eval_is_str != 0):
+			_ := c_cat(bptr(ls), bptr(g_eval_str), 190)
+			_ := c_cpy(bptr(g_eval_str), bptr(ls), 190)
+			g_eval_is_str = 1
+			g_eval_num = parse_int(bptr(g_eval_str)) as! i64
+		else:
+			if op == (43 as! u8):
+				g_eval_num = lv + g_eval_num
+			else:
+				g_eval_num = lv - g_eval_num
+			g_eval_is_str = 0
+			_ := fmt_i64(bptr(g_eval_str), g_eval_num)
+	return p
+js_eval_expr(src u64, pos_in int, ln int) int:
+	p ~= js_eval_add(src, pos_in, ln)
+	p = js_skip_ws(src, p, ln)
+	if p >= ln:
+		return p
+	c0 u8 := ld1(src + (p as! u64))
+	c1 u8 := if p + 1 < ln: ld1(src + ((p + 1) as! u64)) else: 0 as! u8
+	cmp ~= 0
+	adv ~= 0
+	if c0 == (61 as! u8) && c1 == (61 as! u8):
+		cmp = 1
+		adv = 2
+		if p + 2 < ln && ld1(src + ((p + 2) as! u64)) == (61 as! u8):
+			adv = 3
+	elif c0 == (33 as! u8) && c1 == (61 as! u8):
+		cmp = 2
+		adv = 2
+		if p + 2 < ln && ld1(src + ((p + 2) as! u64)) == (61 as! u8):
+			adv = 3
+	elif c0 == (60 as! u8) && c1 == (61 as! u8):
+		cmp = 4
+		adv = 2
+	elif c0 == (62 as! u8) && c1 == (61 as! u8):
+		cmp = 6
+		adv = 2
+	elif c0 == (60 as! u8):
+		cmp = 3
+		adv = 1
+	elif c0 == (62 as! u8):
+		cmp = 5
+		adv = 1
+	if cmp != 0:
+		ls byte[192] ~= []
+		hzero(bptr(ls), 192 as! u64)
+		_ := c_cpy(bptr(ls), bptr(g_eval_str), 190)
+		l_is_s := g_eval_is_str
+		lv i64 := g_eval_num
+		p = js_eval_add(src, p + adv, ln)
+		res ~= 0
+		if cmp == 1:
+			res = if l_is_s != 0 || g_eval_is_str != 0: c_eq(bptr(ls), bptr(g_eval_str)) else: if lv == g_eval_num: 1 else: 0
+		elif cmp == 2:
+			eqv := if l_is_s != 0 || g_eval_is_str != 0: c_eq(bptr(ls), bptr(g_eval_str)) else: if lv == g_eval_num: 1 else: 0
+			res = if eqv == 0: 1 else: 0
+		elif cmp == 3:
+			res = if lv < g_eval_num: 1 else: 0
+		elif cmp == 4:
+			res = if lv <= g_eval_num: 1 else: 0
+		elif cmp == 5:
+			res = if lv > g_eval_num: 1 else: 0
+		else:
+			res = if lv >= g_eval_num: 1 else: 0
+		g_eval_is_str = 0
+		g_eval_num = res as! i64
+		_ := fmt_i64(bptr(g_eval_str), g_eval_num)
+	return p
+js_eval_truthy(src u64, st int, en int) int:
+	_ := js_eval_expr(src, st, en)
+	if g_eval_is_str != 0:
+		return if ld1(bptr(g_eval_str)) != (0 as! u8): 1 else: 0
+	return if g_eval_num != (0 as! i64): 1 else: 0
+cv_clear_node(nidx int):
+	w ~= 0
+	r ~= 0
+	while r < g_cv_cnt:
+		if ldi(bptr(g_cv_node), r) != nidx:
+			if w != r:
+				sti(bptr(g_cv_node), w, ldi(bptr(g_cv_node), r))
+				st1(bptr(g_cv_op) + (w as! u64), ld1(bptr(g_cv_op) + (r as! u64)))
+				sti(bptr(g_cv_x), w, ldi(bptr(g_cv_x), r))
+				sti(bptr(g_cv_y), w, ldi(bptr(g_cv_y), r))
+				sti(bptr(g_cv_w), w, ldi(bptr(g_cv_w), r))
+				sti(bptr(g_cv_h), w, ldi(bptr(g_cv_h), r))
+				stu(bptr(g_cv_col), w, ldu(bptr(g_cv_col), r))
+				hcpy(bptr(g_cv_txt) + ((w * 48) as! u64), bptr(g_cv_txt) + ((r * 48) as! u64), 48 as! u64)
+			w = w + 1
+		r = r + 1
+	g_cv_cnt = w
+cv_add_cmd(nidx int, op u8, x int, y int, w int, h int, cl u32, txt u64):
+	if nidx < 0 || g_cv_cnt >= 64:
+		return
+	ci := g_cv_cnt
+	g_cv_cnt = g_cv_cnt + 1
+	sti(bptr(g_cv_node), ci, nidx)
+	st1(bptr(g_cv_op) + (ci as! u64), op)
+	sti(bptr(g_cv_x), ci, x)
+	sti(bptr(g_cv_y), ci, y)
+	sti(bptr(g_cv_w), ci, w)
+	sti(bptr(g_cv_h), ci, h)
+	stu(bptr(g_cv_col), ci, cl)
+	if txt != (0 as! u64):
+		_ := c_cpy(bptr(g_cv_txt) + ((ci * 48) as! u64), txt, 47)
+	else:
+		st1(bptr(g_cv_txt) + ((ci * 48) as! u64), 0 as! u8)
+js_split_args(src u64, st int, en int, arg_n u64, arg_s u64) int:
+	cnt ~= 0
+	p ~= st
+	while p < en && cnt < 4:
+		d ~= 0
+		in_q u8 ~= 0 as! u8
+		as_p := p
+		while p < en:
+			ch u8 := ld1(src + (p as! u64))
+			if in_q != (0 as! u8):
+				if ch == in_q:
+					in_q = 0 as! u8
+			else:
+				if ch == (34 as! u8) || ch == (39 as! u8):
+					in_q = ch
+				elif ch == (40 as! u8):
+					d = d + 1
+				elif ch == (41 as! u8):
+					d = d - 1
+				elif ch == (44 as! u8) && d == 0:
+					break
+			p = p + 1
+		_ := js_eval_expr(src, as_p, p)
+		sti(arg_n, cnt, g_eval_num as! int)
+		if cnt == 0:
+			_ := c_cpy(arg_s, bptr(g_eval_str), 63)
+		cnt = cnt + 1
+		if p < en && ld1(src + (p as! u64)) == (44 as! u8):
+			p = p + 1
+	return cnt
+js_exec_ctx_call(nidx int, meth u64, src u64, st int, en int):
+	an byte[16] ~= []
+	as0 byte[64] ~= []
+	hzero(bptr(an), 16 as! u64)
+	hzero(bptr(as0), 64 as! u64)
+	n := js_split_args(src, st, en, bptr(an), bptr(as0))
+	if c_eq(meth, fptr("clearRect")) != 0:
+		cv_clear_node(nidx)
+	elif c_eq(meth, fptr("fillRect")) != 0 && n >= 4:
+		cv_add_cmd(nidx, 1 as! u8, ldi(bptr(an), 0), ldi(bptr(an), 1), ldi(bptr(an), 2), ldi(bptr(an), 3), g_cv_cur_col, 0 as! u64)
+	elif c_eq(meth, fptr("strokeRect")) != 0 && n >= 4:
+		cv_add_cmd(nidx, 2 as! u8, ldi(bptr(an), 0), ldi(bptr(an), 1), ldi(bptr(an), 2), ldi(bptr(an), 3), g_cv_cur_col, 0 as! u64)
+	elif c_eq(meth, fptr("fillText")) != 0 && n >= 3:
+		cv_add_cmd(nidx, 3 as! u8, ldi(bptr(an), 1), ldi(bptr(an), 2), 0, 0, g_cv_cur_col, bptr(as0))
+	elif c_eq(meth, fptr("arc")) != 0 && n >= 3:
+		cv_add_cmd(nidx, 4 as! u8, ldi(bptr(an), 0), ldi(bptr(an), 1), ldi(bptr(an), 2), 0, g_cv_cur_col, 0 as! u64)
+js_set_dom_prop(nidx int, prop u64, subprop u64):
+	if nidx < 0 || nidx >= g_ncnt:
+		return
+	g_dirty = 1
+	if c_eq(prop, fptr("textContent")) != 0 || c_eq(prop, fptr("innerText")) != 0 || c_eq(prop, fptr("innerHTML")) != 0 || c_eq(prop, fptr("value")) != 0:
+		_ := c_cpy(node_txt_p(nidx), bptr(g_eval_str), 190)
+	elif c_eq(prop, fptr("style")) != 0:
+		if c_eq(subprop, fptr("color")) != 0:
+			apply_css_prop(nidx, fptr("color"), bptr(g_eval_str))
+		elif c_eq(subprop, fptr("background")) != 0 || c_eq(subprop, fptr("backgroundColor")) != 0:
+			apply_css_prop(nidx, fptr("background"), bptr(g_eval_str))
+		elif c_eq(subprop, fptr("borderColor")) != 0:
+			apply_css_prop(nidx, fptr("border-color"), bptr(g_eval_str))
+		elif c_eq(subprop, fptr("display")) != 0:
+			apply_css_prop(nidx, fptr("display"), bptr(g_eval_str))
+js_stmt_end(src u64, pos int, ln int) int:
+	d ~= 0
+	in_q u8 ~= 0 as! u8
+	i ~= pos
+	while i < ln:
+		ch u8 := ld1(src + (i as! u64))
+		if in_q != (0 as! u8):
+			if ch == (92 as! u8) && i + 1 < ln:
+				i = i + 2
+				continue
+			if ch == in_q:
+				in_q = 0 as! u8
+		else:
+			if ch == (34 as! u8) || ch == (39 as! u8) || ch == (96 as! u8):
+				in_q = ch
+			elif ch == (40 as! u8):
+				d = d + 1
+			elif ch == (41 as! u8):
+				d = d - 1
+			elif (ch == (59 as! u8) || ch == (10 as! u8) || ch == (125 as! u8)) && d == 0:
+				return i
+		i = i + 1
+	return ln
+js_exec_block(src u64, st int, en int):
+	if g_js_depth > 8 || g_js_steps > 400:
+		return
+	g_js_depth = g_js_depth + 1
+	p ~= st
+	while p < en && g_js_steps < 400:
+		p = js_skip_ws(src, p, en)
+		if p >= en:
+			break
+		if ld1(src + (p as! u64)) == (59 as! u8):
+			p = p + 1
+			continue
+		g_js_steps = g_js_steps + 1
+		tok byte[32] ~= []
+		hzero(bptr(tok), 32 as! u64)
+		p2 := js_read_ident(src, p, en, bptr(tok), 31)
+		if c_eq(bptr(tok), fptr("function")) != 0:
+			fn_nm byte[24] ~= []
+			fn_pa byte[24] ~= []
+			hzero(bptr(fn_nm), 24 as! u64)
+			hzero(bptr(fn_pa), 24 as! u64)
+			p = js_read_ident(src, p2, en, bptr(fn_nm), 23)
+			p = js_skip_ws(src, p, en)
+			if p < en && ld1(src + (p as! u64)) == (40 as! u8):
+				ep := js_find_match(src, p, en, 40 as! u8, 41 as! u8)
+				_ := js_read_ident(src, p + 1, ep, bptr(fn_pa), 23)
+				p = if ep < en: ep + 1 else: en
+			p = js_skip_ws(src, p, en)
+			if p < en && ld1(src + (p as! u64)) == (123 as! u8):
+				eb := js_find_match(src, p, en, 123 as! u8, 125 as! u8)
+				if g_jf_cnt < 24 && src >= bptr(g_scr_buf) && src < bptr(g_scr_buf) + (4096 as! u64):
+					fi := jf_find(bptr(fn_nm))
+					slot := if fi >= 0: fi else: g_jf_cnt
+					if fi < 0:
+						g_jf_cnt = g_jf_cnt + 1
+					_ := c_cpy(bptr(g_jf_name) + ((slot * 24) as! u64), bptr(fn_nm), 23)
+					_ := c_cpy(bptr(g_jf_param) + ((slot * 24) as! u64), bptr(fn_pa), 23)
+					boff := ((src - bptr(g_scr_buf)) as! int) + p + 1
+					sti(bptr(g_jf_off), slot, boff)
+					sti(bptr(g_jf_len), slot, eb - (p + 1))
+				p = if eb < en: eb + 1 else: en
+			continue
+		if c_eq(bptr(tok), fptr("let")) != 0 || c_eq(bptr(tok), fptr("var")) != 0 || c_eq(bptr(tok), fptr("const")) != 0:
+			vn byte[24] ~= []
+			hzero(bptr(vn), 24 as! u64)
+			p = js_read_ident(src, p2, en, bptr(vn), 23)
+			p = js_skip_ws(src, p, en)
+			se := js_stmt_end(src, p, en)
+			if p < se && ld1(src + (p as! u64)) == (61 as! u8):
+				_ := js_eval_expr(src, p + 1, se)
+				if g_eval_is_str != 0:
+					jv_set_str(bptr(vn), bptr(g_eval_str))
+				else:
+					jv_set_num(bptr(vn), g_eval_num)
+			p = if se < en: se + 1 else: en
+			continue
+		if c_eq(bptr(tok), fptr("if")) != 0:
+			p = js_skip_ws(src, p2, en)
+			cond ~= 0
+			if p < en && ld1(src + (p as! u64)) == (40 as! u8):
+				ep := js_find_match(src, p, en, 40 as! u8, 41 as! u8)
+				cond = js_eval_truthy(src, p + 1, ep)
+				p = if ep < en: ep + 1 else: en
+			p = js_skip_ws(src, p, en)
+			if p < en && ld1(src + (p as! u64)) == (123 as! u8):
+				eb := js_find_match(src, p, en, 123 as! u8, 125 as! u8)
+				if cond != 0:
+					js_exec_block(src, p + 1, eb)
+				p = if eb < en: eb + 1 else: en
+			p_el := js_skip_ws(src, p, en)
+			et byte[16] ~= []
+			hzero(bptr(et), 16 as! u64)
+			p_after := js_read_ident(src, p_el, en, bptr(et), 15)
+			if c_eq(bptr(et), fptr("else")) != 0:
+				p = js_skip_ws(src, p_after, en)
+				if p < en && ld1(src + (p as! u64)) == (123 as! u8):
+					eb2 := js_find_match(src, p, en, 123 as! u8, 125 as! u8)
+					if cond == 0:
+						js_exec_block(src, p + 1, eb2)
+					p = if eb2 < en: eb2 + 1 else: en
+			continue
+		if c_eq(bptr(tok), fptr("while")) != 0:
+			p = js_skip_ws(src, p2, en)
+			cs ~= 0
+			ce ~= 0
+			if p < en && ld1(src + (p as! u64)) == (40 as! u8):
+				ep := js_find_match(src, p, en, 40 as! u8, 41 as! u8)
+				cs = p + 1
+				ce = ep
+				p = if ep < en: ep + 1 else: en
+			p = js_skip_ws(src, p, en)
+			if p < en && ld1(src + (p as! u64)) == (123 as! u8):
+				eb := js_find_match(src, p, en, 123 as! u8, 125 as! u8)
+				iter ~= 0
+				while iter < 32 && js_eval_truthy(src, cs, ce) != 0:
+					js_exec_block(src, p + 1, eb)
+					iter = iter + 1
+				p = if eb < en: eb + 1 else: en
+			continue
+		if c_eq(bptr(tok), fptr("console")) != 0:
+			p = js_skip_ws(src, p2, en)
+			if p < en && ld1(src + (p as! u64)) == (46 as! u8):
+				m byte[24] ~= []
+				hzero(bptr(m), 24 as! u64)
+				p = js_read_ident(src, p + 1, en, bptr(m), 23)
+				p = js_skip_ws(src, p, en)
+				if p < en && ld1(src + (p as! u64)) == (40 as! u8):
+					ep := js_find_match(src, p, en, 40 as! u8, 41 as! u8)
+					_ := js_eval_expr(src, p + 1, ep)
+					con_push(bptr(g_eval_str))
+					p = if ep < en: ep + 1 else: en
+			continue
+		if c_eq(bptr(tok), fptr("alert")) != 0:
+			p = js_skip_ws(src, p2, en)
+			if p < en && ld1(src + (p as! u64)) == (40 as! u8):
+				ep := js_find_match(src, p, en, 40 as! u8, 41 as! u8)
+				_ := js_eval_expr(src, p + 1, ep)
+				heui_toast(bptr(g_eval_str), 1 as! i32, 160 as! i32)
+				p = if ep < en: ep + 1 else: en
+			continue
+		if c_eq(bptr(tok), fptr("location")) != 0:
+			se := js_stmt_end(src, p2, en)
+			q ~= p2
+			while q < se && ld1(src + (q as! u64)) != (61 as! u8):
+				q = q + 1
+			if q < se:
+				_ := js_eval_expr(src, q + 1, se)
+				_ := c_cpy(bptr(g_nav_req), bptr(g_eval_str), 158)
+			p = if se < en: se + 1 else: en
+			continue
+		if c_eq(bptr(tok), fptr("document")) != 0:
+			p = js_skip_ws(src, p2, en)
+			se := js_stmt_end(src, p, en)
+			if p < se && ld1(src + (p as! u64)) == (46 as! u8):
+				m byte[32] ~= []
+				hzero(bptr(m), 32 as! u64)
+				p = js_read_ident(src, p + 1, se, bptr(m), 31)
+				if c_eq(bptr(m), fptr("title")) != 0:
+					p = js_skip_ws(src, p, se)
+					if p < se && ld1(src + (p as! u64)) == (61 as! u8):
+						_ := js_eval_expr(src, p + 1, se)
+						_ := c_cpy(bptr(g_title), bptr(g_eval_str), 94)
+				elif c_eq(bptr(m), fptr("getElementById")) != 0:
+					p = js_skip_ws(src, p, se)
+					if p < se && ld1(src + (p as! u64)) == (40 as! u8):
+						ep := js_find_match(src, p, se, 40 as! u8, 41 as! u8)
+						_ := js_eval_expr(src, p + 1, ep)
+						nidx := find_by_id(bptr(g_eval_str))
+						p = if ep < se: ep + 1 else: se
+						p = js_skip_ws(src, p, se)
+						if p < se && ld1(src + (p as! u64)) == (46 as! u8):
+							pr byte[32] ~= []
+							sp byte[32] ~= []
+							hzero(bptr(pr), 32 as! u64)
+							hzero(bptr(sp), 32 as! u64)
+							p = js_read_ident(src, p + 1, se, bptr(pr), 31)
+							p = js_skip_ws(src, p, se)
+							if p < se && ld1(src + (p as! u64)) == (46 as! u8):
+								p = js_read_ident(src, p + 1, se, bptr(sp), 31)
+								p = js_skip_ws(src, p, se)
+							if p < se && ld1(src + (p as! u64)) == (61 as! u8):
+								_ := js_eval_expr(src, p + 1, se)
+								js_set_dom_prop(nidx, bptr(pr), bptr(sp))
+			p = if se < en: se + 1 else: en
+			continue
+		p = js_skip_ws(src, p2, en)
+		se := js_stmt_end(src, p, en)
+		if p < se && ld1(src + (p as! u64)) == (40 as! u8):
+			ep := js_find_match(src, p, se, 40 as! u8, 41 as! u8)
+			fi := jf_find(bptr(tok))
+			if fi >= 0:
+				pa u64 := bptr(g_jf_param) + ((fi * 24) as! u64)
+				if ld1(pa) != (0 as! u8) && ep > p + 1:
+					_ := js_eval_expr(src, p + 1, ep)
+					if g_eval_is_str != 0:
+						jv_set_str(pa, bptr(g_eval_str))
+					else:
+						jv_set_num(pa, g_eval_num)
+				bo := ldi(bptr(g_jf_off), fi)
+				bl := ldi(bptr(g_jf_len), fi)
+				if bo >= 0 && bl > 0 && bo + bl <= 4096:
+					js_exec_block(bptr(g_scr_buf), bo, bo + bl)
+			p = if se < en: se + 1 else: en
+			continue
+		if p < se && ld1(src + (p as! u64)) == (46 as! u8):
+			pr byte[32] ~= []
+			sp byte[32] ~= []
+			hzero(bptr(pr), 32 as! u64)
+			hzero(bptr(sp), 32 as! u64)
+			p = js_read_ident(src, p + 1, se, bptr(pr), 31)
+			p = js_skip_ws(src, p, se)
+			vi := jv_find(bptr(tok))
+			nidx := if vi >= 0: ld64i(bptr(g_jv_num), vi) as! int else: g_cv_cur_node
+			if c_eq(bptr(pr), fptr("fillStyle")) != 0 && p < se && ld1(src + (p as! u64)) == (61 as! u8):
+				_ := js_eval_expr(src, p + 1, se)
+				cl u32 := parse_color(bptr(g_eval_str))
+				if cl != (0 as! u32):
+					g_cv_cur_col = cl
+			elif p < se && ld1(src + (p as! u64)) == (40 as! u8):
+				ep := js_find_match(src, p, se, 40 as! u8, 41 as! u8)
+				js_exec_ctx_call(nidx, bptr(pr), src, p + 1, ep)
+			else:
+				if p < se && ld1(src + (p as! u64)) == (46 as! u8):
+					p = js_read_ident(src, p + 1, se, bptr(sp), 31)
+					p = js_skip_ws(src, p, se)
+				if p < se && ld1(src + (p as! u64)) == (61 as! u8):
+					_ := js_eval_expr(src, p + 1, se)
+					js_set_dom_prop(nidx, bptr(pr), bptr(sp))
+			p = if se < en: se + 1 else: en
+			continue
+		if p + 1 < se && ld1(src + (p as! u64)) == (43 as! u8) && ld1(src + ((p + 1) as! u64)) == (43 as! u8):
+			vi := jv_find(bptr(tok))
+			cur i64 := if vi >= 0: ld64i(bptr(g_jv_num), vi) else: 0 as! i64
+			jv_set_num(bptr(tok), cur + (1 as! i64))
+			p = if se < en: se + 1 else: en
+			continue
+		if p < se && ld1(src + (p as! u64)) == (61 as! u8):
+			_ := js_eval_expr(src, p + 1, se)
+			if g_eval_is_str != 0:
+				jv_set_str(bptr(tok), bptr(g_eval_str))
+			else:
+				jv_set_num(bptr(tok), g_eval_num)
+		p = if se < en: se + 1 else: en
+	g_js_depth = g_js_depth - 1
+reset_all():
+	g_ncnt = 0
+	g_css_cnt = 0
+	g_cv_cnt = 0
+	g_cv_cur_node = -1
+	g_cv_cur_col = rgb(56, 189, 248)
+	g_scr_len = 0
+	g_jv_cnt = 0
+	g_jf_cnt = 0
+	g_con_cnt = 0
+	g_focus_node = -1
+	g_scroll_y = 0
+	g_content_h = 0
+	g_layout_w = 0
+	g_dirty = 1
+	g_page_bg = rgb(14, 20, 34)
+	g_page_fg = rgb(226, 232, 240)
+	st1(bptr(g_title), 0 as! u8)
+	st1(bptr(g_nav_req), 0 as! u8)
+	hzero(bptr(g_scr_buf), 4096 as! u64)
+export "amni_web_reset" web_reset():
+	reset_all()
+export "amni_web_load_html" web_load_html(html u64, ln_in i32, base_url u64) i32:
+	reset_all()
+	if base_url != (0 as! u64):
+		_ := c_cpy(bptr(g_base_url), base_url, 158)
+	ln := ln_in as! int
+	if html == (0 as! u64) || ln <= 0:
+		return 0 as! i32
+	root := alloc_node(1 as! u8, -1)
+	stk byte[128] ~= []
+	hzero(bptr(stk), 128 as! u64)
+	sp ~= 0
+	sti(bptr(stk), 0, root)
+	in_head ~= 0
+	i ~= 0
+	while i < ln:
+		cur_n := ldi(bptr(stk), sp)
+		ch u8 := ld1(html + (i as! u64))
+		if ch == (60 as! u8):
+			if i + 3 < ln && ld1(html + ((i + 1) as! u64)) == (33 as! u8) && ld1(html + ((i + 2) as! u64)) == (45 as! u8) && ld1(html + ((i + 3) as! u64)) == (45 as! u8):
+				i = i + 4
+				while i + 2 < ln && !(ld1(html + (i as! u64)) == (45 as! u8) && ld1(html + ((i + 1) as! u64)) == (45 as! u8) && ld1(html + ((i + 2) as! u64)) == (62 as! u8)):
+					i = i + 1
+				i = i + 3
+				continue
+			te ~= i + 1
+			in_q u8 ~= 0 as! u8
+			while te < ln:
+				tc u8 := ld1(html + (te as! u64))
+				if in_q != (0 as! u8):
+					if tc == in_q:
+						in_q = 0 as! u8
+				else:
+					if tc == (34 as! u8) || tc == (39 as! u8):
+						in_q = tc
+					elif tc == (62 as! u8):
+						break
+				te = te + 1
+			ts ~= i + 1
+			is_close ~= 0
+			if ts < te && ld1(html + (ts as! u64)) == (47 as! u8):
+				is_close = 1
+				ts = ts + 1
+			if ts < te && ld1(html + (ts as! u64)) == (33 as! u8):
+				i = if te < ln: te + 1 else: ln
+				continue
+			tname byte[24] ~= []
+			hzero(bptr(tname), 24 as! u64)
+			tk ~= 0
+			while ts < te && is_alnum(ld1(html + (ts as! u64))) != 0:
+				if tk < 22:
+					st1(bptr(tname) + (tk as! u64), to_low(ld1(html + (ts as! u64))))
+					tk = tk + 1
+				ts = ts + 1
+			st1(bptr(tname) + (tk as! u64), 0 as! u8)
+			self_cl := if te > i + 1 && ld1(html + ((te - 1) as! u64)) == (47 as! u8): 1 else: 0
+			if is_close != 0:
+				if c_eq(bptr(tname), fptr("head")) != 0:
+					in_head = 0
+				elif sp > 0 && tag_kind(bptr(tname)) != (0 as! u8) && tag_kind(bptr(tname)) != (1 as! u8):
+					sp = sp - 1
+				i = if te < ln: te + 1 else: ln
+				continue
+			if c_eq(bptr(tname), fptr("head")) != 0:
+				in_head = 1
+				i = if te < ln: te + 1 else: ln
+				continue
+			if c_eq(bptr(tname), fptr("title")) != 0:
+				ct := find_close_tag(html, te + 1, ln, fptr("title"))
+				_ := c_ncpy(bptr(g_title), html + ((te + 1) as! u64), ct - (te + 1), 94)
+				i = ct
+				while i < ln && ld1(html + (i as! u64)) != (62 as! u8):
+					i = i + 1
+				i = i + 1
+				continue
+			if c_eq(bptr(tname), fptr("style")) != 0:
+				ct := find_close_tag(html, te + 1, ln, fptr("style"))
+				parse_stylesheet(html + ((te + 1) as! u64), ct - (te + 1))
+				i = ct
+				while i < ln && ld1(html + (i as! u64)) != (62 as! u8):
+					i = i + 1
+				i = i + 1
+				continue
+			if c_eq(bptr(tname), fptr("script")) != 0:
+				ct := find_close_tag(html, te + 1, ln, fptr("script"))
+				stype byte[32] ~= []
+				hzero(bptr(stype), 32 as! u64)
+				_ := extract_attr(html + (ts as! u64), te - ts, fptr("type"), bptr(stype), 31)
+				slen := ct - (te + 1)
+				if c_ieq(bptr(stype), fptr("text/helium")) != 0:
+					hzero(bptr(g_he_out), 512 as! u64)
+					hn := he_run(html + ((te + 1) as! u64), slen as! i32, bptr(g_he_out), 500 as! i32) as! int
+					if hn > 0:
+						con_push(bptr(g_he_out))
+				elif slen > 0 && g_scr_len + slen + 2 < 4096:
+					hcpy(bptr(g_scr_buf) + (g_scr_len as! u64), html + ((te + 1) as! u64), slen as! u64)
+					g_scr_len = g_scr_len + slen
+					st1(bptr(g_scr_buf) + (g_scr_len as! u64), 10 as! u8)
+					g_scr_len = g_scr_len + 1
+					st1(bptr(g_scr_buf) + (g_scr_len as! u64), 0 as! u8)
+				i = ct
+				while i < ln && ld1(html + (i as! u64)) != (62 as! u8):
+					i = i + 1
+				i = i + 1
+				continue
+			if c_eq(bptr(tname), fptr("body")) != 0:
+				in_head = 0
+				_ := extract_attr(html + (ts as! u64), te - ts, fptr("id"), node_id_p(root), 31)
+				_ := extract_attr(html + (ts as! u64), te - ts, fptr("class"), node_cls_p(root), 47)
+				if extract_attr(html + (ts as! u64), te - ts, fptr("style"), bptr(g_attr_tmp), 190) != 0:
+					apply_css_decls(root, bptr(g_attr_tmp))
+				i = if te < ln: te + 1 else: ln
+				continue
+			if c_eq(bptr(tname), fptr("br")) != 0:
+				_ := c_cat(node_txt_p(cur_n), fptr("\n"), 190)
+				i = if te < ln: te + 1 else: ln
+				continue
+			nt u8 := tag_kind(bptr(tname))
+			if nt != (0 as! u8) && in_head == 0:
+				ni := alloc_node(nt, cur_n)
+				if ni >= 0:
+					ap u64 := html + (ts as! u64)
+					al := te - ts
+					_ := extract_attr(ap, al, fptr("id"), node_id_p(ni), 31)
+					_ := extract_attr(ap, al, fptr("class"), node_cls_p(ni), 47)
+					_ := extract_attr(ap, al, fptr("name"), node_name_p(ni), 31)
+					if extract_attr(ap, al, fptr("href"), node_href_p(ni), 95) == 0:
+						if extract_attr(ap, al, fptr("action"), node_href_p(ni), 95) == 0:
+							if extract_attr(ap, al, fptr("placeholder"), node_href_p(ni), 95) == 0:
+								_ := extract_attr(ap, al, fptr("src"), node_href_p(ni), 95)
+					if extract_attr(ap, al, fptr("onclick"), node_onclk_p(ni), 95) == 0:
+						if extract_attr(ap, al, fptr("oninput"), node_onclk_p(ni), 95) == 0:
+							_ := extract_attr(ap, al, fptr("onsubmit"), node_onclk_p(ni), 95)
+					if extract_attr(ap, al, fptr("value"), bptr(g_attr_tmp), 190) != 0:
+						_ := c_cpy(node_txt_p(ni), bptr(g_attr_tmp), 190)
+					if nt == (20 as! u8):
+						if extract_attr(ap, al, fptr("alt"), bptr(g_attr_tmp), 190) != 0:
+							_ := c_cpy(node_txt_p(ni), bptr(g_attr_tmp), 190)
+						else:
+							_ := c_cpy(node_txt_p(ni), fptr("[Image]"), 190)
+					if nt == (15 as! u8):
+						if extract_attr(ap, al, fptr("type"), bptr(g_attr_tmp), 31) != 0:
+							if c_ieq(bptr(g_attr_tmp), fptr("submit")) != 0 || c_ieq(bptr(g_attr_tmp), fptr("button")) != 0:
+								st1(bptr(g_sub) + (ni as! u64), 1 as! u8)
+								stu(bptr(g_bg), ni, rgb(16, 185, 129))
+								stu(bptr(g_fg), ni, rgb(5, 32, 22))
+								stu(bptr(g_bd), ni, rgb(52, 211, 153))
+								st1(bptr(g_disp) + (ni as! u64), 2 as! u8)
+								if ld1(node_txt_p(ni)) == (0 as! u8):
+									_ := c_cpy(node_txt_p(ni), fptr("Submit"), 190)
+							elif c_ieq(bptr(g_attr_tmp), fptr("checkbox")) != 0:
+								st1(bptr(g_sub) + (ni as! u64), 2 as! u8)
+								if extract_attr(ap, al, fptr("checked"), bptr(g_attr_tmp), 15) != 0:
+									st1(bptr(g_chk) + (ni as! u64), 1 as! u8)
+							elif c_ieq(bptr(g_attr_tmp), fptr("range")) != 0:
+								st1(bptr(g_sub) + (ni as! u64), 3 as! u8)
+								if ld1(node_txt_p(ni)) == (0 as! u8):
+									_ := c_cpy(node_txt_p(ni), fptr("50"), 190)
+					if c_eq(bptr(tname), fptr("th")) != 0 || c_eq(bptr(tname), fptr("b")) != 0 || c_eq(bptr(tname), fptr("strong")) != 0:
+						st1(bptr(g_bold) + (ni as! u64), 1 as! u8)
+						st1(bptr(g_sub) + (ni as! u64), 1 as! u8)
+					if c_eq(bptr(tname), fptr("ol")) != 0:
+						st1(bptr(g_sub) + (ni as! u64), 1 as! u8)
+					if extract_attr(ap, al, fptr("width"), bptr(g_attr_tmp), 31) != 0:
+						wv := parse_int(bptr(g_attr_tmp))
+						if wv > 10 && wv <= 1200:
+							sti(bptr(g_req_w), ni, wv)
+					if extract_attr(ap, al, fptr("height"), bptr(g_attr_tmp), 31) != 0:
+						hv := parse_int(bptr(g_attr_tmp))
+						if hv > 10 && hv <= 600:
+							sti(bptr(g_req_h), ni, hv)
+					apply_rules_to_node(ni)
+					if extract_attr(ap, al, fptr("style"), bptr(g_attr_tmp), 190) != 0:
+						apply_css_decls(ni, bptr(g_attr_tmp))
+					if self_cl == 0 && is_void_tag(bptr(tname)) == 0 && sp < 30:
+						sp = sp + 1
+						sti(bptr(stk), sp, ni)
+			i = if te < ln: te + 1 else: ln
+		else:
+			ts := i
+			while i < ln && ld1(html + (i as! u64)) != (60 as! u8):
+				i = i + 1
+			if in_head == 0:
+				keep := if ld1(bptr(g_nt) + (cur_n as! u64)) == (9 as! u8): 1 else: 0
+				append_node_text(cur_n, html, ts, i, keep)
+	apply_rules_to_node(root)
+	if g_scr_len > 0:
+		g_js_depth = 0
+		g_js_steps = 0
+		js_exec_block(bptr(g_scr_buf), 0, g_scr_len)
+	g_dirty = 1
+	return g_ncnt as! i32
+export "amni_web_eval_js" web_eval_js(code u64, clen i32) i32:
+	if code == (0 as! u64) || clen <= (0 as! i32):
+		return 0 as! i32
+	g_js_depth = 0
+	g_js_steps = 0
+	js_exec_block(code, 0, clen as! int)
+	g_dirty = 1
+	return 1 as! i32
+measure_wrapped_h(txt u64, max_w int, line_h int) int:
+	if txt == (0 as! u64) || ld1(txt) == (0 as! u8):
+		return 0
+	mw := if max_w < 40: 40 else: max_w
+	lines ~= 0
+	i ~= 0
+	while ld1(txt + (i as! u64)) != (0 as! u8):
+		k ~= 0
+		last_sp ~= -1
+		st := i
+		st1(bptr(g_wrap_tmp), 0 as! u8)
+		while ld1(txt + (i as! u64)) != (0 as! u8) && k < 180:
+			ch u8 := ld1(txt + (i as! u64))
+			if ch == (10 as! u8):
+				i = i + 1
+				break
+			st1(bptr(g_wrap_tmp) + (k as! u64), ch)
+			st1(bptr(g_wrap_tmp) + ((k + 1) as! u64), 0 as! u8)
+			if ch == (32 as! u8):
+				last_sp = k
+			if k > 2 && (gfx_str_ui_w(bptr(g_wrap_tmp)) as! int) > mw:
+				if last_sp > 0:
+					i = st + last_sp + 1
+				break
+			k = k + 1
+			i = i + 1
+		lines = lines + 1
+		if i == st:
+			i = i + 1
+	return lines * line_h
+count_children(pidx int) int:
+	cnt ~= 0
+	i ~= 0
+	while i < g_ncnt:
+		if ldi(bptr(g_parent), i) == pidx && ld1(bptr(g_disp) + (i as! u64)) != (3 as! u8):
+			cnt = cnt + 1
+		i = i + 1
+	return cnt
+layout_node(idx int, x int, y int, avail_w int) int:
+	if idx < 0 || idx >= g_ncnt:
+		return 0
+	if ld1(bptr(g_disp) + (idx as! u64)) == (3 as! u8):
+		sti(bptr(g_bx), idx, x)
+		sti(bptr(g_by), idx, y)
+		sti(bptr(g_bw), idx, 0)
+		sti(bptr(g_bh), idx, 0)
+		return 0
+	nt u8 := ld1(bptr(g_nt) + (idx as! u64))
+	pd := ldi(bptr(g_pad), idx)
+	rw := ldi(bptr(g_req_w), idx)
+	rh := ldi(bptr(g_req_h), idx)
+	bw ~= if rw > 0 && rw < avail_w: rw else: avail_w
+	if bw < 24:
+		bw = 24
+	if nt == (13 as! u8):
+		sti(bptr(g_bx), idx, x)
+		sti(bptr(g_by), idx, y + 4)
+		sti(bptr(g_bw), idx, bw)
+		sti(bptr(g_bh), idx, 2)
+		return 10
+	if nt == (14 as! u8) || (nt == (15 as! u8) && ld1(bptr(g_sub) + (idx as! u64)) == (1 as! u8)):
+		tw := (gfx_str_ui_w(node_txt_p(idx)) as! int) + pd * 2 + 12
+		if rw > tw:
+			tw = rw
+		if tw > avail_w:
+			tw = avail_w
+		if tw < 44:
+			tw = 44
+		bh := if rh > 20: rh else: 28
+		sti(bptr(g_bx), idx, x)
+		sti(bptr(g_by), idx, y)
+		sti(bptr(g_bw), idx, tw)
+		sti(bptr(g_bh), idx, bh)
+		return bh
+	if nt == (15 as! u8):
+		sub u8 := ld1(bptr(g_sub) + (idx as! u64))
+		if sub == (2 as! u8):
+			tw := 26 + (gfx_str_ui_w(node_txt_p(idx)) as! int)
+			sti(bptr(g_bx), idx, x)
+			sti(bptr(g_by), idx, y)
+			cw_cb := if tw > avail_w: avail_w else: tw
+			sti(bptr(g_bw), idx, cw_cb)
+			sti(bptr(g_bh), idx, 24)
+			return 24
+		bh := if rh > 20: rh else: 28
+		iw := if rw > 0 && rw < avail_w: rw else: avail_w
+		sti(bptr(g_bx), idx, x)
+		sti(bptr(g_by), idx, y)
+		sti(bptr(g_bw), idx, iw)
+		sti(bptr(g_bh), idx, bh)
+		return bh
+	if nt == (21 as! u8):
+		bh := if rh > 32: rh else: 58
+		sti(bptr(g_bx), idx, x)
+		sti(bptr(g_by), idx, y)
+		sti(bptr(g_bw), idx, bw)
+		sti(bptr(g_bh), idx, bh)
+		return bh
+	if nt == (19 as! u8):
+		cw := if rw > 0 && rw <= avail_w: rw else: avail_w
+		ch := if rh > 20: rh else: 96
+		sti(bptr(g_bx), idx, x)
+		sti(bptr(g_by), idx, y)
+		sti(bptr(g_bw), idx, cw)
+		sti(bptr(g_bh), idx, ch)
+		return ch
+	inner_w := bw - pd * 2
+	cy ~= y + pd
+	txt u64 := node_txt_p(idx)
+	if ld1(txt) != (0 as! u8):
+		lh := if nt == (3 as! u8): 24 else: if nt == (4 as! u8): 22 else: 19
+		tw_eff := if nt == (12 as! u8): inner_w - 16 else: inner_w
+		th := measure_wrapped_h(txt, tw_eff, lh)
+		if th < lh:
+			th = lh
+		cy = cy + th + 2
+	cc := count_children(idx)
+	if cc > 0:
+		disp u8 := ld1(bptr(g_disp) + (idx as! u64))
+		gap := ldi(bptr(g_gap), idx)
+		if nt == (17 as! u8) || disp == (1 as! u8):
+			col_w := (inner_w - gap * (cc - 1)) / cc
+			cx ~= x + pd
+			max_h ~= 0
+			ci ~= 0
+			while ci < g_ncnt:
+				if ldi(bptr(g_parent), ci) == idx && ld1(bptr(g_disp) + (ci as! u64)) != (3 as! u8):
+					ch := layout_node(ci, cx, cy, col_w)
+					if ch > max_h:
+						max_h = ch
+					cx = cx + col_w + gap
+				ci = ci + 1
+			ci = 0
+			while ci < g_ncnt:
+				if ldi(bptr(g_parent), ci) == idx && ld1(bptr(g_disp) + (ci as! u64)) != (3 as! u8):
+					sti(bptr(g_bh), ci, max_h)
+				ci = ci + 1
+			cy = cy + max_h
+		else:
+			inline_x ~= x + pd
+			inline_h ~= 0
+			ci ~= 0
+			while ci < g_ncnt:
+				if ldi(bptr(g_parent), ci) == idx && ld1(bptr(g_disp) + (ci as! u64)) != (3 as! u8):
+					cdisp u8 := ld1(bptr(g_disp) + (ci as! u64))
+					if cdisp == (2 as! u8):
+						ch := layout_node(ci, inline_x, cy, x + pd + inner_w - inline_x)
+						cw_c := ldi(bptr(g_bw), ci)
+						if inline_x > x + pd && inline_x + cw_c > x + pd + inner_w:
+							cy = cy + inline_h + 6
+							inline_x = x + pd
+							inline_h = 0
+							ch = layout_node(ci, inline_x, cy, inner_w)
+							cw_c = ldi(bptr(g_bw), ci)
+						inline_x = inline_x + cw_c + 8
+						if ch > inline_h:
+							inline_h = ch
+					else:
+						if inline_h > 0:
+							cy = cy + inline_h + 6
+							inline_x = x + pd
+							inline_h = 0
+						cy = cy + ldi(bptr(g_mtop), ci)
+						ch := layout_node(ci, x + pd, cy, inner_w)
+						cy = cy + ch + ldi(bptr(g_mbot), ci)
+				ci = ci + 1
+			if inline_h > 0:
+				cy = cy + inline_h
+	total_h ~= (cy - y) + pd
+	if rh > total_h:
+		total_h = rh
+	if total_h < 18 && nt == (20 as! u8):
+		total_h = 30
+	sti(bptr(g_bx), idx, x)
+	sti(bptr(g_by), idx, y)
+	sti(bptr(g_bw), idx, bw)
+	sti(bptr(g_bh), idx, total_h)
+	return total_h
+ensure_layout(vw int):
+	if g_ncnt <= 0:
+		g_content_h = 0
+		return
+	if g_dirty == 0 && g_layout_w == vw:
+		return
+	g_layout_w = vw
+	g_content_h = layout_node(0, 0, 0, vw)
+	g_dirty = 0
+resolve_url(href u64, out u64, cap int):
+	if href == (0 as! u64) || ld1(href) == (0 as! u8):
+		st1(out, 0 as! u8)
+		return
+	if c_istarts(href, fptr("http://")) != 0 || c_istarts(href, fptr("https://")) != 0 || c_istarts(href, fptr("amni://")) != 0:
+		_ := c_cpy(out, href, cap)
+		return
+	if ld1(href) == (47 as! u8):
+		st1(out, 0 as! u8)
+		bu u64 := bptr(g_base_url)
+		s ~= 0
+		sl ~= 0
+		while ld1(bu + (s as! u64)) != (0 as! u8):
+			if ld1(bu + (s as! u64)) == (47 as! u8):
+				sl = sl + 1
+				if sl == 3:
+					break
+			s = s + 1
+		_ := c_ncpy(out, bu, s, cap)
+		_ := c_cat(out, href, cap)
+		return
+	_ := c_cpy(out, bptr(g_base_url), cap)
+	_ := c_cat(out, href, cap)
+submit_form_from(nidx int):
+	fidx ~= nidx
+	while fidx >= 0:
+		if ld1(node_href_p(fidx)) != (0 as! u8) && ld1(bptr(g_nt) + (fidx as! u64)) == (2 as! u8):
+			break
+		fidx = ldi(bptr(g_parent), fidx)
+	if fidx < 0:
+		if ld1(node_onclk_p(nidx)) != (0 as! u8):
+			_ := web_eval_js(node_onclk_p(nidx), c_len(node_onclk_p(nidx)) as! i32)
+		return
+	if ld1(node_onclk_p(fidx)) != (0 as! u8):
+		_ := web_eval_js(node_onclk_p(fidx), c_len(node_onclk_p(fidx)) as! i32)
+		return
+	url byte[160] ~= []
+	hzero(bptr(url), 160 as! u64)
+	resolve_url(node_href_p(fidx), bptr(url), 158)
+	first ~= 1
+	i ~= 0
+	while i < g_ncnt:
+		if ld1(bptr(g_nt) + (i as! u64)) == (15 as! u8) && ld1(bptr(g_sub) + (i as! u64)) == (0 as! u8):
+			p ~= ldi(bptr(g_parent), i)
+			in_f ~= 0
+			while p >= 0:
+				if p == fidx:
+					in_f = 1
+					break
+				p = ldi(bptr(g_parent), p)
+			if in_f != 0 && ld1(node_name_p(i)) != (0 as! u8):
+				if first != 0:
+					_ := c_cat(bptr(url), fptr("?"), 158)
+					first = 0
+				else:
+					_ := c_cat(bptr(url), fptr("&"), 158)
+				_ := c_cat(bptr(url), node_name_p(i), 158)
+				_ := c_cat(bptr(url), fptr("="), 158)
+				tv u64 := node_txt_p(i)
+				k ~= 0
+				ul ~= c_len(bptr(url))
+				while ld1(tv + (k as! u64)) != (0 as! u8) && ul < 155:
+					cc u8 := ld1(tv + (k as! u64))
+					if cc == (32 as! u8):
+						st1(bptr(url) + (ul as! u64), 43 as! u8)
+					else:
+						st1(bptr(url) + (ul as! u64), cc)
+					ul = ul + 1
+					k = k + 1
+				st1(bptr(url) + (ul as! u64), 0 as! u8)
+		i = i + 1
+	_ := c_cpy(bptr(g_nav_req), bptr(url), 158)
+trigger_node_click(idx int):
+	if idx < 0 || idx >= g_ncnt:
+		return
+	nt u8 := ld1(bptr(g_nt) + (idx as! u64))
+	if nt == (7 as! u8):
+		if ld1(node_onclk_p(idx)) != (0 as! u8):
+			_ := web_eval_js(node_onclk_p(idx), c_len(node_onclk_p(idx)) as! i32)
+		if ld1(node_href_p(idx)) != (0 as! u8) && ld1(node_href_p(idx)) != (35 as! u8):
+			resolve_url(node_href_p(idx), bptr(g_nav_req), 158)
+	elif nt == (14 as! u8):
+		if ld1(node_onclk_p(idx)) != (0 as! u8):
+			_ := web_eval_js(node_onclk_p(idx), c_len(node_onclk_p(idx)) as! i32)
+		else:
+			submit_form_from(idx)
+	elif nt == (15 as! u8):
+		sub u8 := ld1(bptr(g_sub) + (idx as! u64))
+		if sub == (1 as! u8):
+			if ld1(node_onclk_p(idx)) != (0 as! u8):
+				_ := web_eval_js(node_onclk_p(idx), c_len(node_onclk_p(idx)) as! i32)
+			else:
+				submit_form_from(idx)
+		elif sub == (2 as! u8):
+			cur := ld1(bptr(g_chk) + (idx as! u64)) as! int
+			nchk u8 := if cur == 0: 1 as! u8 else: 0 as! u8
+			st1(bptr(g_chk) + (idx as! u64), nchk)
+			if ld1(node_onclk_p(idx)) != (0 as! u8):
+				_ := web_eval_js(node_onclk_p(idx), c_len(node_onclk_p(idx)) as! i32)
+		else:
+			g_focus_node = idx
+	elif nt == (21 as! u8):
+		g_focus_node = idx
+	elif ld1(node_onclk_p(idx)) != (0 as! u8):
+		_ := web_eval_js(node_onclk_p(idx), c_len(node_onclk_p(idx)) as! i32)
+draw_wrapped_clipped(c u64, x int, y int, max_w int, line_h int, txt u64, fg u32, bold int, align u8, mono int, vy0 int, vy1 int):
+	if txt == (0 as! u64) || ld1(txt) == (0 as! u8):
+		return
+	mw := if max_w < 40: 40 else: max_w
+	cy ~= y
+	i ~= 0
+	while ld1(txt + (i as! u64)) != (0 as! u8):
+		k ~= 0
+		last_sp ~= -1
+		st := i
+		st1(bptr(g_wrap_tmp), 0 as! u8)
+		while ld1(txt + (i as! u64)) != (0 as! u8) && k < 180:
+			ch u8 := ld1(txt + (i as! u64))
+			if ch == (10 as! u8):
+				i = i + 1
+				break
+			st1(bptr(g_wrap_tmp) + (k as! u64), ch)
+			st1(bptr(g_wrap_tmp) + ((k + 1) as! u64), 0 as! u8)
+			if ch == (32 as! u8):
+				last_sp = k
+			if k > 2 && (gfx_str_ui_w(bptr(g_wrap_tmp)) as! int) > mw:
+				if last_sp > 0:
+					st1(bptr(g_wrap_tmp) + (last_sp as! u64), 0 as! u8)
+					i = st + last_sp + 1
+				else:
+					st1(bptr(g_wrap_tmp) + (k as! u64), 0 as! u8)
+				break
+			k = k + 1
+			i = i + 1
+		if cy + 4 >= vy0 && cy + line_h <= vy1 + 4:
+			dx ~= x
+			if align == (1 as! u8):
+				tw := gfx_str_ui_w(bptr(g_wrap_tmp)) as! int
+				if tw < mw:
+					dx = x + (mw - tw) / 2
+			elif align == (2 as! u8):
+				tw := gfx_str_ui_w(bptr(g_wrap_tmp)) as! int
+				if tw < mw:
+					dx = x + mw - tw
+			if mono != 0:
+				gfx_str(c, dx as! i32, (cy + 3) as! i32, bptr(g_wrap_tmp), fg, 0 as! u32, 1 as! i32)
+			else:
+				gfx_str_ui(c, dx as! i32, (cy - 3) as! i32, bptr(g_wrap_tmp), fg)
+				if bold != 0:
+					gfx_str_ui(c, (dx + 1) as! i32, (cy - 3) as! i32, bptr(g_wrap_tmp), fg)
+		cy = cy + line_h
+		if i == st:
+			i = i + 1
+paint_canvas_node(c u64, idx int, sx int, sy int, sw int, sh int, vy0 int, vy1 int):
+	ci ~= 0
+	while ci < g_cv_cnt:
+		if ldi(bptr(g_cv_node), ci) == idx:
+			op u8 := ld1(bptr(g_cv_op) + (ci as! u64))
+			ox := sx + ldi(bptr(g_cv_x), ci)
+			oy := sy + ldi(bptr(g_cv_y), ci)
+			ow := ldi(bptr(g_cv_w), ci)
+			oh := ldi(bptr(g_cv_h), ci)
+			cl u32 := ldu(bptr(g_cv_col), ci)
+			if op == (1 as! u8) || op == (2 as! u8):
+				cx0 := if ox < sx: sx else: ox
+				cy0 := if oy < sy: sy else: oy
+				cy0c := if cy0 < vy0: vy0 else: cy0
+				cx1 := if ox + ow > sx + sw: sx + sw else: ox + ow
+				cy1 := if oy + oh > sy + sh: sy + sh else: oy + oh
+				cy1c := if cy1 > vy1: vy1 else: cy1
+				if cx1 > cx0 && cy1c > cy0c:
+					if op == (1 as! u8):
+						gfx_fill(c, cx0 as! i32, cy0c as! i32, (cx1 - cx0) as! i32, (cy1c - cy0c) as! i32, cl)
+					else:
+						gfx_rect(c, cx0 as! i32, cy0c as! i32, (cx1 - cx0) as! i32, (cy1c - cy0c) as! i32, cl)
+			elif op == (3 as! u8):
+				if oy >= sy && oy + 14 <= sy + sh && oy >= vy0 && oy + 14 <= vy1:
+					gfx_str_ui(c, ox as! i32, (oy - 4) as! i32, bptr(g_cv_txt) + ((ci * 48) as! u64), cl)
+			elif op == (4 as! u8):
+				r := ow
+				d := r * 2
+				bx := ox - r
+				by := oy - r
+				if bx >= sx && bx + d <= sx + sw && by >= sy && by + d <= sy + sh && by >= vy0 && by + d <= vy1:
+					gfx_fill_round(c, bx as! i32, by as! i32, d as! i32, d as! i32, r as! i32, cl, 15 as! u8)
+		ci = ci + 1
+paint_node(c u64, idx int, vx int, vy int, vw int, vh int, mx int, my int, clicked int, inh_fg u32):
+	if idx < 0 || idx >= g_ncnt || ld1(bptr(g_disp) + (idx as! u64)) == (3 as! u8):
+		return
+	sx := vx + ldi(bptr(g_bx), idx)
+	sy := vy + ldi(bptr(g_by), idx) - g_scroll_y
+	sw := ldi(bptr(g_bw), idx)
+	sh := ldi(bptr(g_bh), idx)
+	vy0 := vy
+	vy1 := vy + vh
+	nt u8 := ld1(bptr(g_nt) + (idx as! u64))
+	fg_own u32 := ldu(bptr(g_fg), idx)
+	fg u32 := if fg_own != (0 as! u32): fg_own else: inh_fg
+	bg u32 := ldu(bptr(g_bg), idx)
+	bd u32 := ldu(bptr(g_bd), idx)
+	bdl u32 := ldu(bptr(g_bdl), idx)
+	rad := ldi(bptr(g_rad), idx)
+	pd := ldi(bptr(g_pad), idx)
+	vis := if sy + sh > vy0 && sy < vy1: 1 else: 0
+	hov := if vis != 0 && mx >= sx && mx < sx + sw && my >= sy && my < sy + sh && my >= vy0 && my < vy1: 1 else: 0
+	if vis != 0 && idx > 0:
+		cy0 := if sy < vy0: vy0 else: sy
+		cy1 := if sy + sh > vy1: vy1 else: sy + sh
+		ch_c := cy1 - cy0
+		if ch_c > 0:
+			if nt == (13 as! u8):
+				gfx_fill(c, sx as! i32, cy0 as! i32, sw as! i32, 1 as! i32, rgb(64, 78, 108))
+			elif nt == (14 as! u8) || (nt == (15 as! u8) && ld1(bptr(g_sub) + (idx as! u64)) == (1 as! u8)):
+				if sy >= vy0 && sy + sh <= vy1:
+					bf u32 := if hov != 0: blend_col(bg, rgb(255, 255, 255), 42) else: bg
+					gfx_fill_round(c, sx as! i32, sy as! i32, sw as! i32, sh as! i32, rad as! i32, bf, 15 as! u8)
+					if bd != (0 as! u32):
+						gfx_rect_round(c, sx as! i32, sy as! i32, sw as! i32, sh as! i32, rad as! i32, bd, 15 as! u8)
+					tw := gfx_str_ui_w(node_txt_p(idx)) as! int
+					tx := sx + (sw - tw) / 2
+					ty := sy + (sh - 25) / 2
+					gfx_str_ui(c, tx as! i32, ty as! i32, node_txt_p(idx), fg)
+				if hov != 0 && clicked != 0:
+					trigger_node_click(idx)
+			elif nt == (15 as! u8) || nt == (21 as! u8):
+				sub u8 := ld1(bptr(g_sub) + (idx as! u64))
+				if sy >= vy0 && sy + sh <= vy1:
+					if sub == (2 as! u8):
+						chk := ld1(bptr(g_chk) + (idx as! u64)) as! int
+						cbg u32 := if chk != 0: rgb(16, 185, 129) else: rgb(20, 28, 46)
+						gfx_fill_round(c, sx as! i32, (sy + 3) as! i32, 18 as! i32, 18 as! i32, 4 as! i32, cbg, 15 as! u8)
+						gfx_rect_round(c, sx as! i32, (sy + 3) as! i32, 18 as! i32, 18 as! i32, 4 as! i32, rgb(100, 116, 139), 15 as! u8)
+						if chk != 0:
+							gfx_str_ui(c, (sx + 4) as! i32, (sy - 1) as! i32, fptr("v"), rgb(5, 32, 22))
+						gfx_str_ui(c, (sx + 24) as! i32, (sy - 1) as! i32, node_txt_p(idx), fg)
+					elif sub == (3 as! u8):
+						val ~= parse_int(node_txt_p(idx))
+						if val < 0: val = 0
+						if val > 100: val = 100
+						gfx_fill_round(c, sx as! i32, (sy + 11) as! i32, sw as! i32, 6 as! i32, 3 as! i32, rgb(30, 41, 59), 15 as! u8)
+						fw := (sw * val) / 100
+						if fw > 4:
+							gfx_fill_round(c, sx as! i32, (sy + 11) as! i32, fw as! i32, 6 as! i32, 3 as! i32, rgb(56, 189, 248), 15 as! u8)
+						kx := sx + fw - 7
+						if kx < sx: kx = sx
+						if kx > sx + sw - 14: kx = sx + sw - 14
+						gfx_fill_round(c, kx as! i32, (sy + 7) as! i32, 14 as! i32, 14 as! i32, 7 as! i32, rgb(248, 250, 255), 15 as! u8)
+						if hov != 0 && ld1(c + (48 as! u64)) != (0 as! u8):
+							sw_d := if sw > 1: sw else: 1
+							nv := ((mx - sx) * 100) / sw_d
+							_ := fmt_i64(node_txt_p(idx), nv as! i64)
+							if ld1(node_onclk_p(idx)) != (0 as! u8):
+								_ := web_eval_js(node_onclk_p(idx), c_len(node_onclk_p(idx)) as! i32)
+					else:
+						is_foc := if g_focus_node == idx: 1 else: 0
+						bcl u32 := if is_foc != 0: rgb(56, 189, 248) else: bd
+						gfx_fill_round(c, sx as! i32, sy as! i32, sw as! i32, sh as! i32, rad as! i32, bg, 15 as! u8)
+						gfx_rect_round(c, sx as! i32, sy as! i32, sw as! i32, sh as! i32, rad as! i32, bcl, 15 as! u8)
+						tv u64 := node_txt_p(idx)
+						ty := if nt == (21 as! u8): sy + 2 else: sy + (sh - 25) / 2
+						if ld1(tv) != (0 as! u8):
+							gfx_str_ui(c, (sx + 8) as! i32, ty as! i32, tv, fg)
+							if is_foc != 0 && ((g_tick / 16) % 2) == 0:
+								cw := gfx_str_ui_w(tv) as! int
+								gfx_fill(c, (sx + 10 + cw) as! i32, (sy + 7) as! i32, 2 as! i32, 14 as! i32, rgb(56, 189, 248))
+						else:
+							ph u64 := node_href_p(idx)
+							if ld1(ph) != (0 as! u8):
+								gfx_str_ui(c, (sx + 8) as! i32, ty as! i32, ph, rgb(120, 134, 158))
+							if is_foc != 0 && ((g_tick / 16) % 2) == 0:
+								gfx_fill(c, (sx + 8) as! i32, (sy + 7) as! i32, 2 as! i32, 14 as! i32, rgb(56, 189, 248))
+				if hov != 0 && clicked != 0:
+					trigger_node_click(idx)
+			else:
+				if bg != (0 as! u32):
+					if rad > 0 && sy >= vy0 && sy + sh <= vy1:
+						gfx_fill_round(c, sx as! i32, sy as! i32, sw as! i32, sh as! i32, rad as! i32, bg, 15 as! u8)
+					else:
+						gfx_fill(c, sx as! i32, cy0 as! i32, sw as! i32, ch_c as! i32, bg)
+				if nt == (18 as! u8) && ld1(bptr(g_sub) + (idx as! u64)) != (0 as! u8):
+					gfx_fill(c, sx as! i32, cy0 as! i32, sw as! i32, ch_c as! i32, rgb(30, 41, 68))
+				if nt == (17 as! u8) && sy + sh <= vy1 && sy + sh >= vy0:
+					gfx_fill(c, sx as! i32, (sy + sh - 1) as! i32, sw as! i32, 1 as! i32, rgb(44, 58, 86))
+				if bd != (0 as! u32) && sy >= vy0 && sy + sh <= vy1:
+					if rad > 0:
+						gfx_rect_round(c, sx as! i32, sy as! i32, sw as! i32, sh as! i32, rad as! i32, bd, 15 as! u8)
+					else:
+						gfx_rect(c, sx as! i32, sy as! i32, sw as! i32, sh as! i32, bd)
+				if bdl != (0 as! u32):
+					gfx_fill(c, sx as! i32, cy0 as! i32, 3 as! i32, ch_c as! i32, bdl)
+				if nt == (7 as! u8) && hov != 0 && sy >= vy0 && sy + sh <= vy1:
+					gfx_fill_round(c, (sx - 3) as! i32, (sy - 1) as! i32, (sw + 6) as! i32, (sh + 2) as! i32, 5 as! i32, rgb(24, 46, 72), 15 as! u8)
+				if nt == (19 as! u8):
+					paint_canvas_node(c, idx, sx, sy, sw, sh, vy0, vy1)
+					if bd != (0 as! u32) && sy >= vy0 && sy + sh <= vy1:
+						gfx_rect(c, sx as! i32, sy as! i32, sw as! i32, sh as! i32, bd)
+				if nt == (7 as! u8) && hov != 0 && clicked != 0:
+					trigger_node_click(idx)
+				elif nt != (7 as! u8) && hov != 0 && clicked != 0 && ld1(node_onclk_p(idx)) != (0 as! u8):
+					trigger_node_click(idx)
+				txt u64 := node_txt_p(idx)
+				if ld1(txt) != (0 as! u8):
+					lh := if nt == (3 as! u8): 24 else: if nt == (4 as! u8): 22 else: 19
+					bold := ld1(bptr(g_bold) + (idx as! u64)) as! int
+					al u8 := ld1(bptr(g_align) + (idx as! u64))
+					mono := if nt == (9 as! u8): 1 else: 0
+					tx := if nt == (12 as! u8): sx + pd + 14 else: sx + pd
+					tw_eff := if nt == (12 as! u8): sw - pd * 2 - 14 else: sw - pd * 2
+					if nt == (12 as! u8) && sy + 4 >= vy0 && sy + 14 <= vy1:
+						gfx_fill_round(c, (sx + pd + 4) as! i32, (sy + pd + 7) as! i32, 5 as! i32, 5 as! i32, 2 as! i32, rgb(56, 189, 248), 15 as! u8)
+					draw_wrapped_clipped(c, tx, sy + pd, tw_eff, lh, txt, fg, bold, al, mono, vy0, vy1)
+					if nt == (3 as! u8) && sy + sh - 2 >= vy0 && sy + sh - 2 <= vy1:
+						gfx_fill(c, (sx + pd) as! i32, (sy + sh - 2) as! i32, (sw - pd * 2) as! i32, 1 as! i32, rgb(44, 66, 98))
+	ci ~= 0
+	while ci < g_ncnt:
+		if ldi(bptr(g_parent), ci) == idx:
+			paint_node(c, ci, vx, vy, vw, vh, mx, my, clicked, fg)
+		ci = ci + 1
+export "amni_web_draw" web_draw(c u64, x_in i32, y_in i32, w_in i32, h_in i32) i32:
+	g_tick = g_tick + 1
+	vx := x_in as! int
+	vy := y_in as! int
+	vw := w_in as! int
+	vh := h_in as! int
+	if vw < 40 || vh < 30:
+		return 0 as! i32
+	gfx_fill_round(c, x_in, y_in, w_in, h_in, 8 as! i32, g_page_bg, 15 as! u8)
+	ensure_layout(vw - 10)
+	max_sc := if g_content_h > vh: g_content_h - vh else: 0
+	if g_scroll_y > max_sc:
+		g_scroll_y = max_sc
+	if g_scroll_y < 0:
+		g_scroll_y = 0
+	mx := (ld4(c + (40 as! u64)) as! i32) as! int
+	my := (ld4(c + (44 as! u64)) as! i32) as! int
+	clicked := if ld1(c + (48 as! u64)) != (0 as! u8) && ld1(c + (50 as! u64)) == (0 as! u8): 1 else: 0
+	if clicked != 0 && mx >= vx && mx < vx + vw && my >= vy && my < vy + vh:
+		g_focus_node = -1
+	if g_ncnt > 0:
+		paint_node(c, 0, vx, vy, vw - 10, vh, mx, my, clicked, g_page_fg)
+	if g_content_h > vh && vh > 30:
+		sx := vx + vw - 7
+		gfx_fill_round(c, sx as! i32, (vy + 4) as! i32, 4 as! i32, (vh - 8) as! i32, 2 as! i32, rgb(28, 36, 54), 15 as! u8)
+		th ~= ((vh - 8) * vh) / g_content_h
+		if th < 20: th = 20
+		msc_d := if max_sc > 0: max_sc else: 1
+		ty := vy + 4 + ((vh - 8 - th) * g_scroll_y) / msc_d
+		gfx_fill_round(c, sx as! i32, ty as! i32, 4 as! i32, th as! i32, 2 as! i32, rgb(76, 158, 255), 15 as! u8)
+	if ld1(bptr(g_nav_req)) != (0 as! u8):
+		return 1 as! i32
+	return 0 as! i32
+export "amni_web_key" web_key(sc u16, uc u16) i32:
+	if g_focus_node >= 0 && g_focus_node < g_ncnt:
+		tv u64 := node_txt_p(g_focus_node)
+		tl := c_len(tv)
+		if uc == (8 as! u16):
+			if tl > 0:
+				st1(tv + ((tl - 1) as! u64), 0 as! u8)
+				if ld1(node_onclk_p(g_focus_node)) != (0 as! u8):
+					_ := web_eval_js(node_onclk_p(g_focus_node), c_len(node_onclk_p(g_focus_node)) as! i32)
+			return 1 as! i32
+		if uc == (13 as! u16) || uc == (10 as! u16):
+			submit_form_from(g_focus_node)
+			return 1 as! i32
+		if uc >= (32 as! u16) && uc < (127 as! u16) && tl < 185:
+			st1(tv + (tl as! u64), uc as! u8)
+			st1(tv + ((tl + 1) as! u64), 0 as! u8)
+			if ld1(node_onclk_p(g_focus_node)) != (0 as! u8):
+				_ := web_eval_js(node_onclk_p(g_focus_node), c_len(node_onclk_p(g_focus_node)) as! i32)
+			return 1 as! i32
+	if sc == (1 as! u16):
+		g_scroll_y = g_scroll_y - 36
+		if g_scroll_y < 0: g_scroll_y = 0
+		return 1 as! i32
+	if sc == (2 as! u16):
+		g_scroll_y = g_scroll_y + 36
+		return 1 as! i32
+	return 0 as! i32
+export "amni_web_has_focus" web_has_focus() i32:
+	return if g_focus_node >= 0: 1 as! i32 else: 0 as! i32
+export "amni_web_blur" web_blur():
+	g_focus_node = -1
+export "amni_web_scroll" web_scroll(delta i32):
+	g_scroll_y = g_scroll_y + (delta as! int)
+	if g_scroll_y < 0:
+		g_scroll_y = 0
+export "amni_web_take_nav" web_take_nav(out u64, cap i32) i32:
+	if ld1(bptr(g_nav_req)) == (0 as! u8):
+		return 0 as! i32
+	n := c_cpy(out, bptr(g_nav_req), cap as! int)
+	st1(bptr(g_nav_req), 0 as! u8)
+	return n as! i32
+export "amni_web_get_title" web_get_title(out u64, cap i32) i32:
+	return c_cpy(out, bptr(g_title), cap as! int) as! i32
+export "amni_web_stats" web_stats(onodes u64, ocss u64, ocons u64, ocv u64):
+	if onodes != (0 as! u64): st4(onodes, g_ncnt as! u32)
+	if ocss != (0 as! u64): st4(ocss, g_css_cnt as! u32)
+	if ocons != (0 as! u64): st4(ocons, g_con_cnt as! u32)
+	if ocv != (0 as! u64): st4(ocv, g_cv_cnt as! u32)
+export "amni_web_console_get" web_console_get(idx i32, out u64, cap i32) i32:
+	i := idx as! int
+	if i < 0 || i >= g_con_cnt:
+		if out != (0 as! u64) && cap > (0 as! i32):
+			st1(out, 0 as! u8)
+		return 0 as! i32
+	return c_cpy(out, bptr(g_con_buf) + ((i * 80) as! u64), cap as! int) as! i32
+export "amni_web_get_text_by_id" web_get_text_by_id(id u64, out u64, cap i32) i32:
+	idx := find_by_id(id)
+	if idx < 0:
+		if out != (0 as! u64) && cap > (0 as! i32):
+			st1(out, 0 as! u8)
+		return -1 as! i32
+	return c_cpy(out, node_txt_p(idx), cap as! int) as! i32
+export "amni_web_click_id" web_click_id(id u64) i32:
+	idx := find_by_id(id)
+	if idx < 0:
+		return 0 as! i32
+	trigger_node_click(idx)
+	return 1 as! i32
+main(): return

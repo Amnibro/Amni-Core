@@ -817,4 +817,18 @@ extern void amni_browser_init(void);
 extern void amni_browser_open(uint64_t url);
 extern int32_t amni_browser_draw(uint64_t c,int32_t x,int32_t y,int32_t w,int32_t h);
 extern void amni_browser_key(uint16_t sc,uint16_t uc);
+extern void amni_web_reset(void);
+extern int32_t amni_web_load_html(uint64_t html,int32_t ln,uint64_t base_url);
+extern int32_t amni_web_eval_js(uint64_t code,int32_t clen);
+extern int32_t amni_web_draw(uint64_t c,int32_t x,int32_t y,int32_t w,int32_t h);
+extern int32_t amni_web_key(uint16_t sc,uint16_t uc);
+extern int32_t amni_web_has_focus(void);
+extern void amni_web_blur(void);
+extern void amni_web_scroll(int32_t delta);
+extern int32_t amni_web_take_nav(uint64_t out,int32_t cap);
+extern int32_t amni_web_get_title(uint64_t out,int32_t cap);
+extern void amni_web_stats(uint64_t onodes,uint64_t ocss,uint64_t ocons,uint64_t ocv);
+extern int32_t amni_web_console_get(int32_t idx,uint64_t out,int32_t cap);
+extern int32_t amni_web_get_text_by_id(uint64_t id,uint64_t out,int32_t cap);
+extern int32_t amni_web_click_id(uint64_t id);
 #endif

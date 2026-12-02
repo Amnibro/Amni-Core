@@ -1,0 +1,15 @@
+# Amni-Core Native HTML, CSS, and JavaScript to Helium Engine
+
+This module implements a self-contained web rendering and scripting engine in pure freestanding Helium that parses HTML documents, cascades CSS stylesheets, executes embedded JavaScript and Helium scripts against a live DOM, computes block and flexbox box layouts, and paints formatted interactive elements directly onto the bare-metal framebuffer.
+
+## DOM Arena and HTML Parser
+
+Documents are parsed into a fixed-capacity static node arena without heap allocation. The tokenizer decodes standard named and numeric HTML character entities, builds a parent-child element tree covering document sections, headings, paragraphs, hyperlinks, formatted inline spans, code blocks, blockquotes, lists, horizontal rules, tables, interactive forms, buttons, text inputs, checkboxes, range sliders, images, and drawing canvases, and extracts document titles, inline style attributes, embedded stylesheets, and script blocks.
+
+## CSS Cascade and Box Layout Engine
+
+Embedded stylesheets and inline style declarations are parsed for tag, class, and identifier selectors supporting hexadecimal, functional RGB, and named colors along with padding, margins, border colors, left accent borders, border radii, gaps, explicit sizes, display modes including block, flexbox row, inline, and hidden, text alignment, and font emphasis. The layout pass wraps text at word boundaries using pixel-exact glyph widths, distributes flex rows and table columns across the viewport width, and computes document-space bounding boxes for every visible node.
+
+## Embedded JavaScript Runtime and Interactive Painting
+
+An embedded script interpreter evaluates variable bindings, arithmetic and string expressions, conditionals, loops, user-defined functions, and live DOM mutations including element lookup, text and value updates, dynamic style edits, console logging, toast alerts, navigation triggers, and two-dimensional canvas drawing commands. Scripts marked as native Helium execute directly through the built-in Helium runtime. The paint and event pass clips all rendering strictly to the browser viewport bounds, renders scrollbars, handles mouse hover, clicks, link navigation, form submission, checkbox and slider updates, and keyboard entry into focused page inputs.

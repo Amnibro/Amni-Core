@@ -43,7 +43,7 @@ g_last_error u32 ~= 0 as! u32
 g_unimpl_n i32 ~= 0 as! i32
 g_wf byte[131968] ~= []
 g_ramfs byte[263808] ~= []
-g_heap byte[67108864] ~= []
+g_heap byte[8388608] ~= []
 g_last_ptr u64 ~= 0 as! u64
 g_last_size u64 ~= 0 as! u64
 g_heap_off u64 ~= 0 as! u64
@@ -747,7 +747,7 @@ win_CloseHandle(h u64) i32:
 	w32_close_handle(h)
 heap_bump(sz u64, zero i32) u64:
 	a u64 := (g_heap_off + (15 as! u64)) & (~(15 as! u64))
-	if a + sz > (67108864 as! u64):
+	if a + sz > (8388608 as! u64):
 		if g_write != (0 as! u64):
 			mb byte[40] ~= []; mp u64 := bptr(mb[..])
 			hx u64 := fptr("0123456789ABCDEF")
@@ -804,7 +804,7 @@ win_realloc(p u64, sz u64) u64:
 		return q
 	if p == g_last_ptr:
 		a u64 := p - bptr(g_heap[..])
-		if a + sz <= (67108864 as! u64):
+		if a + sz <= (8388608 as! u64):
 			g_heap_off = a + sz; g_last_size = sz
 			return p
 		return 0 as! u64

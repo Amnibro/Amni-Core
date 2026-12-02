@@ -33,7 +33,14 @@ extern web_console_get(idx i32, out u64, cap i32) i32 = "amni_web_console_get"
 extern web_get_img_url(idx i32, out u64, cap i32) i32 = "amni_web_get_img_url"
 extern img_reset() = "amni_img_reset"
 extern img_decode_jpeg(url u64, data u64, ln i32) i32 = "amni_img_decode_jpeg"
+extern web_surface_open(url u64, w i32, h i32) i32 = "amni_web_surface_open"
+extern web_surface_blit(c u64, x i32, y i32, w i32, h i32) i32 = "amni_web_surface_blit"
+extern web_surface_title(out u64, cap i32) i32 = "amni_web_surface_title"
+extern web_surface_input(kind i32, a i32, b i32, d i32) = "amni_web_surface_input"
 g_br_inited int ~= 0
+g_surf_active int ~= 0
+g_vw int ~= 996
+g_vh int ~= 484
 g_url byte[256] ~= []
 g_url_len int ~= 0
 g_hist byte[2048] ~= []
@@ -181,13 +188,21 @@ do_fetch(push_hist int):
 		_ := c_cpy(bptr(g_hist) + ((g_hist_pos * 256) as! u64), bptr(g_url), 254)
 		g_hist_cnt = g_hist_pos + 1
 	if c_starts(bptr(g_url), fptr("amni://demo")) != 0:
+		g_surf_active = 0
 		img_reset()
 		load_demo_page()
 		return
 	if c_starts(bptr(g_url), fptr("amni://")) != 0:
+		g_surf_active = 0
 		img_reset()
 		load_home_page()
 		return
+	if web_surface_open(bptr(g_url), g_vw as! i32, g_vh as! i32) != (0 as! i32):
+		g_surf_active = 1
+		_ := c_cpy(bptr(g_status), fptr("CEF 152 Live"), 95)
+		diag_log(0 as! i32, fptr("BROWSE"), fptr("Loaded live page via Amni-Browse CEF surface"))
+		return
+	g_surf_active = 0
 	n i32 := host_fetch(bptr(g_url), g_url_len as! i32, bptr(g_raw), 1572860 as! i32)
 	if n > (0 as! i32):
 		g_raw_len = n as! int
@@ -230,6 +245,7 @@ ensure_init():
 	if g_br_inited != 0:
 		return
 	g_br_inited = 1
+	g_surf_active = 0
 	g_url_len = c_cpy(bptr(g_url), fptr("amni://demo"), 254)
 	g_hist_cnt = 1
 	g_hist_pos = 0
@@ -246,6 +262,9 @@ export "amni_browser_open" browser_open(url u64):
 	do_fetch(1)
 export "amni_browser_key" browser_key(sc u16, uc u16):
 	ensure_init()
+	if g_url_foc == 0 && g_surf_active != 0:
+		web_surface_input(3 as! i32, sc as! i32, uc as! i32, 0 as! i32)
+		return
 	if g_url_foc == 0 && web_has_focus() != (0 as! i32):
 		if web_key(sc, uc) != (0 as! i32):
 			return
@@ -274,7 +293,8 @@ export "amni_browser_draw" browser_draw(c u64, x_in i32, y_in i32, w_in i32, h_i
 	acc u32 := 0xFF4AA8FF as! u32
 	hzero(bptr(g_hdr_buf), 128 as! u64)
 	_ := c_cpy(bptr(g_hdr_buf), fptr("Amni-Browse"), 124)
-	if web_get_title(bptr(g_con_line), 64 as! i32) > (0 as! i32):
+	tlen := if g_surf_active != 0: web_surface_title(bptr(g_con_line), 64 as! i32) as! int else: web_get_title(bptr(g_con_line), 64 as! i32) as! int
+	if tlen > 0:
 		_ := c_cat(bptr(g_hdr_buf), fptr("  --  "), 124)
 		_ := c_cat(bptr(g_hdr_buf), bptr(g_con_line), 124)
 	heui_card(c, x_in, y_in, w_in, h_in, bptr(g_hdr_buf), acc)
@@ -324,23 +344,33 @@ export "amni_browser_draw" browser_draw(c u64, x_in i32, y_in i32, w_in i32, h_i
 		browser_open(fptr("amni://demo"))
 	if w > 480:
 		if heui_pill(c, (x + w - 70) as! i32, by as! i32, 26 as! i32, 24 as! i32, fptr("^"), acc, 0 as! i32) != (0 as! i32):
-			web_scroll(-48 as! i32)
+			if g_surf_active != 0: web_surface_input(2 as! i32, 0 as! i32, 120 as! i32, 0 as! i32)
+			else: web_scroll(-48 as! i32)
 		if heui_pill(c, (x + w - 40) as! i32, by as! i32, 26 as! i32, 24 as! i32, fptr("v"), acc, 0 as! i32) != (0 as! i32):
-			web_scroll(48 as! i32)
+			if g_surf_active != 0: web_surface_input(2 as! i32, 0 as! i32, -120 as! i32, 0 as! i32)
+			else: web_scroll(48 as! i32)
 		draw_str_clip(c, x + 366, by + 0, w - 442, bptr(g_status), lg_col)
 	vy := by + 30
 	dev_h := if g_dev_open != 0: 84 else: 0
 	vh := h - (vy - y) - 10 - dev_h
 	if vh < 40:
 		return 0 as! i32
+	g_vw = w - 20
+	g_vh = vh
 	if clicked != 0 && mx >= x + 10 && mx < x + w - 10 && my >= vy && my < vy + vh:
 		g_url_foc = 0
-	nav_p := web_draw(c, (x + 10) as! i32, vy as! i32, (w - 20) as! i32, vh as! i32)
-	if nav_p != (0 as! i32):
-		hzero(bptr(g_nav_tmp), 256 as! u64)
-		if web_take_nav(bptr(g_nav_tmp), 254 as! i32) > (0 as! i32):
-			browser_open(bptr(g_nav_tmp))
-			heui_toast(fptr("Navigating..."), 1 as! i32, 90 as! i32)
+		if g_surf_active != 0:
+			web_surface_input(1 as! i32, (mx - (x + 10)) as! i32, (my - vy) as! i32, 1 as! i32)
+	if g_surf_active != 0:
+		if web_surface_blit(c, (x + 10) as! i32, vy as! i32, (w - 20) as! i32, vh as! i32) == (0 as! i32):
+			_ := web_draw(c, (x + 10) as! i32, vy as! i32, (w - 20) as! i32, vh as! i32)
+	else:
+		nav_p := web_draw(c, (x + 10) as! i32, vy as! i32, (w - 20) as! i32, vh as! i32)
+		if nav_p != (0 as! i32):
+			hzero(bptr(g_nav_tmp), 256 as! u64)
+			if web_take_nav(bptr(g_nav_tmp), 254 as! i32) > (0 as! i32):
+				browser_open(bptr(g_nav_tmp))
+				heui_toast(fptr("Navigating..."), 1 as! i32, 90 as! i32)
 	if g_dev_open != 0:
 		dy := vy + vh + 6
 		gfx_fill_round(c, (x + 10) as! i32, dy as! i32, (w - 20) as! i32, 78 as! i32, 8 as! i32, 0xFF0A0E1A as! u32, 15 as! u8)

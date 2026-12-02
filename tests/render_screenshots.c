@@ -2,6 +2,7 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 #include <zlib.h>
 #include "amni_core/gfx.h"
 #include "amni_core/anim.h"
@@ -175,8 +176,100 @@ static void close_all_wins(gfx_ctx_t *g){
     for(int i = g->win_cnt - 1; i >= 0; i--) efi_apps_close((uint64_t)(uintptr_t)g, i);
     g->win_cnt = 0; g->focus_idx = -1;
 }
+static uint32_t *g_cef_px = NULL;
+static int g_cef_w = 0, g_cef_h = 0;
+static char g_cef_title[256] = {0};
+
+int32_t amni_web_surface_open(uint64_t url, int32_t w, int32_t h){
+    const char *u = (const char *)(uintptr_t)url;
+    if(!u || !u[0]) return 0;
+    if(access("build/cef/amni_cef_worker", X_OK) != 0) return 0;
+    if(w < 64) w = 1008;
+    if(h < 64) h = 492;
+    const char *tmpf = "/tmp/amni_core_cef_surface.bgra";
+    unlink(tmpf);
+    char cmd[1024];
+    snprintf(cmd, sizeof(cmd),
+             "HELIUM_CEF_DIR=/usr/lib/amni-browse xvfb-run -a ./build/cef/amni_cef_worker %d %d '%s' '%s' 2>/dev/null",
+             w, h, tmpf, u);
+    int rc = system(cmd);
+    (void)rc;
+    FILE *fp = fopen(tmpf, "rb");
+    if(!fp) return 0;
+    uint32_t hdr[4] = {0};
+    if(fread(hdr, sizeof(uint32_t), 4, fp) != 4 || hdr[0] != 0x41434546u || hdr[1] < 16 || hdr[2] < 16 || hdr[1] > 2048 || hdr[2] > 2048){
+        fclose(fp);
+        return 0;
+    }
+    g_cef_title[0] = 0;
+    if(hdr[3] > 0){
+        uint32_t rlen = hdr[3] < sizeof(g_cef_title) - 1 ? hdr[3] : (uint32_t)(sizeof(g_cef_title) - 1);
+        if(fread(g_cef_title, 1, rlen, fp) != rlen) g_cef_title[0] = 0;
+        g_cef_title[rlen] = 0;
+        if(hdr[3] > rlen) fseek(fp, (long)(hdr[3] - rlen), SEEK_CUR);
+    }
+    size_t nbytes = (size_t)hdr[1] * (size_t)hdr[2] * 4;
+    free(g_cef_px);
+    g_cef_px = (uint32_t *)malloc(nbytes);
+    if(!g_cef_px || fread(g_cef_px, 1, nbytes, fp) != nbytes){
+        free(g_cef_px); g_cef_px = NULL; g_cef_w = 0; g_cef_h = 0;
+        fclose(fp);
+        return 0;
+    }
+    fclose(fp);
+    unlink(tmpf);
+    g_cef_w = (int)hdr[1];
+    g_cef_h = (int)hdr[2];
+    printf("CEF 152 LIVE SURFACE %s -> %dx%d title='%s'\n", u, g_cef_w, g_cef_h, g_cef_title);
+    return 1;
+}
+
+int32_t amni_web_surface_blit(uint64_t c, int32_t dx, int32_t dy, int32_t dw, int32_t dh){
+    if(!c || !g_cef_px || g_cef_w <= 0 || g_cef_h <= 0 || dw <= 0 || dh <= 0) return 0;
+    gfx_ctx_t *g = (gfx_ctx_t *)(uintptr_t)c;
+    if(!g->bb) return 0;
+    int rad = 8, r2 = rad * rad;
+    for(int ly = 0; ly < dh; ly++){
+        int py = dy + ly;
+        if(py < 0 || py >= g->h) continue;
+        int sy = (ly * g_cef_h) / dh;
+        if(sy >= g_cef_h) sy = g_cef_h - 1;
+        int ry = (ly < rad) ? (rad - ly) : (ly >= dh - rad ? ly - (dh - 1 - rad) : 0);
+        uint32_t *drow = g->bb + py * g->stride;
+        const uint32_t *srow = g_cef_px + sy * g_cef_w;
+        for(int lx = 0; lx < dw; lx++){
+            int px = dx + lx;
+            if(px < 0 || px >= g->w) continue;
+            if(ry > 0){
+                int rx = (lx < rad) ? (rad - lx) : (lx >= dw - rad ? lx - (dw - 1 - rad) : 0);
+                if(rx > 0 && rx * rx + ry * ry > r2) continue;
+            }
+            int sx = (lx * g_cef_w) / dw;
+            if(sx >= g_cef_w) sx = g_cef_w - 1;
+            drow[px] = srow[sx] | 0xFF000000u;
+        }
+    }
+    return 1;
+}
+
+int32_t amni_web_surface_title(uint64_t out, int32_t cap){
+    if(!out || cap <= 1 || !g_cef_title[0]) return 0;
+    char *dst = (char *)(uintptr_t)out;
+    size_t n = strlen(g_cef_title);
+    if(n >= (size_t)cap) n = (size_t)cap - 1;
+    memcpy(dst, g_cef_title, n);
+    dst[n] = 0;
+    return (int32_t)n;
+}
+
+void amni_web_surface_input(int32_t kind, int32_t a, int32_t b, int32_t d){
+    (void)kind; (void)a; (void)b; (void)d;
+}
+
 static void render_desktop_base(gfx_ctx_t *g, efi_time_t *tm, amni_particle_ctx_t *parts, int w, int h){
     gfx_desktop(g);
+    amni_particles_tick(parts, (uint32_t)w, (uint32_t)h);
+    amni_particles_render(parts, g->bb, (uint32_t)w, (uint32_t)h, (uint32_t)w);
     gfx_taskbar(g, tm);
     gfx_win_draw_all(g);
     for(int zi=0; zi<g->win_cnt; zi++){
@@ -184,8 +277,6 @@ static void render_desktop_base(gfx_ctx_t *g, efi_time_t *tm, amni_particle_ctx_
         if(i>=0 && i<g->win_cnt && g->wins[i].active && !g->wins[i].minimized)
             efi_apps_render((uint64_t)(uintptr_t)g, i);
     }
-    amni_particles_tick(parts, (uint32_t)w, (uint32_t)h);
-    amni_particles_render(parts, g->bb, (uint32_t)w, (uint32_t)h, (uint32_t)w);
 }
 
 int main(void){
@@ -208,8 +299,6 @@ int main(void){
     gfx_set_theme(0);
     gfx_gen_wallpaper(&g);
     amni_particles_init(&parts);
-    amni_emitter_create(&parts, AMNI_EMIT_AMBIENT, W/2, (H-50)/2, 2, 0xFF6090FFu, 0xFFB0D0FFu, 40, 120);
-    for(int f=0; f<20; f++) amni_particles_tick(&parts, W, H);
 
     amni_hegpu_init((uint64_t)(uintptr_t)fb, (uint64_t)(uintptr_t)bb, W, H, W, 1);
     amni_he_set_canvas((uint64_t)(uintptr_t)bb, W, H, W);

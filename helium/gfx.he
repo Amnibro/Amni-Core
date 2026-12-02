@@ -912,49 +912,42 @@ export "gfx_taskbar" g_taskbar(c u64, t u64):
         istr_ui(c, wx + 9, ty + 12, tbp, tfg)
       wx = wx + wsp
     i = i + 1
-  hm byte[6] ~= []; dbuf byte[6] ~= []; sb2 byte[3] ~= []
-  hmp u64 := bptr(hm[..]); dbp u64 := bptr(dbuf[..]); sbp u64 := bptr(sb2[..])
+  hm byte[6] ~= []; dbuf byte[6] ~= []
+  hmp u64 := bptr(hm[..]); dbp u64 := bptr(dbuf[..])
   st1(hmp, 0 as! u8); clockX ~= cw - 16; colW ~= 0
   if t != (0 as! u64):
-    hr := ld1(t + 4) as! int; mn := ld1(t + 5) as! int; sc := ld1(t + 6) as! int
+    hr := ld1(t + 4) as! int; mn := ld1(t + 5) as! int
     mo := ld1(t + 2) as! int; dy := ld1(t + 3) as! int
     st1(hmp, (48 + hr / 10) as! u8); st1(hmp + 1, (48 + hr % 10) as! u8); st1(hmp + 2, 58 as! u8)
     st1(hmp + 3, (48 + mn / 10) as! u8); st1(hmp + 4, (48 + mn % 10) as! u8); st1(hmp + 5, 0 as! u8)
-    clockX = cw - istr_w(hmp, 3) - 16
-    istr(c, clockX, ty + 13, hmp, wht, trn, 3)
+    ckw := istr_ui_w(hmp)
+    clockX = cw - ckw - 18
+    istr_ui(c, clockX, ty + 12, hmp, wht)
+    istr_ui(c, clockX + 1, ty + 12, hmp, wht)
     st1(dbp, (48 + mo / 10) as! u8); st1(dbp + 1, (48 + mo % 10) as! u8); st1(dbp + 2, 47 as! u8)
     st1(dbp + 3, (48 + dy / 10) as! u8); st1(dbp + 4, (48 + dy % 10) as! u8); st1(dbp + 5, 0 as! u8)
-    st1(sbp, (48 + sc / 10) as! u8); st1(sbp + 1, (48 + sc % 10) as! u8); st1(sbp + 2, 0 as! u8)
-    dw := istr_ui_w(dbp); sw := istr_ui_w(sbp)
-    colW = if dw > sw: dw else: sw
+    colW = istr_ui_w(dbp)
   colX := clockX - 14 - colW
   if t != (0 as! u64):
-    istr_ui(c, colX, ty + 4, dbp, tfg); istr_ui(c, colX, ty + 21, sbp, col(150, 156, 168))
-  tx ~= colX - 128
+    istr_ui(c, colX, ty + 12, dbp, col(172, 182, 200))
+  tx ~= colX - 178
   if tx < winX0 + wsp: tx = winX0 + wsp
-  ifill(c, tx - 10, ty + 8, 1, 34, col(60, 62, 72))
-  ifill(c, tx, ty + 9, 5, 5, col(55, 175, 75))
-  istr(c, tx + 8, ty + 7, fptr("FS"), col(120, 126, 138), trn, 1)
-  if ld1(gs(26)) != (0 as! u8):
-    ifill(c, tx, ty + 20, 5, 5, col(210, 190, 50)); istr(c, tx + 8, ty + 18, fptr("CAP"), col(210, 190, 50), trn, 1)
-  else:
-    ifill(c, tx, ty + 20, 5, 5, col(45, 45, 52)); istr(c, tx + 8, ty + 18, fptr("cap"), col(70, 70, 78), trn, 1)
-  wcs byte[2] ~= []; wcsp u64 := bptr(wcs[..])
-  st1(wcsp, (48 + nw) as! u8); st1(wcsp + 1, 0 as! u8)
-  wcc u32 := if nw != 0: col(75, 130, 210) else: col(45, 45, 52)
-  ifill(c, tx + 40, ty + 9, 5, 5, wcc)
-  istr(c, tx + 48, ty + 7, wcsp, col(120, 126, 138), trn, 1)
-  istr(c, tx + 56, ty + 7, fptr("win"), col(95, 95, 105), trn, 1)
+  ifill(c, tx - 10, ty + 11, 1, 28, col(64, 72, 88))
+  ifill_round(c, tx, ty + 22, 6, 6, 3, col(55, 195, 95), 15)
+  istr_ui(c, tx + 10, ty + 12, fptr("FS"), col(180, 190, 208))
   nup := ld1(gs(27)) != (0 as! u8)
-  nc1 u32 := if nup: col(70, 190, 110) else: col(45, 45, 52)
-  nc2 u32 := if nup: col(70, 190, 110) else: col(70, 70, 78)
-  ns u64 := if nup: fptr("NET") else: fptr("net")
-  ifill(c, tx + 40, ty + 20, 5, 5, nc1); istr(c, tx + 48, ty + 18, ns, nc2, trn, 1)
-  bg := coop_cnt() as! int
-  if bg > 0:
-    bgs byte[3] ~= []; bgsp u64 := bptr(bgs[..])
-    st1(bgsp, (48 + bg) as! u8); st1(bgsp + 1, 106 as! u8); st1(bgsp + 2, 0 as! u8)
-    ifill(c, tx + 82, ty + 9, 5, 5, col(190, 150, 50)); istr(c, tx + 90, ty + 7, bgsp, col(190, 150, 50), trn, 1)
+  nc1 u32 := if nup: col(56, 205, 128) else: col(90, 96, 110)
+  nc2 u32 := if nup: col(128, 232, 174) else: col(116, 122, 136)
+  ns u64 := if nup: fptr("NET") else: fptr("OFF")
+  ifill_round(c, tx + 42, ty + 22, 6, 6, 3, nc1, 15)
+  istr_ui(c, tx + 52, ty + 12, ns, nc2)
+  wcs byte[8] ~= []; wcsp u64 := bptr(wcs[..])
+  st1(wcsp, (48 + nw) as! u8); st1(wcsp + 1, 32 as! u8); st1(wcsp + 2, 119 as! u8); st1(wcsp + 3, 105 as! u8); st1(wcsp + 4, 110 as! u8); st1(wcsp + 5, 0 as! u8)
+  wcc u32 := if nw != 0: col(76, 158, 255) else: col(90, 96, 110)
+  ifill_round(c, tx + 96, ty + 22, 6, 6, 3, wcc, 15)
+  istr_ui(c, tx + 106, ty + 12, wcsp, col(176, 188, 208))
+  if ld1(gs(26)) != (0 as! u8):
+    ifill_round(c, tx + 150, ty + 22, 6, 6, 3, col(240, 196, 64), 15)
 export "gfx_topbar" g_topbar(c u64, t u64):
   H := 26; W := ld4(c + 24) as! int
   acc u32 := ld4(gs(3)); wht u32 := col(255, 255, 255); blk u32 := col(0, 0, 0)

@@ -421,6 +421,7 @@ export "efi_main_frame" main_frame():
 	bb u64 := ld8(c + (8 as! u64))
 	particles_tick(bptr(g_parts), w, h)
 	gfx_desktop(c)
+	particles_render(bptr(g_parts), bb, w, h, stride)
 	gfx_taskbar(c, bptr(tm))
 	gfx_win_draw_all(c)
 	wc int := ld4(c + (1224 as! u64)) as! i32 as! int
@@ -432,7 +433,6 @@ export "efi_main_frame" main_frame():
 			if ld1(wp) != (0 as! u8) && ld1(wp + (3 as! u64)) == (0 as! u8):
 				apps_render(c, idx as! i32)
 		zi = zi + 1
-	particles_render(bptr(g_parts), bb, w, h, stride)
 	gfx_start_menu(c)
 	gfx_ctx_menu(c)
 	gfx_win_ctx_menu(c)
@@ -821,7 +821,6 @@ export "efi_main" amni_efi_main(img u64, sys u64) u64:
 	stride u32 := ld4(c + (32 as! u64))
 	fb u64 := ld8(c)
 	bb u64 := ld8(c + (8 as! u64))
-	_ := emitter_create(bptr(g_parts), 0 as! u32, (w / (2 as! u32)) as! i32, ((h - (50 as! u32)) / (2 as! u32)) as! i32, 2 as! u8, 0xFF6090FF as! u32, 0xFFB0D0FF as! u32, 40 as! u16, 120 as! u16)
 	wp_d u64 := ld8(c + (1560 as! u64))
 	if wp_d != (0 as! u64):
 		wp_w u32 := ld4(c + (1568 as! u64))

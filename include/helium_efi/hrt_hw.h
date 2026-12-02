@@ -840,4 +840,8 @@ extern int32_t amni_img_find(uint64_t url);
 extern int32_t amni_img_dims(int32_t slot,uint64_t ow,uint64_t oh);
 extern int32_t amni_img_decode_jpeg(uint64_t url,uint64_t data,int32_t ln);
 extern void amni_img_blit(uint64_t c,int32_t slot,int32_t dx,int32_t dy,int32_t dw,int32_t dh,int32_t rad,int32_t vy0,int32_t vy1);
+extern int32_t amni_web_surface_open(uint64_t url,int32_t w,int32_t h);
+extern int32_t amni_web_surface_blit(uint64_t c,int32_t x,int32_t y,int32_t w,int32_t h);
+extern int32_t amni_web_surface_title(uint64_t out,int32_t cap);
+extern void amni_web_surface_input(int32_t kind,int32_t a,int32_t b,int32_t d);
 #endif

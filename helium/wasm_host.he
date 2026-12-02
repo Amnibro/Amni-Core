@@ -25,7 +25,7 @@ extern wexit(inst u64, code i32) = "wasm_force_exit"
 extern wstr(st i32) u64 = "wasm_status_str"
 extern wbudget(b u64) = "amni_wasm_set_budget"
 extern wsteps() u64 = "amni_wasm_get_steps"
-g_arena byte[67108864] ~= []
+g_arena byte[8388608] ~= []
 g_atop u64 ~= 0 as! u64
 g_wenv byte[48] ~= []
 g_ehits i32 ~= 0 as! i32
@@ -33,7 +33,7 @@ g_ec byte[393216] ~= []
 g_nec i32 ~= 0 as! i32
 g_etx byte[65536] ~= []
 g_etp u32 ~= 0 as! u32
-g_imgpool byte[8388608] ~= []
+g_imgpool byte[1048576] ~= []
 g_imgtop u32 ~= 0 as! u32
 g_links byte[139264] ~= []
 g_nlinks i32 ~= 0 as! i32
@@ -105,7 +105,7 @@ export "wisnanf" wisnanf(x f32) i32:
 	if x != x: 1 as! i32 else: 0 as! i32
 k_alloc(n_in u64, ud u64) u64:
 	n u64 := (n_in + (15 as! u64)) & (~(15 as! u64))
-	if g_atop + n > (67108864 as! u64): return 0 as! u64
+	if g_atop + n > (8388608 as! u64): return 0 as! u64
 	p u64 := bptr(g_arena[..]) + g_atop; g_atop = g_atop + n; p
 k_free(p u64, ud u64):
 	x := p
@@ -209,7 +209,7 @@ h_image(inst u64, u u64, a u64, na u32, r u64, nr u32) i32:
 		ptr u32 := ld4(a + (32 as! u64)); ln u32 := ld4(a + (40 as! u64)); iw u32 := ld4(a + (48 as! u64)); ih u32 := ld4(a + (56 as! u64))
 		m u64 := wmem(inst, ptr, ln)
 		sps("[engine] IMG "); spd(iw); sps("x"); spd(ih); sps(" rgba="); spd(ln); sps("B\r\n")
-		if m != (0 as! u64) && g_imgtop + ln <= (8388608 as! u32) && g_nec < (8192 as! i32):
+		if m != (0 as! u64) && g_imgtop + ln <= (1048576 as! u32) && g_nec < (8192 as! i32):
 			hcopy(bptr(g_imgpool[..]) + (g_imgtop as! u64), m, ln as! u64)
 			g_ehits = g_ehits + (1 as! i32)
 			c u64 := ec_at(g_nec); g_nec = g_nec + (1 as! i32)

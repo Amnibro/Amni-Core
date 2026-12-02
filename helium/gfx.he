@@ -323,7 +323,7 @@ sky_b(k int) int:
   return 80
 export "gfx_gen_wallpaper" g_gen_wallpaper(c u64):
   W := ld4(c + 24) as! int
-  H := (ld4(c + 28) as! int) - 50
+  H := ld4(c + 28) as! int
   if ld8(c + 1560) == (0 as! u64): _ := itex_new(c + 1560, c, W, H)
   else:
     sti32(c + 1568, W); sti32(c + 1572, H)
@@ -739,7 +739,7 @@ app_name(id int) u64:
   if id == 8: return fptr("Images")
   if id == 9: return fptr("Devices")
   if id == 10: return fptr("Paint")
-  if id == 11: return fptr("Claude")
+  if id == 11: return fptr("Chat")
   if id == 12: return fptr("Web")
   if id == 13: return fptr("Mail")
   return fptr("Explore")
@@ -802,6 +802,10 @@ idraw_icon(c u64, cx int, cy int, id int, cl u32):
   else if id == 11:
     ifill_round(c, cx - 13, cy - 11, 26, 18, 6, col(255, 140, 40), 15); ifill(c, cx - 7, cy + 5, 7, 6, col(255, 140, 40))
     ifill(c, cx - 7, cy - 3, 3, 3, col(40, 24, 10)); ifill(c, cx - 1, cy - 3, 3, 3, col(40, 24, 10)); ifill(c, cx + 5, cy - 3, 3, 3, col(40, 24, 10))
+  else if id == 12:
+    ifill_round(c, cx - 12, cy - 12, 24, 24, 12, col(32, 110, 210), 15); irect_round(c, cx - 12, cy - 12, 24, 24, 12, wht, 15)
+    iline(c, cx - 11, cy, cx + 11, cy, wht); iline(c, cx, cy - 11, cx, cy + 11, wht)
+    irect_round(c, cx - 6, cy - 11, 12, 22, 6, col(180, 225, 255), 15)
   else if id == 13:
     ifill(c, cx - 13, cy - 9, 26, 18, col(252, 252, 255)); irect(c, cx - 13, cy - 9, 26, 18, col(70, 90, 80))
     iline(c, cx - 12, cy - 8, cx, cy + 1, col(70, 90, 80)); iline(c, cx + 12, cy - 8, cx, cy + 1, col(70, 90, 80))
@@ -883,6 +887,8 @@ export "gfx_taskbar" g_taskbar(c u64, t u64):
   amni_s u64 := fptr("Amni")
   istr_ui(c, startX + (stw - istr_ui_w(amni_s)) / 2, ty + 12, amni_s, tfg)
   fidx := ldi32(c + 1228); wx ~= winX0; i = 0
+  tbuf byte[48] ~= []
+  tbp u64 := bptr(tbuf[..])
   while i < wcnt:
     wp := c + 56 + ((i * 72) as! u64)
     if ld1(wp) != (0 as! u8):
@@ -890,7 +896,20 @@ export "gfx_taskbar" g_taskbar(c u64, t u64):
       bc u32 := if i == fidx: acc else: if ismin: iblend(tba, blk, 55) else: iblend(tba, acc, 70)
       ifill_round(c, wx, ty + 4, ww, 42, 6, bc, 15)
       if i == fidx: ifill_round(c, wx + 6, ty + 42, ww - 12, 2, 2, acc, 15)
-      istr_ui(c, wx + 10, ty + 12, ld8(wp + 56), tfg)
+      ttl u64 := ld8(wp + 56)
+      if istr_ui_w(ttl) <= ww - 18: istr_ui(c, wx + 9, ty + 12, ttl, tfg)
+      else:
+        hzero(tbp, 48 as! u64)
+        tk ~= 0
+        while tk < 42:
+          ch u8 := ld1(ttl + (tk as! u64))
+          if ch == (0 as! u8): break
+          st1(tbp + (tk as! u64), ch); st1(tbp + ((tk + 1) as! u64), 46 as! u8); st1(tbp + ((tk + 2) as! u64), 46 as! u8); st1(tbp + ((tk + 3) as! u64), 0 as! u8)
+          if istr_ui_w(tbp) > ww - 18:
+            st1(tbp + (tk as! u64), 46 as! u8); st1(tbp + ((tk + 1) as! u64), 46 as! u8); st1(tbp + ((tk + 2) as! u64), 0 as! u8)
+            break
+          tk = tk + 1
+        istr_ui(c, wx + 9, ty + 12, tbp, tfg)
       wx = wx + wsp
     i = i + 1
   hm byte[6] ~= []; dbuf byte[6] ~= []; sb2 byte[3] ~= []
@@ -910,7 +929,7 @@ export "gfx_taskbar" g_taskbar(c u64, t u64):
     colW = if dw > sw: dw else: sw
   colX := clockX - 14 - colW
   if t != (0 as! u64):
-    istr_ui(c, colX, ty + 9, dbp, tfg); istr_ui(c, colX, ty + 28, sbp, col(150, 156, 168))
+    istr_ui(c, colX, ty + 4, dbp, tfg); istr_ui(c, colX, ty + 21, sbp, col(150, 156, 168))
   tx ~= colX - 128
   if tx < winX0 + wsp: tx = winX0 + wsp
   ifill(c, tx - 10, ty + 8, 1, 34, col(60, 62, 72))
@@ -965,7 +984,7 @@ start_item(id int) u64:
   if id == 8: return fptr("Image Viewer")
   if id == 9: return fptr("Device Manager")
   if id == 10: return fptr("Paint")
-  if id == 11: return fptr("Claude")
+  if id == 11: return fptr("Amni-Chat")
   if id == 12: return fptr("Web Browser")
   if id == 13: return fptr("Mail")
   return fptr("CoreExplore")
@@ -1207,7 +1226,7 @@ export "gfx_button" g_button(c u64, x_in i32, y_in i32, w_in i32, h_in i32, labe
   if r > 8: r = 8
   bf u32 := if hv: iblend(bg, acc, 80) else: bg
   ifill_round(c, x, y, w, h, r, bf, 15); irect_round(c, x, y, w, h, r, fc, 15)
-  tw := istr_ui_w(label); istr_ui(c, x + (w - tw) / 2, y + (h - 14) / 2, label, wht)
+  tw := istr_ui_w(label); istr_ui(c, x + (w - tw) / 2, y + (h - 25) / 2, label, wht)
 export "gfx_hit_btn" g_hit_btn(bx i32, by i32, bw i32, bh i32, mx i32, my i32) i32:
   if mx >= bx && mx < bx + bw && my >= by && my < by + bh: return 1 as! i32
   return 0 as! i32

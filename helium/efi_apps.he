@@ -434,51 +434,51 @@ export "efi_apps_render" apps_render(c u64, idx i32):
 	if aid == 4:
 		heui_card(c, bx as! i32, by as! i32, bw as! i32, bh as! i32, fptr("Amni-Core Control Center"), acc)
 		cur_th int := ld4(os_state() + (184 as! u64)) as! int
-		gfx_str_ui(c, (bx + 16) as! i32, (by + 42) as! i32, fptr("Desktop Theme:"), 0xFFD0DCF0 as! u32)
+		gfx_str_ui(c, (bx + 16) as! i32, (by + 38) as! i32, fptr("Desktop Theme:"), 0xFFD0DCF0 as! u32)
 		a0 i32 := if cur_th == 0: 1 as! i32 else: 0 as! i32
-		if heui_pill(c, (bx + 16) as! i32, (by + 64) as! i32, 92 as! i32, 26 as! i32, fptr("Amni Glass"), acc, a0) != (0 as! i32):
+		if heui_pill(c, (bx + 16) as! i32, (by + 62) as! i32, 92 as! i32, 26 as! i32, fptr("Amni Glass"), acc, a0) != (0 as! i32):
 			st4(os_state() + (184 as! u64), 0 as! u32)
 			gfx_set_theme(0 as! i32)
 			heui_toast(fptr("Theme: Amni Glass"), 1 as! i32, 100 as! i32)
 		a1 i32 := if cur_th == 1: 1 as! i32 else: 0 as! i32
-		if heui_pill(c, (bx + 116) as! i32, (by + 64) as! i32, 92 as! i32, 26 as! i32, fptr("Win11"), acc, a1) != (0 as! i32):
+		if heui_pill(c, (bx + 116) as! i32, (by + 62) as! i32, 92 as! i32, 26 as! i32, fptr("Win11"), acc, a1) != (0 as! i32):
 			st4(os_state() + (184 as! u64), 1 as! u32)
 			gfx_set_theme(1 as! i32)
 			heui_toast(fptr("Theme: Win11"), 1 as! i32, 100 as! i32)
 		a2 i32 := if cur_th == 2: 1 as! i32 else: 0 as! i32
-		if heui_pill(c, (bx + 216) as! i32, (by + 64) as! i32, 92 as! i32, 26 as! i32, fptr("NixOS Rice"), acc, a2) != (0 as! i32):
+		if heui_pill(c, (bx + 216) as! i32, (by + 62) as! i32, 92 as! i32, 26 as! i32, fptr("NixOS Rice"), acc, a2) != (0 as! i32):
 			st4(os_state() + (184 as! u64), 2 as! u32)
 			gfx_set_theme(2 as! i32)
 			heui_toast(fptr("Theme: NixOS Rice"), 1 as! i32, 100 as! i32)
 		gm i32 := ld4(gsym(2)) as! i32
 		if gm < (40 as! i32):
 			gm = 100 as! i32
-		ngm i32 := heui_slider(c, (bx + 16) as! i32, (by + 112) as! i32, 260 as! i32, fptr("Glass Translucency"), gm, 40 as! i32, 160 as! i32, acc)
+		ngm i32 := heui_slider(c, (bx + 16) as! i32, (by + 104) as! i32, 260 as! i32, fptr("Glass Translucency"), gm, 40 as! i32, 160 as! i32, acc)
 		if ngm != gm:
 			st4(gsym(2), ngm as! u32)
 		fm i32 := ld1(gsym(0)) as! i32
-		nfm i32 := heui_toggle(c, (bx + 16) as! i32, (by + 166) as! i32, fptr("Large Monospace Font"), fm, acc)
+		nfm i32 := heui_toggle(c, (bx + 16) as! i32, (by + 152) as! i32, fptr("Large Monospace Font"), fm, acc)
 		if nfm != fm:
 			st1(gsym(0), nfm as! u8)
-		gfx_str_ui(c, (bx + 16) as! i32, (by + 210) as! i32, fptr("Display Modes:"), 0xFFD0DCF0 as! u32)
-		if heui_pill(c, (bx + 16) as! i32, (by + 232) as! i32, 74 as! i32, 24 as! i32, fptr("Mode 0"), acc, 0 as! i32) != (0 as! i32):
+		gfx_str_ui(c, (bx + 16) as! i32, (by + 188) as! i32, fptr("Display Modes:"), 0xFFD0DCF0 as! u32)
+		if heui_pill(c, (bx + 16) as! i32, (by + 212) as! i32, 78 as! i32, 26 as! i32, fptr("Mode 0"), acc, 0 as! i32) != (0 as! i32):
 			apply_res(0 as! i32)
-		if heui_pill(c, (bx + 98) as! i32, (by + 232) as! i32, 74 as! i32, 24 as! i32, fptr("Mode 1"), acc, 0 as! i32) != (0 as! i32):
+		if heui_pill(c, (bx + 102) as! i32, (by + 212) as! i32, 78 as! i32, 26 as! i32, fptr("Mode 1"), acc, 0 as! i32) != (0 as! i32):
 			apply_res(1 as! i32)
-		if heui_pill(c, (bx + 180) as! i32, (by + 232) as! i32, 74 as! i32, 24 as! i32, fptr("Mode 2"), acc, 0 as! i32) != (0 as! i32):
+		if heui_pill(c, (bx + 188) as! i32, (by + 212) as! i32, 78 as! i32, 26 as! i32, fptr("Mode 2"), acc, 0 as! i32) != (0 as! i32):
 			apply_res(2 as! i32)
-		gfx_str_ui(c, (bx + 16) as! i32, (by + 272) as! i32, fptr("Diagnostics & Bug Reports (Privacy-Safe):"), 0xFFD0DCF0 as! u32)
-		if heui_pill(c, (bx + 16) as! i32, (by + 294) as! i32, 168 as! i32, 26 as! i32, fptr("Export Debug Report"), 0xFF38D39F as! u32, 1 as! i32) != (0 as! i32):
+		gfx_str_ui(c, (bx + 16) as! i32, (by + 250) as! i32, fptr("Diagnostics & Bug Reports (Privacy-Safe):"), 0xFFD0DCF0 as! u32)
+		if heui_pill(c, (bx + 16) as! i32, (by + 274) as! i32, 168 as! i32, 26 as! i32, fptr("Export Debug Report"), 0xFF38D39F as! u32, 1 as! i32) != (0 as! i32):
 			bw i32 := diag_save_efi()
 			tm u64 := if bw > (0 as! i32): fptr("Saved \\EFI\\amni\\amni_debug_report.txt") else: fptr("Dumped debug report to Serial UART")
 			heui_toast(tm, 1 as! i32, 220 as! i32)
-		if heui_pill(c, (bx + 194) as! i32, (by + 294) as! i32, 130 as! i32, 26 as! i32, fptr("Dump to Serial"), acc, 0 as! i32) != (0 as! i32):
+		if heui_pill(c, (bx + 194) as! i32, (by + 274) as! i32, 134 as! i32, 26 as! i32, fptr("Dump to Serial"), acc, 0 as! i32) != (0 as! i32):
 			_ := diag_dump_serial()
 			heui_toast(fptr("Debug report sent to Serial UART"), 1 as! i32, 160 as! i32)
 		return
 	if aid == 5:
 		heui_card(c, bx as! i32, by as! i32, bw as! i32, bh as! i32, fptr("Helium Studio (.he Native Runner)"), acc)
-		if heui_pill(c, (bx + bw - 92) as! i32, (by + 6) as! i32, 82 as! i32, 22 as! i32, fptr("Run .he"), 0xFF38D39F as! u32, 1 as! i32) != (0 as! i32):
+		if heui_pill(c, (bx + bw - 96) as! i32, (by + 5) as! i32, 84 as! i32, 24 as! i32, fptr("Run .he"), 0xFF38D39F as! u32, 1 as! i32) != (0 as! i32):
 			hzero(bptr(g_np_out), 1024 as! u64)
 			g_np_out_len = he_run(bptr(g_np_buf), g_np_len as! i32, bptr(g_np_out), 1020 as! i32) as! int
 			heui_toast(fptr("Helium script executed"), 1 as! i32, 100 as! i32)

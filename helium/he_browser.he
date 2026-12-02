@@ -271,42 +271,42 @@ export "amni_browser_draw" browser_draw(c u64, x_in i32, y_in i32, w_in i32, h_i
 	h := h_in as! int
 	acc u32 := 0xFF4AA8FF as! u32
 	heui_card(c, x_in, y_in, w_in, h_in, fptr("Amni-Browse  (Pure Helium TLS 1.3 + LinkGuard)"), acc)
-	ny := y + 32
-	if heui_pill(c, (x + 10) as! i32, ny as! i32, 30 as! i32, 24 as! i32, fptr("<"), acc, 0 as! i32) != (0 as! i32):
+	ny := y + 36
+	if heui_pill(c, (x + 10) as! i32, ny as! i32, 30 as! i32, 26 as! i32, fptr("<"), acc, 0 as! i32) != (0 as! i32):
 		if g_hist_pos > 0:
 			g_hist_pos = g_hist_pos - 1
 			g_url_len = c_cpy(bptr(g_url), bptr(g_hist) + ((g_hist_pos * 160) as! u64), 159)
 			do_fetch(0)
-	if heui_pill(c, (x + 44) as! i32, ny as! i32, 30 as! i32, 24 as! i32, fptr(">"), acc, 0 as! i32) != (0 as! i32):
+	if heui_pill(c, (x + 44) as! i32, ny as! i32, 30 as! i32, 26 as! i32, fptr(">"), acc, 0 as! i32) != (0 as! i32):
 		if g_hist_pos + 1 < g_hist_cnt:
 			g_hist_pos = g_hist_pos + 1
 			g_url_len = c_cpy(bptr(g_url), bptr(g_hist) + ((g_hist_pos * 160) as! u64), 159)
 			do_fetch(0)
-	if heui_pill(c, (x + 78) as! i32, ny as! i32, 48 as! i32, 24 as! i32, fptr("Home"), acc, 0 as! i32) != (0 as! i32):
+	if heui_pill(c, (x + 78) as! i32, ny as! i32, 56 as! i32, 26 as! i32, fptr("Home"), acc, 0 as! i32) != (0 as! i32):
 		browser_open(fptr("amni://home"))
-	ux := x + 132
-	uw := w - 246
+	ux := x + 140
+	uw := w - 252
 	if uw < 80:
 		uw = 80
 	lg_col u32 := if g_lg_state == 2: 0xFFE84855 as! u32 else: if g_lg_state == 1: 0xFFFFD166 as! u32 else: 0xFF38D39F as! u32
-	gfx_fill_round(c, ux as! i32, ny as! i32, uw as! i32, 24 as! i32, 6 as! i32, 0xFF101420 as! u32, 15 as! u8)
-	gfx_rect_round(c, ux as! i32, ny as! i32, uw as! i32, 24 as! i32, 6 as! i32, lg_col, 15 as! u8)
-	gfx_str_ui(c, (ux + 8) as! i32, (ny + 5) as! i32, bptr(g_url), 0xFFE8F0FF as! u32)
-	if heui_pill(c, (ux + uw + 6) as! i32, ny as! i32, 44 as! i32, 24 as! i32, fptr("Go"), 0xFF38D39F as! u32, 1 as! i32) != (0 as! i32):
+	gfx_fill_round(c, ux as! i32, ny as! i32, uw as! i32, 26 as! i32, 7 as! i32, 0xFF101420 as! u32, 15 as! u8)
+	gfx_rect_round(c, ux as! i32, ny as! i32, uw as! i32, 26 as! i32, 7 as! i32, lg_col, 15 as! u8)
+	gfx_str_ui(c, (ux + 8) as! i32, (ny + 1) as! i32, bptr(g_url), 0xFFE8F0FF as! u32)
+	if heui_pill(c, (ux + uw + 6) as! i32, ny as! i32, 46 as! i32, 26 as! i32, fptr("Go"), 0xFF38D39F as! u32, 1 as! i32) != (0 as! i32):
 		do_fetch(1)
-	if heui_pill(c, (ux + uw + 54) as! i32, ny as! i32, 44 as! i32, 24 as! i32, fptr("KB"), acc, 0 as! i32) != (0 as! i32):
+	if heui_pill(c, (ux + uw + 56) as! i32, ny as! i32, 42 as! i32, 26 as! i32, fptr("KB"), acc, 0 as! i32) != (0 as! i32):
 		touch_kb_toggle()
-	by := ny + 30
-	if heui_pill(c, (x + 10) as! i32, by as! i32, 108 as! i32, 20 as! i32, fptr("amni-scient"), acc, 0 as! i32) != (0 as! i32):
+	by := ny + 32
+	if heui_pill(c, (x + 10) as! i32, by as! i32, 104 as! i32, 24 as! i32, fptr("amni-scient"), acc, 0 as! i32) != (0 as! i32):
 		browser_open(fptr("https://amni-scient.com/"))
-	if heui_pill(c, (x + 124) as! i32, by as! i32, 92 as! i32, 20 as! i32, fptr("example"), acc, 0 as! i32) != (0 as! i32):
+	if heui_pill(c, (x + 120) as! i32, by as! i32, 84 as! i32, 24 as! i32, fptr("example"), acc, 0 as! i32) != (0 as! i32):
 		browser_open(fptr("https://example.com/"))
-	if heui_pill(c, (x + 222) as! i32, by as! i32, 94 as! i32, 20 as! i32, fptr("DDG Lite"), acc, 0 as! i32) != (0 as! i32):
+	if heui_pill(c, (x + 210) as! i32, by as! i32, 88 as! i32, 24 as! i32, fptr("DDG Lite"), acc, 0 as! i32) != (0 as! i32):
 		browser_open(fptr("https://lite.duckduckgo.com/lite/"))
-	if heui_pill(c, (x + 322) as! i32, by as! i32, 84 as! i32, 20 as! i32, fptr("HN News"), acc, 0 as! i32) != (0 as! i32):
+	if heui_pill(c, (x + 304) as! i32, by as! i32, 84 as! i32, 24 as! i32, fptr("HN News"), acc, 0 as! i32) != (0 as! i32):
 		browser_open(fptr("https://news.ycombinator.com/"))
-	gfx_str_ui(c, (x + 416) as! i32, (by + 3) as! i32, bptr(g_status), lg_col)
-	vy := by + 26
+	gfx_str_ui(c, (x + 398) as! i32, (by + 0) as! i32, bptr(g_status), lg_col)
+	vy := by + 30
 	vh := h - (vy - y) - 10
 	if vh < 40:
 		return 0 as! i32

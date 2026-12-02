@@ -268,7 +268,8 @@ draw_input_box(c u64, x i32, y i32, w i32, h i32, placeholder u64, ac u32, tick 
 	if w < (24 as! i32) || h < (16 as! i32): return
 	gfx_fill_round(c, x, y, w, h, 8 as! i32, rgb(14 as! u32, 17 as! u32, 26 as! u32), 15 as! u8)
 	gfx_rect_round(c, x, y, w, h, 8 as! i32, rgb(66 as! u32, 76 as! u32, 102 as! u32), 15 as! u8)
-	ty i32 := y + ((h - (14 as! i32)) / (2 as! i32))
+	ty i32 := y + ((h - (25 as! i32)) / (2 as! i32))
+	cy_cur i32 := y + ((h - (14 as! i32)) / (2 as! i32))
 	tx i32 := x + (10 as! i32)
 	max_px i32 := w - (22 as! i32)
 	blink u32 := (tick >> (4 as! u32)) & (1 as! u32)
@@ -281,11 +282,11 @@ draw_input_box(c u64, x i32, y i32, w i32, h i32, placeholder u64, ac u32, tick 
 		gfx_str_ui(c, tx, ty, view_p, rgb(244 as! u32, 248 as! u32, 255 as! u32))
 		if blink == (0 as! u32):
 			cw i32 := gfx_str_ui_w(view_p)
-			gfx_fill(c, tx + cw + (2 as! i32), ty - (1 as! i32), 2 as! i32, 15 as! i32, ac)
+			gfx_fill(c, tx + cw + (2 as! i32), cy_cur, 2 as! i32, 14 as! i32, ac)
 	else:
 		draw_text_clip(c, tx, ty, max_px, placeholder, rgb(126 as! u32, 136 as! u32, 160 as! u32))
 		if blink == (0 as! u32):
-			gfx_fill(c, tx - (2 as! i32), ty - (1 as! i32), 2 as! i32, 15 as! i32, ac)
+			gfx_fill(c, tx - (2 as! i32), cy_cur, 2 as! i32, 14 as! i32, ac)
 draw_wrapped_text(c u64, x i32, y i32, w i32, max_h i32, src u64, fg u32):
 	if src == (0 as! u64) || w < (24 as! i32) || max_h < (14 as! i32): return
 	lp u64 := bptr(g_clip[..])
@@ -318,13 +319,13 @@ draw_tab_chat(c u64, x i32, y i32, w i32, h i32, tick u32, ac u32):
 	ok_cl u32 := rgb(48 as! u32, 212 as! u32, 148 as! u32)
 	ui_card(c, x, y, w, h, fptr("Amni-Chat"), ac)
 	badge_p u64 := fptr("ChaCha20-Poly1305 E2E")
-	bw i32 := gfx_str_ui_w(badge_p) + (22 as! i32)
+	bw i32 := gfx_str_ui_w(badge_p) + (24 as! i32)
 	if w > (bw + (120 as! i32)):
 		bx i32 := x + w - bw - (12 as! i32)
-		gfx_fill_round(c, bx, y + (8 as! i32), bw, 20 as! i32, 10 as! i32, rgb(18 as! u32, 42 as! u32, 36 as! u32), 15 as! u8)
-		gfx_rect_round(c, bx, y + (8 as! i32), bw, 20 as! i32, 10 as! i32, ok_cl, 15 as! u8)
-		gfx_fill_round(c, bx + (7 as! i32), y + (15 as! i32), 6 as! i32, 6 as! i32, 3 as! i32, ok_cl, 15 as! u8)
-		gfx_str_ui(c, bx + (17 as! i32), y + (11 as! i32), badge_p, rgb(172 as! u32, 248 as! u32, 216 as! u32))
+		gfx_fill_round(c, bx, y + (6 as! i32), bw, 22 as! i32, 11 as! i32, rgb(18 as! u32, 42 as! u32, 36 as! u32), 15 as! u8)
+		gfx_rect_round(c, bx, y + (6 as! i32), bw, 22 as! i32, 11 as! i32, ok_cl, 15 as! u8)
+		gfx_fill_round(c, bx + (8 as! i32), y + (14 as! i32), 6 as! i32, 6 as! i32, 3 as! i32, ok_cl, 15 as! u8)
+		gfx_str_ui(c, bx + (18 as! i32), y + (5 as! i32), badge_p, rgb(172 as! u32, 248 as! u32, 216 as! u32))
 	feed_y i32 := y + (40 as! i32)
 	feed_h i32 := h - (84 as! i32)
 	if feed_h < (24 as! i32): feed_h = 24 as! i32
@@ -354,19 +355,19 @@ draw_tab_chat(c u64, x i32, y i32, w i32, h i32, tick u32, ac u32):
 			if is_me != (0 as! i32):
 				bub_cl = rgb(24 as! u32, 40 as! u32, 54 as! u32)
 				snd_cl = ok_cl
-			gfx_fill_round(c, x + (12 as! i32), ry, w - (24 as! i32), 25 as! i32, 7 as! i32, bub_cl, 15 as! u8)
-			gfx_fill_round(c, x + (16 as! i32), ry + (5 as! i32), 3 as! i32, 15 as! i32, 1 as! i32, snd_cl, 15 as! u8)
+			gfx_fill_round(c, x + (12 as! i32), ry, w - (24 as! i32), 26 as! i32, 7 as! i32, bub_cl, 15 as! u8)
+			gfx_fill_round(c, x + (16 as! i32), ry + (5 as! i32), 3 as! i32, 16 as! i32, 1 as! i32, snd_cl, 15 as! u8)
 			fp u64 := bptr(g_fmt[..])
 			p i32 ~= 0 as! i32
 			if ld1(s1) != (0 as! u8): p = buf_app_cstr(fp, p, 256 as! i32, s1, 20 as! i32)
 			else: p = buf_app_lit(fp, p, 256 as! i32, "Peer")
 			p = buf_app_lit(fp, p, 256 as! i32, ":")
 			sw i32 := gfx_str_ui_w(fp)
-			gfx_str_ui(c, x + (24 as! i32), ry + (5 as! i32), fp, snd_cl)
+			gfx_str_ui(c, x + (24 as! i32), ry + (1 as! i32), fp, snd_cl)
 			msg_x i32 := x + (30 as! i32) + sw
 			msg_w i32 := (x + w - (18 as! i32)) - msg_x
 			if msg_w > (16 as! i32):
-				draw_text_clip(c, msg_x, ry + (5 as! i32), msg_w, s2, rgb(238 as! u32, 244 as! u32, 255 as! u32))
+				draw_text_clip(c, msg_x, ry + (1 as! i32), msg_w, s2, rgb(238 as! u32, 244 as! u32, 255 as! u32))
 			ry = ry + row_h
 			i = i + (1 as! i32)
 	bar_y i32 := y + h - (38 as! i32)
@@ -450,12 +451,12 @@ draw_tab_symphony(c u64, x i32, y i32, w i32, h i32, tick u32, ac u32):
 		gfx_fill_round(c, lg_x, row2_y, lg_w, 22 as! i32, 11 as! i32, lg_bg, 15 as! u8)
 		gfx_rect_round(c, lg_x, row2_y, lg_w, 22 as! i32, 11 as! i32, lg_cl, 15 as! u8)
 		gfx_fill_round(c, lg_x + (7 as! i32), row2_y + (8 as! i32), 6 as! i32, 6 as! i32, 3 as! i32, lg_cl, 15 as! u8)
-		gfx_str_ui(c, lg_x + (16 as! i32), row2_y + (4 as! i32), lg_lbl, rgb(242 as! u32, 248 as! u32, 255 as! u32))
+		gfx_str_ui(c, lg_x + (16 as! i32), row2_y - (1 as! i32), lg_lbl, rgb(242 as! u32, 248 as! u32, 255 as! u32))
 	feed_y i32 := row2_y + (28 as! i32)
 	feed_h i32 := (y + h - (44 as! i32)) - feed_y
 	if feed_h < (20 as! i32): feed_h = 20 as! i32
 	cnt i32 := sym_count(g_sym_ch)
-	row_h i32 := 26 as! i32
+	row_h i32 := 28 as! i32
 	max_rows i32 := feed_h / row_h
 	if max_rows < (1 as! i32): max_rows = 1 as! i32
 	if cnt <= (0 as! i32):
@@ -465,12 +466,12 @@ draw_tab_symphony(c u64, x i32, y i32, w i32, h i32, tick u32, ac u32):
 		if start < (0 as! i32): start = 0 as! i32
 		ry i32 ~= feed_y
 		i i32 ~= start
-		while i < cnt && (ry + (22 as! i32)) <= (feed_y + feed_h):
+		while i < cnt && (ry + (24 as! i32)) <= (feed_y + feed_h):
 			s2 u64 := bptr(g_s2[..])
 			hzero(s2, 256 as! u64)
 			sym_get(g_sym_ch, i, s2, 240 as! i32)
-			gfx_fill_round(c, x + (12 as! i32), ry, w - (24 as! i32), 22 as! i32, 6 as! i32, rgb(24 as! u32, 28 as! u32, 42 as! u32), 15 as! u8)
-			draw_text_clip(c, x + (20 as! i32), ry + (4 as! i32), w - (40 as! i32), s2, rgb(232 as! u32, 238 as! u32, 252 as! u32))
+			gfx_fill_round(c, x + (12 as! i32), ry, w - (24 as! i32), 24 as! i32, 6 as! i32, rgb(24 as! u32, 28 as! u32, 42 as! u32), 15 as! u8)
+			draw_text_clip(c, x + (20 as! i32), ry, w - (40 as! i32), s2, rgb(232 as! u32, 238 as! u32, 252 as! u32))
 			ry = ry + row_h
 			i = i + (1 as! i32)
 	bar_y i32 := y + h - (38 as! i32)
@@ -596,9 +597,9 @@ draw_tab_phone(c u64, x i32, y i32, w i32, h i32, tick u32, ac u32):
 	gfx_fill_round(c, dx, y + (40 as! i32), num_w, 30 as! i32, 8 as! i32, rgb(14 as! u32, 17 as! u32, 26 as! u32), 15 as! u8)
 	gfx_rect_round(c, dx, y + (40 as! i32), num_w, 30 as! i32, 8 as! i32, rgb(64 as! u32, 74 as! u32, 98 as! u32), 15 as! u8)
 	if g_dial_len > (0 as! i32):
-		draw_text_clip(c, dx + (10 as! i32), y + (48 as! i32), num_w - (18 as! i32), bptr(g_dial[..]), rgb(246 as! u32, 250 as! u32, 255 as! u32))
+		draw_text_clip(c, dx + (10 as! i32), y + (42 as! i32), num_w - (18 as! i32), bptr(g_dial[..]), rgb(246 as! u32, 250 as! u32, 255 as! u32))
 	else:
-		gfx_str_ui(c, dx + (10 as! i32), y + (48 as! i32), fptr("Enter number..."), rgb(124 as! u32, 134 as! u32, 158 as! u32))
+		gfx_str_ui(c, dx + (10 as! i32), y + (42 as! i32), fptr("Enter number..."), rgb(124 as! u32, 134 as! u32, 158 as! u32))
 	if ui_pill(c, dx + num_w + (6 as! i32), y + (40 as! i32), del_w, 30 as! i32, fptr("Del"), rgb(82 as! u32, 90 as! u32, 114 as! u32), 0 as! i32) != (0 as! i32):
 		pop_dial()
 	grid_y i32 := y + (78 as! i32)
@@ -645,12 +646,12 @@ draw_tab_phone(c u64, x i32, y i32, w i32, h i32, tick u32, ac u32):
 		gfx_fill_round(c, rx + (14 as! i32), y + (44 as! i32), rw - (28 as! i32), 46 as! i32, 8 as! i32, rgb(22 as! u32, 26 as! u32, 38 as! u32), 15 as! u8)
 		dot_on u32 := (tick >> (4 as! u32)) & (1 as! u32)
 		if pst != (0 as! i32) && dot_on == (0 as! u32):
-			gfx_fill_round(c, rx + (22 as! i32), y + (54 as! i32), 8 as! i32, 8 as! i32, 4 as! i32, st_cl, 15 as! u8)
-		gfx_str_ui(c, rx + (36 as! i32), y + (51 as! i32), st_lbl, st_cl)
+			gfx_fill_round(c, rx + (22 as! i32), y + (55 as! i32), 8 as! i32, 8 as! i32, 4 as! i32, st_cl, 15 as! u8)
+		gfx_str_ui(c, rx + (36 as! i32), y + (46 as! i32), st_lbl, st_cl)
 		if ld1(s1) != (0 as! u8):
-			draw_text_clip(c, rx + (22 as! i32), y + (70 as! i32), rw - (44 as! i32), s1, rgb(236 as! u32, 242 as! u32, 255 as! u32))
+			draw_text_clip(c, rx + (22 as! i32), y + (66 as! i32), rw - (44 as! i32), s1, rgb(236 as! u32, 242 as! u32, 255 as! u32))
 		else:
-			gfx_str_ui(c, rx + (22 as! i32), y + (70 as! i32), fptr("No active line"), rgb(134 as! u32, 144 as! u32, 168 as! u32))
+			gfx_str_ui(c, rx + (22 as! i32), y + (66 as! i32), fptr("No active line"), rgb(134 as! u32, 144 as! u32, 168 as! u32))
 		s2 u64 := bptr(g_s2[..])
 		tp u64 := bptr(g_tmp4[..])
 		hzero(s2, 128 as! u64)
@@ -766,26 +767,26 @@ export "amni_suite_draw" suite_draw(c u64, x i32, y i32, w i32, h i32, tab i32, 
 	cur i32 ~= tab
 	if cur < (0 as! i32) || cur > (5 as! i32): cur = 0 as! i32
 	ui_begin(c, x, y, w, h)
-	gfx_fill_round(c, x + (8 as! i32), y + (6 as! i32), w - (16 as! i32), 24 as! i32, 8 as! i32, rgb(18 as! u32, 21 as! u32, 32 as! u32), 15 as! u8)
+	gfx_fill_round(c, x + (8 as! i32), y + (5 as! i32), w - (16 as! i32), 26 as! i32, 8 as! i32, rgb(18 as! u32, 21 as! u32, 32 as! u32), 15 as! u8)
 	gfx_fill_round(c, x + (16 as! i32), y + (14 as! i32), 8 as! i32, 8 as! i32, 4 as! i32, ok_cl, 15 as! u8)
-	gfx_str_ui(c, x + (30 as! i32), y + (11 as! i32), fptr("Amni Comms Suite"), rgb(242 as! u32, 246 as! u32, 255 as! u32))
+	gfx_str_ui(c, x + (30 as! i32), y + (5 as! i32), fptr("Amni Comms Suite"), rgb(242 as! u32, 246 as! u32, 255 as! u32))
 	fp_val u64 := comms_my_fp()
 	fp_buf u64 := bptr(g_fmt[..])
 	compact i32 ~= 0 as! i32
 	if w < (420 as! i32): compact = 1 as! i32
 	buf_app_fp(fp_buf, 0 as! i32, 256 as! i32, fp_val, compact)
-	fp_w i32 := gfx_str_ui_w(fp_buf) + (16 as! i32)
+	fp_w i32 := gfx_str_ui_w(fp_buf) + (18 as! i32)
 	if w > (fp_w + (160 as! i32)):
 		fx i32 := x + w - fp_w - (14 as! i32)
-		gfx_fill_round(c, fx, y + (8 as! i32), fp_w, 20 as! i32, 10 as! i32, rgb(24 as! u32, 34 as! u32, 52 as! u32), 15 as! u8)
-		gfx_rect_round(c, fx, y + (8 as! i32), fp_w, 20 as! i32, 10 as! i32, cyan, 15 as! u8)
-		gfx_str_ui(c, fx + (8 as! i32), y + (11 as! i32), fp_buf, cyan)
-	cur = ui_tabs(c, x + (8 as! i32), y + (34 as! i32), w - (16 as! i32), fptr("Chat,Symphony,Mail,Phone,Share,Connect"), cur, ac)
+		gfx_fill_round(c, fx, y + (7 as! i32), fp_w, 22 as! i32, 11 as! i32, rgb(24 as! u32, 34 as! u32, 52 as! u32), 15 as! u8)
+		gfx_rect_round(c, fx, y + (7 as! i32), fp_w, 22 as! i32, 11 as! i32, cyan, 15 as! u8)
+		gfx_str_ui(c, fx + (9 as! i32), y + (5 as! i32), fp_buf, cyan)
+	cur = ui_tabs(c, x + (8 as! i32), y + (35 as! i32), w - (16 as! i32), fptr("Chat,Symphony,Mail,Phone,Share,Connect"), cur, ac)
 	g_tab = cur
 	bx i32 := x + (8 as! i32)
-	by i32 := y + (70 as! i32)
+	by i32 := y + (69 as! i32)
 	bw i32 := w - (16 as! i32)
-	bh i32 := h - (76 as! i32)
+	bh i32 := h - (75 as! i32)
 	if bh < (80 as! i32): bh = 80 as! i32
 	if cur == (0 as! i32): draw_tab_chat(c, bx, by, bw, bh, tick, ac)
 	else if cur == (1 as! i32): draw_tab_symphony(c, bx, by, bw, bh, tick, ac)
@@ -850,93 +851,93 @@ export "amni_conn_shade_draw" conn_shade_draw(c u64, x i32, y i32, w i32, h i32)
 	p i32 ~= buf_app_lit(fp, 0 as! i32, 256 as! i32, "HW: ")
 	if ld1(s1) != (0 as! u8): p = buf_app_cstr(fp, p, 256 as! i32, s1, 110 as! i32)
 	else: p = buf_app_lit(fp, p, 256 as! i32, "UEFI Target (x86-64 / AArch64)")
-	gfx_fill_round(c, ix, cy, iw, 22 as! i32, 7 as! i32, rgb(20 as! u32, 32 as! u32, 46 as! u32), 15 as! u8)
-	gfx_rect_round(c, ix, cy, iw, 22 as! i32, 7 as! i32, cyan, 15 as! u8)
-	draw_text_clip(c, ix + (8 as! i32), cy + (4 as! i32), iw - (16 as! i32), fp, cyan)
-	cy = cy + (28 as! i32)
+	gfx_fill_round(c, ix, cy, iw, 24 as! i32, 7 as! i32, rgb(20 as! u32, 32 as! u32, 46 as! u32), 15 as! u8)
+	gfx_rect_round(c, ix, cy, iw, 24 as! i32, 7 as! i32, cyan, 15 as! u8)
+	draw_text_clip(c, ix + (8 as! i32), cy + (0 as! i32), iw - (16 as! i32), fp, cyan)
+	cy = cy + (30 as! i32)
 	tw i32 := (iw - (12 as! i32)) / (3 as! i32)
 	if tw < (52 as! i32): tw = 52 as! i32
 	vpn_on i32 := conn_vpn_active()
-	if ui_pill(c, ix, cy, tw, 26 as! i32, fptr("VPN GF17"), ok_cl, vpn_on) != (0 as! i32):
+	if ui_pill(c, ix, cy, tw, 28 as! i32, fptr("VPN GF17"), ok_cl, vpn_on) != (0 as! i32):
 		conn_vpn_toggle(fptr("10.17.0.1"), 51820 as! u16)
 		ui_toast(fptr("WireGuard + GF(17) VPN toggled"), 1 as! i32, 130 as! i32)
 		act = 1 as! i32
-	if ui_pill(c, ix + tw + (6 as! i32), cy, tw, 26 as! i32, fptr("USB-C Tether"), ac, g_tether) != (0 as! i32):
+	if ui_pill(c, ix + tw + (6 as! i32), cy, tw, 28 as! i32, fptr("USB-C Tether"), ac, g_tether) != (0 as! i32):
 		if g_tether != (0 as! i32): g_tether = 0 as! i32
 		else: g_tether = 1 as! i32
 		conn_usb_tether(g_tether)
 		ui_toast(fptr("USB-C Tether toggled"), 1 as! i32, 120 as! i32)
 		act = 1 as! i32
 	kb_on i32 := touch_kb_visible()
-	if ui_pill(c, ix + ((tw + (6 as! i32)) * (2 as! i32)), cy, tw, 26 as! i32, fptr("Amni-Type KB"), rgb(168 as! u32, 128 as! u32, 252 as! u32), kb_on) != (0 as! i32):
+	if ui_pill(c, ix + ((tw + (6 as! i32)) * (2 as! i32)), cy, tw, 28 as! i32, fptr("Amni-Type KB"), rgb(168 as! u32, 128 as! u32, 252 as! u32), kb_on) != (0 as! i32):
 		touch_kb_toggle()
 		act = 1 as! i32
-	cy = cy + (34 as! i32)
+	cy = cy + (36 as! i32)
 	hzero(s1, 128 as! u64)
 	conn_wifi_status(s1, 64 as! i32)
 	p = buf_app_lit(fp, 0 as! i32, 256 as! i32, "Wi-Fi: ")
 	if ld1(s1) != (0 as! u8): p = buf_app_cstr(fp, p, 256 as! i32, s1, 48 as! i32)
 	else: p = buf_app_lit(fp, p, 256 as! i32, "Ready")
-	draw_text_clip(c, ix, cy + (4 as! i32), iw - (64 as! i32), fp, rgb(232 as! u32, 240 as! u32, 255 as! u32))
-	if ui_pill(c, ix + iw - (54 as! i32), cy, 54 as! i32, 22 as! i32, fptr("Scan"), ac, 0 as! i32) != (0 as! i32):
+	draw_text_clip(c, ix, cy + (0 as! i32), iw - (68 as! i32), fp, rgb(232 as! u32, 240 as! u32, 255 as! u32))
+	if ui_pill(c, ix + iw - (58 as! i32), cy, 58 as! i32, 24 as! i32, fptr("Scan"), ac, 0 as! i32) != (0 as! i32):
 		conn_wifi_scan()
 		ui_toast(fptr("Wi-Fi scan triggered"), 1 as! i32, 110 as! i32)
 		act = 1 as! i32
-	cy = cy + (26 as! i32)
+	cy = cy + (28 as! i32)
 	wcnt i32 := conn_wifi_count()
 	wlim i32 ~= wcnt
 	if wlim > (3 as! i32): wlim = 3 as! i32
 	wi i32 ~= 0 as! i32
-	while wi < wlim && (cy + (26 as! i32)) <= (y + h - (88 as! i32)):
+	while wi < wlim && (cy + (28 as! i32)) <= (y + h - (88 as! i32)):
 		tp u64 := bptr(g_tmp4[..])
 		hzero(s1, 128 as! u64)
 		hzero(tp, 16 as! u64)
 		conn_wifi_info(wi, s1, 48 as! i32, tp, tp + (4 as! u64))
 		rssi i32 := ld4(tp) as! i32
 		sec i32 := ld4(tp + (4 as! u64)) as! i32
-		gfx_fill_round(c, ix, cy, iw, 24 as! i32, 6 as! i32, rgb(24 as! u32, 28 as! u32, 42 as! u32), 15 as! u8)
+		gfx_fill_round(c, ix, cy, iw, 26 as! i32, 6 as! i32, rgb(24 as! u32, 28 as! u32, 42 as! u32), 15 as! u8)
 		p = buf_app_cstr(fp, 0 as! i32, 256 as! i32, s1, 28 as! i32)
 		p = buf_app_lit(fp, p, 256 as! i32, "  ")
 		p = buf_app_i32(fp, p, 256 as! i32, rssi)
 		p = buf_app_lit(fp, p, 256 as! i32, "dBm")
 		if sec != (0 as! i32): p = buf_app_lit(fp, p, 256 as! i32, " [WPA]")
-		draw_text_clip(c, ix + (8 as! i32), cy + (5 as! i32), iw - (82 as! i32), fp, rgb(214 as! u32, 224 as! u32, 244 as! u32))
-		if ui_pill(c, ix + iw - (68 as! i32), cy + (2 as! i32), 64 as! i32, 20 as! i32, fptr("Connect"), ok_cl, 0 as! i32) != (0 as! i32):
+		draw_text_clip(c, ix + (8 as! i32), cy + (1 as! i32), iw - (92 as! i32), fp, rgb(214 as! u32, 224 as! u32, 244 as! u32))
+		if ui_pill(c, ix + iw - (76 as! i32), cy + (2 as! i32), 72 as! i32, 22 as! i32, fptr("Connect"), ok_cl, 0 as! i32) != (0 as! i32):
 			conn_wifi_connect(s1, fptr(""))
 			ui_toast(fptr("Connecting to Wi-Fi..."), 1 as! i32, 120 as! i32)
 			act = 1 as! i32
-		cy = cy + (26 as! i32)
+		cy = cy + (28 as! i32)
 		wi = wi + (1 as! i32)
 	if (cy + (30 as! i32)) <= (y + h - (44 as! i32)):
 		cy = cy + (4 as! i32)
-		gfx_str_ui(c, ix, cy + (4 as! i32), fptr("Bluetooth / BLE"), rgb(232 as! u32, 240 as! u32, 255 as! u32))
-		if ui_pill(c, ix + iw - (54 as! i32), cy, 54 as! i32, 22 as! i32, fptr("Scan"), ac, 0 as! i32) != (0 as! i32):
+		gfx_str_ui(c, ix, cy + (0 as! i32), fptr("Bluetooth / BLE"), rgb(232 as! u32, 240 as! u32, 255 as! u32))
+		if ui_pill(c, ix + iw - (58 as! i32), cy, 58 as! i32, 24 as! i32, fptr("Scan"), ac, 0 as! i32) != (0 as! i32):
 			conn_bt_scan()
 			ui_toast(fptr("Bluetooth / BLE scan started"), 1 as! i32, 110 as! i32)
 			act = 1 as! i32
-		cy = cy + (26 as! i32)
+		cy = cy + (28 as! i32)
 		bcnt i32 := conn_bt_count()
 		blim i32 ~= bcnt
 		if blim > (3 as! i32): blim = 3 as! i32
 		bi i32 ~= 0 as! i32
-		while bi < blim && (cy + (26 as! i32)) <= (y + h - (48 as! i32)):
+		while bi < blim && (cy + (28 as! i32)) <= (y + h - (48 as! i32)):
 			tp u64 := bptr(g_tmp4[..])
 			hzero(s1, 128 as! u64)
 			hzero(tp, 16 as! u64)
 			conn_bt_info(bi, s1, 48 as! i32, tp, tp + (4 as! u64))
 			brssi i32 := ld4(tp) as! i32
 			bpair i32 := ld4(tp + (4 as! u64)) as! i32
-			gfx_fill_round(c, ix, cy, iw, 24 as! i32, 6 as! i32, rgb(24 as! u32, 28 as! u32, 42 as! u32), 15 as! u8)
+			gfx_fill_round(c, ix, cy, iw, 26 as! i32, 6 as! i32, rgb(24 as! u32, 28 as! u32, 42 as! u32), 15 as! u8)
 			p = buf_app_cstr(fp, 0 as! i32, 256 as! i32, s1, 28 as! i32)
 			p = buf_app_lit(fp, p, 256 as! i32, "  ")
 			p = buf_app_i32(fp, p, 256 as! i32, brssi)
 			p = buf_app_lit(fp, p, 256 as! i32, "dBm")
-			draw_text_clip(c, ix + (8 as! i32), cy + (5 as! i32), iw - (70 as! i32), fp, rgb(214 as! u32, 224 as! u32, 244 as! u32))
-			if ui_pill(c, ix + iw - (56 as! i32), cy + (2 as! i32), 52 as! i32, 20 as! i32, fptr("Pair"), ok_cl, bpair) != (0 as! i32):
+			draw_text_clip(c, ix + (8 as! i32), cy + (1 as! i32), iw - (76 as! i32), fp, rgb(214 as! u32, 224 as! u32, 244 as! u32))
+			if ui_pill(c, ix + iw - (60 as! i32), cy + (2 as! i32), 56 as! i32, 22 as! i32, fptr("Pair"), ok_cl, bpair) != (0 as! i32):
 				conn_bt_pair(bi)
 				ui_toast(fptr("BLE pairing requested"), 1 as! i32, 120 as! i32)
 				act = 1 as! i32
-			cy = cy + (26 as! i32)
+			cy = cy + (28 as! i32)
 			bi = bi + (1 as! i32)
 	cell_y i32 := y + h - (44 as! i32)
 	if cell_y >= cy:
@@ -950,18 +951,11 @@ export "amni_conn_shade_draw" conn_shade_draw(c u64, x i32, y i32, w i32, h i32)
 		p = buf_app_lit(fp, 0 as! i32, 256 as! i32, "Cell: ")
 		if ld1(s1) != (0 as! u8): p = buf_app_cstr(fp, p, 256 as! i32, s1, 24 as! i32)
 		else: p = buf_app_lit(fp, p, 256 as! i32, "Modem")
-		if ld1(bptr(g_at_reply[..])) != (0 as! u8):
-			p = buf_app_lit(fp, p, 256 as! i32, " | ")
-			p = buf_app_cstr(fp, p, 256 as! i32, bptr(g_at_reply[..]), 32 as! i32)
-		else:
-			s2 u64 := bptr(g_s2[..])
-			hzero(s2, 128 as! u64)
-			conn_status_line(s2, 64 as! i32)
-			if ld1(s2) != (0 as! u8):
-				p = buf_app_lit(fp, p, 256 as! i32, " | ")
-				p = buf_app_cstr(fp, p, 256 as! i32, s2, 32 as! i32)
-		draw_text_clip(c, ix + (38 as! i32), cell_y + (10 as! i32), iw - (114 as! i32), fp, rgb(226 as! u32, 236 as! u32, 252 as! u32))
-		if ui_pill(c, ix + iw - (68 as! i32), cell_y + (6 as! i32), 62 as! i32, 22 as! i32, fptr("AT Test"), ac, 0 as! i32) != (0 as! i32):
+		p = buf_app_lit(fp, p, 256 as! i32, "  (")
+		p = buf_app_i32(fp, p, 256 as! i32, bars)
+		p = buf_app_lit(fp, p, 256 as! i32, "/5)")
+		draw_text_clip(c, ix + (38 as! i32), cell_y + (4 as! i32), iw - (122 as! i32), fp, rgb(226 as! u32, 236 as! u32, 252 as! u32))
+		if ui_pill(c, ix + iw - (74 as! i32), cell_y + (5 as! i32), 68 as! i32, 24 as! i32, fptr("AT Test"), ac, 0 as! i32) != (0 as! i32):
 			atp u64 := bptr(g_at_reply[..])
 			hzero(atp, 96 as! u64)
 			conn_cell_cmd(fptr("AT+CSQ"), atp, 90 as! i32)

@@ -944,7 +944,7 @@ export "amni_touch_kb_draw" touch_kb_draw(c u64) i32:
 			sp u64 := sug_ptr(ci)
 			tw := gfx_str_ui_w(sp) as! int
 			tx := cx + (cw_chip - tw) / 2
-			gfx_str_ui(c, tx as! i32, (sy + 9) as! i32, sp, cfg)
+			gfx_str_ui(c, tx as! i32, (sy + 3) as! i32, sp, cfg)
 			if is_held && g_kb_long_done == (0 as! i32):
 				held := (g_kb_tick - g_kb_dtick) as! int
 				pw ~= (held * (cw_chip - 12)) / 35
@@ -991,7 +991,7 @@ export "amni_touch_kb_draw" touch_kb_draw(c u64) i32:
 			lp u64 := key_label_ptr(kc)
 			lw := gfx_str_ui_w(lp) as! int
 			lx := x0 + (w0 - lw) / 2
-			gfx_str_ui(c, lx as! i32, (ry + 14) as! i32, lp, kfg)
+			gfx_str_ui(c, lx as! i32, (ry + 8) as! i32, lp, kfg)
 			ki = ki + 1
 		r = r + 1
 	tn := g_kb_trail_n as! int

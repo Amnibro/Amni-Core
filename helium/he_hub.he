@@ -332,7 +332,7 @@ draw_tab_gpu3d(c u64, x i32, y i32, w i32, h i32, tick u32):
 	bw i32 ~= 268 as! i32
 	if bw > (w - (24 as! i32)): bw = w - (24 as! i32)
 	gfx_fill(c, x + (14 as! i32), y + (50 as! i32), bw, 24 as! i32, rgb(14 as! u32, 18 as! u32, 28 as! u32))
-	gfx_str_ui(c, x + (22 as! i32), y + (55 as! i32), fp, rgb(148 as! u32, 232 as! u32, 255 as! u32))
+	gfx_str_ui(c, x + (22 as! i32), y + (49 as! i32), fp, rgb(148 as! u32, 232 as! u32, 255 as! u32))
 draw_tab_lab(c u64, x i32, y i32, w i32, h i32, ac u32):
 	if g_lab_ran == (0 as! i32): run_lab_preset(g_preset)
 	py i32 := y + (44 as! i32)

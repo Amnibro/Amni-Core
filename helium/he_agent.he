@@ -1,0 +1,704 @@
+extern ld1(p u64) u8 = "hr_ld1"
+extern st1(p u64, v u8) = "hr_st1"
+extern ld4(p u64) u32 = "hr_ld4"
+extern st4(p u64, v u32) = "hr_st4"
+extern ld8(p u64) u64 = "hr_ld8"
+extern hcopy(d u64, s u64, n u64) = "hr_copy"
+extern hzero(d u64, n u64) = "hr_zero"
+extern fptr(s str) u64 = "hr_ffi_ptr"
+extern bptr(b const byte[:]) u64 = "hr_ffi_ptr"
+extern os_state() u64 = "hr_os_state"
+extern gsym(k i32) u64 = "hr_gfx_sym"
+extern hw_summary(out u64, cap i32) i32 = "amni_hw_summary"
+extern diag_export(out u64, cap i32) i32 = "amni_diag_export"
+extern diag_log(lvl i32, tag u64, msg u64) = "amni_diag_log"
+extern he_run(src u64, slen i32, out u64, ocap i32) i32 = "amni_he_run"
+extern net_dns(host u64, out_ip u64) i32 = "amni_net_dns_resolve"
+extern net_https(ip u64, port u16, host u64, path u64, meth u64, body u64, blen u32, xhdr u64, trust i32, out u64, ocap u32) i32 = "amni_net_https_req"
+extern sock_new(nb i32) i32 = "amni_net_sock_new"
+extern sock_conn(sid i32, ip u64, port u16) i32 = "amni_net_sock_connect"
+extern sock_send(sid i32, buf u64, slen u32) i32 = "amni_net_sock_send"
+extern sock_recv(sid i32, buf u64, cap u32) i32 = "amni_net_sock_recv"
+extern sock_close(sid i32) = "amni_net_sock_close"
+extern gfx_fill_round(c u64, x i32, y i32, w i32, h i32, r i32, cl u32, cm u8) = "gfx_fill_round"
+extern gfx_rect_round(c u64, x i32, y i32, w i32, h i32, r i32, cl u32, cm u8) = "gfx_rect_round"
+extern gfx_str_ui(c u64, x i32, y i32, s u64, fg u32) = "gfx_str_ui"
+extern gfx_str_ui_w(s u64) i32 = "gfx_str_ui_w"
+extern gfx_set_theme(id i32) = "gfx_set_theme"
+extern gfx_set_corners(m i32) = "gfx_set_corners"
+extern heui_card(c u64, x i32, y i32, w i32, h i32, title u64, accent u32) = "amni_heui_card"
+extern heui_pill(c u64, x i32, y i32, w i32, h i32, label u64, accent u32, active i32) i32 = "amni_heui_pill"
+extern heui_toast(msg u64, kind i32, ttl i32) = "amni_heui_toast_push"
+g_ag_init int ~= 0
+g_ag_prov int ~= 0
+g_ag_peer_ip byte[4] ~= []
+g_ag_peer_port u16 ~= 1719 as! u16
+g_ag_key byte[192] ~= []
+g_ag_model byte[64] ~= []
+g_ag_auto_tool int ~= 1
+g_ag_in byte[256] ~= []
+g_ag_in_len int ~= 0
+g_ag_msgs byte[3072] ~= []
+g_ag_roles byte[8] ~= []
+g_ag_cnt int ~= 0
+g_ag_ctx byte[1024] ~= []
+g_ag_req byte[8192] ~= []
+g_ag_resp byte[16384] ~= []
+g_ag_hdr byte[512] ~= []
+g_ag_tmp byte[2048] ~= []
+c_len(s u64) int:
+	if s == (0 as! u64): return 0
+	n ~= 0
+	while ld1(s + (n as! u64)) != (0 as! u8): n = n + 1
+	return n
+cat_s(dst u64, pos int, cap int, src u64) int:
+	if dst == (0 as! u64) || src == (0 as! u64) || cap <= 1: return pos
+	o ~= pos
+	i ~= 0
+	while o < cap - 1:
+		ch u8 := ld1(src + (i as! u64))
+		if ch == (0 as! u8): break
+		st1(dst + (o as! u64), ch)
+		o = o + 1
+		i = i + 1
+	st1(dst + (o as! u64), 0 as! u8)
+	return o
+cat_ch(dst u64, pos int, cap int, ch u8) int:
+	if dst == (0 as! u64) || pos >= cap - 1: return pos
+	st1(dst + (pos as! u64), ch)
+	st1(dst + ((pos + 1) as! u64), 0 as! u8)
+	return pos + 1
+cat_u64(dst u64, pos int, cap int, v_in u64) int:
+	tmp byte[24] ~= []
+	v u64 ~= v_in
+	n ~= 0
+	if v == (0 as! u64):
+		st1(bptr(tmp[..]), 48 as! u8)
+		n = 1
+	else:
+		while v > (0 as! u64) && n < 20:
+			d u64 := v % (10 as! u64)
+			st1(bptr(tmp[..]) + (n as! u64), (48 + (d as! int)) as! u8)
+			v = v / (10 as! u64)
+			n = n + 1
+	o ~= pos
+	k ~= n - 1
+	while k >= 0 && o < cap - 1:
+		st1(dst + (o as! u64), ld1(bptr(tmp[..]) + (k as! u64)))
+		o = o + 1
+		k = k - 1
+	st1(dst + (o as! u64), 0 as! u8)
+	return o
+to_lo(ch u8) u8:
+	if ch >= (65 as! u8) && ch <= (90 as! u8): return ch + (32 as! u8)
+	return ch
+starts_ci(s u64, pfx u64) int:
+	i ~= 0
+	while true:
+		pc u8 := ld1(pfx + (i as! u64))
+		if pc == (0 as! u8): return 1
+		sc u8 := ld1(s + (i as! u64))
+		if to_lo(sc) != to_lo(pc): return 0
+		i = i + 1
+	return 0
+contains_ci(hay u64, ndl u64) int:
+	if hay == (0 as! u64) || ndl == (0 as! u64): return 0
+	if ld1(ndl) == (0 as! u8): return 1
+	i ~= 0
+	while ld1(hay + (i as! u64)) != (0 as! u8):
+		if starts_ci(hay + (i as! u64), ndl) != 0: return 1
+		i = i + 1
+	return 0
+prov_name(p int) u64:
+	if p == 1: return fptr("Claude")
+	if p == 2: return fptr("Cursor")
+	if p == 3: return fptr("Gemini")
+	if p == 4: return fptr("Local")
+	return fptr("AGY")
+prov_slug(p int) u64:
+	if p == 1: return fptr("claude")
+	if p == 2: return fptr("cursor")
+	if p == 3: return fptr("gemini")
+	if p == 4: return fptr("local")
+	return fptr("agy")
+msg_push(role int, txt u64):
+	if txt == (0 as! u64): return
+	if g_ag_cnt >= 8:
+		k ~= 0
+		while k < 7:
+			dst u64 := bptr(g_ag_msgs[..]) + ((k * 384) as! u64)
+			src u64 := bptr(g_ag_msgs[..]) + (((k + 1) * 384) as! u64)
+			hcopy(dst, src, 384 as! u64)
+			st1(bptr(g_ag_roles[..]) + (k as! u64), ld1(bptr(g_ag_roles[..]) + ((k + 1) as! u64)))
+			k = k + 1
+		g_ag_cnt = 7
+	idx := g_ag_cnt
+	slot u64 := bptr(g_ag_msgs[..]) + ((idx * 384) as! u64)
+	hzero(slot, 384 as! u64)
+	_ := cat_s(slot, 0, 380, txt)
+	st1(bptr(g_ag_roles[..]) + (idx as! u64), role as! u8)
+	g_ag_cnt = g_ag_cnt + 1
+export "amni_agent_json_escape" agent_json_escape(src u64, dst u64, cap_in i32) i32:
+	if src == (0 as! u64) || dst == (0 as! u64) || cap_in <= (1 as! i32): return 0 as! i32
+	cap := cap_in as! int
+	o ~= 0
+	i ~= 0
+	while o < cap - 2:
+		ch u8 := ld1(src + (i as! u64))
+		if ch == (0 as! u8): break
+		if ch == (34 as! u8) || ch == (92 as! u8):
+			o = cat_ch(dst, o, cap, 92 as! u8)
+			o = cat_ch(dst, o, cap, ch)
+		else if ch == (10 as! u8):
+			o = cat_ch(dst, o, cap, 92 as! u8)
+			o = cat_ch(dst, o, cap, 110 as! u8)
+		else if ch == (13 as! u8):
+			o = cat_ch(dst, o, cap, 92 as! u8)
+			o = cat_ch(dst, o, cap, 114 as! u8)
+		else if ch == (9 as! u8):
+			o = cat_ch(dst, o, cap, 92 as! u8)
+			o = cat_ch(dst, o, cap, 116 as! u8)
+		else if ch >= (32 as! u8):
+			o = cat_ch(dst, o, cap, ch)
+		i = i + 1
+	st1(dst + (o as! u64), 0 as! u8)
+	return o as! i32
+export "amni_agent_json_extract" agent_json_extract(json u64, field u64, out u64, cap_in i32) i32:
+	if json == (0 as! u64) || field == (0 as! u64) || out == (0 as! u64) || cap_in <= (1 as! i32): return 0 as! i32
+	cap := cap_in as! int
+	st1(out, 0 as! u8)
+	flen := c_len(field)
+	if flen <= 0: return 0 as! i32
+	i ~= 0
+	while ld1(json + (i as! u64)) != (0 as! u8):
+		if ld1(json + (i as! u64)) == (34 as! u8):
+			k ~= 0
+			m ~= 1
+			while k < flen:
+				if ld1(json + ((i + 1 + k) as! u64)) != ld1(field + (k as! u64)):
+					m = 0
+					break
+				k = k + 1
+			if m != 0 && ld1(json + ((i + 1 + flen) as! u64)) == (34 as! u8):
+				p ~= i + 2 + flen
+				while ld1(json + (p as! u64)) == (32 as! u8) || ld1(json + (p as! u64)) == (9 as! u8) || ld1(json + (p as! u64)) == (10 as! u8) || ld1(json + (p as! u64)) == (13 as! u8):
+					p = p + 1
+				if ld1(json + (p as! u64)) == (58 as! u8):
+					p = p + 1
+					while ld1(json + (p as! u64)) == (32 as! u8) || ld1(json + (p as! u64)) == (9 as! u8) || ld1(json + (p as! u64)) == (10 as! u8) || ld1(json + (p as! u64)) == (13 as! u8):
+						p = p + 1
+					if ld1(json + (p as! u64)) == (34 as! u8):
+						p = p + 1
+						o ~= 0
+						while o < cap - 1:
+							ch u8 := ld1(json + (p as! u64))
+							if ch == (0 as! u8) || ch == (34 as! u8): break
+							if ch == (92 as! u8):
+								p = p + 1
+								nc u8 := ld1(json + (p as! u64))
+								if nc == (0 as! u8): break
+								if nc == (110 as! u8): o = cat_ch(out, o, cap, 10 as! u8)
+								else if nc == (116 as! u8): o = cat_ch(out, o, cap, 9 as! u8)
+								else if nc == (114 as! u8): o = cat_ch(out, o, cap, 13 as! u8)
+								else: o = cat_ch(out, o, cap, nc)
+							else:
+								o = cat_ch(out, o, cap, ch)
+							p = p + 1
+						st1(out + (o as! u64), 0 as! u8)
+						return o as! i32
+		i = i + 1
+	return 0 as! i32
+export "amni_agent_init" agent_init():
+	if g_ag_init != 0: return
+	g_ag_init = 1
+	g_ag_prov = 0
+	g_ag_auto_tool = 1
+	if g_ag_peer_port == (0 as! u16): g_ag_peer_port = 1719 as! u16
+	g_ag_cnt = 0
+	g_ag_in_len = 0
+	hzero(bptr(g_ag_in[..]), 256 as! u64)
+	msg_push(0, fptr("Amni-Agent ready. Pick AGY/Claude/Cursor/Gemini/Local, set peer IP (:1719) or API key, or ask offline hardware help."))
+export "amni_agent_set_provider" agent_set_provider(p i32):
+	v := p as! int
+	if v < 0 || v > 4: v = 0
+	g_ag_prov = v
+export "amni_agent_get_provider" agent_get_provider() i32:
+	return g_ag_prov as! i32
+export "amni_agent_set_key" agent_set_key(key u64):
+	hzero(bptr(g_ag_key[..]), 192 as! u64)
+	if key != (0 as! u64):
+		_ := cat_s(bptr(g_ag_key[..]), 0, 190, key)
+export "amni_agent_set_peer" agent_set_peer(a u8, b u8, c u8, d u8, port u16):
+	st1(bptr(g_ag_peer_ip[..]), a)
+	st1(bptr(g_ag_peer_ip[..]) + (1 as! u64), b)
+	st1(bptr(g_ag_peer_ip[..]) + (2 as! u64), c)
+	st1(bptr(g_ag_peer_ip[..]) + (3 as! u64), d)
+	g_ag_peer_port = if port != (0 as! u16): port else: 1719 as! u16
+parse_ipv4_port(s u64) int:
+	ip byte[4] ~= []
+	hzero(bptr(ip[..]), 4 as! u64)
+	oct ~= 0
+	val ~= 0
+	hasd ~= 0
+	port ~= 1719
+	in_port ~= 0
+	i ~= 0
+	while true:
+		ch u8 := ld1(s + (i as! u64))
+		if ch >= (48 as! u8) && ch <= (57 as! u8):
+			val = val * 10 + ((ch as! int) - 48)
+			hasd = 1
+		else if ch == (46 as! u8) && in_port == 0 && oct < 3 && hasd != 0:
+			st1(bptr(ip[..]) + (oct as! u64), (val & 255) as! u8)
+			oct = oct + 1
+			val = 0
+			hasd = 0
+		else if ch == (58 as! u8) && in_port == 0 && oct == 3 && hasd != 0:
+			st1(bptr(ip[..]) + (3 as! u64), (val & 255) as! u8)
+			in_port = 1
+			val = 0
+			hasd = 0
+		else:
+			if in_port != 0 && hasd != 0:
+				port = val
+			else if in_port == 0 && oct == 3 && hasd != 0:
+				st1(bptr(ip[..]) + (3 as! u64), (val & 255) as! u8)
+			else:
+				return 0
+			break
+		i = i + 1
+	a u8 := ld1(bptr(ip[..]))
+	b u8 := ld1(bptr(ip[..]) + (1 as! u64))
+	c u8 := ld1(bptr(ip[..]) + (2 as! u64))
+	d u8 := ld1(bptr(ip[..]) + (3 as! u64))
+	if a == (0 as! u8): return 0
+	agent_set_peer(a, b, c, d, port as! u16)
+	return 1
+export "amni_agent_load_cfg" agent_load_cfg(buf u64, blen_in i32) i32:
+	if buf == (0 as! u64) || blen_in <= (0 as! i32): return 0 as! i32
+	blen := blen_in as! int
+	applied ~= 0
+	i ~= 0
+	line byte[224] ~= []
+	while i < blen:
+		hzero(bptr(line[..]), 224 as! u64)
+		li ~= 0
+		while i < blen && li < 220:
+			ch u8 := ld1(buf + (i as! u64))
+			i = i + 1
+			if ch == (10 as! u8): break
+			if ch != (13 as! u8):
+				st1(bptr(line[..]) + (li as! u64), ch)
+				li = li + 1
+		st1(bptr(line[..]) + (li as! u64), 0 as! u8)
+		lp u64 := bptr(line[..])
+		if starts_ci(lp, fptr("provider=")) != 0:
+			vp u64 := lp + (9 as! u64)
+			if starts_ci(vp, fptr("claude")) != 0: g_ag_prov = 1
+			else if starts_ci(vp, fptr("cursor")) != 0 || starts_ci(vp, fptr("openai")) != 0: g_ag_prov = 2
+			else if starts_ci(vp, fptr("gemini")) != 0: g_ag_prov = 3
+			else if starts_ci(vp, fptr("local")) != 0 || starts_ci(vp, fptr("ollama")) != 0: g_ag_prov = 4
+			else: g_ag_prov = 0
+			applied = applied + 1
+		else if starts_ci(lp, fptr("peer=")) != 0:
+			if parse_ipv4_port(lp + (5 as! u64)) != 0: applied = applied + 1
+		else if starts_ci(lp, fptr("key=")) != 0:
+			agent_set_key(lp + (4 as! u64))
+			applied = applied + 1
+		else if starts_ci(lp, fptr("model=")) != 0:
+			hzero(bptr(g_ag_model[..]), 64 as! u64)
+			_ := cat_s(bptr(g_ag_model[..]), 0, 62, lp + (6 as! u64))
+			applied = applied + 1
+	return applied as! i32
+export "amni_agent_status" agent_status(out u64, cap_in i32) i32:
+	if out == (0 as! u64) || cap_in <= (1 as! i32): return 0 as! i32
+	cap := cap_in as! int
+	o ~= 0
+	o = cat_s(out, o, cap, fptr("Amni-Agent: provider="))
+	o = cat_s(out, o, cap, prov_name(g_ag_prov))
+	o = cat_s(out, o, cap, fptr(" transport="))
+	if ld1(bptr(g_ag_peer_ip[..])) != (0 as! u8):
+		o = cat_s(out, o, cap, fptr("peer("))
+		o = cat_u64(out, o, cap, ld1(bptr(g_ag_peer_ip[..])) as! u64)
+		o = cat_ch(out, o, cap, 46 as! u8)
+		o = cat_u64(out, o, cap, ld1(bptr(g_ag_peer_ip[..]) + (1 as! u64)) as! u64)
+		o = cat_ch(out, o, cap, 46 as! u8)
+		o = cat_u64(out, o, cap, ld1(bptr(g_ag_peer_ip[..]) + (2 as! u64)) as! u64)
+		o = cat_ch(out, o, cap, 46 as! u8)
+		o = cat_u64(out, o, cap, ld1(bptr(g_ag_peer_ip[..]) + (3 as! u64)) as! u64)
+		o = cat_ch(out, o, cap, 58 as! u8)
+		o = cat_u64(out, o, cap, g_ag_peer_port as! u64)
+		o = cat_ch(out, o, cap, 41 as! u8)
+	else if ld1(bptr(g_ag_key[..])) != (0 as! u8):
+		o = cat_s(out, o, cap, fptr("tls13-api"))
+	else:
+		o = cat_s(out, o, cap, fptr("offline-helper"))
+	o = cat_s(out, o, cap, fptr(" key="))
+	if ld1(bptr(g_ag_key[..])) != (0 as! u8):
+		o = cat_s(out, o, cap, fptr("set"))
+	else:
+		o = cat_s(out, o, cap, fptr("none"))
+	return o as! i32
+build_sys_ctx():
+	cp u64 := bptr(g_ag_ctx[..])
+	hzero(cp, 1024 as! u64)
+	o ~= 0
+	o = cat_s(cp, o, 1020, fptr("OS=Amni-Core v0.17 Pure Helium | RAM="))
+	o = cat_u64(cp, o, 1020, ld8(os_state() + (120 as! u64)))
+	o = cat_s(cp, o, 1020, fptr("MB | NET="))
+	nup := ld1(gsym(27 as! i32)) != (0 as! u8)
+	if nup: o = cat_s(cp, o, 1020, fptr("UP"))
+	else: o = cat_s(cp, o, 1020, fptr("DOWN"))
+	o = cat_s(cp, o, 1020, fptr(" | HW="))
+	hwb byte[160] ~= []
+	hzero(bptr(hwb[..]), 160 as! u64)
+	_ := hw_summary(bptr(hwb[..]), 158 as! i32)
+	o = cat_s(cp, o, 1020, bptr(hwb[..]))
+	o = cat_s(cp, o, 1020, fptr(" | Tools: TOOL:PCI, TOOL:DIAG, TOOL:HE <code>, TOOL:THEME <0-2>, TOOL:CORNERS <0|1>"))
+export "amni_agent_exec_tool" agent_exec_tool(cmd u64, out u64, cap_in i32) i32:
+	if cmd == (0 as! u64) || out == (0 as! u64) || cap_in <= (1 as! i32): return 0 as! i32
+	cap := cap_in as! int
+	st1(out, 0 as! u8)
+	p u64 ~= cmd
+	while ld1(p) == (32 as! u8): p = p + (1 as! u64)
+	if starts_ci(p, fptr("TOOL:")) != 0:
+		p = p + (5 as! u64)
+		while ld1(p) == (32 as! u8): p = p + (1 as! u64)
+	if starts_ci(p, fptr("PCI")) != 0:
+		o := cat_s(out, 0, cap, fptr("[PCIe] "))
+		hwb byte[160] ~= []
+		hzero(bptr(hwb[..]), 160 as! u64)
+		_ := hw_summary(bptr(hwb[..]), 158 as! i32)
+		o = cat_s(out, o, cap, bptr(hwb[..]))
+		return o as! i32
+	if starts_ci(p, fptr("DIAG")) != 0:
+		o := cat_s(out, 0, cap, fptr("[DIAG] "))
+		hzero(bptr(g_ag_tmp[..]), 2048 as! u64)
+		_ := diag_export(bptr(g_ag_tmp[..]), 320 as! i32)
+		o = cat_s(out, o, cap, bptr(g_ag_tmp[..]))
+		return o as! i32
+	if starts_ci(p, fptr("HE ")) != 0:
+		code u64 := p + (3 as! u64)
+		cl := c_len(code)
+		hzero(bptr(g_ag_tmp[..]), 2048 as! u64)
+		_ := he_run(code, cl as! i32, bptr(g_ag_tmp[..]), 300 as! i32)
+		o := cat_s(out, 0, cap, fptr("[HE] "))
+		o = cat_s(out, o, cap, bptr(g_ag_tmp[..]))
+		return o as! i32
+	if starts_ci(p, fptr("THEME ")) != 0:
+		tid := (ld1(p + (6 as! u64)) as! int) - 48
+		if tid >= 0 && tid <= 2:
+			gfx_set_theme(tid as! i32)
+			return cat_s(out, 0, cap, fptr("[UI] Theme updated")) as! i32
+	if starts_ci(p, fptr("CORNERS ")) != 0:
+		cm := (ld1(p + (8 as! u64)) as! int) - 48
+		cmv i32 := if cm != 0: 1 as! i32 else: 0 as! i32
+		gfx_set_corners(cmv)
+		return cat_s(out, 0, cap, fptr("[UI] Corner style updated")) as! i32
+	if starts_ci(p, fptr("NET")) != 0:
+		nup := ld1(gsym(27 as! i32)) != (0 as! u8)
+		if nup: return cat_s(out, 0, cap, fptr("[NET] Link UP (DHCP active, TLS 1.3 + TCP ready)")) as! i32
+		return cat_s(out, 0, cap, fptr("[NET] Link DOWN -- run 'dhcp' or attach Ethernet/USB-C tether")) as! i32
+	return 0 as! i32
+try_peer_ask(prompt u64, out u64, cap int) int:
+	if ld1(bptr(g_ag_peer_ip[..])) == (0 as! u8): return 0
+	sid i32 := sock_new(0 as! i32)
+	if sid < (0 as! i32): return 0
+	pip u64 := bptr(g_ag_peer_ip[..])
+	ppt u16 := g_ag_peer_port as! u16
+	if sock_conn(sid, pip, ppt) != (0 as! i32):
+		sock_close(sid)
+		return 0
+	rq u64 := bptr(g_ag_req[..])
+	hzero(rq, 8192 as! u64)
+	clen := c_len(bptr(g_ag_ctx[..]))
+	plen := c_len(prompt)
+	o ~= 0
+	o = cat_s(rq, o, 8180, fptr("ASK "))
+	o = cat_s(rq, o, 8180, prov_slug(g_ag_prov))
+	o = cat_ch(rq, o, 8180, 32 as! u8)
+	o = cat_u64(rq, o, 8180, clen as! u64)
+	o = cat_ch(rq, o, 8180, 32 as! u8)
+	o = cat_u64(rq, o, 8180, plen as! u64)
+	o = cat_ch(rq, o, 8180, 10 as! u8)
+	o = cat_s(rq, o, 8180, bptr(g_ag_ctx[..]))
+	o = cat_s(rq, o, 8180, prompt)
+	if sock_send(sid, rq, o as! u32) <= (0 as! i32):
+		sock_close(sid)
+		return 0
+	rp u64 := bptr(g_ag_resp[..])
+	hzero(rp, 16384 as! u64)
+	got ~= 0
+	tries ~= 0
+	while got < 16300 && tries < 4000:
+		r := sock_recv(sid, rp + (got as! u64), (16300 - got) as! u32) as! int
+		if r > 0:
+			got = got + r
+			tries = 0
+		else if r < 0:
+			break
+		else:
+			if got > 0 && tries > 60: break
+			tries = tries + 1
+	sock_close(sid)
+	if got < 4: return 0
+	st1(rp + (got as! u64), 0 as! u8)
+	if starts_ci(rp, fptr("OK ")) == 0: return 0
+	nl ~= 0
+	while nl < got && ld1(rp + (nl as! u64)) != (10 as! u8): nl = nl + 1
+	if nl >= got - 1: return 0
+	return cat_s(out, 0, cap, rp + ((nl + 1) as! u64))
+try_https_api(prompt u64, out u64, cap int) int:
+	if ld1(bptr(g_ag_key[..])) == (0 as! u8): return 0
+	host u64 ~= fptr("api.anthropic.com")
+	path u64 ~= fptr("/v1/messages")
+	fld u64 ~= fptr("text")
+	if g_ag_prov == 2:
+		host = fptr("api.openai.com")
+		path = fptr("/v1/chat/completions")
+		fld = fptr("content")
+	else if g_ag_prov == 3 || g_ag_prov == 0:
+		host = fptr("generativelanguage.googleapis.com")
+		path = bptr(g_ag_hdr[..])
+		hzero(path, 512 as! u64)
+		po := cat_s(path, 0, 508, fptr("/v1beta/models/gemini-2.5-flash:generateContent?key="))
+		_ := cat_s(path, po, 508, bptr(g_ag_key[..]))
+		fld = fptr("text")
+	ip byte[4] ~= []
+	hzero(bptr(ip[..]), 4 as! u64)
+	if net_dns(host, bptr(ip[..])) != (0 as! i32): return 0
+	ec byte[1024] ~= []
+	ep byte[1024] ~= []
+	hzero(bptr(ec[..]), 1024 as! u64)
+	hzero(bptr(ep[..]), 1024 as! u64)
+	_ := agent_json_escape(bptr(g_ag_ctx[..]), bptr(ec[..]), 1020 as! i32)
+	_ := agent_json_escape(prompt, bptr(ep[..]), 1020 as! i32)
+	rq u64 := bptr(g_ag_req[..])
+	hzero(rq, 8192 as! u64)
+	xh u64 := bptr(g_ag_tmp[..])
+	hzero(xh, 2048 as! u64)
+	o ~= 0
+	if g_ag_prov == 1:
+		ho := cat_s(xh, 0, 500, fptr("Content-Type: application/json\r\nx-api-key: "))
+		ho = cat_s(xh, ho, 500, bptr(g_ag_key[..]))
+		_ := cat_s(xh, ho, 500, fptr("\r\nanthropic-version: 2023-06-01\r\n"))
+		o = cat_s(rq, o, 8180, fptr("{\"model\":\"claude-sonnet-4-20250514\",\"max_tokens\":384,\"system\":\""))
+		o = cat_s(rq, o, 8180, bptr(ec[..]))
+		o = cat_s(rq, o, 8180, fptr("\",\"messages\":[{\"role\":\"user\",\"content\":\""))
+		o = cat_s(rq, o, 8180, bptr(ep[..]))
+		o = cat_s(rq, o, 8180, fptr("\"}]}"))
+	else if g_ag_prov == 2:
+		ho := cat_s(xh, 0, 500, fptr("Content-Type: application/json\r\nAuthorization: Bearer "))
+		ho = cat_s(xh, ho, 500, bptr(g_ag_key[..]))
+		_ := cat_s(xh, ho, 500, fptr("\r\n"))
+		o = cat_s(rq, o, 8180, fptr("{\"model\":\"gpt-4o-mini\",\"max_tokens\":384,\"messages\":[{\"role\":\"system\",\"content\":\""))
+		o = cat_s(rq, o, 8180, bptr(ec[..]))
+		o = cat_s(rq, o, 8180, fptr("\"},{\"role\":\"user\",\"content\":\""))
+		o = cat_s(rq, o, 8180, bptr(ep[..]))
+		o = cat_s(rq, o, 8180, fptr("\"}]}"))
+	else:
+		_ := cat_s(xh, 0, 500, fptr("Content-Type: application/json\r\n"))
+		o = cat_s(rq, o, 8180, fptr("{\"contents\":[{\"parts\":[{\"text\":\"Context: "))
+		o = cat_s(rq, o, 8180, bptr(ec[..]))
+		o = cat_s(rq, o, 8180, fptr("\\nUser: "))
+		o = cat_s(rq, o, 8180, bptr(ep[..]))
+		o = cat_s(rq, o, 8180, fptr("\"}]}]}"))
+	rp u64 := bptr(g_ag_resp[..])
+	hzero(rp, 16384 as! u64)
+	got := net_https(bptr(ip[..]), 443 as! u16, host, path, fptr("POST"), rq, o as! u32, xh, 0 as! i32, rp, 16300 as! u32) as! int
+	if got <= 0: return 0
+	st1(rp + (got as! u64), 0 as! u8)
+	return agent_json_extract(rp, fld, out, cap as! i32) as! int
+offline_helper(prompt u64, out u64, cap int) int:
+	if starts_ci(prompt, fptr("he:")) != 0 || starts_ci(prompt, fptr("run:")) != 0:
+		code u64 := prompt + (3 as! u64)
+		while ld1(code) == (32 as! u8): code = code + (1 as! u64)
+		hzero(bptr(g_ag_tmp[..]), 2048 as! u64)
+		_ := he_run(code, c_len(code) as! i32, bptr(g_ag_tmp[..]), 300 as! i32)
+		o := cat_s(out, 0, cap, fptr("Helium result: "))
+		o = cat_s(out, o, cap, bptr(g_ag_tmp[..]))
+		return o
+	if contains_ci(prompt, fptr("pci")) != 0 || contains_ci(prompt, fptr("hw")) != 0 || contains_ci(prompt, fptr("hardware")) != 0 || contains_ci(prompt, fptr("gpu")) != 0 || contains_ci(prompt, fptr("nvme")) != 0:
+		hwb byte[160] ~= []
+		hzero(bptr(hwb[..]), 160 as! u64)
+		_ := hw_summary(bptr(hwb[..]), 158 as! i32)
+		o := cat_s(out, 0, cap, fptr("Live bare-metal PCIe scan: "))
+		o = cat_s(out, o, cap, bptr(hwb[..]))
+		o = cat_s(out, o, cap, fptr(" | RAM="))
+		o = cat_u64(out, o, cap, ld8(os_state() + (120 as! u64)))
+		o = cat_s(out, o, cap, fptr("MB. Run 'agent peer <LAN-IP> 1719' for full "))
+		o = cat_s(out, o, cap, prov_name(g_ag_prov))
+		o = cat_s(out, o, cap, fptr(" session."))
+		return o
+	if contains_ci(prompt, fptr("net")) != 0 || contains_ci(prompt, fptr("wifi")) != 0 || contains_ci(prompt, fptr("dhcp")) != 0:
+		o := cat_s(out, 0, cap, fptr("Network helper: run 'dhcp' in Terminal, verify NIC via PCIe scan, then attach host bridge with 'agent peer <IP> 1719' or set 'agent key <API_KEY>' for direct TLS 1.3."))
+		return o
+	if contains_ci(prompt, fptr("diag")) != 0 || contains_ci(prompt, fptr("bug")) != 0 || contains_ci(prompt, fptr("log")) != 0:
+		o := cat_s(out, 0, cap, fptr("Diagnostics snapshot: "))
+		hzero(bptr(g_ag_tmp[..]), 2048 as! u64)
+		_ := diag_export(bptr(g_ag_tmp[..]), 220 as! i32)
+		o = cat_s(out, o, cap, bptr(g_ag_tmp[..]))
+		return o
+	o := cat_s(out, 0, cap, prov_name(g_ag_prov))
+	o = cat_s(out, o, cap, fptr(" offline helper active. Connect live AI via: (1) 'agent peer <HOST_IP> 1719' (bridges agy/claude/cursor CLI), or (2) 'agent key <KEY>' (direct TLS 1.3), or drop \\EFI\\amni\\agent.cfg on USB."))
+	return o
+export "amni_agent_ask" agent_ask(prompt u64, out u64, ocap_in i32) i32:
+	agent_init()
+	if prompt == (0 as! u64) || ld1(prompt) == (0 as! u8): return 0 as! i32
+	ocap := if out != (0 as! u64) && ocap_in > (1 as! i32): ocap_in as! int else: 380
+	msg_push(1, prompt)
+	build_sys_ctx()
+	rep byte[512] ~= []
+	hzero(bptr(rep[..]), 512 as! u64)
+	n ~= try_peer_ask(prompt, bptr(rep[..]), 500)
+	if n <= 0:
+		n = try_https_api(prompt, bptr(rep[..]), 500)
+	if n <= 0:
+		n = offline_helper(prompt, bptr(rep[..]), 500)
+	msg_push(2, bptr(rep[..]))
+	if g_ag_auto_tool != 0 && contains_ci(bptr(rep[..]), fptr("TOOL:")) != 0:
+		ti ~= 0
+		while ld1(bptr(rep[..]) + (ti as! u64)) != (0 as! u8):
+			if starts_ci(bptr(rep[..]) + (ti as! u64), fptr("TOOL:")) != 0:
+				tout byte[384] ~= []
+				hzero(bptr(tout[..]), 384 as! u64)
+				tn := agent_exec_tool(bptr(rep[..]) + (ti as! u64), bptr(tout[..]), 380 as! i32) as! int
+				if tn > 0:
+					msg_push(3, bptr(tout[..]))
+				break
+			ti = ti + 1
+	diag_log(0 as! i32, fptr("AGENT"), prov_name(g_ag_prov))
+	if out != (0 as! u64) && ocap > 1:
+		return cat_s(out, 0, ocap, bptr(rep[..])) as! i32
+	return n as! i32
+draw_wrapped(c u64, x int, y int, maxw int, maxl int, s u64, fg u32) int:
+	if s == (0 as! u64) || maxw < 32: return 0
+	lines ~= 0
+	i ~= 0
+	slen := c_len(s)
+	lbuf byte[96] ~= []
+	while i < slen && lines < maxl:
+		hzero(bptr(lbuf[..]), 96 as! u64)
+		ln ~= 0
+		last_sp ~= -1
+		while i + ln < slen && ln < 88:
+			ch u8 := ld1(s + ((i + ln) as! u64))
+			if ch == (10 as! u8):
+				break
+			st1(bptr(lbuf[..]) + (ln as! u64), ch)
+			st1(bptr(lbuf[..]) + ((ln + 1) as! u64), 0 as! u8)
+			if ch == (32 as! u8): last_sp = ln
+			if (gfx_str_ui_w(bptr(lbuf[..])) as! int) > maxw && ln > 8:
+				if last_sp > 4:
+					ln = last_sp
+				st1(bptr(lbuf[..]) + (ln as! u64), 0 as! u8)
+				break
+			ln = ln + 1
+		if ln == 0:
+			i = i + 1
+		else:
+			if c != (0 as! u64):
+				gfx_str_ui(c, x as! i32, (y + lines * 18) as! i32, bptr(lbuf[..]), fg)
+			i = i + ln
+			if i < slen && (ld1(s + (i as! u64)) == (10 as! u8) || ld1(s + (i as! u64)) == (32 as! u8)):
+				i = i + 1
+			lines = lines + 1
+	return lines
+export "amni_agent_draw" agent_draw(c u64, x_in i32, y_in i32, w_in i32, h_in i32):
+	agent_init()
+	x := x_in as! int
+	y := y_in as! int
+	w := w_in as! int
+	h := h_in as! int
+	if c == (0 as! u64) || w < 160 || h < 160: return
+	acc u32 := ld4(gsym(3 as! i32))
+	if (acc & (0x00FFFFFF as! u32)) == (0 as! u32): acc = 0xFF3B82F6 as! u32
+	heui_card(c, x_in, y_in, w_in, h_in, fptr("Amni-Agent  (AGY / Claude / Cursor / Gemini / Local)"), acc)
+	py := y + 40
+	px ~= x + 12
+	pi ~= 0
+	while pi < 5:
+		act i32 := if g_ag_prov == pi: 1 as! i32 else: 0 as! i32
+		if heui_pill(c, px as! i32, py as! i32, 72 as! i32, 24 as! i32, prov_name(pi), acc, act) != (0 as! i32):
+			g_ag_prov = pi
+			heui_toast(prov_name(pi), 1 as! i32, 90 as! i32)
+		px = px + 78
+		pi = pi + 1
+	badge u64 := if ld1(bptr(g_ag_peer_ip[..])) != (0 as! u8): fptr("Bridge :1719") else: if ld1(bptr(g_ag_key[..])) != (0 as! u8): fptr("TLS 1.3 Live") else: fptr("Offline Helper")
+	bcol u32 := if ld1(bptr(g_ag_peer_ip[..])) != (0 as! u8) || ld1(bptr(g_ag_key[..])) != (0 as! u8): 0xFF34D399 as! u32 else: 0xFFF59E0B as! u32
+	if x + w - 126 > px:
+		_ := heui_pill(c, (x + w - 122) as! i32, py as! i32, 110 as! i32, 24 as! i32, badge, bcol, 0 as! i32)
+	qy := py + 32
+	if heui_pill(c, (x + 12) as! i32, qy as! i32, 92 as! i32, 22 as! i32, fptr("PCIe Scan"), acc, 0 as! i32) != (0 as! i32):
+		_ := agent_ask(fptr("Inspect bare-metal PCIe hardware"), 0 as! u64, 0 as! i32)
+	if heui_pill(c, (x + 110) as! i32, qy as! i32, 86 as! i32, 22 as! i32, fptr("Diag OS"), acc, 0 as! i32) != (0 as! i32):
+		_ := agent_ask(fptr("Run OS diagnostics report"), 0 as! u64, 0 as! i32)
+	if heui_pill(c, (x + 202) as! i32, qy as! i32, 86 as! i32, 22 as! i32, fptr("Net Help"), acc, 0 as! i32) != (0 as! i32):
+		_ := agent_ask(fptr("Check network and DHCP setup"), 0 as! u64, 0 as! i32)
+	if heui_pill(c, (x + 294) as! i32, qy as! i32, 82 as! i32, 22 as! i32, fptr("Run .he"), 0xFF34D399 as! u32, 0 as! i32) != (0 as! i32):
+		_ := agent_ask(fptr("he: println(\"GF17 inv(5)=\", gf_inv(5))"), 0 as! u64, 0 as! i32)
+	if heui_pill(c, (x + w - 72) as! i32, qy as! i32, 60 as! i32, 22 as! i32, fptr("Clear"), 0xFFE84855 as! u32, 0 as! i32) != (0 as! i32):
+		g_ag_cnt = 0
+		msg_push(0, fptr("Conversation cleared."))
+	cy ~= qy + 30
+	cbot := y + h - 46
+	gfx_fill_round(c, (x + 12) as! i32, cy as! i32, (w - 24) as! i32, (cbot - cy - 6) as! i32, 8 as! i32, 0xFF0C101B as! u32, 15 as! u8)
+	gfx_rect_round(c, (x + 12) as! i32, cy as! i32, (w - 24) as! i32, (cbot - cy - 6) as! i32, 8 as! i32, 0xFF2E3A54 as! u32, 15 as! u8)
+	my ~= cy + 8
+	start_i ~= 0
+	if g_ag_cnt > 6: start_i = g_ag_cnt - 6
+	mi ~= start_i
+	while mi < g_ag_cnt && my + 28 < cbot - 10:
+		role := ld1(bptr(g_ag_roles[..]) + (mi as! u64)) as! int
+		mp u64 := bptr(g_ag_msgs[..]) + ((mi * 384) as! u64)
+		rtag u64 := if role == 1: fptr("YOU") else: if role == 2: prov_name(g_ag_prov) else: if role == 3: fptr("TOOL") else: fptr("SYS")
+		tcol u32 := if role == 1: 0xFF60A5FA as! u32 else: if role == 2: 0xFF34D399 as! u32 else: if role == 3: 0xFFFBBF24 as! u32 else: 0xFF94A3B8 as! u32
+		bcol2 u32 := if role == 1: 0xFF152038 as! u32 else: if role == 3: 0xFF221D10 as! u32 else: 0xFF121828 as! u32
+		avail := (cbot - 14 - my) / 18
+		if avail < 1: break
+		maxl := if avail > 3: 3 else: avail
+		est := draw_wrapped(0 as! u64, x + 84, my + 2, w - 114, maxl, mp, 0xFFE6EEFA as! u32)
+		if est < 1: est = 1
+		bh := est * 18 + 10
+		gfx_fill_round(c, (x + 20) as! i32, my as! i32, (w - 40) as! i32, bh as! i32, 6 as! i32, bcol2, 15 as! u8)
+		if role == 3:
+			gfx_rect_round(c, (x + 20) as! i32, my as! i32, (w - 40) as! i32, bh as! i32, 6 as! i32, 0xFF785A1E as! u32, 15 as! u8)
+		gfx_str_ui(c, (x + 28) as! i32, (my + 2) as! i32, rtag, tcol)
+		_ := draw_wrapped(c, x + 84, my + 2, w - 114, maxl, mp, 0xFFE6EEFA as! u32)
+		my = my + bh + 6
+		mi = mi + 1
+	iy := y + h - 40
+	iw := w - 98
+	gfx_fill_round(c, (x + 12) as! i32, iy as! i32, iw as! i32, 28 as! i32, 7 as! i32, 0xFF0E1422 as! u32, 15 as! u8)
+	gfx_rect_round(c, (x + 12) as! i32, iy as! i32, iw as! i32, 28 as! i32, 7 as! i32, acc, 15 as! u8)
+	if g_ag_in_len > 0:
+		gfx_str_ui(c, (x + 22) as! i32, (iy + 2) as! i32, bptr(g_ag_in[..]), 0xFFF2F6FF as! u32)
+	else:
+		gfx_str_ui(c, (x + 22) as! i32, (iy + 2) as! i32, fptr("Ask AGY, Claude, or Cursor anything about this OS..."), 0xFF7B8BA8 as! u32)
+	if heui_pill(c, (x + 18 + iw) as! i32, iy as! i32, 68 as! i32, 28 as! i32, fptr("Send"), acc, 1 as! i32) != (0 as! i32):
+		if g_ag_in_len > 0:
+			_ := agent_ask(bptr(g_ag_in[..]), 0 as! u64, 0 as! i32)
+			hzero(bptr(g_ag_in[..]), 256 as! u64)
+			g_ag_in_len = 0
+export "amni_agent_key" agent_key(sc u16, uc u16):
+	agent_init()
+	if sc == (23 as! u16) || uc == (27 as! u16):
+		hzero(bptr(g_ag_in[..]), 256 as! u64)
+		g_ag_in_len = 0
+		return
+	if uc == (8 as! u16):
+		if g_ag_in_len > 0:
+			g_ag_in_len = g_ag_in_len - 1
+			st1(bptr(g_ag_in[..]) + (g_ag_in_len as! u64), 0 as! u8)
+		return
+	if uc == (13 as! u16) || uc == (10 as! u16):
+		if g_ag_in_len > 0:
+			_ := agent_ask(bptr(g_ag_in[..]), 0 as! u64, 0 as! i32)
+			hzero(bptr(g_ag_in[..]), 256 as! u64)
+			g_ag_in_len = 0
+		return
+	if uc >= (32 as! u16) && uc < (127 as! u16) && g_ag_in_len < 240:
+		st1(bptr(g_ag_in[..]) + (g_ag_in_len as! u64), uc as! u8)
+		g_ag_in_len = g_ag_in_len + 1
+		st1(bptr(g_ag_in[..]) + (g_ag_in_len as! u64), 0 as! u8)
+main(): return

@@ -1,0 +1,11 @@
+# Amni-Core Native AI Agent Runtime and Multi-Provider Bridge
+
+This module implements an in-OS AI assistant and agent execution runtime written in pure freestanding Helium so users booting Amni-Core directly on bare-metal laptops or ARM64 devices can request live troubleshooting, diagnostics, and coding assistance from Antigravity, Claude, Cursor, Gemini, or local language models without leaving the operating system.
+
+## Multi-Provider Transport and Context Injection
+
+The runtime supports five selectable providers (AGY, Claude, Cursor, Gemini, and Local) over two native transports plus an offline hardware troubleshooter. When a LAN or USB-C peer bridge IP is configured on TCP port 1719, prompts and a privacy-safe live system context snapshot (OS version, memory size, discovered PCIe hardware summary, and network status) are framed directly over the native Helium TCP socket layer to the companion host bridge, which invokes installed CLI agents such as agy, claude, cursor-agent, gemini, or local Ollama. When an API key is configured via runtime command or EFI configuration file, the agent performs direct bare-metal DNS resolution and TLS 1.3 HTTPS POST requests with freestanding JSON escaping and response field extraction, while masking keys from all diagnostic logs and status readouts.
+
+## In-OS Tool Execution and Frosted Glass Console
+
+Agent replies containing structured tool directives and interactive quick-action chips execute natively inside Amni-Core, including live PCIe hardware inspection, privacy-safe diagnostic export, native Helium script evaluation, and desktop theme or corner-style switching. The runtime exports both a frosted liquid-glass graphical console with provider selectors, multi-turn conversation cards, and keyboard prompt input, and shell integration commands for direct terminal invocation.

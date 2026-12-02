@@ -631,6 +631,9 @@ test: prep $(HE_HOST_OBJS) $(TEST_SRCS)
 	$(MAKE) $(BUILD_DIR)/he_hal_pci_drv_host.o
 	$(CC) $(CFLAGS) -o $(BUILD_DIR)/test_hal_pci $(TESTS_DIR)/test_hal_pci.c $(BUILD_DIR)/he_hal_pci_drv_host.o
 	./$(BUILD_DIR)/test_hal_pci
+	$(MAKE) $(BUILD_DIR)/he_he_agent_host.o $(BUILD_DIR)/he_he_lang_host.o $(BUILD_DIR)/he_gf17_host.o
+	$(CC) $(CFLAGS) -o $(BUILD_DIR)/test_he_agent $(TESTS_DIR)/test_he_agent.c $(BUILD_DIR)/he_he_agent_host.o $(BUILD_DIR)/he_he_lang_host.o $(BUILD_DIR)/he_gf17_host.o
+	./$(BUILD_DIR)/test_he_agent
 clean:
 	rm -rf $(BUILD_DIR)/*
 .PHONY: all clean prep phase1_host phase1_display test

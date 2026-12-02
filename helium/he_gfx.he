@@ -25,6 +25,7 @@ g_z_oy i32 ~= 0 as! i32
 g_z_w i32 ~= 0 as! i32
 g_z_h i32 ~= 0 as! i32
 g_z_sh u32 ~= 0 as! u32
+g_tri_seq u32 ~= 1 as! u32
 g_demo_tex i32 ~= -1 as! i32
 slot_ptr(id i32) u64:
 	bptr(g_tex_tab[..]) + ((id as! u64) * (32 as! u64))
@@ -117,13 +118,14 @@ z_reconf(ox i32, oy i32, w i32, h i32):
 	g_z_h = zh
 	g_z_sh = sh
 z_clear_active():
+	g_tri_seq = 1 as! u32
 	cnt i32 := g_z_w * g_z_h
 	if cnt <= (0 as! i32): return
 	if cnt > (131072 as! i32): cnt = 131072 as! i32
 	zb u64 := bptr(g_zbuf[..])
 	i i32 ~= 0 as! i32
 	while i < cnt:
-		st4(zb + ((i as! u64) * (4 as! u64)), 0x49742400 as! u32)
+		st4(zb + ((i as! u64) * (4 as! u64)), 0x0000FFFF as! u32)
 		i = i + (1 as! i32)
 z_test_write(px i32, py i32, z f32) i32:
 	if g_z_w <= (0 as! i32) || g_z_h <= (0 as! i32): return 1 as! i32
@@ -136,8 +138,20 @@ z_test_write(px i32, py i32, z f32) i32:
 	idx i32 := (zy * g_z_w) + zx
 	if idx < (0 as! i32) || idx >= (131072 as! i32): return 1 as! i32
 	zp u64 := bptr(g_zbuf[..]) + ((idx as! u64) * (4 as! u64))
-	if z >= ldf4(zp): return 0 as! i32
-	stf4(zp, z)
+	zi i32 ~= (z * (4096.0 as! f32)) as! i32
+	if zi < (0 as! i32): zi = 0 as! i32
+	if zi > (65534 as! i32): zi = 65534 as! i32
+	zb u32 := zi as! u32
+	cur u32 := ld4(zp)
+	oz u32 := cur & (0xFFFF as! u32)
+	ot u32 := (cur >> (16 as! u32)) & (0xFFFF as! u32)
+	ts u32 := g_tri_seq & (0xFFFF as! u32)
+	if ot == ts:
+		nz u32 := if zb < oz: zb else: oz
+		st4(zp, (ts << (16 as! u32)) | nz)
+		return 1 as! i32
+	if zb >= oz: return 0 as! i32
+	st4(zp, (ts << (16 as! u32)) | zb)
 	1 as! i32
 clip_x0(tw i32) i32:
 	if g_sc_on != (0 as! i32): return iclamp(g_sc_x, 0 as! i32, tw)
@@ -792,6 +806,8 @@ export "amni_hegfx_tri3d" hegfx_tri3d(vbuf u64, tex_id i32):
 	mxx i32 := imin((fmax2(x0, fmax2(x1, x2)) as! i32) + (1 as! i32), clip_x1(tw))
 	mxy i32 := imin((fmax2(y0, fmax2(y1, y2)) as! i32) + (1 as! i32), clip_y1(th))
 	if mnx >= mxx || mny >= mxy: return
+	g_tri_seq = (g_tri_seq + (1 as! u32)) & (0xFFFF as! u32)
+	if g_tri_seq == (0 as! u32): g_tri_seq = 1 as! u32
 	use_tex i32 ~= 0 as! i32
 	if tex_id > (0 as! i32) && surf_live(tex_id) != (0 as! i32): use_tex = 1 as! i32
 	py i32 ~= mny
@@ -890,6 +906,7 @@ export "amni_hegfx_demo_frame" hegfx_demo_frame(fb u64, w i32, h i32, stride i32
 	hegfx_set_scissor(vx, vy, vw, vh)
 	hegfx_set_blend(0 as! i32)
 	hegfx_grad_rect(vx, vy, vw, vh, pack_bgra(12 as! i32, 16 as! i32, 34 as! i32, 255 as! i32), pack_bgra(26 as! i32, 18 as! i32, 54 as! i32, 255 as! i32), pack_bgra(8 as! i32, 24 as! i32, 42 as! i32, 255 as! i32), pack_bgra(18 as! i32, 14 as! i32, 38 as! i32, 255 as! i32))
+	z_reconf(vx, vy, vw, vh)
 	z_clear_active()
 	ang f32 := ((tick & (65535 as! u32)) as! f32) * (0.025 as! f32)
 	cy f32 := fcos_s(ang); sy f32 := fsin_s(ang)

@@ -27,6 +27,11 @@ extern he_run(src u64, slen i32, out u64, ocap i32) i32 = "amni_he_run"
 extern hegpu_matmul(c u64, a u64, b u64, m i32, k i32, n i32) = "amni_hegpu_gf17_matmul"
 extern hegpu_stats(cmds u64, tiles u64, frames u64, hw u64) = "amni_hegpu_stats"
 extern hegpu_tiles() i32 = "amni_hegpu_tile_count"
+extern gfx_set_theme(id i32) = "gfx_set_theme"
+extern gfx_set_corners(m i32) = "gfx_set_corners"
+extern gfx_get_corners() i32 = "gfx_get_corners"
+extern gfx_gen_wallpaper(c u64) = "gfx_gen_wallpaper"
+extern hw_summary(out u64, cap i32) i32 = "amni_hw_summary"
 g_tab i32 ~= 0 as! i32
 g_preset i32 ~= 0 as! i32
 g_lab_ran i32 ~= 0 as! i32
@@ -47,33 +52,9 @@ g_fmt byte[256] ~= []
 g_stat_buf byte[32] ~= []
 rgb(r u32, g u32, b u32) u32:
 	(b & (255 as! u32)) | ((g & (255 as! u32)) << (8 as! u32)) | ((r & (255 as! u32)) << (16 as! u32)) | ((255 as! u32) << (24 as! u32))
-apply_theme(id i32):
-	st1(gsym(11 as! i32), (id & (255 as! i32)) as! u8)
-	if id == (1 as! i32):
-		st4(gsym(3 as! i32), rgb(0 as! u32, 120 as! u32, 215 as! u32))
-		st4(gsym(4 as! i32), rgb(28 as! u32, 28 as! u32, 34 as! u32))
-		st4(gsym(5 as! i32), rgb(18 as! u32, 18 as! u32, 24 as! u32))
-		st4(gsym(6 as! i32), rgb(32 as! u32, 34 as! u32, 40 as! u32))
-		st4(gsym(7 as! i32), rgb(20 as! u32, 20 as! u32, 26 as! u32))
-		st4(gsym(8 as! i32), rgb(70 as! u32, 76 as! u32, 90 as! u32))
-		st4(gsym(9 as! i32), rgb(240 as! u32, 240 as! u32, 245 as! u32))
-	else if id == (2 as! i32):
-		st4(gsym(3 as! i32), rgb(203 as! u32, 166 as! u32, 247 as! u32))
-		st4(gsym(4 as! i32), rgb(18 as! u32, 18 as! u32, 26 as! u32))
-		st4(gsym(5 as! i32), rgb(12 as! u32, 12 as! u32, 18 as! u32))
-		st4(gsym(6 as! i32), rgb(32 as! u32, 33 as! u32, 42 as! u32))
-		st4(gsym(7 as! i32), rgb(20 as! u32, 20 as! u32, 30 as! u32))
-		st4(gsym(8 as! i32), rgb(140 as! u32, 115 as! u32, 170 as! u32))
-		st4(gsym(9 as! i32), rgb(205 as! u32, 214 as! u32, 244 as! u32))
-	else:
-		st4(gsym(3 as! i32), rgb(112 as! u32, 116 as! u32, 126 as! u32))
-		st4(gsym(4 as! i32), rgb(22 as! u32, 20 as! u32, 26 as! u32))
-		st4(gsym(5 as! i32), rgb(15 as! u32, 14 as! u32, 18 as! u32))
-		st4(gsym(6 as! i32), rgb(28 as! u32, 25 as! u32, 30 as! u32))
-		st4(gsym(7 as! i32), rgb(15 as! u32, 14 as! u32, 18 as! u32))
-		st4(gsym(8 as! i32), rgb(120 as! u32, 134 as! u32, 156 as! u32))
-		st4(gsym(9 as! i32), rgb(255 as! u32, 255 as! u32, 255 as! u32))
-	st4(gsym(23 as! i32), 1 as! u32)
+apply_theme(c u64, id i32):
+	gfx_set_theme(id)
+	gfx_gen_wallpaper(c)
 buf_app_ch(buf u64, pos i32, cap i32, ch u8) i32:
 	if buf == (0 as! u64) || cap <= (0 as! i32): return pos
 	p i32 ~= pos
@@ -257,7 +238,36 @@ draw_tab_overview(c u64, x i32, y i32, w i32, h i32, tick u32, ac u32) i32:
 		p = buf_app_lit(fp, p, 256 as! i32, ")")
 	else:
 		p = buf_app_lit(fp, p, 256 as! i32, "GF(17) Bench: ready")
-	gfx_str_ui(c, cx0 + (14 as! i32), cy0 + (206 as! i32), fp, rgb(146 as! u32, 228 as! u32, 184 as! u32))
+	gfx_str_ui(c, cx0 + (14 as! i32), cy0 + (204 as! i32), fp, rgb(146 as! u32, 228 as! u32, 184 as! u32))
+	hwb byte[128] ~= []
+	hzero(bptr(hwb[..]), 128 as! u64)
+	hlen := hw_summary(bptr(hwb[..]), 126 as! i32) as! int
+	h1 byte[64] ~= []
+	h2 byte[64] ~= []
+	hzero(bptr(h1[..]), 64 as! u64)
+	hzero(bptr(h2[..]), 64 as! u64)
+	split ~= hlen
+	if hlen > 28:
+		split = 28
+		while split > 10 && ld1(bptr(hwb[..]) + (split as! u64)) != (32 as! u8):
+			split = split - 1
+	hi ~= 0
+	while hi < split && hi < 60:
+		st1(bptr(h1[..]) + (hi as! u64), ld1(bptr(hwb[..]) + (hi as! u64)))
+		hi = hi + 1
+	st1(bptr(h1[..]) + (hi as! u64), 0 as! u8)
+	gfx_str_ui(c, cx0 + (14 as! i32), cy0 + (226 as! i32), bptr(h1[..]), rgb(168 as! u32, 214 as! u32, 255 as! u32))
+	if split < hlen:
+		hj ~= 0
+		hs ~= split
+		while hs < hlen && ld1(bptr(hwb[..]) + (hs as! u64)) == (32 as! u8):
+			hs = hs + 1
+		while hs < hlen && hj < 60:
+			st1(bptr(h2[..]) + (hj as! u64), ld1(bptr(hwb[..]) + (hs as! u64)))
+			hs = hs + 1
+			hj = hj + 1
+		st1(bptr(h2[..]) + (hj as! u64), 0 as! u8)
+		gfx_str_ui(c, cx0 + (14 as! i32), cy0 + (246 as! i32), bptr(h2[..]), rgb(148 as! u32, 192 as! u32, 232 as! u32))
 	qlw i32 := (spw - (12 as! i32)) / (3 as! i32)
 	if qlw >= (54 as! i32) && ch0 >= (268 as! i32):
 		qy i32 := cy0 + ch0 - (38 as! i32)
@@ -273,15 +283,15 @@ draw_tab_overview(c u64, x i32, y i32, w i32, h i32, tick u32, ac u32) i32:
 	if th_id == (0 as! i32): t0_a = 1 as! i32
 	if th_id == (1 as! i32): t1_a = 1 as! i32
 	if th_id == (2 as! i32): t2_a = 1 as! i32
-	if ui_pill(c, cx1 + (14 as! i32), cy0 + (44 as! i32), pw, 26 as! i32, fptr("Slate"), rgb(112 as! u32, 116 as! u32, 126 as! u32), t0_a) != (0 as! i32):
-		apply_theme(0 as! i32)
-		ui_toast(fptr("Theme switched to Slate"), 1 as! i32, 150 as! i32)
-	if ui_pill(c, cx1 + (14 as! i32) + pw + (6 as! i32), cy0 + (44 as! i32), pw, 26 as! i32, fptr("Azure"), rgb(0 as! u32, 120 as! u32, 215 as! u32), t1_a) != (0 as! i32):
-		apply_theme(1 as! i32)
-		ui_toast(fptr("Theme switched to Azure"), 1 as! i32, 150 as! i32)
-	if ui_pill(c, cx1 + (14 as! i32) + ((pw + (6 as! i32)) * (2 as! i32)), cy0 + (44 as! i32), pw, 26 as! i32, fptr("Mauve"), rgb(203 as! u32, 166 as! u32, 247 as! u32), t2_a) != (0 as! i32):
-		apply_theme(2 as! i32)
-		ui_toast(fptr("Theme switched to Mauve"), 1 as! i32, 150 as! i32)
+	if ui_pill(c, cx1 + (14 as! i32), cy0 + (44 as! i32), pw, 26 as! i32, fptr("Obsidian"), rgb(59 as! u32, 130 as! u32, 246 as! u32), t0_a) != (0 as! i32):
+		apply_theme(c, 0 as! i32)
+		ui_toast(fptr("Theme: Amni Obsidian"), 1 as! i32, 150 as! i32)
+	if ui_pill(c, cx1 + (14 as! i32) + pw + (6 as! i32), cy0 + (44 as! i32), pw, 26 as! i32, fptr("Gold"), rgb(212 as! u32, 166 as! u32, 84 as! u32), t1_a) != (0 as! i32):
+		apply_theme(c, 1 as! i32)
+		ui_toast(fptr("Theme: Amni Gold"), 1 as! i32, 150 as! i32)
+	if ui_pill(c, cx1 + (14 as! i32) + ((pw + (6 as! i32)) * (2 as! i32)), cy0 + (44 as! i32), pw, 26 as! i32, fptr("Violet"), rgb(167 as! u32, 139 as! u32, 250 as! u32), t2_a) != (0 as! i32):
+		apply_theme(c, 2 as! i32)
+		ui_toast(fptr("Theme: Midnight Violet"), 1 as! i32, 150 as! i32)
 	gm_p u64 := gsym(2 as! i32)
 	gm_old i32 := ld4(gm_p) as! i32
 	gm_new i32 := ui_slider(c, cx1 + (14 as! i32), cy0 + (82 as! i32), rw_in, fptr("Glass Opacity"), gm_old, 40 as! i32, 160 as! i32, ac)
@@ -289,17 +299,21 @@ draw_tab_overview(c u64, x i32, y i32, w i32, h i32, tick u32, ac u32) i32:
 		st4(gm_p, gm_new as! u32)
 		st4(gsym(23 as! i32), 1 as! u32)
 	fx_old i32 := ld1(c + (1616 as! u64)) as! i32
-	fx_new i32 := ui_toggle(c, cx1 + (14 as! i32), cy0 + (128 as! i32), fptr("Visual FX & Blur"), fx_old, ac)
+	fx_new i32 := ui_toggle(c, cx1 + (14 as! i32), cy0 + (126 as! i32), fptr("Frosted Glass Blur"), fx_old, ac)
 	if fx_new != fx_old:
 		st1(c + (1616 as! u64), fx_new as! u8)
 		st4(gsym(23 as! i32), 1 as! u32)
+	sh_old i32 := gfx_get_corners()
+	sh_new i32 := ui_toggle(c, cx1 + (14 as! i32), cy0 + (156 as! i32), fptr("Sharp Corners"), sh_old, ac)
+	if sh_new != sh_old:
+		gfx_set_corners(sh_new)
 	ct_p u64 := gsym(13 as! i32)
 	ct_old i32 := ld4(ct_p) as! i32
-	ct_new i32 := ui_toggle(c, cx1 + (14 as! i32), cy0 + (160 as! i32), fptr("Centered Taskbar"), ct_old, ac)
+	ct_new i32 := ui_toggle(c, cx1 + (14 as! i32), cy0 + (186 as! i32), fptr("Centered Taskbar"), ct_old, ac)
 	if ct_new != ct_old:
 		st4(ct_p, ct_new as! u32)
 		st4(gsym(23 as! i32), 1 as! u32)
-	if ui_pill(c, cx1 + (14 as! i32), cy0 + (198 as! i32), rw_in, 30 as! i32, fptr("Run GF(17) GPU Bench"), ac, 1 as! i32) != (0 as! i32):
+	if ui_pill(c, cx1 + (14 as! i32), cy0 + (220 as! i32), rw_in, 30 as! i32, fptr("Run GF(17) GPU Bench"), ac, 1 as! i32) != (0 as! i32):
 		cyc u64 := run_gf17_bench()
 		p = 0 as! i32
 		p = buf_app_lit(fp, p, 256 as! i32, "GF(17) 16x16 OK: ")

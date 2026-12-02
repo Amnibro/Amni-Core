@@ -46,6 +46,12 @@ extern dtb_summary(out u64, cap i32) i32 = "amni_dtb_summary"
 extern conn_status(out u64, cap i32) i32 = "amni_conn_status_line"
 extern wifi_scan() i32 = "amni_conn_wifi_scan"
 extern bt_scan() i32 = "amni_conn_bt_scan"
+extern agent_init() = "amni_agent_init"
+extern agent_set_provider(p i32) = "amni_agent_set_provider"
+extern agent_set_key(key u64) = "amni_agent_set_key"
+extern agent_load_cfg(buf u64, blen i32) i32 = "amni_agent_load_cfg"
+extern agent_status(out u64, cap i32) i32 = "amni_agent_status"
+extern agent_ask(prompt u64, out u64, ocap i32) i32 = "amni_agent_ask"
 extern vpn_toggle(peer u64, port u16) i32 = "amni_conn_vpn_toggle"
 extern touch_kb_toggle() = "amni_touch_kb_toggle"
 extern comms_exec(cmd u64, clen i32, out u64, ocap i32) i32 = "amni_comms_exec_cmd"
@@ -238,8 +244,55 @@ export "efi_term_run_line" term_run_line(t u64, cmd u64):
 		term_puts(t, fptr("System:  help clear uname sysinfo mem kth theme <0-2> glass <40-160> res <0-3> reboot shutdown\n"))
 		term_puts(t, fptr("Files:   pwd cd <dir> ls [dir] cat <file> mkdir <dir> rm <file> write <file> <text>\n"))
 		term_puts(t, fptr("Helium:  he <code>  hegpu  hegfx  gf17  b17 <num>\n"))
+		term_puts(t, fptr("AI:      agy <q>  claude <q>  cursor <q>  ask <q>  agent [status|peer <ip:port>|key <k>|provider <p>]\n"))
 		term_puts(t, fptr("Net:     net  dhcp  ping <ip>  dns <host>  fetch <url>\n"))
 		term_puts(t, fptr("Exec:    run <file>  elf <file>  pe <file>  wine <file>  wasm <file>\n"))
+		return
+	if c_starts(p, fptr("agy ")) != 0 || c_starts(p, fptr("claude ")) != 0 || c_starts(p, fptr("cursor ")) != 0 || c_starts(p, fptr("ask ")) != 0:
+		q u64 ~= p + (4 as! u64)
+		if c_starts(p, fptr("agy ")) != 0:
+			agent_set_provider(0 as! i32)
+			q = p + (4 as! u64)
+		elif c_starts(p, fptr("claude ")) != 0:
+			agent_set_provider(1 as! i32)
+			q = p + (7 as! u64)
+		elif c_starts(p, fptr("cursor ")) != 0:
+			agent_set_provider(2 as! i32)
+			q = p + (7 as! u64)
+		abuf byte[512] ~= []
+		hzero(bptr(abuf), 512 as! u64)
+		_ := agent_ask(q, bptr(abuf), 508 as! i32)
+		term_puts(t, bptr(abuf))
+		term_puts(t, fptr("\n"))
+		return
+	if c_eq(p, fptr("agent")) != 0 || c_starts(p, fptr("agent ")) != 0:
+		if c_starts(p, fptr("agent key ")) != 0:
+			agent_set_key(p + (10 as! u64))
+			term_puts(t, fptr("Amni-Agent API key stored (masked in logs).\n"))
+			return
+		if c_starts(p, fptr("agent peer ")) != 0:
+			cb byte[96] ~= []
+			hzero(bptr(cb), 96 as! u64)
+			hcpy(bptr(cb), fptr("peer="), 5 as! u64)
+			ci := 0
+			while ci < 80 && ld1(p + ((11 + ci) as! u64)) != (0 as! u8):
+				st1(bptr(cb) + ((5 + ci) as! u64), ld1(p + ((11 + ci) as! u64)))
+				ci = ci + 1
+			_ := agent_load_cfg(bptr(cb), (5 + ci) as! i32)
+		elif c_starts(p, fptr("agent provider ")) != 0:
+			cb byte[96] ~= []
+			hzero(bptr(cb), 96 as! u64)
+			hcpy(bptr(cb), fptr("provider="), 9 as! u64)
+			ci := 0
+			while ci < 70 && ld1(p + ((15 + ci) as! u64)) != (0 as! u8):
+				st1(bptr(cb) + ((9 + ci) as! u64), ld1(p + ((15 + ci) as! u64)))
+				ci = ci + 1
+			_ := agent_load_cfg(bptr(cb), (9 + ci) as! i32)
+		sb byte[256] ~= []
+		hzero(bptr(sb), 256 as! u64)
+		_ := agent_status(bptr(sb), 254 as! i32)
+		term_puts(t, bptr(sb))
+		term_puts(t, fptr("\n"))
 		return
 	if c_eq(p, fptr("clear")) != 0 || c_eq(p, fptr("cls")) != 0:
 		st4(t + (4096 as! u64), 0 as! u32)

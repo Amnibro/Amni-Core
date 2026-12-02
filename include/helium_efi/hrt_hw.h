@@ -699,6 +699,9 @@ extern void amni_wallpaper_render(uint64_t ctx);
 extern void amni_wm_blit(uint64_t bb,uint32_t stride,uint32_t w,uint32_t h);
 extern void gfx_init(uint64_t c,uint64_t gop,uint64_t ptr,uint64_t bs,uint64_t inp,uint64_t rt);
 extern void gfx_set_theme(int32_t id);
+extern void gfx_set_corners(int32_t mode);
+extern int32_t gfx_get_corners(void);
+extern void gfx_gen_wallpaper(uint64_t c);
 extern void gfx_px(uint64_t c,int32_t x,int32_t y,uint32_t cl);
 extern void gfx_fill(uint64_t c,int32_t x,int32_t y,int32_t w,int32_t h,uint32_t cl);
 extern void gfx_rect(uint64_t c,int32_t x,int32_t y,int32_t w,int32_t h,uint32_t cl);
@@ -854,4 +857,17 @@ extern int32_t amni_hw_parse_ahci(uint32_t cap,uint32_t pi,uint32_t vs,uint64_t 
 extern int32_t amni_pci_scan_all(void);
 extern int32_t amni_pci_dev_count(void);
 extern int32_t amni_hw_summary(uint64_t out,int32_t cap);
+extern void amni_agent_init(void);
+extern void amni_agent_set_provider(int32_t p);
+extern int32_t amni_agent_get_provider(void);
+extern void amni_agent_set_key(uint64_t key);
+extern void amni_agent_set_peer(uint8_t a,uint8_t b,uint8_t c,uint8_t d,uint16_t port);
+extern int32_t amni_agent_load_cfg(uint64_t buf,int32_t blen);
+extern int32_t amni_agent_json_escape(uint64_t src,uint64_t dst,int32_t cap);
+extern int32_t amni_agent_json_extract(uint64_t json,uint64_t field,uint64_t out,int32_t cap);
+extern int32_t amni_agent_exec_tool(uint64_t cmd,uint64_t out,int32_t cap);
+extern int32_t amni_agent_status(uint64_t out,int32_t cap);
+extern int32_t amni_agent_ask(uint64_t prompt,uint64_t out,int32_t ocap);
+extern void amni_agent_draw(uint64_t c,int32_t x,int32_t y,int32_t w,int32_t h);
+extern void amni_agent_key(uint16_t sc,uint16_t uc);
 #endif

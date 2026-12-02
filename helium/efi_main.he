@@ -95,6 +95,8 @@ extern diag_init() = "amni_diag_init"
 extern diag_log(lvl i32, tag u64, msg u64) = "amni_diag_log"
 extern diag_log_u64(lvl i32, tag u64, msg u64, val u64) = "amni_diag_log_u64"
 extern pci_scan_all() i32 = "amni_pci_scan_all"
+extern agent_init() = "amni_agent_init"
+extern agent_load_cfg(buf u64, blen i32) i32 = "amni_agent_load_cfg"
 g_gfx byte[1664] ~= []
 g_anim byte[3768] ~= []
 g_parts byte[14752] ~= []
@@ -375,7 +377,7 @@ pal_exec_sel(c u64, sel int):
 	elif sel == 2:
 		apps_open(c, 2 as! i32)
 	elif sel == 3:
-		apps_open(c, 5 as! i32)
+		apps_open(c, 14 as! i32)
 	elif sel == 4:
 		apps_open(c, 4 as! i32)
 	elif sel == 5:
@@ -477,6 +479,9 @@ handle_key(c u64, sc u16, uc u16):
 		return
 	if sc == (15 as! u16):
 		apps_open(c, 13 as! i32)
+		return
+	if sc == (16 as! u16):
+		apps_open(c, 14 as! i32)
 		return
 	if pal_on != (0 as! u32):
 		sel int := ld4(os_state() + (196 as! u64)) as! i32 as! int
@@ -841,6 +846,17 @@ export "efi_main" amni_efi_main(img u64, sys u64) u64:
 	diag_log_u64(0 as! i32, fptr("GFX"), fptr("display_width"), w as! u64)
 	diag_log_u64(0 as! i32, fptr("GFX"), fptr("display_height"), h as! u64)
 	_ := pci_scan_all()
+	agent_init()
+	acfg_p byte[8] ~= []
+	acfg_sz byte[8] ~= []
+	st8(bptr(acfg_p), 0 as! u64)
+	st8(bptr(acfg_sz), 0 as! u64)
+	if file_read(bptr(g_files), fptr("\\EFI\\amni\\agent.cfg"), bptr(acfg_p), bptr(acfg_sz)) == (0 as! i32):
+		ap u64 := ld8(bptr(acfg_p))
+		asz u64 := ld8(bptr(acfg_sz))
+		if ap != (0 as! u64) && asz > (0 as! u64):
+			_ := agent_load_cfg(ap, asz as! i32)
+			file_free(bptr(g_files), ap)
 	conn_init()
 	touch_init()
 	comms_init()

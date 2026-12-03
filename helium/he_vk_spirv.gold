@@ -1,0 +1,27 @@
+module he_vk_spirv
+
+purpose:
+  Pure freestanding Vulkan 1.3 SPIR-V 1.5 binary decoder, SSA vector VM,
+  and software/GPU swapchain triangle rasterizer for Amni-Core.
+
+invariants:
+  - Validates SPIR-V magic word 0x07230203 and 4-byte aligned length before decoding.
+  - Decodes OpEntryPoint, OpConstant, OpConstantComposite, OpVariable, OpFunction..OpFunctionEnd.
+  - Executes SSA vec4 instructions (OpLoad, OpStore, OpCompositeConstruct, OpCompositeExtract,
+    OpFAdd, OpFSub, OpFMul, OpFDiv, OpVectorTimesScalar, OpDot, OpExtInst GLSL.std.450, OpReturn).
+  - Rasterizes vertex buffers through active SPIR-V VS and FS modules into a 256x192 BGRA swapchain.
+  - Zero dynamic allocation and zero C stdlib dependencies.
+
+exports:
+  - amni_vk_spirv_init()
+  - amni_vk_spirv_create(code u64, byte_len u64) u64
+  - amni_vk_spirv_destroy(mod u64)
+  - amni_vk_spirv_info(mod u64, out_stage u64, out_insns u64, out_consts u64) i32
+  - amni_vk_spirv_stats(out_mods u64, out_execs u64, out_px u64)
+  - amni_vk_spirv_exec(mod u64, in_vec u64, uni_vec u64, out_vec u64) i32
+  - amni_vk_sc_clear(r f32, g f32, b f32, a f32)
+  - amni_vk_sc_draw(vtx u64, stride i32, vcnt i32, first i32, vs_mod u64, fs_mod u64, time_f f32) i32
+  - amni_vk_sc_blit(dst u64, dst_w i32, dst_h i32, dst_stride i32, dx i32, dy i32, dw i32, dh i32)
+  - amni_vk_sc_pixel(x i32, y i32) u32
+  - amni_vk_sc_checksum() u64
+  - amni_vk_build_demo_spv(is_frag i32, out_buf u64) u32

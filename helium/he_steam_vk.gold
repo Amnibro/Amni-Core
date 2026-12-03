@@ -1,11 +1,34 @@
-# Amni-Core Native Steam, Vulkan 1.3 ICD, XInput, and DXGI Compatibility Layer
+module he_steam_vk
 
-This module implements a pure freestanding Helium gaming compatibility subsystem integrated directly into the Amni-Core PE/Win32 import resolver and GPU pipeline. It enables Windows and Linux Steam binaries to resolve Valve Steamworks APIs, Vulkan 1.3 graphics entry points, XInput controller states, and DXGI/Direct3D/OpenGL hooks natively without external shims, while also connecting to a companion host Steam library bridge over TCP port 1720 for full Steam and Proton titles.
+purpose:
+  Pure freestanding Steamworks (steam_api64), Vulkan 1.3 ICD with SPIR-V 1.5
+  shader pipeline execution, DXVK D3D11/DXGI COM-to-Vulkan translation layer,
+  XInput 1.4 gamepad ABI, and Proton RLE-BGRA game streaming client for Amni-Core.
 
-## Steamworks API, Valve ACF Parser, and Library Management
+invariants:
+  - Resolves steam_api64, vulkan-1, xinput1_4, dxgi, d3d11, and opengl32 symbols via amni_steam_vk_resolve.
+  - Compiles real SPIR-V 1.5 modules in vkCreateShaderModule and executes VS+FS shaders on vkCmdDraw.
+  - Exposes COM vtable-backed IDXGIFactory, IDXGISwapChain, ID3D11Device, and ID3D11DeviceContext
+    translating D3D11 calls straight into the Helium Vulkan 1.3 swapchain.
+  - Parses Valve .acf appmanifests and syncs, launches, and streams RLE-BGRA frames over TCP :1720.
+  - Zero dynamic allocation and zero C stdlib dependencies.
 
-The runtime exports the flat C Steamworks ABI (SteamAPI_Init, SteamAPI_InitSafe, SteamAPI_InitFlat, SteamAPI_Shutdown, SteamAPI_RunCallbacks, SteamAPI_IsSteamRunning, SteamInternal_CreateInterface, user/persona/app subscription queries, achievement tracking, and sandboxed RemoteStorage file read/write). A native Valve KeyValues ACF manifest parser extracts appid, display name, install directory, and disk size from real appmanifest files, and a TCP client syncs full multi-drive Steam libraries from the companion host bridge.
-
-## Vulkan 1.3 ICD, XInput Gamepad, and Frosted Glass Launcher
-
-The embedded Vulkan 1.3 installable client driver implements instance creation, physical device enumeration backed by live PCIe hardware discovery, logical device and swapchain management, memory allocation and mapping, command buffer recording, clear/draw submission onto the Helium GPU surface, and present counters. XInput entry points deliver live controller state packets, and an interactive frosted liquid-glass Amni-Steam window displays the discovered Steam library alongside live Vulkan 1.3 device telemetry.
+exports:
+  - amni_steam_vk_init()
+  - amni_steam_vk_resolve(f u64) u64
+  - amni_xinput_set_state(btns u16, lx i16, ly i16)
+  - amni_vk_stats(draws u64, presents u64, clears u64)
+  - amni_dxvk_stats(calls u64, presents u64)
+  - amni_vk_run_spirv_demo(tick u32) i32
+  - amni_steam_add_app(appid u32, size_mb u32, name u64) i32
+  - amni_steam_parse_acf(acf u64) i32
+  - amni_steam_app_count() i32
+  - amni_steam_set_peer(a u8, b u8, c u8, d u8, port u16)
+  - amni_steam_sync_peer() i32
+  - amni_steam_launch(appid u32) i32
+  - amni_steam_pull_frame() i32
+  - amni_steam_send_input() i32
+  - amni_steam_stream_stats(out_live u64, out_frames u64, out_appid u64)
+  - amni_steam_status(out u64, cap_in i32) i32
+  - amni_steam_vkinfo(out u64, cap_in i32) i32
+  - amni_steam_draw(c u64, x_in i32, y_in i32, w_in i32, h_in i32, tick u32)

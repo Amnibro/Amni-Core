@@ -1,0 +1,666 @@
+extern ld1(p u64) u8 = "hr_ld1"
+extern ld4(p u64) u32 = "hr_ld4"
+extern ldf4(p u64) f32 = "hr_ldf4"
+extern st1(p u64, v u8) = "hr_st1"
+extern st4(p u64, v u32) = "hr_st4"
+extern st8(p u64, v u64) = "hr_st8"
+extern stf4(p u64, v f32) = "hr_stf4"
+extern hzero(d u64, n u64) = "hr_zero"
+extern bptr(b const byte[:]) u64 = "hr_ffi_ptr"
+g_spv_inited ~= 0
+g_spv_mod_cnt u64 ~= 0
+g_spv_execs u64 ~= 0
+g_spv_px_shaded u64 ~= 0
+g_spv_used byte[16] ~= []
+g_spv_words byte[16384] ~= []
+g_spv_wcnt byte[64] ~= []
+g_spv_stage byte[64] ~= []
+g_spv_insns byte[64] ~= []
+g_spv_consts byte[64] ~= []
+g_spv_fn_off byte[64] ~= []
+g_spv_fn_end byte[64] ~= []
+g_spv_in_id byte[64] ~= []
+g_spv_out_id byte[64] ~= []
+g_spv_uni_id byte[64] ~= []
+g_spv_cvals byte[16384] ~= []
+g_spv_regs byte[1024] ~= []
+g_vk_sc_fb byte[196608] ~= []
+spv_fabs(x f32) f32:
+	if x < (0.0 as! f32): return (0.0 as! f32) - x
+	return x
+spv_clamp01(x f32) f32:
+	if x < (0.0 as! f32): return 0.0 as! f32
+	if x > (1.0 as! f32): return 1.0 as! f32
+	return x
+spv_sin(a f32) f32:
+	twopi f32 := 6.2831853 as! f32
+	pi f32 := 3.14159265 as! f32
+	hpi f32 := 1.5707963 as! f32
+	k := (a / twopi) as! i32
+	x f32 ~= a - ((k as! f32) * twopi)
+	while x > pi: x = x - twopi
+	while x < ((0.0 as! f32) - pi): x = x + twopi
+	if x > hpi: x = pi - x
+	else:
+		if x < ((0.0 as! f32) - hpi): x = ((0.0 as! f32) - pi) - x
+	x2 f32 := x * x
+	p f32 := (0.008333333 as! f32) - (x2 * (0.0001984127 as! f32))
+	q f32 := (0.16666667 as! f32) - (x2 * p)
+	return x * ((1.0 as! f32) - (x2 * q))
+spv_cos(a f32) f32:
+	return spv_sin(a + (1.5707963 as! f32))
+spv_pack_bgra(r f32, g f32, b f32, a f32) u32:
+	ri u32 := (spv_clamp01(r) * (255.0 as! f32)) as! u32
+	gi u32 := (spv_clamp01(g) * (255.0 as! f32)) as! u32
+	bi u32 := (spv_clamp01(b) * (255.0 as! f32)) as! u32
+	ai u32 := (spv_clamp01(a) * (255.0 as! f32)) as! u32
+	return bi | (gi << (8 as! u32)) | (ri << (16 as! u32)) | (ai << (24 as! u32))
+spv_slot_of(mod u64) int:
+	if mod < (0x53505601 as! u64) || mod > (0x53505610 as! u64): return -1
+	slot := (mod - (0x53505601 as! u64)) as! int
+	if ld1(bptr(g_spv_used[..]) + (slot as! u64)) == (0 as! u8): return -1
+	return slot
+spv_cval_ptr(slot int, id int, lane int) u64:
+	return bptr(g_spv_cvals[..]) + (((slot * 1024) + (id * 16) + (lane * 4)) as! u64)
+spv_reg_ptr(id int, lane int) u64:
+	return bptr(g_spv_regs[..]) + (((id * 16) + (lane * 4)) as! u64)
+spv_reg_get(id int, lane int) f32:
+	if id < 0 || id >= 64 || lane < 0 || lane >= 4: return 0.0 as! f32
+	return ldf4(spv_reg_ptr(id, lane))
+spv_reg_set(id int, lane int, v f32):
+	if id < 0 || id >= 64 || lane < 0 || lane >= 4: return
+	stf4(spv_reg_ptr(id, lane), v)
+export "amni_vk_spirv_init" spirv_init():
+	if g_spv_inited != 0: return
+	g_spv_inited = 1
+	hzero(bptr(g_spv_used[..]), 16 as! u64)
+	hzero(bptr(g_vk_sc_fb[..]), 196608 as! u64)
+	g_spv_mod_cnt = 0 as! u64
+	g_spv_execs = 0 as! u64
+	g_spv_px_shaded = 0 as! u64
+export "amni_vk_spirv_create" spirv_create(code u64, byte_len u64) u64:
+	spirv_init()
+	if code == (0 as! u64) || byte_len < (20 as! u64): return 0 as! u64
+	if (byte_len & (3 as! u64)) != (0 as! u64): return 0 as! u64
+	if ld4(code) != (0x07230203 as! u32): return 0 as! u64
+	wcnt := (byte_len >> (2 as! u64)) as! int
+	if wcnt > 256: wcnt = 256
+	slot ~= -1
+	si ~= 0
+	while si < 16:
+		if ld1(bptr(g_spv_used[..]) + (si as! u64)) == (0 as! u8):
+			slot = si
+			break
+		si = si + 1
+	if slot < 0: return 0 as! u64
+	st1(bptr(g_spv_used[..]) + (slot as! u64), 1 as! u8)
+	wbase u64 := bptr(g_spv_words[..]) + ((slot * 1024) as! u64)
+	hzero(wbase, 1024 as! u64)
+	hzero(bptr(g_spv_cvals[..]) + ((slot * 1024) as! u64), 1024 as! u64)
+	wi ~= 0
+	while wi < wcnt:
+		st4(wbase + ((wi * 4) as! u64), ld4(code + ((wi * 4) as! u64)))
+		wi = wi + 1
+	st4(bptr(g_spv_wcnt[..]) + ((slot * 4) as! u64), wcnt as! u32)
+	stage ~= 4
+	insns ~= 0
+	consts ~= 0
+	fn_off ~= 0
+	fn_end ~= 0
+	in_id ~= 0
+	out_id ~= 0
+	uni_id ~= 0
+	off ~= 5
+	while off < wcnt:
+		w0 u32 := ld4(wbase + ((off * 4) as! u64))
+		wc := ((w0 >> (16 as! u32)) & (0xFFFF as! u32)) as! int
+		op := (w0 & (0xFFFF as! u32)) as! int
+		if wc <= 0 || off + wc > wcnt: break
+		insns = insns + 1
+		if op == 15 && wc >= 2:
+			stage = ld4(wbase + (((off + 1) * 4) as! u64)) as! int
+		if op == 43 && wc >= 4:
+			rid := ld4(wbase + (((off + 2) * 4) as! u64)) as! int
+			fv f32 := ldf4(wbase + (((off + 3) * 4) as! u64))
+			if rid >= 0 && rid < 64:
+				stf4(spv_cval_ptr(slot, rid, 0), fv)
+				stf4(spv_cval_ptr(slot, rid, 1), fv)
+				stf4(spv_cval_ptr(slot, rid, 2), fv)
+				stf4(spv_cval_ptr(slot, rid, 3), fv)
+				consts = consts + 1
+		if op == 44 && wc >= 4:
+			rid := ld4(wbase + (((off + 2) * 4) as! u64)) as! int
+			if rid >= 0 && rid < 64:
+				ci ~= 0
+				while ci < 4 && (3 + ci) < wc:
+					cid := ld4(wbase + (((off + 3 + ci) * 4) as! u64)) as! int
+					cv f32 := if cid >= 0 && cid < 64: ldf4(spv_cval_ptr(slot, cid, 0)) else: 0.0 as! f32
+					stf4(spv_cval_ptr(slot, rid, ci), cv)
+					ci = ci + 1
+				consts = consts + 1
+		if op == 59 && wc >= 4:
+			rid := ld4(wbase + (((off + 2) * 4) as! u64)) as! int
+			sc := ld4(wbase + (((off + 3) * 4) as! u64)) as! int
+			if sc == 1:
+				if in_id == 0: in_id = rid
+				else:
+					if uni_id == 0: uni_id = rid
+			if sc == 3: out_id = rid
+			if sc == 2 || sc == 9: uni_id = rid
+		if op == 54 && fn_off == 0: fn_off = off + wc
+		if op == 56 && fn_off > 0 && fn_end == 0: fn_end = off
+		off = off + wc
+	st4(bptr(g_spv_stage[..]) + ((slot * 4) as! u64), stage as! u32)
+	st4(bptr(g_spv_insns[..]) + ((slot * 4) as! u64), insns as! u32)
+	st4(bptr(g_spv_consts[..]) + ((slot * 4) as! u64), consts as! u32)
+	st4(bptr(g_spv_fn_off[..]) + ((slot * 4) as! u64), fn_off as! u32)
+	st4(bptr(g_spv_fn_end[..]) + ((slot * 4) as! u64), fn_end as! u32)
+	st4(bptr(g_spv_in_id[..]) + ((slot * 4) as! u64), in_id as! u32)
+	st4(bptr(g_spv_out_id[..]) + ((slot * 4) as! u64), out_id as! u32)
+	st4(bptr(g_spv_uni_id[..]) + ((slot * 4) as! u64), uni_id as! u32)
+	g_spv_mod_cnt = g_spv_mod_cnt + (1 as! u64)
+	return (0x53505601 as! u64) + (slot as! u64)
+export "amni_vk_spirv_destroy" spirv_destroy(mod u64):
+	slot := spv_slot_of(mod)
+	if slot < 0: return
+	st1(bptr(g_spv_used[..]) + (slot as! u64), 0 as! u8)
+export "amni_vk_spirv_info" spirv_info(mod u64, out_stage u64, out_insns u64, out_consts u64) i32:
+	slot := spv_slot_of(mod)
+	if slot < 0: return -1 as! i32
+	if out_stage != (0 as! u64): st4(out_stage, ld4(bptr(g_spv_stage[..]) + ((slot * 4) as! u64)))
+	if out_insns != (0 as! u64): st4(out_insns, ld4(bptr(g_spv_insns[..]) + ((slot * 4) as! u64)))
+	if out_consts != (0 as! u64): st4(out_consts, ld4(bptr(g_spv_consts[..]) + ((slot * 4) as! u64)))
+	return 0 as! i32
+export "amni_vk_spirv_stats" spirv_stats(out_mods u64, out_execs u64, out_px u64):
+	if out_mods != (0 as! u64): st8(out_mods, g_spv_mod_cnt)
+	if out_execs != (0 as! u64): st8(out_execs, g_spv_execs)
+	if out_px != (0 as! u64): st8(out_px, g_spv_px_shaded)
+export "amni_vk_spirv_exec" spirv_exec(mod u64, in_vec u64, uni_vec u64, out_vec u64) i32:
+	slot := spv_slot_of(mod)
+	if slot < 0 || out_vec == (0 as! u64): return -1 as! i32
+	cbase u64 := bptr(g_spv_cvals[..]) + ((slot * 1024) as! u64)
+	rb u64 := bptr(g_spv_regs[..])
+	bi ~= 0
+	while bi < 256:
+		st4(rb + ((bi * 4) as! u64), ld4(cbase + ((bi * 4) as! u64)))
+		bi = bi + 1
+	in_id := ld4(bptr(g_spv_in_id[..]) + ((slot * 4) as! u64)) as! int
+	uni_id := ld4(bptr(g_spv_uni_id[..]) + ((slot * 4) as! u64)) as! int
+	out_id := ld4(bptr(g_spv_out_id[..]) + ((slot * 4) as! u64)) as! int
+	if in_vec != (0 as! u64) && in_id > 0 && in_id < 64:
+		li ~= 0
+		while li < 4:
+			spv_reg_set(in_id, li, ldf4(in_vec + ((li * 4) as! u64)))
+			li = li + 1
+	if uni_vec != (0 as! u64) && uni_id > 0 && uni_id < 64:
+		li ~= 0
+		while li < 4:
+			spv_reg_set(uni_id, li, ldf4(uni_vec + ((li * 4) as! u64)))
+			li = li + 1
+	wbase u64 := bptr(g_spv_words[..]) + ((slot * 1024) as! u64)
+	off ~= ld4(bptr(g_spv_fn_off[..]) + ((slot * 4) as! u64)) as! int
+	fend := ld4(bptr(g_spv_fn_end[..]) + ((slot * 4) as! u64)) as! int
+	while off > 0 && off < fend:
+		w0 u32 := ld4(wbase + ((off * 4) as! u64))
+		wc := ((w0 >> (16 as! u32)) & (0xFFFF as! u32)) as! int
+		op := (w0 & (0xFFFF as! u32)) as! int
+		if wc <= 0 || off + wc > fend: break
+		if op == 61 && wc >= 4:
+			rid := ld4(wbase + (((off + 2) * 4) as! u64)) as! int
+			pid := ld4(wbase + (((off + 3) * 4) as! u64)) as! int
+			li ~= 0
+			while li < 4:
+				spv_reg_set(rid, li, spv_reg_get(pid, li))
+				li = li + 1
+		if op == 62 && wc >= 3:
+			pid := ld4(wbase + (((off + 1) * 4) as! u64)) as! int
+			oid := ld4(wbase + (((off + 2) * 4) as! u64)) as! int
+			li ~= 0
+			while li < 4:
+				spv_reg_set(pid, li, spv_reg_get(oid, li))
+				li = li + 1
+		if op == 80 && wc >= 4:
+			rid := ld4(wbase + (((off + 2) * 4) as! u64)) as! int
+			li ~= 0
+			while li < 4 && (3 + li) < wc:
+				cid := ld4(wbase + (((off + 3 + li) * 4) as! u64)) as! int
+				spv_reg_set(rid, li, spv_reg_get(cid, 0))
+				li = li + 1
+		if op == 81 && wc >= 5:
+			rid := ld4(wbase + (((off + 2) * 4) as! u64)) as! int
+			cid := ld4(wbase + (((off + 3) * 4) as! u64)) as! int
+			idx := ld4(wbase + (((off + 4) * 4) as! u64)) as! int
+			v f32 := spv_reg_get(cid, idx)
+			li ~= 0
+			while li < 4:
+				spv_reg_set(rid, li, v)
+				li = li + 1
+		if op == 129 && wc >= 5:
+			rid := ld4(wbase + (((off + 2) * 4) as! u64)) as! int
+			aid := ld4(wbase + (((off + 3) * 4) as! u64)) as! int
+			bid := ld4(wbase + (((off + 4) * 4) as! u64)) as! int
+			li ~= 0
+			while li < 4:
+				spv_reg_set(rid, li, spv_reg_get(aid, li) + spv_reg_get(bid, li))
+				li = li + 1
+		if op == 131 && wc >= 5:
+			rid := ld4(wbase + (((off + 2) * 4) as! u64)) as! int
+			aid := ld4(wbase + (((off + 3) * 4) as! u64)) as! int
+			bid := ld4(wbase + (((off + 4) * 4) as! u64)) as! int
+			li ~= 0
+			while li < 4:
+				spv_reg_set(rid, li, spv_reg_get(aid, li) - spv_reg_get(bid, li))
+				li = li + 1
+		if op == 133 && wc >= 5:
+			rid := ld4(wbase + (((off + 2) * 4) as! u64)) as! int
+			aid := ld4(wbase + (((off + 3) * 4) as! u64)) as! int
+			bid := ld4(wbase + (((off + 4) * 4) as! u64)) as! int
+			li ~= 0
+			while li < 4:
+				spv_reg_set(rid, li, spv_reg_get(aid, li) * spv_reg_get(bid, li))
+				li = li + 1
+		if op == 136 && wc >= 5:
+			rid := ld4(wbase + (((off + 2) * 4) as! u64)) as! int
+			aid := ld4(wbase + (((off + 3) * 4) as! u64)) as! int
+			bid := ld4(wbase + (((off + 4) * 4) as! u64)) as! int
+			li ~= 0
+			while li < 4:
+				dv f32 := spv_reg_get(bid, li)
+				nv f32 := if spv_fabs(dv) > (0.00001 as! f32): spv_reg_get(aid, li) / dv else: 0.0 as! f32
+				spv_reg_set(rid, li, nv)
+				li = li + 1
+		if op == 142 && wc >= 5:
+			rid := ld4(wbase + (((off + 2) * 4) as! u64)) as! int
+			vid := ld4(wbase + (((off + 3) * 4) as! u64)) as! int
+			sid := ld4(wbase + (((off + 4) * 4) as! u64)) as! int
+			sv f32 := spv_reg_get(sid, 0)
+			li ~= 0
+			while li < 4:
+				spv_reg_set(rid, li, spv_reg_get(vid, li) * sv)
+				li = li + 1
+		if op == 148 && wc >= 5:
+			rid := ld4(wbase + (((off + 2) * 4) as! u64)) as! int
+			aid := ld4(wbase + (((off + 3) * 4) as! u64)) as! int
+			bid := ld4(wbase + (((off + 4) * 4) as! u64)) as! int
+			dt f32 := spv_reg_get(aid, 0) * spv_reg_get(bid, 0) + spv_reg_get(aid, 1) * spv_reg_get(bid, 1) + spv_reg_get(aid, 2) * spv_reg_get(bid, 2) + spv_reg_get(aid, 3) * spv_reg_get(bid, 3)
+			li ~= 0
+			while li < 4:
+				spv_reg_set(rid, li, dt)
+				li = li + 1
+		if op == 12 && wc >= 6:
+			rid := ld4(wbase + (((off + 2) * 4) as! u64)) as! int
+			ext := ld4(wbase + (((off + 4) * 4) as! u64)) as! int
+			aid := ld4(wbase + (((off + 5) * 4) as! u64)) as! int
+			li ~= 0
+			while li < 4:
+				av f32 := spv_reg_get(aid, li)
+				rv f32 ~= av
+				if ext == 4: rv = spv_fabs(av)
+				if ext == 13: rv = spv_sin(av)
+				if ext == 14: rv = spv_cos(av)
+				if ext == 43 && wc >= 8:
+					mn := spv_reg_get(ld4(wbase + (((off + 6) * 4) as! u64)) as! int, li)
+					mx := spv_reg_get(ld4(wbase + (((off + 7) * 4) as! u64)) as! int, li)
+					if rv < mn: rv = mn
+					if rv > mx: rv = mx
+				if ext == 46 && wc >= 8:
+					bv := spv_reg_get(ld4(wbase + (((off + 6) * 4) as! u64)) as! int, li)
+					tv := spv_reg_get(ld4(wbase + (((off + 7) * 4) as! u64)) as! int, li)
+					rv = av + (bv - av) * tv
+				spv_reg_set(rid, li, rv)
+				li = li + 1
+		if op == 253: break
+		off = off + wc
+	if out_id > 0 && out_id < 64:
+		li ~= 0
+		while li < 4:
+			stf4(out_vec + ((li * 4) as! u64), spv_reg_get(out_id, li))
+			li = li + 1
+	g_spv_execs = g_spv_execs + (1 as! u64)
+	return 0 as! i32
+export "amni_vk_sc_clear" vk_sc_clear(r f32, g f32, b f32, a f32):
+	spirv_init()
+	px u32 := spv_pack_bgra(r, g, b, a)
+	fb u64 := bptr(g_vk_sc_fb[..])
+	i ~= 0
+	while i < 49152:
+		st4(fb + ((i * 4) as! u64), px)
+		i = i + 1
+spv_edge(ax f32, ay f32, bx f32, by f32, px f32, py f32) f32:
+	return (px - ax) * (by - ay) - (py - ay) * (bx - ax)
+export "amni_vk_sc_draw" vk_sc_draw(vtx u64, stride_in i32, vcnt_in i32, first_in i32, vs_mod u64, fs_mod u64, time_f f32) i32:
+	spirv_init()
+	if vtx == (0 as! u64) || vcnt_in < (3 as! i32): return 0 as! i32
+	stride := stride_in as! int
+	if stride < 24: stride = 24
+	vcnt := vcnt_in as! int
+	first := first_in as! int
+	tris := vcnt / 3
+	fb u64 := bptr(g_vk_sc_fb[..])
+	shaded ~= 0
+	ti ~= 0
+	while ti < tris:
+		vi0 := first + ti * 3
+		sx byte[12] ~= []
+		sy byte[12] ~= []
+		cr byte[12] ~= []
+		cg byte[12] ~= []
+		cb byte[12] ~= []
+		k ~= 0
+		while k < 3:
+			vp u64 := vtx + (((vi0 + k) * stride) as! u64)
+			vx f32 ~= ldf4(vp)
+			vy f32 ~= ldf4(vp + (4 as! u64))
+			vz f32 ~= ldf4(vp + (8 as! u64))
+			vr f32 := ldf4(vp + (12 as! u64))
+			vg f32 := ldf4(vp + (16 as! u64))
+			vb f32 := ldf4(vp + (20 as! u64))
+			if vs_mod != (0 as! u64):
+				vin byte[16] ~= []
+				vuni byte[16] ~= []
+				vout byte[16] ~= []
+				stf4(bptr(vin[..]), vx)
+				stf4(bptr(vin[..]) + (4 as! u64), vy)
+				stf4(bptr(vin[..]) + (8 as! u64), vz)
+				stf4(bptr(vin[..]) + (12 as! u64), 1.0 as! f32)
+				stf4(bptr(vuni[..]), spv_cos(time_f))
+				stf4(bptr(vuni[..]) + (4 as! u64), spv_sin(time_f))
+				stf4(bptr(vuni[..]) + (8 as! u64), time_f)
+				stf4(bptr(vuni[..]) + (12 as! u64), 1.0 as! f32)
+				if spirv_exec(vs_mod, bptr(vin[..]), bptr(vuni[..]), bptr(vout[..])) == (0 as! i32):
+					vx = ldf4(bptr(vout[..]))
+					vy = ldf4(bptr(vout[..]) + (4 as! u64))
+			stf4(bptr(sx[..]) + ((k * 4) as! u64), (vx * (0.5 as! f32) + (0.5 as! f32)) * (255.0 as! f32))
+			stf4(bptr(sy[..]) + ((k * 4) as! u64), ((0.5 as! f32) - vy * (0.5 as! f32)) * (191.0 as! f32))
+			stf4(bptr(cr[..]) + ((k * 4) as! u64), vr)
+			stf4(bptr(cg[..]) + ((k * 4) as! u64), vg)
+			stf4(bptr(cb[..]) + ((k * 4) as! u64), vb)
+			k = k + 1
+		x0 f32 := ldf4(bptr(sx[..]))
+		y0 f32 := ldf4(bptr(sy[..]))
+		x1 f32 := ldf4(bptr(sx[..]) + (4 as! u64))
+		y1 f32 := ldf4(bptr(sy[..]) + (4 as! u64))
+		x2 f32 := ldf4(bptr(sx[..]) + (8 as! u64))
+		y2 f32 := ldf4(bptr(sy[..]) + (8 as! u64))
+		area f32 := spv_edge(x0, y0, x1, y1, x2, y2)
+		if spv_fabs(area) > (0.5 as! f32):
+			minx ~= x0 as! int
+			if (x1 as! int) < minx: minx = x1 as! int
+			if (x2 as! int) < minx: minx = x2 as! int
+			maxx ~= x0 as! int
+			if (x1 as! int) > maxx: maxx = x1 as! int
+			if (x2 as! int) > maxx: maxx = x2 as! int
+			miny ~= y0 as! int
+			if (y1 as! int) < miny: miny = y1 as! int
+			if (y2 as! int) < miny: miny = y2 as! int
+			maxy ~= y0 as! int
+			if (y1 as! int) > maxy: maxy = y1 as! int
+			if (y2 as! int) > maxy: maxy = y2 as! int
+			if minx < 0: minx = 0
+			if miny < 0: miny = 0
+			if maxx > 255: maxx = 255
+			if maxy > 191: maxy = 191
+			inv_a f32 := (1.0 as! f32) / area
+			r0 f32 := ldf4(bptr(cr[..]))
+			r1 f32 := ldf4(bptr(cr[..]) + (4 as! u64))
+			r2 f32 := ldf4(bptr(cr[..]) + (8 as! u64))
+			g0 f32 := ldf4(bptr(cg[..]))
+			g1 f32 := ldf4(bptr(cg[..]) + (4 as! u64))
+			g2 f32 := ldf4(bptr(cg[..]) + (8 as! u64))
+			b0 f32 := ldf4(bptr(cb[..]))
+			b1 f32 := ldf4(bptr(cb[..]) + (4 as! u64))
+			b2 f32 := ldf4(bptr(cb[..]) + (8 as! u64))
+			py ~= miny
+			while py <= maxy:
+				fy f32 := (py as! f32) + (0.5 as! f32)
+				px ~= minx
+				while px <= maxx:
+					fx f32 := (px as! f32) + (0.5 as! f32)
+					e0 f32 := spv_edge(x1, y1, x2, y2, fx, fy) * inv_a
+					e1 f32 := spv_edge(x2, y2, x0, y0, fx, fy) * inv_a
+					e2 f32 := spv_edge(x0, y0, x1, y1, fx, fy) * inv_a
+					if e0 >= (0.0 as! f32) && e1 >= (0.0 as! f32) && e2 >= (0.0 as! f32):
+						fr f32 ~= e0 * r0 + e1 * r1 + e2 * r2
+						fg f32 ~= e0 * g0 + e1 * g1 + e2 * g2
+						fb_c f32 ~= e0 * b0 + e1 * b1 + e2 * b2
+						if fs_mod != (0 as! u64):
+							fin byte[16] ~= []
+							funi byte[16] ~= []
+							fout byte[16] ~= []
+							stf4(bptr(fin[..]), fr)
+							stf4(bptr(fin[..]) + (4 as! u64), fg)
+							stf4(bptr(fin[..]) + (8 as! u64), fb_c)
+							stf4(bptr(fin[..]) + (12 as! u64), 1.0 as! f32)
+							stf4(bptr(funi[..]), fx / (255.0 as! f32))
+							stf4(bptr(funi[..]) + (4 as! u64), fy / (191.0 as! f32))
+							stf4(bptr(funi[..]) + (8 as! u64), time_f)
+							stf4(bptr(funi[..]) + (12 as! u64), 1.0 as! f32)
+							if spirv_exec(fs_mod, bptr(fin[..]), bptr(funi[..]), bptr(fout[..])) == (0 as! i32):
+								fr = ldf4(bptr(fout[..]))
+								fg = ldf4(bptr(fout[..]) + (4 as! u64))
+								fb_c = ldf4(bptr(fout[..]) + (8 as! u64))
+						st4(fb + (((py * 256 + px) * 4) as! u64), spv_pack_bgra(fr, fg, fb_c, 1.0 as! f32))
+						shaded = shaded + 1
+					px = px + 1
+				py = py + 1
+		ti = ti + 1
+	g_spv_px_shaded = g_spv_px_shaded + (shaded as! u64)
+	return shaded as! i32
+export "amni_vk_sc_blit" vk_sc_blit(dst u64, dst_w i32, dst_h i32, dst_stride i32, dx i32, dy i32, dw i32, dh i32):
+	spirv_init()
+	if dst == (0 as! u64) || dw <= (0 as! i32) || dh <= (0 as! i32): return
+	fb u64 := bptr(g_vk_sc_fb[..])
+	row ~= 0
+	while row < (dh as! int):
+		ty := (dy as! int) + row
+		if ty >= 0 && ty < (dst_h as! int):
+			sy := (row * 192) / (dh as! int)
+			if sy >= 192: sy = 191
+			col ~= 0
+			while col < (dw as! int):
+				tx := (dx as! int) + col
+				if tx >= 0 && tx < (dst_w as! int):
+					sx := (col * 256) / (dw as! int)
+					if sx >= 256: sx = 255
+					px u32 := ld4(fb + (((sy * 256 + sx) * 4) as! u64))
+					st4(dst + (((ty * (dst_stride as! int) + tx) * 4) as! u64), px)
+				col = col + 1
+		row = row + 1
+export "amni_vk_sc_pixel" vk_sc_pixel(x i32, y i32) u32:
+	spirv_init()
+	if x < (0 as! i32) || x >= (256 as! i32) || y < (0 as! i32) || y >= (192 as! i32): return 0 as! u32
+	return ld4(bptr(g_vk_sc_fb[..]) + ((((y as! int) * 256 + (x as! int)) * 4) as! u64))
+export "amni_vk_sc_checksum" vk_sc_checksum() u64:
+	spirv_init()
+	fb u64 := bptr(g_vk_sc_fb[..])
+	h u64 ~= 14695981039346656037 as! u64
+	i ~= 0
+	while i < 49152:
+		v u64 := ld4(fb + ((i * 4) as! u64)) as! u64
+		h = (h ^ v) * (1099511628211 as! u64)
+		i = i + 1
+	return h
+emit_w(buf u64, off int, w u32) int:
+	st4(buf + ((off * 4) as! u64), w)
+	return off + 1
+emit_f(buf u64, off int, v f32) int:
+	stf4(buf + ((off * 4) as! u64), v)
+	return off + 1
+export "amni_vk_build_demo_spv" vk_build_demo_spv(is_frag i32, out_buf u64) u32:
+	if out_buf == (0 as! u64): return 0 as! u32
+	o ~= 0
+	o = emit_w(out_buf, o, 0x07230203 as! u32)
+	o = emit_w(out_buf, o, 0x00010500 as! u32)
+	o = emit_w(out_buf, o, 0x00414D4E as! u32)
+	o = emit_w(out_buf, o, 40 as! u32)
+	o = emit_w(out_buf, o, 0 as! u32)
+	o = emit_w(out_buf, o, (2 << 16) | 17)
+	o = emit_w(out_buf, o, 1 as! u32)
+	o = emit_w(out_buf, o, (3 << 16) | 14)
+	o = emit_w(out_buf, o, 0 as! u32)
+	o = emit_w(out_buf, o, 1 as! u32)
+	o = emit_w(out_buf, o, (5 << 16) | 15)
+	st_code u32 := if is_frag != (0 as! i32): 4 as! u32 else: 0 as! u32
+	o = emit_w(out_buf, o, st_code)
+	o = emit_w(out_buf, o, 4 as! u32)
+	o = emit_w(out_buf, o, 0x6E69616D as! u32)
+	o = emit_w(out_buf, o, 0 as! u32)
+	o = emit_w(out_buf, o, (3 << 16) | 22)
+	o = emit_w(out_buf, o, 6 as! u32)
+	o = emit_w(out_buf, o, 32 as! u32)
+	o = emit_w(out_buf, o, (4 << 16) | 23)
+	o = emit_w(out_buf, o, 7 as! u32)
+	o = emit_w(out_buf, o, 6 as! u32)
+	o = emit_w(out_buf, o, 4 as! u32)
+	o = emit_w(out_buf, o, (4 << 16) | 59)
+	o = emit_w(out_buf, o, 7 as! u32)
+	o = emit_w(out_buf, o, 10 as! u32)
+	o = emit_w(out_buf, o, 1 as! u32)
+	o = emit_w(out_buf, o, (4 << 16) | 59)
+	o = emit_w(out_buf, o, 7 as! u32)
+	o = emit_w(out_buf, o, 11 as! u32)
+	o = emit_w(out_buf, o, 2 as! u32)
+	o = emit_w(out_buf, o, (4 << 16) | 59)
+	o = emit_w(out_buf, o, 7 as! u32)
+	o = emit_w(out_buf, o, 12 as! u32)
+	o = emit_w(out_buf, o, 3 as! u32)
+	if is_frag == (0 as! i32):
+		o = emit_w(out_buf, o, (4 << 16) | 43)
+		o = emit_w(out_buf, o, 6 as! u32)
+		o = emit_w(out_buf, o, 13 as! u32)
+		o = emit_f(out_buf, o, 0.92 as! f32)
+		o = emit_w(out_buf, o, (5 << 16) | 54)
+		o = emit_w(out_buf, o, 2 as! u32)
+		o = emit_w(out_buf, o, 4 as! u32)
+		o = emit_w(out_buf, o, 0 as! u32)
+		o = emit_w(out_buf, o, 3 as! u32)
+		o = emit_w(out_buf, o, (4 << 16) | 61)
+		o = emit_w(out_buf, o, 7 as! u32)
+		o = emit_w(out_buf, o, 20 as! u32)
+		o = emit_w(out_buf, o, 10 as! u32)
+		o = emit_w(out_buf, o, (4 << 16) | 61)
+		o = emit_w(out_buf, o, 7 as! u32)
+		o = emit_w(out_buf, o, 21 as! u32)
+		o = emit_w(out_buf, o, 11 as! u32)
+		o = emit_w(out_buf, o, (5 << 16) | 81)
+		o = emit_w(out_buf, o, 6 as! u32)
+		o = emit_w(out_buf, o, 22 as! u32)
+		o = emit_w(out_buf, o, 20 as! u32)
+		o = emit_w(out_buf, o, 0 as! u32)
+		o = emit_w(out_buf, o, (5 << 16) | 81)
+		o = emit_w(out_buf, o, 6 as! u32)
+		o = emit_w(out_buf, o, 23 as! u32)
+		o = emit_w(out_buf, o, 20 as! u32)
+		o = emit_w(out_buf, o, 1 as! u32)
+		o = emit_w(out_buf, o, (5 << 16) | 81)
+		o = emit_w(out_buf, o, 6 as! u32)
+		o = emit_w(out_buf, o, 24 as! u32)
+		o = emit_w(out_buf, o, 21 as! u32)
+		o = emit_w(out_buf, o, 0 as! u32)
+		o = emit_w(out_buf, o, (5 << 16) | 81)
+		o = emit_w(out_buf, o, 6 as! u32)
+		o = emit_w(out_buf, o, 25 as! u32)
+		o = emit_w(out_buf, o, 21 as! u32)
+		o = emit_w(out_buf, o, 1 as! u32)
+		o = emit_w(out_buf, o, (5 << 16) | 133)
+		o = emit_w(out_buf, o, 6 as! u32)
+		o = emit_w(out_buf, o, 26 as! u32)
+		o = emit_w(out_buf, o, 22 as! u32)
+		o = emit_w(out_buf, o, 24 as! u32)
+		o = emit_w(out_buf, o, (5 << 16) | 133)
+		o = emit_w(out_buf, o, 6 as! u32)
+		o = emit_w(out_buf, o, 27 as! u32)
+		o = emit_w(out_buf, o, 23 as! u32)
+		o = emit_w(out_buf, o, 25 as! u32)
+		o = emit_w(out_buf, o, (5 << 16) | 131)
+		o = emit_w(out_buf, o, 6 as! u32)
+		o = emit_w(out_buf, o, 28 as! u32)
+		o = emit_w(out_buf, o, 26 as! u32)
+		o = emit_w(out_buf, o, 27 as! u32)
+		o = emit_w(out_buf, o, (5 << 16) | 133)
+		o = emit_w(out_buf, o, 6 as! u32)
+		o = emit_w(out_buf, o, 29 as! u32)
+		o = emit_w(out_buf, o, 22 as! u32)
+		o = emit_w(out_buf, o, 25 as! u32)
+		o = emit_w(out_buf, o, (5 << 16) | 133)
+		o = emit_w(out_buf, o, 6 as! u32)
+		o = emit_w(out_buf, o, 30 as! u32)
+		o = emit_w(out_buf, o, 23 as! u32)
+		o = emit_w(out_buf, o, 24 as! u32)
+		o = emit_w(out_buf, o, (5 << 16) | 129)
+		o = emit_w(out_buf, o, 6 as! u32)
+		o = emit_w(out_buf, o, 31 as! u32)
+		o = emit_w(out_buf, o, 29 as! u32)
+		o = emit_w(out_buf, o, 30 as! u32)
+		o = emit_w(out_buf, o, (7 << 16) | 80)
+		o = emit_w(out_buf, o, 7 as! u32)
+		o = emit_w(out_buf, o, 32 as! u32)
+		o = emit_w(out_buf, o, 28 as! u32)
+		o = emit_w(out_buf, o, 31 as! u32)
+		o = emit_w(out_buf, o, 22 as! u32)
+		o = emit_w(out_buf, o, 13 as! u32)
+		o = emit_w(out_buf, o, (5 << 16) | 142)
+		o = emit_w(out_buf, o, 7 as! u32)
+		o = emit_w(out_buf, o, 33 as! u32)
+		o = emit_w(out_buf, o, 32 as! u32)
+		o = emit_w(out_buf, o, 13 as! u32)
+		o = emit_w(out_buf, o, (3 << 16) | 62)
+		o = emit_w(out_buf, o, 12 as! u32)
+		o = emit_w(out_buf, o, 33 as! u32)
+		o = emit_w(out_buf, o, (1 << 16) | 253)
+		o = emit_w(out_buf, o, (1 << 16) | 56)
+	else:
+		o = emit_w(out_buf, o, (4 << 16) | 43)
+		o = emit_w(out_buf, o, 6 as! u32)
+		o = emit_w(out_buf, o, 13 as! u32)
+		o = emit_f(out_buf, o, 0.22 as! f32)
+		o = emit_w(out_buf, o, (4 << 16) | 43)
+		o = emit_w(out_buf, o, 6 as! u32)
+		o = emit_w(out_buf, o, 14 as! u32)
+		o = emit_f(out_buf, o, 0.96 as! f32)
+		o = emit_w(out_buf, o, (4 << 16) | 43)
+		o = emit_w(out_buf, o, 6 as! u32)
+		o = emit_w(out_buf, o, 15 as! u32)
+		o = emit_f(out_buf, o, 1.0 as! f32)
+		o = emit_w(out_buf, o, (7 << 16) | 44)
+		o = emit_w(out_buf, o, 7 as! u32)
+		o = emit_w(out_buf, o, 16 as! u32)
+		o = emit_w(out_buf, o, 14 as! u32)
+		o = emit_w(out_buf, o, 14 as! u32)
+		o = emit_w(out_buf, o, 15 as! u32)
+		o = emit_w(out_buf, o, 15 as! u32)
+		o = emit_w(out_buf, o, (5 << 16) | 54)
+		o = emit_w(out_buf, o, 2 as! u32)
+		o = emit_w(out_buf, o, 4 as! u32)
+		o = emit_w(out_buf, o, 0 as! u32)
+		o = emit_w(out_buf, o, 3 as! u32)
+		o = emit_w(out_buf, o, (4 << 16) | 61)
+		o = emit_w(out_buf, o, 7 as! u32)
+		o = emit_w(out_buf, o, 20 as! u32)
+		o = emit_w(out_buf, o, 10 as! u32)
+		o = emit_w(out_buf, o, (4 << 16) | 61)
+		o = emit_w(out_buf, o, 7 as! u32)
+		o = emit_w(out_buf, o, 21 as! u32)
+		o = emit_w(out_buf, o, 11 as! u32)
+		o = emit_w(out_buf, o, (5 << 16) | 142)
+		o = emit_w(out_buf, o, 7 as! u32)
+		o = emit_w(out_buf, o, 22 as! u32)
+		o = emit_w(out_buf, o, 21 as! u32)
+		o = emit_w(out_buf, o, 13 as! u32)
+		o = emit_w(out_buf, o, (5 << 16) | 129)
+		o = emit_w(out_buf, o, 7 as! u32)
+		o = emit_w(out_buf, o, 23 as! u32)
+		o = emit_w(out_buf, o, 20 as! u32)
+		o = emit_w(out_buf, o, 22 as! u32)
+		o = emit_w(out_buf, o, (5 << 16) | 133)
+		o = emit_w(out_buf, o, 7 as! u32)
+		o = emit_w(out_buf, o, 24 as! u32)
+		o = emit_w(out_buf, o, 23 as! u32)
+		o = emit_w(out_buf, o, 16 as! u32)
+		o = emit_w(out_buf, o, (3 << 16) | 62)
+		o = emit_w(out_buf, o, 12 as! u32)
+		o = emit_w(out_buf, o, 24 as! u32)
+		o = emit_w(out_buf, o, (1 << 16) | 253)
+		o = emit_w(out_buf, o, (1 << 16) | 56)
+	return (o * 4) as! u32
+main(): return

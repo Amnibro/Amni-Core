@@ -486,6 +486,9 @@ handle_key(c u64, sc u16, uc u16):
 	if sc == (17 as! u16):
 		apps_open(c, 15 as! i32)
 		return
+	if sc == (18 as! u16):
+		apps_open(c, 16 as! i32)
+		return
 	if pal_on != (0 as! u32):
 		sel int := ld4(os_state() + (196 as! u64)) as! i32 as! int
 		if sc == (23 as! u16) || uc == (27 as! u16):

@@ -57,6 +57,8 @@ extern agent_draw(c u64, x i32, y i32, w i32, h i32) = "amni_agent_draw"
 extern agent_key(sc u16, uc u16) = "amni_agent_key"
 extern steam_vk_init() = "amni_steam_vk_init"
 extern steam_draw(c u64, x i32, y i32, w i32, h i32, tick u32) = "amni_steam_draw"
+extern control_init() = "amni_control_init"
+extern control_draw(c u64, x i32, y i32, w i32, h i32, tick u32) = "amni_control_draw"
 g_suite_tab i32 ~= 0 as! i32
 g_term byte[6720] ~= []
 g_np_buf byte[4096] ~= []
@@ -277,6 +279,7 @@ export "efi_apps_init" apps_init():
 	run_bench()
 	agent_init()
 	steam_vk_init()
+	control_init()
 export "efi_apps_open" apps_open(c u64, app_id i32):
 	if c == (0 as! u64):
 		return
@@ -358,6 +361,10 @@ export "efi_apps_open" apps_open(c u64, app_id i32):
 	elif aid == 15:
 		title = fptr("Amni-Steam")
 		ww = 760
+		wh = 520
+	elif aid == 16:
+		title = fptr("Amni Control")
+		ww = 740
 		wh = 520
 	off := (wc % 5) * 28
 	_ := gfx_win_open(c, title, (110 + off) as! i32, (60 + off) as! i32, ww as! i32, wh as! i32, aid as! u8, 0xFF1E3A78 as! u32)
@@ -652,6 +659,9 @@ export "efi_apps_render" apps_render(c u64, idx i32):
 		return
 	if aid == 15:
 		steam_draw(c, bx as! i32, by as! i32, bw as! i32, bh as! i32, tick)
+		return
+	if aid == 16:
+		control_draw(c, bx as! i32, by as! i32, bw as! i32, bh as! i32, tick)
 		return
 	heui_card(c, bx as! i32, by as! i32, bw as! i32, bh as! i32, fptr("Amni-Core Native App"), acc)
 	gfx_str_ui(c, (bx + 16) as! i32, (by + 48) as! i32, fptr("Running natively in freestanding Helium (Zero Shims)."), 0xFFE0ECFF as! u32)

@@ -354,13 +354,19 @@ int main(int argc, char **argv) {
     amni_agent_set_peer(127, 0, 0, 1, 1719);
     amni_steam_set_peer(127, 0, 0, 1, 1720);
     int st_apps = amni_steam_sync_peer();
+    extern void amni_control_set_peer(uint8_t a, uint8_t b, uint8_t c, uint8_t d, uint16_t port);
+    extern int32_t amni_control_sync(void);
+    extern void efi_apps_click(uint64_t c, int32_t idx, int32_t mx, int32_t my);
+    amni_control_set_peer(127, 0, 0, 1, 1721);
+    int ct_ok = amni_control_sync();
     efi_apps_init();
+    efi_apps_open((uint64_t)(uintptr_t)&g, 16);
     efi_apps_open((uint64_t)(uintptr_t)&g, 0);
     uint64_t term = efi_apps_get_term();
     if (term) {
         efi_term_run_line(term, (uint64_t)(uintptr_t)"pqe audit");
+        efi_term_run_line(term, (uint64_t)(uintptr_t)"control");
         efi_term_run_line(term, (uint64_t)(uintptr_t)"hw");
-        efi_term_run_line(term, (uint64_t)(uintptr_t)"vol");
     }
 
     if (smoke) {
@@ -377,8 +383,8 @@ int main(int argc, char **argv) {
         }
         uint64_t nz = 0;
         for (size_t i = 0; i < npx; i++) if (fb[i] & 0x00FFFFFFu) nz++;
-        printf("AMNI-CORE HYBRID SMOKE: OK (pqe=%d hw_live=%d steam_apps=%d nonzero=%llu/%zu)\n",
-               pqe_ok, hw_ok, st_apps, (unsigned long long)nz, npx);
+        printf("AMNI-CORE HYBRID SMOKE: OK (pqe=%d hw_live=%d control=%d steam_apps=%d nonzero=%llu/%zu)\n",
+               pqe_ok, hw_ok, ct_ok, st_apps, (unsigned long long)nz, npx);
         free(fb); free(bb); free(shadow); free(wp_px); free(g_cef_px);
         return (pqe_ok == 1 && nz > npx / 2) ? 0 : 1;
     }
@@ -394,17 +400,54 @@ int main(int argc, char **argv) {
     SDL_ShowCursor(SDL_DISABLE);
     SDL_StartTextInput();
 
-    int running = 1, shade_on = 0;
+    int running = 1, shade_on = 0, drag_win = -1, drag_ox = 0, drag_oy = 0;
     uint32_t tick = 0;
     while (running) {
         g.ml_prev = g.ml;
         SDL_Event ev;
         while (SDL_PollEvent(&ev)) {
             if (ev.type == SDL_QUIT) running = 0;
-            else if (ev.type == SDL_MOUSEMOTION) { g.mx = ev.motion.x; g.my = ev.motion.y; }
-            else if (ev.type == SDL_MOUSEBUTTONDOWN && ev.button.button == SDL_BUTTON_LEFT) { g.ml = 1; g.mx = ev.button.x; g.my = ev.button.y; }
-            else if (ev.type == SDL_MOUSEBUTTONUP && ev.button.button == SDL_BUTTON_LEFT) { g.ml = 0; }
-            else if (ev.type == SDL_TEXTINPUT) {
+            else if (ev.type == SDL_MOUSEMOTION) {
+                g.mx = ev.motion.x; g.my = ev.motion.y;
+                if (drag_win >= 0 && drag_win < g.win_cnt && g.ml) {
+                    g.wins[drag_win].x = g.mx - drag_ox;
+                    g.wins[drag_win].y = g.my - drag_oy;
+                }
+            } else if (ev.type == SDL_MOUSEBUTTONDOWN && ev.button.button == SDL_BUTTON_LEFT) {
+                g.ml = 1; g.mx = ev.button.x; g.my = ev.button.y;
+                int hit_win = -1;
+                for (int zi = g.win_cnt - 1; zi >= 0; zi--) {
+                    int wi = g.z_order[zi];
+                    if (wi >= 0 && wi < g.win_cnt && g.wins[wi].active && !g.wins[wi].minimized) {
+                        win_t *w = &g.wins[wi];
+                        if (g.mx >= w->x && g.mx < w->x + w->w && g.my >= w->y && g.my < w->y + w->h) {
+                            hit_win = wi;
+                            for (int k = 0; k < g.win_cnt; k++) g.wins[k].focused = (k == wi) ? 1 : 0;
+                            g.focus_idx = wi;
+                            if (g.my < w->y + 30) {
+                                if (g.mx >= w->x + w->w - 28) { w->active = 0; }
+                                else if (g.mx >= w->x + w->w - 52) { w->minimized = 1; }
+                                else { drag_win = wi; drag_ox = g.mx - w->x; drag_oy = g.my - w->y; }
+                            } else {
+                                efi_apps_click((uint64_t)(uintptr_t)&g, wi, g.mx, g.my);
+                            }
+                            break;
+                        }
+                    }
+                }
+                if (hit_win < 0 && g.my < H - 48) {
+                    for (int ic = 0; ic < GFX_APP_COUNT; ic++) {
+                        if (g.mx >= g.icon_x[ic] && g.mx < g.icon_x[ic] + 68 && g.my >= g.icon_y[ic] && g.my < g.icon_y[ic] + 74) {
+                            efi_apps_open((uint64_t)(uintptr_t)&g, ic);
+                            break;
+                        }
+                    }
+                } else if (g.my >= H - 48 && g.mx < 96) {
+                    efi_apps_open((uint64_t)(uintptr_t)&g, 16);
+                }
+            } else if (ev.type == SDL_MOUSEBUTTONUP && ev.button.button == SDL_BUTTON_LEFT) {
+                g.ml = 0; drag_win = -1;
+            } else if (ev.type == SDL_TEXTINPUT) {
                 for (int k = 0; ev.text.text[k]; k++) efi_apps_key((uint64_t)(uintptr_t)&g, 0, (uint16_t)(uint8_t)ev.text.text[k]);
             } else if (ev.type == SDL_KEYDOWN) {
                 SDL_Keycode sym = ev.key.keysym.sym;
@@ -416,6 +459,7 @@ int main(int argc, char **argv) {
                 else if (sym == SDLK_F5) efi_apps_open((uint64_t)(uintptr_t)&g, 12);
                 else if (sym == SDLK_F6) efi_apps_open((uint64_t)(uintptr_t)&g, 14);
                 else if (sym == SDLK_F7) efi_apps_open((uint64_t)(uintptr_t)&g, 15);
+                else if (sym == SDLK_F8) { amni_control_sync(); efi_apps_open((uint64_t)(uintptr_t)&g, 16); }
                 else if (sym == SDLK_RETURN) efi_apps_key((uint64_t)(uintptr_t)&g, 0, 13);
                 else if (sym == SDLK_BACKSPACE) efi_apps_key((uint64_t)(uintptr_t)&g, 0, 8);
                 else if (sym == SDLK_UP) efi_apps_key((uint64_t)(uintptr_t)&g, 1, 0);

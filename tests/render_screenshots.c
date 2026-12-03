@@ -630,6 +630,32 @@ int main(void){
     if(!check_fb_health("11_amni_steam_vulkan.png", fb, W, H)) return 1;
     save_bgra_png("screenshots/11_amni_steam_vulkan.png", fb, W, H);
 
-    printf("ALL 11 REAL HELIUM OS SCREENSHOTS (LIQUID GLASS + CEF 152 + AMNI-AGENT + AMNI-STEAM SPIR-V/DXVK/PROTON) RENDERED & VALIDATED!\n");
+    close_all_wins(&g);
+    extern void amni_control_set_peer(uint8_t a, uint8_t b, uint8_t c, uint8_t d, uint16_t port);
+    extern int32_t amni_control_sync(void);
+    extern int32_t amni_wallet_set(int32_t seat, uint64_t key);
+    amni_control_set_peer(127, 0, 0, 1, 1721);
+    int32_t ct_live = amni_control_sync();
+    amni_wallet_set(0, (uint64_t)(uintptr_t)"agy-pqe-live-seat");
+    amni_wallet_set(1, (uint64_t)(uintptr_t)"claude-pqe-live-seat");
+    amni_wallet_set(2, (uint64_t)(uintptr_t)"cursor-pqe-live-seat");
+    printf("AMNI-CONTROL PARITY SYNC: live=%d (Firewall/AppArmor/GPU/CUPS/Btrfs/Pacman/Flatpak)\n", ct_live);
+    efi_apps_open((uint64_t)(uintptr_t)&g, 16);
+    g.wins[0].x = 108; g.wins[0].y = 40; g.wins[0].w = 720; g.wins[0].h = 560;
+    efi_apps_open((uint64_t)(uintptr_t)&g, 0);
+    g.wins[1].x = 842; g.wins[1].y = 40; g.wins[1].w = 420; g.wins[1].h = 560;
+    efi_term_run_line(term, (uint64_t)(uintptr_t)"control");
+    efi_term_run_line(term, (uint64_t)(uintptr_t)"firewall");
+    efi_term_run_line(term, (uint64_t)(uintptr_t)"printers");
+    efi_term_run_line(term, (uint64_t)(uintptr_t)"snapshots");
+    g.focus_idx = 0; g.wins[0].focused = 1; g.wins[1].focused = 0;
+    g.mx = 460; g.my = 340; g.frame_cnt = 460;
+    render_desktop_base(&g, &tm, &parts, W, H);
+    gfx_cursor(&g);
+    gfx_flip(&g);
+    if(!check_fb_health("12_amni_control_parity.png", fb, W, H)) return 1;
+    save_bgra_png("screenshots/12_amni_control_parity.png", fb, W, H);
+
+    printf("ALL 12 REAL HELIUM OS SCREENSHOTS (FULL AMNI-OS PARITY + PQE + SPIR-V/DXVK/PROTON + LIVE HW) RENDERED & VALIDATED!\n");
     return 0;
 }

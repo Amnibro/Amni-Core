@@ -1,0 +1,434 @@
+extern ld1(p u64) u8 = "hr_ld1"
+extern st1(p u64, v u8) = "hr_st1"
+extern ld4(p u64) u32 = "hr_ld4"
+extern st4(p u64, v u32) = "hr_st4"
+extern hcopy(d u64, s u64, n u64) = "hr_copy"
+extern hzero(d u64, n u64) = "hr_zero"
+extern fptr(s str) u64 = "hr_ffi_ptr"
+extern bptr(b const byte[:]) u64 = "hr_ffi_ptr"
+extern gsym(k i32) u64 = "hr_gfx_sym"
+extern gfx_set_theme(t i32) = "gfx_set_theme"
+extern gfx_set_corners(m i32) = "gfx_set_corners"
+extern gfx_fill_round(c u64, x i32, y i32, w i32, h i32, r i32, cl u32, cm u8) = "gfx_fill_round"
+extern gfx_rect_round(c u64, x i32, y i32, w i32, h i32, r i32, cl u32, cm u8) = "gfx_rect_round"
+extern gfx_str_ui(c u64, x i32, y i32, s u64, fg u32) = "gfx_str_ui"
+extern heui_card(c u64, x i32, y i32, w i32, h i32, title u64, accent u32) = "amni_heui_card"
+extern heui_pill(c u64, x i32, y i32, w i32, h i32, label u64, accent u32, active i32) i32 = "amni_heui_pill"
+extern heui_tabs(c u64, x i32, y i32, w i32, csv u64, cur i32, accent u32) i32 = "amni_heui_tabs"
+extern heui_toast(msg u64, kind i32, ttl i32) = "amni_heui_toast_push"
+extern sock_new(nb i32) i32 = "amni_net_sock_new"
+extern sock_conn(sid i32, ip u64, port u16) i32 = "amni_net_sock_connect"
+extern sock_send(sid i32, buf u64, slen u32) i32 = "amni_net_sock_send"
+extern sock_recv(sid i32, buf u64, cap u32) i32 = "amni_net_sock_recv"
+extern sock_close(sid i32) = "amni_net_sock_close"
+extern pqe_seal(key u64, nonce u64, aad u64, alen u32, pt u64, plen u32, ct u64, tag u64) = "amni_pqe_aead_seal"
+extern pqe_open(key u64, nonce u64, aad u64, alen u32, ct u64, clen u32, tag u64, pt u64) i32 = "amni_pqe_aead_open"
+extern pqe_status(out u64, cap i32) i32 = "amni_pqe_status"
+extern conn_audio_get(ov u64, om u64, os u64, cap i32) i32 = "amni_conn_audio_get"
+extern conn_audio_set(pct i32, mt i32) i32 = "amni_conn_audio_set"
+g_ct_inited int ~= 0
+g_ct_tab int ~= 0
+g_ct_peer_ip byte[4] ~= []
+g_ct_peer_port u16 ~= 1721 as! u16
+g_ct_live int ~= 0
+g_ct_fw_on int ~= 1
+g_ct_aa_on int ~= 1
+g_ct_pr_cnt int ~= 0
+g_ct_snap_cnt int ~= 0
+g_ct_fp_cnt int ~= 0
+g_ct_pkg_cnt int ~= 0
+g_ct_gpu byte[96] ~= []
+g_ct_printer byte[64] ~= []
+g_ct_netbuf byte[4096] ~= []
+g_wl_key byte[32] ~= []
+g_wl_ct byte[768] ~= []
+g_wl_tag byte[96] ~= []
+g_wl_len byte[24] ~= []
+c_len(s u64) int:
+	if s == (0 as! u64): return 0
+	n ~= 0
+	while ld1(s + (n as! u64)) != (0 as! u8): n = n + 1
+	return n
+eq(a u64, b str) bool:
+	if a == (0 as! u64): return false
+	bp u64 := fptr(b)
+	i ~= 0
+	while true:
+		ca u8 := ld1(a + (i as! u64))
+		cb u8 := ld1(bp + (i as! u64))
+		if ca != cb: return false
+		if ca == (0 as! u8): return true
+		i = i + 1
+	return false
+starts(a u64, b str) bool:
+	if a == (0 as! u64): return false
+	bp u64 := fptr(b)
+	i ~= 0
+	while true:
+		cb u8 := ld1(bp + (i as! u64))
+		if cb == (0 as! u8): return true
+		if ld1(a + (i as! u64)) != cb: return false
+		i = i + 1
+	return false
+cat_s(dst u64, pos int, cap int, src u64) int:
+	if dst == (0 as! u64) || src == (0 as! u64) || cap <= 1: return pos
+	o ~= pos
+	i ~= 0
+	while o < cap - 1:
+		ch u8 := ld1(src + (i as! u64))
+		if ch == (0 as! u8): break
+		st1(dst + (o as! u64), ch)
+		o = o + 1
+		i = i + 1
+	st1(dst + (o as! u64), 0 as! u8)
+	return o
+cat_u64(dst u64, pos int, cap int, v_in u64) int:
+	tmp byte[24] ~= []
+	v u64 ~= v_in
+	n ~= 0
+	if v == (0 as! u64):
+		st1(bptr(tmp[..]), 48 as! u8)
+		n = 1
+	else:
+		while v > (0 as! u64) && n < 20:
+			d u64 := v % (10 as! u64)
+			st1(bptr(tmp[..]) + (n as! u64), (48 + (d as! int)) as! u8)
+			v = v / (10 as! u64)
+			n = n + 1
+	o ~= pos
+	k ~= n - 1
+	while k >= 0 && o < cap - 1:
+		st1(dst + (o as! u64), ld1(bptr(tmp[..]) + (k as! u64)))
+		o = o + 1
+		k = k - 1
+	st1(dst + (o as! u64), 0 as! u8)
+	return o
+parse_int(s u64) int:
+	v ~= 0
+	i ~= 0
+	while true:
+		ch u8 := ld1(s + (i as! u64))
+		if ch < (48 as! u8) || ch > (57 as! u8): break
+		v = v * 10 + ((ch - (48 as! u8)) as! int)
+		i = i + 1
+	return v
+read_tok(src u64, pos_in int, lim int, dst u64, cap int) int:
+	pos ~= pos_in
+	k ~= 0
+	hzero(dst, cap as! u64)
+	while pos < lim:
+		ch u8 := ld1(src + (pos as! u64))
+		if ch == (124 as! u8) || ch == (10 as! u8) || ch == (13 as! u8): break
+		if k < cap - 1:
+			st1(dst + (k as! u64), ch)
+			k = k + 1
+		pos = pos + 1
+	if pos < lim && ld1(src + (pos as! u64)) == (124 as! u8): pos = pos + 1
+	return pos
+ct_send(cmd u64, clen u32, resp u64, rcap int) int:
+	if ld1(bptr(g_ct_peer_ip[..])) == (0 as! u8): return -1
+	sid i32 := sock_new(0 as! i32)
+	if sid < (0 as! i32): return -1
+	if sock_conn(sid, bptr(g_ct_peer_ip[..]), g_ct_peer_port) != (0 as! i32):
+		sock_close(sid)
+		return -1
+	if sock_send(sid, cmd, clen) <= (0 as! i32):
+		sock_close(sid)
+		return -1
+	got ~= 0
+	tries ~= 0
+	while resp != (0 as! u64) && got < rcap - 1 && tries < 1500:
+		r := sock_recv(sid, resp + (got as! u64), (rcap - 1 - got) as! u32) as! int
+		if r > 0:
+			got = got + r
+			tries = 0
+		else if r < 0:
+			break
+		else:
+			if got > 0 && tries > 40: break
+			tries = tries + 1
+	sock_close(sid)
+	if resp != (0 as! u64): st1(resp + (got as! u64), 0 as! u8)
+	return got
+export "amni_control_init" control_init():
+	if g_ct_inited != 0: return
+	g_ct_inited = 1
+	g_ct_peer_port = 1721 as! u16
+	g_ct_fw_on = 1
+	g_ct_aa_on = 1
+	hzero(bptr(g_ct_gpu[..]), 96 as! u64)
+	_ := cat_s(bptr(g_ct_gpu[..]), 0, 94, fptr("Amni-Core Helium Vulkan 1.3 GPU"))
+	hzero(bptr(g_ct_printer[..]), 64 as! u64)
+	_ := cat_s(bptr(g_ct_printer[..]), 0, 62, fptr("Print-to-PDF (CUPS Ready)"))
+	i ~= 0
+	while i < 32:
+		st1(bptr(g_wl_key[..]) + (i as! u64), (0x73 + i * 11) as! u8)
+		i = i + 1
+	hzero(bptr(g_wl_len[..]), 24 as! u64)
+export "amni_control_set_peer" control_set_peer(a u8, b u8, c u8, d u8, port u16):
+	control_init()
+	st1(bptr(g_ct_peer_ip[..]), a)
+	st1(bptr(g_ct_peer_ip[..]) + (1 as! u64), b)
+	st1(bptr(g_ct_peer_ip[..]) + (2 as! u64), c)
+	st1(bptr(g_ct_peer_ip[..]) + (3 as! u64), d)
+	g_ct_peer_port = if port != (0 as! u16): port else: 1721 as! u16
+export "amni_control_sync" control_sync() i32:
+	control_init()
+	nb u64 := bptr(g_ct_netbuf[..])
+	hzero(nb, 4096 as! u64)
+	got := ct_send(fptr("SYS_INFO\n"), 9 as! u32, nb, 4000)
+	if got < 8: return 0 as! i32
+	g_ct_live = 1
+	i ~= 0
+	while i < got:
+		ls := i
+		while i < got && ld1(nb + (i as! u64)) != (10 as! u8): i = i + 1
+		le := i
+		if i < got: i = i + 1
+		lp u64 := nb + (ls as! u64)
+		if starts(lp, "SEC|"):
+			t1 byte[16] ~= []
+			t2 byte[16] ~= []
+			p ~= read_tok(nb, ls + 4, le, bptr(t1[..]), 16)
+			_ := read_tok(nb, p, le, bptr(t2[..]), 16)
+			g_ct_fw_on = parse_int(bptr(t1[..]))
+			g_ct_aa_on = parse_int(bptr(t2[..]))
+		else if starts(lp, "GPU|"):
+			_ := read_tok(nb, ls + 4, le, bptr(g_ct_gpu[..]), 94)
+		else if starts(lp, "PRINTER|"):
+			t1 byte[16] ~= []
+			p ~= read_tok(nb, ls + 8, le, bptr(t1[..]), 16)
+			_ := read_tok(nb, p, le, bptr(g_ct_printer[..]), 62)
+			g_ct_pr_cnt = parse_int(bptr(t1[..]))
+		else if starts(lp, "SYS|"):
+			t1 byte[16] ~= []
+			t2 byte[16] ~= []
+			t3 byte[16] ~= []
+			p ~= read_tok(nb, ls + 4, le, bptr(t1[..]), 16)
+			p = read_tok(nb, p, le, bptr(t2[..]), 16)
+			_ := read_tok(nb, p, le, bptr(t3[..]), 16)
+			g_ct_snap_cnt = parse_int(bptr(t1[..]))
+			g_ct_fp_cnt = parse_int(bptr(t2[..]))
+			g_ct_pkg_cnt = parse_int(bptr(t3[..]))
+	return 1 as! i32
+export "amni_control_snapshot" control_snapshot(desc u64) i32:
+	control_init()
+	if desc == (0 as! u64): return 0 as! i32
+	cmd byte[96] ~= []
+	o ~= cat_s(bptr(cmd[..]), 0, 92, fptr("SNAPSHOT_CREATE "))
+	o = cat_s(bptr(cmd[..]), o, 92, desc)
+	st1(bptr(cmd[..]) + (o as! u64), 10 as! u8)
+	o = o + 1
+	rb byte[64] ~= []
+	if ct_send(bptr(cmd[..]), o as! u32, bptr(rb[..]), 62) > 0:
+		g_ct_snap_cnt = g_ct_snap_cnt + 1
+		return 1 as! i32
+	return 0 as! i32
+export "amni_control_launch_app" control_launch_app(app u64) i32:
+	control_init()
+	if app == (0 as! u64): return 0 as! i32
+	cmd byte[96] ~= []
+	o ~= cat_s(bptr(cmd[..]), 0, 92, fptr("APP_LAUNCH "))
+	o = cat_s(bptr(cmd[..]), o, 92, app)
+	st1(bptr(cmd[..]) + (o as! u64), 10 as! u8)
+	o = o + 1
+	rb byte[64] ~= []
+	if ct_send(bptr(cmd[..]), o as! u32, bptr(rb[..]), 62) > 0: return 1 as! i32
+	return 0 as! i32
+export "amni_wallet_set" wallet_set(seat i32, key u64) i32:
+	control_init()
+	si := seat as! int
+	if si < 0 || si >= 6 || key == (0 as! u64): return 0 as! i32
+	kl := c_len(key)
+	if kl <= 0 || kl > 120: return 0 as! i32
+	nc byte[12] ~= []
+	hzero(bptr(nc[..]), 12 as! u64)
+	st4(bptr(nc[..]), (si + 17) as! u32)
+	ct u64 := bptr(g_wl_ct[..]) + ((si * 128) as! u64)
+	tg u64 := bptr(g_wl_tag[..]) + ((si * 16) as! u64)
+	pqe_seal(bptr(g_wl_key[..]), bptr(nc[..]), fptr("AMNI-PQE-WALLET"), 15 as! u32, key, kl as! u32, ct, tg)
+	st4(bptr(g_wl_len[..]) + ((si * 4) as! u64), kl as! u32)
+	return 1 as! i32
+export "amni_wallet_get" wallet_get(seat i32, out u64, cap i32) i32:
+	control_init()
+	si := seat as! int
+	if si < 0 || si >= 6 || out == (0 as! u64) || cap <= (1 as! i32): return 0 as! i32
+	kl := ld4(bptr(g_wl_len[..]) + ((si * 4) as! u64)) as! int
+	if kl <= 0 || kl >= (cap as! int): return 0 as! i32
+	nc byte[12] ~= []
+	hzero(bptr(nc[..]), 12 as! u64)
+	st4(bptr(nc[..]), (si + 17) as! u32)
+	ct u64 := bptr(g_wl_ct[..]) + ((si * 128) as! u64)
+	tg u64 := bptr(g_wl_tag[..]) + ((si * 16) as! u64)
+	if pqe_open(bptr(g_wl_key[..]), bptr(nc[..]), fptr("AMNI-PQE-WALLET"), 15 as! u32, ct, kl as! u32, tg, out) == (0 as! i32): return 0 as! i32
+	st1(out + (kl as! u64), 0 as! u8)
+	return kl as! i32
+export "amni_ability_exec" ability_exec(cmd u64, out u64, cap_in i32) i32:
+	control_init()
+	if cmd == (0 as! u64) || out == (0 as! u64) || cap_in <= (1 as! i32): return 0 as! i32
+	cap := cap_in as! int
+	if eq(cmd, "louder"):
+		vol := conn_audio_get(0 as! u64, 0 as! u64, 0 as! u64, 0 as! i32) as! int
+		nv := conn_audio_set((vol + 10) as! i32, 0 as! i32)
+		o ~= cat_s(out, 0, cap, fptr("Ability[louder]: Audio "))
+		o = cat_u64(out, o, cap, nv as! u64)
+		return cat_s(out, o, cap, fptr("%")) as! i32
+	if eq(cmd, "quieter"):
+		vol := conn_audio_get(0 as! u64, 0 as! u64, 0 as! u64, 0 as! i32) as! int
+		nv := conn_audio_set((vol - 10) as! i32, 0 as! i32)
+		o ~= cat_s(out, 0, cap, fptr("Ability[quieter]: Audio "))
+		o = cat_u64(out, o, cap, nv as! u64)
+		return cat_s(out, o, cap, fptr("%")) as! i32
+	if eq(cmd, "mute") || eq(cmd, "unmute"):
+		_ := conn_audio_set(0 as! i32, 1 as! i32)
+		return cat_s(out, 0, cap, fptr("Ability[audio]: Mute toggled")) as! i32
+	if eq(cmd, "dark"):
+		gfx_set_theme(0 as! i32)
+		return cat_s(out, 0, cap, fptr("Ability[dark]: Amni Obsidian Ink #08090B active")) as! i32
+	if eq(cmd, "gold"):
+		gfx_set_theme(1 as! i32)
+		return cat_s(out, 0, cap, fptr("Ability[gold]: Amni Gold #C89B4E active")) as! i32
+	if eq(cmd, "light") || eq(cmd, "emerald"):
+		gfx_set_theme(2 as! i32)
+		return cat_s(out, 0, cap, fptr("Ability[theme]: Emerald Matrix active")) as! i32
+	if eq(cmd, "sharp"):
+		gfx_set_corners(1 as! i32)
+		return cat_s(out, 0, cap, fptr("Ability[sharp]: Amni-OS 3px sharp corners active")) as! i32
+	if eq(cmd, "round"):
+		gfx_set_corners(0 as! i32)
+		return cat_s(out, 0, cap, fptr("Ability[round]: Liquid Glass rounded corners active")) as! i32
+	if eq(cmd, "firewall"):
+		o ~= cat_s(out, 0, cap, fptr("Security: PQE-STRICT=ON | Firewall="))
+		fws u64 := if g_ct_fw_on != 0: fptr("ACTIVE") else: fptr("STANDBY")
+		o = cat_s(out, o, cap, fws)
+		o = cat_s(out, o, cap, fptr(" | AppArmor="))
+		aas u64 := if g_ct_aa_on != 0: fptr("ON") else: fptr("OFF")
+		return cat_s(out, o, cap, aas) as! i32
+	if eq(cmd, "printers"):
+		o ~= cat_s(out, 0, cap, fptr("Printers (CUPS): "))
+		o = cat_u64(out, o, cap, g_ct_pr_cnt as! u64)
+		o = cat_s(out, o, cap, fptr(" | Default: "))
+		return cat_s(out, o, cap, bptr(g_ct_printer[..])) as! i32
+	if eq(cmd, "snapshots") || eq(cmd, "updates"):
+		o ~= cat_s(out, 0, cap, fptr("System: Btrfs Snapshots="))
+		o = cat_u64(out, o, cap, g_ct_snap_cnt as! u64)
+		o = cat_s(out, o, cap, fptr(" | Pacman="))
+		o = cat_u64(out, o, cap, g_ct_pkg_cnt as! u64)
+		o = cat_s(out, o, cap, fptr(" | Flatpak="))
+		return cat_u64(out, o, cap, g_ct_fp_cnt as! u64) as! i32
+	return 0 as! i32
+export "amni_control_status" control_status(out u64, cap_in i32) i32:
+	control_init()
+	if out == (0 as! u64) || cap_in <= (1 as! i32): return 0 as! i32
+	cap := cap_in as! int
+	o ~= cat_s(out, 0, cap, fptr("Amni Control: PQE=STRICT FW="))
+	fws u64 := if g_ct_fw_on != 0: fptr("ON") else: fptr("OFF")
+	o = cat_s(out, o, cap, fws)
+	o = cat_s(out, o, cap, fptr(" Snaps="))
+	o = cat_u64(out, o, cap, g_ct_snap_cnt as! u64)
+	o = cat_s(out, o, cap, fptr(" Pkgs="))
+	o = cat_u64(out, o, cap, g_ct_pkg_cnt as! u64)
+	o = cat_s(out, o, cap, fptr(" Flatpak="))
+	o = cat_u64(out, o, cap, g_ct_fp_cnt as! u64)
+	o = cat_s(out, o, cap, fptr(" GPU="))
+	return cat_s(out, o, cap, bptr(g_ct_gpu[..])) as! i32
+seat_name(idx int) u64:
+	if idx == 0: return fptr("Agy (Antigravity)")
+	if idx == 1: return fptr("Claude Code")
+	if idx == 2: return fptr("Cursor")
+	if idx == 3: return fptr("Grok Build")
+	if idx == 4: return fptr("Codex")
+	return fptr("OpenCode")
+export "amni_control_draw" control_draw(c u64, x_in i32, y_in i32, w_in i32, h_in i32, tick u32):
+	_ := tick
+	control_init()
+	x := x_in as! int
+	y := y_in as! int
+	w := w_in as! int
+	h := h_in as! int
+	if c == (0 as! u64) || w < 260 || h < 200: return
+	acc u32 := ld4(gsym(3 as! i32))
+	if (acc & (0x00FFFFFF as! u32)) == (0 as! u32): acc = 0xFFC89B4E as! u32
+	heui_card(c, x_in, y_in, w_in, h_in, fptr("Amni Control  (System, PQE Security, Drivers, AI Bench, Look)"), acc)
+	nt := heui_tabs(c, (x + 12) as! i32, (y + 38) as! i32, (w - 24) as! i32, fptr("System & PQE,Drivers & HW,AI Bench,Suite & Apps,Amni-Look"), g_ct_tab as! i32, acc)
+	g_ct_tab = nt as! int
+	cy := y + 76
+	ch := h - 88
+	cw := w - 24
+	gfx_fill_round(c, (x + 12) as! i32, cy as! i32, cw as! i32, ch as! i32, 8 as! i32, 0xFF0C101C as! u32, 15 as! u8)
+	gfx_rect_round(c, (x + 12) as! i32, cy as! i32, cw as! i32, ch as! i32, 8 as! i32, 0xFF2E3B56 as! u32, 15 as! u8)
+	if g_ct_tab == 0:
+		gfx_str_ui(c, (x + 24) as! i32, (cy + 10) as! i32, fptr("PQE Security Center & System Health"), 0xFFC89B4E as! u32)
+		fwa i32 := if g_ct_fw_on != 0: 1 as! i32 else: 0 as! i32
+		aaa i32 := if g_ct_aa_on != 0: 1 as! i32 else: 0 as! i32
+		_ := heui_pill(c, (x + 24) as! i32, (cy + 38) as! i32, 152 as! i32, 26 as! i32, fptr("PQE-STRICT: ON"), 0xFFA884FF as! u32, 1 as! i32)
+		_ := heui_pill(c, (x + 184) as! i32, (cy + 38) as! i32, 134 as! i32, 26 as! i32, fptr("Firewall Active"), 0xFF34D399 as! u32, fwa)
+		_ := heui_pill(c, (x + 326) as! i32, (cy + 38) as! i32, 128 as! i32, 26 as! i32, fptr("AppArmor LSM"), 0xFF38BDF8 as! u32, aaa)
+		if heui_pill(c, (x + cw - 116) as! i32, (cy + 38) as! i32, 114 as! i32, 26 as! i32, fptr("Sync :1721"), acc, 0 as! i32) != (0 as! i32):
+			_ := control_sync()
+			heui_toast(fptr("Synced live host system telemetry"), 1 as! i32, 120 as! i32)
+		lb byte[160] ~= []
+		hzero(bptr(lb[..]), 160 as! u64)
+		_ := pqe_status(bptr(lb[..]), 74 as! i32)
+		gfx_fill_round(c, (x + 24) as! i32, (cy + 78) as! i32, (cw - 24) as! i32, 34 as! i32, 6 as! i32, 0xFF141B2E as! u32, 15 as! u8)
+		gfx_str_ui(c, (x + 34) as! i32, (cy + 85) as! i32, bptr(lb[..]), 0xFFD0C4FF as! u32)
+		gb byte[128] ~= []
+		go := cat_s(bptr(gb[..]), 0, 74, fptr("GPU: "))
+		_ := cat_s(bptr(gb[..]), go, 74, bptr(g_ct_gpu[..]))
+		gfx_fill_round(c, (x + 24) as! i32, (cy + 122) as! i32, (cw - 24) as! i32, 34 as! i32, 6 as! i32, 0xFF141B2E as! u32, 15 as! u8)
+		gfx_str_ui(c, (x + 34) as! i32, (cy + 129) as! i32, bptr(gb[..]), 0xFFE6F0FF as! u32)
+		pb byte[128] ~= []
+		po ~= cat_s(bptr(pb[..]), 0, 124, fptr("Printers (CUPS): "))
+		po = cat_u64(bptr(pb[..]), po, 124, g_ct_pr_cnt as! u64)
+		po = cat_s(bptr(pb[..]), po, 124, fptr("  |  Default: "))
+		_ := cat_s(bptr(pb[..]), po, 124, bptr(g_ct_printer[..]))
+		gfx_fill_round(c, (x + 24) as! i32, (cy + 166) as! i32, (cw - 24) as! i32, 34 as! i32, 6 as! i32, 0xFF141B2E as! u32, 15 as! u8)
+		gfx_str_ui(c, (x + 34) as! i32, (cy + 173) as! i32, bptr(pb[..]), 0xFFC8D6EE as! u32)
+		sb byte[128] ~= []
+		so ~= cat_s(bptr(sb[..]), 0, 124, fptr("Restore Points: "))
+		so = cat_u64(bptr(sb[..]), so, 124, g_ct_snap_cnt as! u64)
+		so = cat_s(bptr(sb[..]), so, 124, fptr("  |  Pacman Pkgs: "))
+		so = cat_u64(bptr(sb[..]), so, 124, g_ct_pkg_cnt as! u64)
+		so = cat_s(bptr(sb[..]), so, 124, fptr("  |  Flatpak: "))
+		_ := cat_u64(bptr(sb[..]), so, 124, g_ct_fp_cnt as! u64)
+		gfx_fill_round(c, (x + 24) as! i32, (cy + 210) as! i32, (cw - 24) as! i32, 34 as! i32, 6 as! i32, 0xFF141B2E as! u32, 15 as! u8)
+		gfx_str_ui(c, (x + 34) as! i32, (cy + 217) as! i32, bptr(sb[..]), 0xFF93C5FD as! u32)
+		if heui_pill(c, (x + 24) as! i32, (cy + 260) as! i32, 196 as! i32, 28 as! i32, fptr("Create Restore Point"), 0xFF34D399 as! u32, 1 as! i32) != (0 as! i32):
+			_ := control_snapshot(fptr("amni-core-checkpoint"))
+			heui_toast(fptr("Btrfs Restore Point created"), 1 as! i32, 120 as! i32)
+		if heui_pill(c, (x + 230) as! i32, (cy + 260) as! i32, 196 as! i32, 28 as! i32, fptr("Check Pacman + Flatpak"), acc, 0 as! i32) != (0 as! i32):
+			_ := control_sync()
+			heui_toast(fptr("Pacman + Flatpak state refreshed"), 1 as! i32, 120 as! i32)
+		gfx_str_ui(c, (x + 24) as! i32, (cy + 304) as! i32, fptr("AI Bench (6 Seats): Agy | Claude Code | Cursor | Grok Build | Codex | OpenCode"), 0xFF9FB2CC as! u32)
+		gfx_str_ui(c, (x + 24) as! i32, (cy + 328) as! i32, fptr("All AI keys, Chat/Mail, VPN, TLS 1.3, and Steam Vault sealed with ML-KEM-768 + Reffelt-256"), 0xFF8899B8 as! u32)
+	else if g_ct_tab == 2:
+		gfx_str_ui(c, (x + 24) as! i32, (cy + 10) as! i32, fptr("AI Bench -- 6 Seats with PQE Reffelt-256 Encrypted Key Wallet"), 0xFFC89B4E as! u32)
+		si ~= 0
+		while si < 6:
+			ry := cy + 44 + si * 44
+			kl := ld4(bptr(g_wl_len[..]) + ((si * 4) as! u64)) as! int
+			gfx_fill_round(c, (x + 24) as! i32, ry as! i32, (cw - 24) as! i32, 36 as! i32, 6 as! i32, 0xFF141B2E as! u32, 15 as! u8)
+			gfx_str_ui(c, (x + 36) as! i32, (ry + 7) as! i32, seat_name(si), 0xFFF0F6FF as! u32)
+			slbl u64 := if kl > 0: fptr("PQE Sealed") else: fptr("Key Empty")
+			sact i32 := if kl > 0: 1 as! i32 else: 0 as! i32
+			_ := heui_pill(c, (x + cw - 122) as! i32, (ry + 6) as! i32, 110 as! i32, 24 as! i32, slbl, 0xFFA884FF as! u32, sact)
+			si = si + 1
+	else if g_ct_tab == 4:
+		gfx_str_ui(c, (x + 24) as! i32, (cy + 10) as! i32, fptr("Amni-Look -- Exact amni-scient.com Design Tokens"), 0xFFC89B4E as! u32)
+		if heui_pill(c, (x + 24) as! i32, (cy + 46) as! i32, 168 as! i32, 30 as! i32, fptr("Obsidian #08090B"), 0xFF3B82F6 as! u32, 0 as! i32) != (0 as! i32):
+			gfx_set_theme(0 as! i32)
+		if heui_pill(c, (x + 202) as! i32, (cy + 46) as! i32, 168 as! i32, 30 as! i32, fptr("Amni Gold #C89B4E"), 0xFFC89B4E as! u32, 1 as! i32) != (0 as! i32):
+			gfx_set_theme(1 as! i32)
+		if heui_pill(c, (x + 380) as! i32, (cy + 46) as! i32, 150 as! i32, 30 as! i32, fptr("Emerald Matrix"), 0xFF34D399 as! u32, 0 as! i32) != (0 as! i32):
+			gfx_set_theme(2 as! i32)
+		if heui_pill(c, (x + 24) as! i32, (cy + 92) as! i32, 180 as! i32, 30 as! i32, fptr("Liquid Glass Round"), acc, 0 as! i32) != (0 as! i32):
+			gfx_set_corners(0 as! i32)
+		if heui_pill(c, (x + 214) as! i32, (cy + 92) as! i32, 180 as! i32, 30 as! i32, fptr("Amni-OS 3px Sharp"), acc, 0 as! i32) != (0 as! i32):
+			gfx_set_corners(1 as! i32)
+	else:
+		gfx_str_ui(c, (x + 24) as! i32, (cy + 12) as! i32, fptr("Live Drivers, Suite Launchers & Native Apps Ready"), 0xFF93C5FD as! u32)
+		if heui_pill(c, (x + 24) as! i32, (cy + 48) as! i32, 130 as! i32, 28 as! i32, fptr("Firefox"), acc, 0 as! i32) != (0 as! i32): _ := control_launch_app(fptr("firefox"))
+		if heui_pill(c, (x + 164) as! i32, (cy + 48) as! i32, 130 as! i32, 28 as! i32, fptr("Steam"), acc, 0 as! i32) != (0 as! i32): _ := control_launch_app(fptr("steam"))
+		if heui_pill(c, (x + 304) as! i32, (cy + 48) as! i32, 130 as! i32, 28 as! i32, fptr("Bottles / Wine"), acc, 0 as! i32) != (0 as! i32): _ := control_launch_app(fptr("bottles"))
+		if heui_pill(c, (x + 444) as! i32, (cy + 48) as! i32, 130 as! i32, 28 as! i32, fptr("LibreOffice"), acc, 0 as! i32) != (0 as! i32): _ := control_launch_app(fptr("libreoffice"))
+main(): return

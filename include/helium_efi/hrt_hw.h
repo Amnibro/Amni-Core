@@ -922,4 +922,14 @@ extern int32_t amni_conn_audio_get(uint64_t ovol,uint64_t omute,uint64_t osink,i
 extern int32_t amni_conn_audio_set(int32_t pct,int32_t mute_tog);
 extern int32_t amni_conn_power_get(uint64_t obat,uint64_t oac,uint64_t obright,uint64_t oifaces,int32_t cap);
 extern int32_t amni_conn_bt_connect(int32_t idx);
+extern void amni_control_init(void);
+extern void amni_control_set_peer(uint8_t a,uint8_t b,uint8_t c,uint8_t d,uint16_t port);
+extern int32_t amni_control_sync(void);
+extern int32_t amni_control_snapshot(uint64_t desc);
+extern int32_t amni_control_launch_app(uint64_t app);
+extern int32_t amni_wallet_set(int32_t seat,uint64_t key);
+extern int32_t amni_wallet_get(int32_t seat,uint64_t out,int32_t cap);
+extern int32_t amni_ability_exec(uint64_t cmd,uint64_t out,int32_t cap);
+extern int32_t amni_control_status(uint64_t out,int32_t cap);
+extern void amni_control_draw(uint64_t c,int32_t x,int32_t y,int32_t w,int32_t h,uint32_t tick);
 #endif

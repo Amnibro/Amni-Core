@@ -64,6 +64,9 @@ extern conn_sync_hw() i32 = "amni_conn_sync_hw"
 extern conn_audio_get(ov u64, om u64, os u64, cap i32) i32 = "amni_conn_audio_get"
 extern conn_audio_set(pct i32, mt i32) i32 = "amni_conn_audio_set"
 extern conn_power_get(ob u64, oa u64, obr u64, oif u64, cap i32) i32 = "amni_conn_power_get"
+extern control_status(out u64, cap i32) i32 = "amni_control_status"
+extern control_sync() i32 = "amni_control_sync"
+extern ability_exec(cmd u64, out u64, cap i32) i32 = "amni_ability_exec"
 extern vpn_toggle(peer u64, port u16) i32 = "amni_conn_vpn_toggle"
 extern touch_kb_toggle() = "amni_touch_kb_toggle"
 extern comms_exec(cmd u64, clen i32, out u64, ocap i32) i32 = "amni_comms_exec_cmd"
@@ -304,6 +307,21 @@ export "efi_term_run_line" term_run_line(t u64, cmd u64):
 		term_puts(t, fptr(" | Power: "))
 		term_dec(t, bat as! u64)
 		term_puts(t, fptr("%\n"))
+		return
+	if c_eq(p, fptr("control")) != 0 || c_starts(p, fptr("control ")) != 0:
+		if c_starts(p, fptr("control sync")) != 0:
+			_ := control_sync()
+		cb byte[256] ~= []
+		hzero(bptr(cb), 256 as! u64)
+		_ := control_status(bptr(cb), 254 as! i32)
+		term_puts(t, bptr(cb))
+		term_puts(t, fptr("\n"))
+		return
+	ab byte[256] ~= []
+	hzero(bptr(ab), 256 as! u64)
+	if ability_exec(p, bptr(ab), 254 as! i32) > (0 as! i32):
+		term_puts(t, bptr(ab))
+		term_puts(t, fptr("\n"))
 		return
 	if c_eq(p, fptr("vkinfo")) != 0:
 		vb byte[256] ~= []

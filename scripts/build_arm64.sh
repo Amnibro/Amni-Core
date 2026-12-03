@@ -9,7 +9,7 @@ HC=${HC:-$([ -x /home/anmire/ai/amni-lang/he-web-mips/build/hc ] && echo /home/a
 mkdir -p build/aa64_efi build/aa64_elf
 EFI_CF="-target aarch64-unknown-windows -ffreestanding -fshort-wchar -Iinclude/helium_efi -O2 -w -fno-builtin -fno-vectorize -fno-slp-vectorize"
 ELF_CF="-target aarch64-unknown-none-elf -ffreestanding -fshort-wchar -Iinclude/helium_efi -O2 -w -fno-builtin -fno-vectorize -fno-slp-vectorize"
-AA64_MODS=(gf17 sha512 amniscript chacha20poly1305 x25519 aesgcm rsa keccak ec_p256 ec_p384 string_efi crypto reffelt qcrypto he_pqe certverify x509 arp ip dns netstack tcp http tls anim effects particles wallpaper compositor efi_file gfx_fonts gfx he_gfx he_ui he_lang he_gpu he_hub hal_dtb hal_conn hal_touch hal_pci_drv amni_comms amni_suite_ui he_diag he_img_dec he_web_dom he_web_sites he_browser he_agent he_vk_spirv he_steam_vk efi_hw_aa64 efi_term efi_apps efi_main)
+AA64_MODS=(gf17 sha512 amniscript chacha20poly1305 x25519 aesgcm rsa keccak ec_p256 ec_p384 string_efi crypto reffelt qcrypto he_pqe certverify x509 arp ip dns netstack tcp http tls anim effects particles wallpaper compositor efi_file gfx_fonts gfx he_gfx he_ui he_lang he_gpu he_hub hal_dtb hal_conn hal_touch hal_pci_drv amni_comms amni_suite_ui he_diag he_img_dec he_web_dom he_web_sites he_browser he_agent he_vk_spirv he_steam_vk he_control efi_hw_aa64 efi_term efi_apps efi_main)
 $CLANG -target aarch64-unknown-windows -c arch/aarch64/hw_aa64.S -o build/aa64_efi/hw_aa64.o
 $CLANG -target aarch64-unknown-none-elf -c arch/aarch64/hw_aa64.S -o build/aa64_elf/hw_aa64.o
 $CLANG -target aarch64-unknown-none-elf -c arch/aarch64/boot_rpi.S -o build/aa64_elf/boot_rpi.o

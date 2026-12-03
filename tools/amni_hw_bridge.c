@@ -229,6 +229,57 @@ static int build_sync_payload(char *out, size_t cap, int rescan) {
     return (int)off;
 }
 
+static int build_sys_info(char *out, size_t cap) {
+    size_t off = 0;
+    off += (size_t)snprintf(out + off, cap - off, "OK SYS_INFO\n");
+
+    char buf[512];
+    int fw_on = 0;
+    if (run_cmd_capture("systemctl is-active firewalld ufw nftables 2>/dev/null", buf, sizeof(buf)) > 0) {
+        if (strstr(buf, "active") != NULL) fw_on = 1;
+    }
+    int aa_on = (access("/sys/kernel/security/apparmor", F_OK) == 0) ? 1 : 0;
+    off += (size_t)snprintf(out + off, cap - off, "SEC|%d|%d\n", fw_on, aa_on);
+
+    char gpu[128] = "AMD/Mesa Vulkan";
+    if (run_cmd_capture("lspci 2>/dev/null | grep -iE 'VGA|3D|Display' | head -n 1 | sed 's/.*: //'", buf, sizeof(buf)) > 0) {
+        trim_nl(buf);
+        if (buf[0]) snprintf(gpu, sizeof(gpu), "%.90s", buf);
+    }
+    off += (size_t)snprintf(out + off, cap - off, "GPU|%s\n", gpu);
+
+    int pr_cnt = 0;
+    char pr_first[64] = "Print-to-PDF";
+    if (run_cmd_capture("lpstat -p 2>/dev/null | awk '{print $2}'", buf, sizeof(buf)) > 0) {
+        char *p = buf;
+        while (p && *p) {
+            char *nl = strchr(p, '\n');
+            if (nl) *nl = '\0';
+            if (*p) {
+                if (pr_cnt == 0) snprintf(pr_first, sizeof(pr_first), "%.56s", p);
+                pr_cnt++;
+            }
+            p = nl ? nl + 1 : NULL;
+        }
+    }
+    off += (size_t)snprintf(out + off, cap - off, "PRINTER|%d|%s\n", pr_cnt, pr_first);
+
+    int snap_cnt = 0;
+    if (run_cmd_capture("snapper --no-dbus list 2>/dev/null | tail -n +3 | wc -l", buf, sizeof(buf)) > 0) {
+        snap_cnt = atoi(buf);
+    }
+    int fp_cnt = 0;
+    if (run_cmd_capture("flatpak list --app 2>/dev/null | wc -l", buf, sizeof(buf)) > 0) {
+        fp_cnt = atoi(buf);
+    }
+    int pkg_cnt = 0;
+    if (run_cmd_capture("pacman -Q 2>/dev/null | wc -l", buf, sizeof(buf)) > 0) {
+        pkg_cnt = atoi(buf);
+    }
+    off += (size_t)snprintf(out + off, cap - off, "SYS|%d|%d|%d\n", snap_cnt, fp_cnt, pkg_cnt);
+    return (int)off;
+}
+
 int main(int argc, char **argv) {
     int port = 1721;
     int dry_run = 0;
@@ -325,6 +376,44 @@ int main(int argc, char **argv) {
                     }
                     const char *ok = "OK WIFI_CONNECT\n";
                     send_all(cfd, ok, strlen(ok));
+                }
+            } else if (strcmp(line, "SYS_INFO") == 0) {
+                char out[2048];
+                int n = build_sys_info(out, sizeof(out));
+                send_all(cfd, out, (size_t)n);
+            } else if (strncmp(line, "SNAPSHOT_CREATE ", 16) == 0) {
+                const char *desc = line + 16;
+                if (is_safe_arg(desc)) {
+                    if (!dry_run) {
+                        char cmd[256];
+                        snprintf(cmd, sizeof(cmd), "pkexec snapper create --description '%s' >/dev/null 2>&1 &", desc);
+                        int rc = system(cmd);
+                        (void)rc;
+                    }
+                    const char *ok = "OK SNAPSHOT\n";
+                    send_all(cfd, ok, strlen(ok));
+                }
+            } else if (strncmp(line, "APP_LAUNCH ", 11) == 0) {
+                const char *app = line + 11;
+                if (is_safe_arg(app)) {
+                    if (!dry_run) {
+                        char cmd[256];
+                        snprintf(cmd, sizeof(cmd), "nohup %s >/dev/null 2>&1 &", app);
+                        int rc = system(cmd);
+                        (void)rc;
+                    }
+                    const char *ok = "OK LAUNCH\n";
+                    send_all(cfd, ok, strlen(ok));
+                }
+            } else if (strncmp(line, "APP_SEARCH ", 11) == 0) {
+                const char *q = line + 11;
+                char out[2048];
+                if (is_safe_arg(q)) {
+                    char cmd[256], res[1536];
+                    snprintf(cmd, sizeof(cmd), "pacman -Ssq '%s' 2>/dev/null | head -n 6", q);
+                    run_cmd_capture(cmd, res, sizeof(res));
+                    int n = snprintf(out, sizeof(out), "OK SEARCH\n%s", res);
+                    send_all(cfd, out, (size_t)n);
                 }
             }
         }

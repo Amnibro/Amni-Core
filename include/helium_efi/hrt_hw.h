@@ -712,7 +712,9 @@ extern void gfx_grad_v(uint64_t c,int32_t x,int32_t y,int32_t w,int32_t h,uint32
 extern void gfx_line(uint64_t c,int32_t x0,int32_t y0,int32_t x1,int32_t y1,uint32_t cl);
 extern void gfx_char(uint64_t c,int32_t x,int32_t y,uint8_t ch,uint32_t fg,uint32_t bg,int32_t scale);
 extern void gfx_str(uint64_t c,int32_t x,int32_t y,uint64_t s,uint32_t fg,uint32_t bg,int32_t scale);
+extern uint32_t gfx_blend(uint32_t bg,uint32_t fg,uint8_t alpha);
 extern void gfx_str_ui(uint64_t c,int32_t x,int32_t y,uint64_t s,uint32_t fg);
+extern void gfx_str_ui_h1(uint64_t c,int32_t x,int32_t y,uint64_t s,uint32_t fg);
 extern int32_t gfx_str_ui_w(uint64_t s);
 extern void gfx_char_mono(uint64_t c,int32_t x,int32_t y,uint8_t ch,uint32_t fg);
 extern int32_t gfx_mono_w(void);

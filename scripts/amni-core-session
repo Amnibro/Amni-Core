@@ -1,7 +1,30 @@
 #!/usr/bin/env bash
 set -euo pipefail
-ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-BUILD="$ROOT/build"
+export PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin:$PATH"
+ROOT="/mnt/data/ai/Platform/Amni-Core"
+if [ -x "$ROOT/build/amni-core-desktop" ]; then
+  BIN_DIR="$ROOT/build"
+elif [ -x "/usr/local/bin/amni-core-desktop" ]; then
+  BIN_DIR="/usr/local/bin"
+else
+  BIN_DIR="$(cd "$(dirname "$0")/.." && pwd)/build"
+fi
+if [ "${1:-}" = "--wayland-session" ]; then
+  shift
+  if command -v kwin_wayland >/dev/null 2>&1; then
+    exec dbus-run-session -- kwin_wayland --xwayland --exit-with-session "$0 --inner-session $*"
+  fi
+fi
+if [ "${1:-}" = "--x11-session" ]; then
+  shift
+  if command -v kwin_x11 >/dev/null 2>&1; then
+    kwin_x11 --replace >/dev/null 2>&1 &
+    sleep 0.4
+  fi
+fi
+if [ "${1:-}" = "--inner-session" ]; then
+  shift
+fi
 PIDS=()
 cleanup() {
   for port in 1718 1719 1720 1721; do
@@ -12,23 +35,21 @@ cleanup() {
   done
 }
 trap cleanup EXIT INT TERM
-
-if [ -x "$BUILD/amni_hw_bridge" ]; then
-  "$BUILD/amni_hw_bridge" --port 1721 >/dev/null 2>&1 &
+if [ -x "$BIN_DIR/amni_hw_bridge" ]; then
+  "$BIN_DIR/amni_hw_bridge" --port 1721 >/dev/null 2>&1 &
   PIDS+=($!)
 fi
-if [ -x "$BUILD/amni_steam_bridge" ]; then
-  "$BUILD/amni_steam_bridge" --port 1720 >/dev/null 2>&1 &
+if [ -x "$BIN_DIR/amni_steam_bridge" ]; then
+  "$BIN_DIR/amni_steam_bridge" --port 1720 >/dev/null 2>&1 &
   PIDS+=($!)
 fi
-if [ -x "$BUILD/amni_agent_bridge" ]; then
-  "$BUILD/amni_agent_bridge" --port 1719 >/dev/null 2>&1 &
+if [ -x "$BIN_DIR/amni_agent_bridge" ]; then
+  "$BIN_DIR/amni_agent_bridge" --port 1719 >/dev/null 2>&1 &
   PIDS+=($!)
 fi
-if [ -x "$BUILD/amni_cef_worker" ]; then
-  "$BUILD/amni_cef_worker" --port 1718 >/dev/null 2>&1 &
+if [ -x "$BIN_DIR/amni_cef_worker" ]; then
+  "$BIN_DIR/amni_cef_worker" --port 1718 >/dev/null 2>&1 &
   PIDS+=($!)
 fi
-
 sleep 0.5
-exec "$BUILD/amni-core-desktop" "$@"
+"$BIN_DIR/amni-core-desktop" "$@"

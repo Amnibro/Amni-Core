@@ -297,8 +297,8 @@ export "amni_browser_draw" browser_draw(c u64, x_in i32, y_in i32, w_in i32, h_i
 	if tlen > 0:
 		_ := c_cat(bptr(g_hdr_buf), fptr("  --  "), 124)
 		_ := c_cat(bptr(g_hdr_buf), bptr(g_con_line), 124)
-	heui_card(c, x_in, y_in, w_in, h_in, bptr(g_hdr_buf), acc)
-	ny := y + 36
+	heui_card(c, x_in, y_in, w_in, h_in, 0 as! u64, acc)
+	ny := y + 8
 	if heui_pill(c, (x + 10) as! i32, ny as! i32, 28 as! i32, 26 as! i32, fptr("<"), acc, 0 as! i32) != (0 as! i32):
 		if g_hist_pos > 0:
 			g_hist_pos = g_hist_pos - 1

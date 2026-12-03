@@ -120,16 +120,21 @@ static void dispatch_agent(const char *prov, const char *ctx, const char *prompt
         return;
     }
 
-    if (strcmp(prov, "claude") == 0) {
+    if (strcmp(prov, "claude") == 0 || strcmp(prov, "claudecode") == 0) {
         const char *argv[] = {"claude", "-p", "--output-format", "text", combined, NULL};
         if (run_cli_cmd(argv, NULL, out, ocap) > 0) return;
-    } else if (strcmp(prov, "agy") == 0) {
-        const char *argv1[] = {"agy", "chat", "--once", combined, NULL};
+    } else if (strcmp(prov, "agy") == 0 || strcmp(prov, "antigravity") == 0) {
+        const char *argv1[] = {"agy", "-p", "--output-format", "text", combined, NULL};
         if (run_cli_cmd(argv1, NULL, out, ocap) > 0) return;
         const char *argv2[] = {"gemini", "-p", combined, NULL};
         if (run_cli_cmd(argv2, NULL, out, ocap) > 0) return;
         const char *argv3[] = {"claude", "-p", "--output-format", "text", combined, NULL};
         if (run_cli_cmd(argv3, NULL, out, ocap) > 0) return;
+    } else if (strcmp(prov, "grokbot") == 0 || strcmp(prov, "grok") == 0) {
+        const char *argv1[] = {"grok", "-p", combined, NULL};
+        if (run_cli_cmd(argv1, NULL, out, ocap) > 0) return;
+        const char *argv2[] = {"claude", "-p", "--output-format", "text", combined, NULL};
+        if (run_cli_cmd(argv2, NULL, out, ocap) > 0) return;
     } else if (strcmp(prov, "cursor") == 0) {
         const char *argv1[] = {"cursor-agent", "-p", combined, NULL};
         if (run_cli_cmd(argv1, NULL, out, ocap) > 0) return;
@@ -145,7 +150,7 @@ static void dispatch_agent(const char *prov, const char *ctx, const char *prompt
 
     snprintf(out, ocap,
              "Bridge reached host for '%s', but CLI was not found on PATH. "
-             "Install agy/claude/cursor-agent/gemini/ollama on host or set 'agent key <API_KEY>' for direct bare-metal TLS 1.3.",
+             "Install agy/grok/claude/cursor-agent/gemini/ollama on host or set 'agent key <API_KEY>' for direct bare-metal TLS 1.3.",
              prov);
 }
 

@@ -451,6 +451,13 @@ int main(int argc, char **argv) {
                 for (int k = 0; ev.text.text[k]; k++) efi_apps_key((uint64_t)(uintptr_t)&g, 0, (uint16_t)(uint8_t)ev.text.text[k]);
             } else if (ev.type == SDL_KEYDOWN) {
                 SDL_Keycode sym = ev.key.keysym.sym;
+                extern int32_t amni_control_launch_app(uint64_t app);
+                if ((ev.key.keysym.mod & KMOD_CTRL) && (ev.key.keysym.mod & KMOD_ALT)) {
+                    if (sym == SDLK_a) { amni_control_launch_app((uint64_t)(uintptr_t)"antigravity"); continue; }
+                    if (sym == SDLK_g) { amni_control_launch_app((uint64_t)(uintptr_t)"grokbot"); continue; }
+                    if (sym == SDLK_c) { amni_control_launch_app((uint64_t)(uintptr_t)"claudecode"); continue; }
+                    if (sym == SDLK_t) { amni_control_launch_app((uint64_t)(uintptr_t)"devterm"); continue; }
+                }
                 if ((ev.key.keysym.mod & KMOD_CTRL) && sym == SDLK_q) { running = 0; break; }
                 if (sym == SDLK_F1) efi_apps_open((uint64_t)(uintptr_t)&g, 0);
                 else if (sym == SDLK_F2) efi_apps_open((uint64_t)(uintptr_t)&g, 11);
@@ -460,6 +467,10 @@ int main(int argc, char **argv) {
                 else if (sym == SDLK_F6) efi_apps_open((uint64_t)(uintptr_t)&g, 14);
                 else if (sym == SDLK_F7) efi_apps_open((uint64_t)(uintptr_t)&g, 15);
                 else if (sym == SDLK_F8) { amni_control_sync(); efi_apps_open((uint64_t)(uintptr_t)&g, 16); }
+                else if (sym == SDLK_F9) amni_control_launch_app((uint64_t)(uintptr_t)"antigravity");
+                else if (sym == SDLK_F10) amni_control_launch_app((uint64_t)(uintptr_t)"grokbot");
+                else if (sym == SDLK_F11) amni_control_launch_app((uint64_t)(uintptr_t)"claudecode");
+                else if (sym == SDLK_F12) amni_control_launch_app((uint64_t)(uintptr_t)"devterm");
                 else if (sym == SDLK_RETURN) efi_apps_key((uint64_t)(uintptr_t)&g, 0, 13);
                 else if (sym == SDLK_BACKSPACE) efi_apps_key((uint64_t)(uintptr_t)&g, 0, 8);
                 else if (sym == SDLK_UP) efi_apps_key((uint64_t)(uintptr_t)&g, 1, 0);

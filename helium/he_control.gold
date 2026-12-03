@@ -2,18 +2,23 @@ module he_control
 
 purpose:
   Amni Control Center, PQE-encrypted 6-seat AI Key Wallet, and Amni-OS Abilities
-  engine providing full daily-driver feature parity with Amni-OS inside Amni-Core.
+  engine matching the exact Amni-OS Control visual design system (left sidebar
+  rail, 11 navigation panes, Dark/Light tokens, 86px hairline grid, top gold glow,
+  12 official accent swatches, and sharp 2px/3px geometry).
 
 invariants:
   - Encrypts all 6 AI seat keys (Agy, Claude Code, Cursor, Grok Build, Codex, OpenCode)
     at rest using Reffelt-256 + SHAKE-256 PQE-AEAD.
   - Syncs live host Firewall, AppArmor, GPU driver, CUPS printers, Btrfs/Snapper
     restore points, and Pacman/Flatpak counts over TCP :1721.
-  - Executes Amni-OS Abilities (louder, quieter, mute, dark, gold, sharp, round,
-    snapshot, firewall, printers, updates) cleanly with zero dynamic allocation.
+  - Executes Amni-OS Abilities (louder, quieter, mute, dark, light, gold, sharp,
+    round, snapshot, firewall, printers, updates) cleanly with zero dynamic allocation.
 
 exports:
   - amni_control_init()
+  - amni_control_set_tab(tab i32)
+  - amni_control_set_light(on i32)
+  - amni_control_set_accent(idx i32)
   - amni_control_set_peer(a u8, b u8, c u8, d u8, port u16)
   - amni_control_sync() i32
   - amni_control_snapshot(desc u64) i32

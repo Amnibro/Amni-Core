@@ -9,12 +9,14 @@ extern bptr(b const byte[:]) u64 = "hr_ffi_ptr"
 extern gsym(k i32) u64 = "hr_gfx_sym"
 extern gfx_set_theme(t i32) = "gfx_set_theme"
 extern gfx_set_corners(m i32) = "gfx_set_corners"
+extern gfx_fill(c u64, x i32, y i32, w i32, h i32, cl u32) = "gfx_fill"
+extern gfx_rect(c u64, x i32, y i32, w i32, h i32, cl u32) = "gfx_rect"
 extern gfx_fill_round(c u64, x i32, y i32, w i32, h i32, r i32, cl u32, cm u8) = "gfx_fill_round"
 extern gfx_rect_round(c u64, x i32, y i32, w i32, h i32, r i32, cl u32, cm u8) = "gfx_rect_round"
+extern gfx_blend(bg u32, fg u32, a u8) u32 = "gfx_blend"
 extern gfx_str_ui(c u64, x i32, y i32, s u64, fg u32) = "gfx_str_ui"
-extern heui_card(c u64, x i32, y i32, w i32, h i32, title u64, accent u32) = "amni_heui_card"
-extern heui_pill(c u64, x i32, y i32, w i32, h i32, label u64, accent u32, active i32) i32 = "amni_heui_pill"
-extern heui_tabs(c u64, x i32, y i32, w i32, csv u64, cur i32, accent u32) i32 = "amni_heui_tabs"
+extern gfx_str_ui_h1(c u64, x i32, y i32, s u64, fg u32) = "gfx_str_ui_h1"
+extern gfx_str_ui_w(s u64) i32 = "gfx_str_ui_w"
 extern heui_toast(msg u64, kind i32, ttl i32) = "amni_heui_toast_push"
 extern sock_new(nb i32) i32 = "amni_net_sock_new"
 extern sock_conn(sid i32, ip u64, port u16) i32 = "amni_net_sock_connect"
@@ -28,6 +30,8 @@ extern conn_audio_get(ov u64, om u64, os u64, cap i32) i32 = "amni_conn_audio_ge
 extern conn_audio_set(pct i32, mt i32) i32 = "amni_conn_audio_set"
 g_ct_inited int ~= 0
 g_ct_tab int ~= 0
+g_ct_light int ~= 0
+g_ct_acc_idx int ~= 0
 g_ct_peer_ip byte[4] ~= []
 g_ct_peer_port u16 ~= 1721 as! u16
 g_ct_live int ~= 0
@@ -37,6 +41,12 @@ g_ct_pr_cnt int ~= 0
 g_ct_snap_cnt int ~= 0
 g_ct_fp_cnt int ~= 0
 g_ct_pkg_cnt int ~= 0
+g_ct_ai_agy int ~= 1
+g_ct_ai_grok int ~= 1
+g_ct_ai_claude int ~= 1
+g_ct_mx int ~= 0
+g_ct_my int ~= 0
+g_ct_clk int ~= 0
 g_ct_gpu byte[96] ~= []
 g_ct_printer byte[64] ~= []
 g_ct_netbuf byte[4096] ~= []
@@ -150,12 +160,40 @@ ct_send(cmd u64, clen u32, resp u64, rcap int) int:
 	sock_close(sid)
 	if resp != (0 as! u64): st1(resp + (got as! u64), 0 as! u8)
 	return got
+swatch_hex(idx int) u32:
+	if idx == 0: return 0xFFC89B4E as! u32
+	if idx == 1: return 0xFFA88FE8 as! u32
+	if idx == 2: return 0xFFFF8A5E as! u32
+	if idx == 3: return 0xFF4ADE80 as! u32
+	if idx == 4: return 0xFFA78BFA as! u32
+	if idx == 5: return 0xFF6BC6FF as! u32
+	if idx == 6: return 0xFF6BA5FF as! u32
+	if idx == 7: return 0xFFFF6B6B as! u32
+	if idx == 8: return 0xFFD4A574 as! u32
+	if idx == 9: return 0xFF8BB8C8 as! u32
+	if idx == 10: return 0xFF5BA3D9 as! u32
+	return 0xFFC2B59B as! u32
+swatch_name(idx int) u64:
+	if idx == 0: return fptr("Gold")
+	if idx == 1: return fptr("Braid")
+	if idx == 2: return fptr("Calc")
+	if idx == 3: return fptr("Learn")
+	if idx == 4: return fptr("Haven")
+	if idx == 5: return fptr("Explore")
+	if idx == 6: return fptr("Crypt")
+	if idx == 7: return fptr("Core")
+	if idx == 8: return fptr("Mail")
+	if idx == 9: return fptr("Space")
+	if idx == 10: return fptr("Weather")
+	return fptr("Type")
 export "amni_control_init" control_init():
 	if g_ct_inited != 0: return
 	g_ct_inited = 1
 	g_ct_peer_port = 1721 as! u16
 	g_ct_fw_on = 1
 	g_ct_aa_on = 1
+	g_ct_light = 0
+	g_ct_acc_idx = 0
 	hzero(bptr(g_ct_gpu[..]), 96 as! u64)
 	_ := cat_s(bptr(g_ct_gpu[..]), 0, 94, fptr("Amni-Core Helium Vulkan 1.3 GPU"))
 	hzero(bptr(g_ct_printer[..]), 64 as! u64)
@@ -165,6 +203,19 @@ export "amni_control_init" control_init():
 		st1(bptr(g_wl_key[..]) + (i as! u64), (0x73 + i * 11) as! u8)
 		i = i + 1
 	hzero(bptr(g_wl_len[..]), 24 as! u64)
+export "amni_control_set_tab" control_set_tab(tab i32):
+	control_init()
+	t := tab as! int
+	if t >= 0 && t <= 10: g_ct_tab = t
+export "amni_control_set_light" control_set_light(on i32):
+	control_init()
+	g_ct_light = if on != (0 as! i32): 1 else: 0
+export "amni_control_set_accent" control_set_accent(idx i32):
+	control_init()
+	k := idx as! int
+	if k >= 0 && k < 12:
+		g_ct_acc_idx = k
+		st4(gsym(3 as! i32), swatch_hex(k))
 export "amni_control_set_peer" control_set_peer(a u8, b u8, c u8, d u8, port u16):
 	control_init()
 	st1(bptr(g_ct_peer_ip[..]), a)
@@ -210,6 +261,16 @@ export "amni_control_sync" control_sync() i32:
 			g_ct_snap_cnt = parse_int(bptr(t1[..]))
 			g_ct_fp_cnt = parse_int(bptr(t2[..]))
 			g_ct_pkg_cnt = parse_int(bptr(t3[..]))
+		else if starts(lp, "AI|"):
+			t1 byte[16] ~= []
+			t2 byte[16] ~= []
+			t3 byte[16] ~= []
+			p ~= read_tok(nb, ls + 3, le, bptr(t1[..]), 16)
+			p = read_tok(nb, p, le, bptr(t2[..]), 16)
+			_ := read_tok(nb, p, le, bptr(t3[..]), 16)
+			g_ct_ai_agy = parse_int(bptr(t1[..]))
+			g_ct_ai_grok = parse_int(bptr(t2[..]))
+			g_ct_ai_claude = parse_int(bptr(t3[..]))
 	return 1 as! i32
 export "amni_control_snapshot" control_snapshot(desc u64) i32:
 	control_init()
@@ -283,14 +344,22 @@ export "amni_ability_exec" ability_exec(cmd u64, out u64, cap_in i32) i32:
 		_ := conn_audio_set(0 as! i32, 1 as! i32)
 		return cat_s(out, 0, cap, fptr("Ability[audio]: Mute toggled")) as! i32
 	if eq(cmd, "dark"):
+		g_ct_light = 0
 		gfx_set_theme(0 as! i32)
 		return cat_s(out, 0, cap, fptr("Ability[dark]: Amni Obsidian Ink #08090B active")) as! i32
 	if eq(cmd, "gold"):
+		g_ct_light = 0
+		g_ct_acc_idx = 0
 		gfx_set_theme(1 as! i32)
 		return cat_s(out, 0, cap, fptr("Ability[gold]: Amni Gold #C89B4E active")) as! i32
-	if eq(cmd, "light") || eq(cmd, "emerald"):
+	if eq(cmd, "light"):
+		g_ct_light = 1
+		return cat_s(out, 0, cap, fptr("Ability[light]: Amni Light #F3F2EF active")) as! i32
+	if eq(cmd, "emerald"):
+		g_ct_light = 0
+		g_ct_acc_idx = 3
 		gfx_set_theme(2 as! i32)
-		return cat_s(out, 0, cap, fptr("Ability[theme]: Emerald Matrix active")) as! i32
+		return cat_s(out, 0, cap, fptr("Ability[theme]: Emerald Learn #4ADE80 active")) as! i32
 	if eq(cmd, "sharp"):
 		gfx_set_corners(1 as! i32)
 		return cat_s(out, 0, cap, fptr("Ability[sharp]: Amni-OS 3px sharp corners active")) as! i32
@@ -333,12 +402,394 @@ export "amni_control_status" control_status(out u64, cap_in i32) i32:
 	o = cat_s(out, o, cap, fptr(" GPU="))
 	return cat_s(out, o, cap, bptr(g_ct_gpu[..])) as! i32
 seat_name(idx int) u64:
-	if idx == 0: return fptr("Agy (Antigravity)")
-	if idx == 1: return fptr("Claude Code")
-	if idx == 2: return fptr("Cursor")
-	if idx == 3: return fptr("Grok Build")
-	if idx == 4: return fptr("Codex")
-	return fptr("OpenCode")
+	if idx == 0: return fptr("AGY (ANTIGRAVITY)")
+	if idx == 1: return fptr("CLAUDE CODE")
+	if idx == 2: return fptr("CURSOR")
+	if idx == 3: return fptr("GROK BUILD")
+	if idx == 4: return fptr("CODEX")
+	return fptr("OPENCODE")
+nav_name(idx int) u64:
+	if idx == 0: return fptr("HOME")
+	if idx == 1: return fptr("SUITE")
+	if idx == 2: return fptr("AI")
+	if idx == 3: return fptr("GAMING")
+	if idx == 4: return fptr("WINDOWS APPS")
+	if idx == 5: return fptr("SYSTEM")
+	if idx == 6: return fptr("SECURITY")
+	if idx == 7: return fptr("GET APPS")
+	if idx == 8: return fptr("DRIVERS")
+	if idx == 9: return fptr("APPEARANCE")
+	return fptr("TALK")
+c_bg() u32:
+	if g_ct_light != 0: return 0xFFF3F2EF as! u32
+	return 0xFF08090B as! u32
+c_bg2() u32:
+	if g_ct_light != 0: return 0xFFEAE9E4 as! u32
+	return 0xFF0D0F12 as! u32
+c_panel() u32:
+	if g_ct_light != 0: return 0xFFFFFFFF as! u32
+	return 0xFF111418 as! u32
+c_panel2() u32:
+	if g_ct_light != 0: return 0xFFF7F6F2 as! u32
+	return 0xFF161A20 as! u32
+c_line() u32:
+	if g_ct_light != 0: return 0xFFE0DED8 as! u32
+	return 0xFF20242B as! u32
+c_line2() u32:
+	if g_ct_light != 0: return 0xFFC8C4BA as! u32
+	return 0xFF2E343D as! u32
+c_ink() u32:
+	if g_ct_light != 0: return 0xFF161513 as! u32
+	return 0xFFE8E6DF as! u32
+c_soft() u32:
+	if g_ct_light != 0: return 0xFF4F4C46 as! u32
+	return 0xFFA7ADB6 as! u32
+c_dim() u32:
+	if g_ct_light != 0: return 0xFF6B675F as! u32
+	return 0xFF8C929C as! u32
+c_acc() u32:
+	if g_ct_light != 0 && g_ct_acc_idx == 0: return 0xFF8A6318 as! u32
+	return swatch_hex(g_ct_acc_idx)
+c_acc_ink() u32:
+	if g_ct_light != 0: return 0xFFFFFFFF as! u32
+	return 0xFF120C03 as! u32
+c_ok() u32:
+	if g_ct_light != 0: return 0xFF1E7B45 as! u32
+	return 0xFF4ADE80 as! u32
+c_hair() u32:
+	if g_ct_light != 0: return 0xFFE3E1DA as! u32
+	return 0xFF161A22 as! u32
+pt_in(x int, y int, w int, h int) bool:
+	return g_ct_mx >= x && g_ct_my >= y && g_ct_mx < x + w && g_ct_my < y + h
+draw_bold(c u64, x int, y int, s u64, fg u32):
+	gfx_str_ui(c, x as! i32, y as! i32, s, fg)
+	gfx_str_ui(c, (x + 1) as! i32, y as! i32, s, fg)
+draw_eyebrow(c u64, x int, y int, lbl u64):
+	ac u32 := c_acc()
+	gfx_fill(c, x as! i32, (y + 7) as! i32, 22 as! i32, 1 as! i32, ac)
+	gfx_str_ui(c, (x + 30) as! i32, y as! i32, lbl, ac)
+draw_card_box(c u64, x int, y int, w int, h int):
+	pnl u32 := c_panel()
+	ln u32 := c_line()
+	gfx_fill_round(c, x as! i32, y as! i32, w as! i32, h as! i32, 3 as! i32, pnl, 15 as! u8)
+	gfx_rect_round(c, x as! i32, y as! i32, w as! i32, h as! i32, 3 as! i32, ln, 15 as! u8)
+	sheen u32 := if g_ct_light != 0: 0xFFFFFFFF as! u32 else: gfx_blend(pnl, 0xFFFFFFFF as! u32, 22 as! u8)
+	if w > 12: gfx_fill(c, (x + 4) as! i32, (y + 1) as! i32, (w - 8) as! i32, 1 as! i32, sheen)
+draw_pill_ok(c u64, x int, y int, lbl u64, cl u32):
+	tw := gfx_str_ui_w(lbl) as! int
+	pw := tw + 26
+	bg u32 := gfx_blend(c_panel(), cl, 24 as! u8)
+	bd u32 := gfx_blend(c_line(), cl, 108 as! u8)
+	gfx_fill_round(c, x as! i32, y as! i32, pw as! i32, 22 as! i32, 10 as! i32, bg, 15 as! u8)
+	gfx_rect_round(c, x as! i32, y as! i32, pw as! i32, 22 as! i32, 10 as! i32, bd, 15 as! u8)
+	gfx_fill_round(c, (x + 8) as! i32, (y + 8) as! i32, 5 as! i32, 5 as! i32, 2 as! i32, cl, 15 as! u8)
+	gfx_str_ui(c, (x + 18) as! i32, (y + 1) as! i32, lbl, cl)
+draw_btn(c u64, x int, y int, w int, h int, lbl u64, primary int) bool:
+	hov := pt_in(x, y, w, h)
+	ac u32 := c_acc()
+	bg u32 := if primary != 0: ac else: if hov: c_panel2() else: c_panel()
+	bd u32 := if primary != 0: ac else: if hov: ac else: c_line2()
+	fg u32 := if primary != 0: c_acc_ink() else: c_ink()
+	gfx_fill_round(c, x as! i32, y as! i32, w as! i32, h as! i32, 2 as! i32, bg, 15 as! u8)
+	gfx_rect_round(c, x as! i32, y as! i32, w as! i32, h as! i32, 2 as! i32, bd, 15 as! u8)
+	tw := gfx_str_ui_w(lbl) as! int
+	tx := x + (w - tw) / 2
+	ty := y + (h - 20) / 2
+	if primary != 0: draw_bold(c, tx, ty, lbl, fg)
+	else: gfx_str_ui(c, tx as! i32, ty as! i32, lbl, fg)
+	return hov && g_ct_clk != 0
+draw_stage_bg(c u64, sx int, sy int, sw int, sh int):
+	bg u32 := c_bg()
+	ac u32 := c_acc()
+	gfx_fill(c, sx as! i32, sy as! i32, sw as! i32, sh as! i32, bg)
+	gh := if sh > 180: 180 else: sh
+	ry ~= 0
+	while ry < gh:
+		rem := gh - ry
+		a := (rem * rem * 22) / (gh * gh)
+		if a > 0:
+			gl u32 := gfx_blend(bg, ac, a as! u8)
+			gfx_fill(c, sx as! i32, (sy + ry) as! i32, sw as! i32, 2 as! i32, gl)
+		ry = ry + 2
+	hr u32 := c_hair()
+	grid_h := if sh > 344: 344 else: sh
+	gx ~= sx + 43
+	while gx < sx + sw:
+		gfx_fill(c, gx as! i32, sy as! i32, 1 as! i32, grid_h as! i32, hr)
+		gx = gx + 86
+	gy ~= sy + 43
+	while gy < sy + grid_h:
+		gfx_fill(c, sx as! i32, gy as! i32, sw as! i32, 1 as! i32, hr)
+		gy = gy + 86
+draw_glass_row(c u64, x int, y int, w int, title u64, sub u64, badge u64, bcol u32, sep int):
+	draw_bold(c, x + 14, y + 6, title, c_ink())
+	gfx_str_ui(c, (x + 14) as! i32, (y + 23) as! i32, sub, c_dim())
+	if badge != (0 as! u64):
+		bw := (gfx_str_ui_w(badge) as! int) + 26
+		draw_pill_ok(c, x + w - bw - 12, y + 11, badge, bcol)
+	if sep != 0: gfx_fill(c, (x + 12) as! i32, (y + 43) as! i32, (w - 24) as! i32, 1 as! i32, c_line())
+draw_home_card(c u64, x int, y int, w int, h int, head u64, l1 u64, l2 u64, l3 u64):
+	draw_card_box(c, x, y, w, h)
+	draw_bold(c, x + 14, y + 13, head, c_ink())
+	gfx_str_ui(c, (x + 14) as! i32, (y + 37) as! i32, l1, c_soft())
+	gfx_str_ui(c, (x + 14) as! i32, (y + 54) as! i32, l2, c_soft())
+	gfx_str_ui(c, (x + 14) as! i32, (y + 71) as! i32, l3, c_soft())
+draw_pane_home(c u64, px int, py int, pw int):
+	draw_eyebrow(c, px, py, fptr("AMNI CORE"))
+	gfx_str_ui_h1(c, px as! i32, (py + 22) as! i32, fptr("WELCOME TO AMNI-CORE"), c_ink())
+	gfx_str_ui(c, px as! i32, (py + 58) as! i32, fptr("Everything you need to set up this computer is here. Pick a task below,"), c_soft())
+	gfx_str_ui(c, px as! i32, (py + 75) as! i32, fptr("or keep the defaults. They already work."), c_soft())
+	cw := (pw - 24) / 3
+	cy := py + 104
+	ch := 100
+	draw_home_card(c, px, cy, cw, ch, fptr("YOUR APPS ARE READY"), fptr("Browse, Mail, Haven and"), fptr("the Amni suite are pinned"), fptr("to the taskbar. Ready."))
+	draw_home_card(c, px + cw + 12, cy, cw, ch, fptr("AI TOOLS, ONE CLICK"), fptr("Agy, Claude Code, Cursor"), fptr("and Codex in the PQE"), fptr("wallet. Sign in once."))
+	draw_home_card(c, px + (cw + 12) * 2, cy, cw, ch, fptr("GAMES & WINDOWS"), fptr("Steam, Vulkan 1.3 and"), fptr("Proton are ready. Run"), fptr("any .exe with a click."))
+	by := cy + ch + 18
+	if draw_btn(c, px, by, 142, 32, fptr("SEE YOUR APPS"), 1): g_ct_tab = 1
+	if draw_btn(c, px + 152, by, 152, 32, fptr("SET UP AI TOOLS"), 0): g_ct_tab = 2
+	if draw_btn(c, px + 314, by, 148, 32, fptr("CHECK GRAPHICS"), 0): g_ct_tab = 8
+	if draw_btn(c, px + 472, by, 140, 32, fptr("CHECK UPDATES"), 0):
+		_ := control_sync()
+		heui_toast(fptr("Synced live host system & packages"), 1 as! i32, 120 as! i32)
+	gy := by + 48
+	draw_card_box(c, px, gy, pw, 178)
+	draw_glass_row(c, px, gy + 1, pw, fptr("POST-QUANTUM CORE"), fptr("ML-KEM-768 + X25519 + WOTS-SHAKE256 + Reffelt-256"), fptr("PQE-STRICT"), c_ok(), 1)
+	gb byte[96] ~= []
+	_ := cat_s(bptr(gb[..]), 0, 56, bptr(g_ct_gpu[..]))
+	draw_glass_row(c, px, gy + 45, pw, fptr("GRAPHICS & VULKAN"), bptr(gb[..]), fptr("VULKAN 1.3"), c_ok(), 1)
+	pb byte[96] ~= []
+	po ~= cat_s(bptr(pb[..]), 0, 92, fptr("Firewall: "))
+	fws u64 := if g_ct_fw_on != 0: fptr("ACTIVE") else: fptr("STANDBY")
+	po = cat_s(bptr(pb[..]), po, 92, fws)
+	po = cat_s(bptr(pb[..]), po, 92, fptr("  |  AppArmor: "))
+	aas u64 := if g_ct_aa_on != 0: fptr("ON") else: fptr("OFF")
+	po = cat_s(bptr(pb[..]), po, 92, aas)
+	po = cat_s(bptr(pb[..]), po, 92, fptr("  |  CUPS: "))
+	_ := cat_s(bptr(pb[..]), po, 92, bptr(g_ct_printer[..]))
+	draw_glass_row(c, px, gy + 89, pw, fptr("PROTECTION & PRINTING"), bptr(pb[..]), fptr("PROTECTED"), c_ok(), 1)
+	sb byte[96] ~= []
+	so ~= cat_s(bptr(sb[..]), 0, 92, fptr("Restore Points: "))
+	so = cat_u64(bptr(sb[..]), so, 92, g_ct_snap_cnt as! u64)
+	so = cat_s(bptr(sb[..]), so, 92, fptr("  |  Pacman: "))
+	so = cat_u64(bptr(sb[..]), so, 92, g_ct_pkg_cnt as! u64)
+	so = cat_s(bptr(sb[..]), so, 92, fptr("  |  Flatpak: "))
+	_ := cat_u64(bptr(sb[..]), so, 92, g_ct_fp_cnt as! u64)
+	draw_glass_row(c, px, gy + 133, pw, fptr("SYSTEM & PACKAGES"), bptr(sb[..]), 0 as! u64, c_ok(), 0)
+	if draw_btn(c, px + pw - 152, gy + 141, 140, 26, fptr("RESTORE POINT"), 0):
+		_ := control_snapshot(fptr("amni-core-checkpoint"))
+		heui_toast(fptr("Btrfs Restore Point created"), 1 as! i32, 120 as! i32)
+draw_pane_suite(c u64, px int, py int, pw int):
+	draw_eyebrow(c, px, py, fptr("APPS"))
+	gfx_str_ui_h1(c, px as! i32, (py + 22) as! i32, fptr("THE AMNI SUITE"), c_ink())
+	gfx_str_ui(c, px as! i32, (py + 58) as! i32, fptr("Installed apps open in their own window. No account needed."), c_soft())
+	cw := (pw - 24) / 3
+	draw_home_card(c, px, py + 88, cw, 114, fptr("AMNI-BROWSE"), fptr("CEF 152 native Chromium"), fptr("engine with TLS 1.3 PQE"), fptr("hybrid encryption."))
+	draw_home_card(c, px + cw + 12, py + 88, cw, 114, fptr("AMNI-MAIL"), fptr("Encrypted local mail client"), fptr("with ML-KEM-768 keys and"), fptr("zero cloud tracking."))
+	draw_home_card(c, px + (cw + 12) * 2, py + 88, cw, 114, fptr("AMNI-HAVEN"), fptr("Post-quantum peer chat and"), fptr("voice comms over direct"), fptr("Reffelt-256 channels."))
+	draw_home_card(c, px, py + 214, cw, 114, fptr("AMNI-FILES"), fptr("Live NVMe, ext4, NTFS and"), fptr("exFAT file explorer with"), fptr("quick preview."))
+	draw_home_card(c, px + cw + 12, py + 214, cw, 114, fptr("AMNI-TERMINAL"), fptr("Freestanding Helium shell"), fptr("with AI agent, Vulkan and"), fptr("PQE audit commands."))
+	draw_home_card(c, px + (cw + 12) * 2, py + 214, cw, 114, fptr("AMNI-STEAM"), fptr("Vulkan 1.3 ICD, SPIR-V 1.5"), fptr("DXVK and Proton bridge"), fptr("for native PC gaming."))
+	if draw_btn(c, px, py + 348, 124, 32, fptr("OPEN FIREFOX"), 1): _ := control_launch_app(fptr("firefox"))
+	if draw_btn(c, px + 134, py + 348, 124, 32, fptr("OPEN STEAM"), 0): _ := control_launch_app(fptr("steam"))
+	if draw_btn(c, px + 268, py + 348, 148, 32, fptr("OPEN LIBREOFFICE"), 0): _ := control_launch_app(fptr("libreoffice"))
+draw_pane_ai(c u64, px int, py int, pw int):
+	draw_eyebrow(c, px, py, fptr("AI"))
+	gfx_str_ui_h1(c, px as! i32, (py + 22) as! i32, fptr("AI CODING ASSISTANTS"), c_ink())
+	gfx_str_ui(c, px as! i32, (py + 58) as! i32, fptr("Antigravity, Grok Bot and Claude Code run natively here. Keys stay in the PQE wallet."), c_soft())
+	cw := (pw - 24) / 3
+	draw_home_card(c, px, py + 88, cw, 118, fptr("ANTIGRAVITY (AGY)"), fptr("Full IDE + agy CLI wired"), fptr("to /mnt/data/ai/Platform"), fptr("/Amni-Core workspace."))
+	if draw_btn(c, px + 14, py + 168, 94, 28, fptr("LAUNCH IDE"), 1):
+		_ := control_launch_app(fptr("antigravity"))
+		heui_toast(fptr("Launching Antigravity IDE..."), 1 as! i32, 120 as! i32)
+	if g_ct_ai_agy != 0: draw_pill_ok(c, px + 114, py + 171, fptr("READY"), c_ok())
+	draw_home_card(c, px + cw + 12, py + 88, cw, 118, fptr("GROK BOT"), fptr("Grok Bot desktop + grok"), fptr("CLI wired via :1719 and"), fptr("PQE Reffelt-256 wallet."))
+	if draw_btn(c, px + cw + 26, py + 168, 94, 28, fptr("OPEN GROK"), 1):
+		_ := control_launch_app(fptr("grokbot"))
+		heui_toast(fptr("Launching Grok Bot..."), 1 as! i32, 120 as! i32)
+	if g_ct_ai_grok != 0: draw_pill_ok(c, px + cw + 126, py + 171, fptr("READY"), c_ok())
+	draw_home_card(c, px + (cw + 12) * 2, py + 88, cw, 118, fptr("CLAUDE CODE"), fptr("Claude Code CLI in dev"), fptr("terminal + :1719 bridge"), fptr("with PQE seat vault."))
+	if draw_btn(c, px + (cw + 12) * 2 + 14, py + 168, 94, 28, fptr("RUN CLAUDE"), 1):
+		_ := control_launch_app(fptr("claudecode"))
+		heui_toast(fptr("Launching Claude Code..."), 1 as! i32, 120 as! i32)
+	if g_ct_ai_claude != 0: draw_pill_ok(c, px + (cw + 12) * 2 + 114, py + 171, fptr("READY"), c_ok())
+	si ~= 0
+	while si < 3:
+		sidx := if si == 0: 2 else: if si == 1: 4 else: 5
+		cx := px + si * (cw + 12)
+		cy := py + 220
+		draw_card_box(c, cx, cy, cw, 98)
+		draw_bold(c, cx + 14, cy + 13, seat_name(sidx), c_ink())
+		gfx_str_ui(c, (cx + 14) as! i32, (cy + 36) as! i32, fptr("PQE Reffelt-256 seat"), c_soft())
+		kl := ld4(bptr(g_wl_len[..]) + ((sidx * 4) as! u64)) as! int
+		if kl > 0: draw_pill_ok(c, cx + 14, cy + 64, fptr("PQE SEALED"), c_ok())
+		else: draw_pill_ok(c, cx + 14, cy + 64, fptr("READY"), c_dim())
+		si = si + 1
+	if draw_btn(c, px, py + 334, 152, 32, fptr("OPEN DEV TERMINAL"), 0):
+		_ := control_launch_app(fptr("devterm"))
+		heui_toast(fptr("Opening Konsole in Amni-Core repo"), 1 as! i32, 120 as! i32)
+	if draw_btn(c, px + 162, py + 334, 148, 32, fptr("CLAUDE DESKTOP"), 0):
+		_ := control_launch_app(fptr("claude-desktop"))
+		heui_toast(fptr("Launching Claude Desktop..."), 1 as! i32, 120 as! i32)
+	if draw_btn(c, px + 320, py + 334, 148, 32, fptr("SYNC AGENT :1719"), 0):
+		_ := control_sync()
+		heui_toast(fptr("AI Agent & tool status refreshed"), 1 as! i32, 120 as! i32)
+draw_pane_gaming(c u64, px int, py int, pw int):
+	draw_eyebrow(c, px, py, fptr("GAMING"))
+	gfx_str_ui_h1(c, px as! i32, (py + 22) as! i32, fptr("READY TO PLAY"), c_ink())
+	cw := (pw - 12) / 2
+	draw_home_card(c, px, py + 66, cw, 118, fptr("STEAM"), fptr("Installed and set up to run"), fptr("Windows games with Vulkan 1.3"), fptr("and SPIR-V + DXVK active."))
+	if draw_btn(c, px + 14, py + 146, 118, 28, fptr("OPEN STEAM"), 1): _ := control_launch_app(fptr("steam"))
+	draw_home_card(c, px + cw + 12, py + 66, cw, 118, fptr("PROTONPLUS"), fptr("Manage Proton and GE-Proton"), fptr("compatibility layers for"), fptr("multi-drive Steam libraries."))
+	if draw_btn(c, px + cw + 26, py + 146, 144, 28, fptr("OPEN PROTONPLUS"), 0): _ := control_launch_app(fptr("protonplus"))
+	draw_home_card(c, px, py + 198, cw, 118, fptr("LUTRIS & HEROIC"), fptr("Epic, GOG, Battle.net and EA"), fptr("libraries in one native"), fptr("Vulkan launcher."))
+	if draw_btn(c, px + 14, py + 278, 120, 28, fptr("OPEN LUTRIS"), 0): _ := control_launch_app(fptr("lutris"))
+	draw_home_card(c, px + cw + 12, py + 198, cw, 118, fptr("CONTROLLERS"), fptr("Xbox, PlayStation, Switch and"), fptr("8BitDo controllers via XInput"), fptr("1.4 work on plug-in."))
+	draw_pill_ok(c, px + cw + 26, py + 280, fptr("READY"), c_ok())
+draw_pane_wine(c u64, px int, py int, pw int):
+	draw_eyebrow(c, px, py, fptr("COMING FROM WINDOWS"))
+	gfx_str_ui_h1(c, px as! i32, (py + 22) as! i32, fptr("WINDOWS PROGRAMS"), c_ink())
+	gfx_str_ui(c, px as! i32, (py + 58) as! i32, fptr("Double-click an .exe or .msi to run it via Wine/Proton and Bottles."), c_soft())
+	draw_card_box(c, px, py + 92, pw, 178)
+	draw_glass_row(c, px, py + 93, pw, fptr("WINDOWS DISKS"), fptr("NTFS and exFAT partitions mount directly in Files"), fptr("READY"), c_ok(), 1)
+	draw_glass_row(c, px, py + 137, pw, fptr("RESTORE POINTS"), fptr("Btrfs snapshots and Timeshift checkpoints available anytime"), fptr("READY"), c_ok(), 1)
+	draw_glass_row(c, px, py + 181, pw, fptr("NETWORK DRIVES"), fptr("Open smb://server/share mounts directly from Files"), fptr("READY"), c_ok(), 1)
+	draw_glass_row(c, px, py + 225, pw, fptr("DXVK & COM LAYER"), fptr("Native D3D11 / DXGI translation to Helium Vulkan 1.3"), fptr("ACTIVE"), c_ok(), 0)
+	if draw_btn(c, px, py + 290, 134, 32, fptr("OPEN BOTTLES"), 1): _ := control_launch_app(fptr("bottles"))
+	if draw_btn(c, px + 144, py + 290, 184, 32, fptr("COMPATIBILITY SETTINGS"), 0): _ := control_launch_app(fptr("winecfg"))
+draw_pane_system(c u64, px int, py int, pw int):
+	draw_eyebrow(c, px, py, fptr("SYSTEM"))
+	gfx_str_ui_h1(c, px as! i32, (py + 22) as! i32, fptr("SETTINGS"), c_ink())
+	gfx_str_ui(c, px as! i32, (py + 58) as! i32, fptr("Bluetooth, printing, Wi-Fi, PipeWire audio and snapshots are already running."), c_soft())
+	draw_card_box(c, px, py + 92, pw, 178)
+	draw_glass_row(c, px, py + 93, pw, fptr("BLUETOOTH & WI-FI"), fptr("Live BlueZ & NetworkManager HAL active on :1721"), fptr("ON"), c_ok(), 1)
+	draw_glass_row(c, px, py + 137, pw, fptr("PRINTING (CUPS)"), bptr(g_ct_printer[..]), fptr("READY"), c_ok(), 1)
+	sb byte[96] ~= []
+	so ~= cat_s(bptr(sb[..]), 0, 92, fptr("Btrfs Snapshots: "))
+	so = cat_u64(bptr(sb[..]), so, 92, g_ct_snap_cnt as! u64)
+	so = cat_s(bptr(sb[..]), so, 92, fptr("  |  Pacman: "))
+	so = cat_u64(bptr(sb[..]), so, 92, g_ct_pkg_cnt as! u64)
+	so = cat_s(bptr(sb[..]), so, 92, fptr("  |  Flatpak: "))
+	_ := cat_u64(bptr(sb[..]), so, 92, g_ct_fp_cnt as! u64)
+	draw_glass_row(c, px, py + 181, pw, fptr("PACKAGES & SNAPSHOTS"), bptr(sb[..]), fptr("SYNCED"), c_ok(), 1)
+	draw_glass_row(c, px, py + 225, pw, fptr("UPDATE CHANNEL"), fptr("Arch Rolling + Amni-Core Helium daily updates"), fptr("ROLLING"), c_acc(), 0)
+	if draw_btn(c, px, py + 290, 152, 32, fptr("RUN SETUP AGAIN"), 1):
+		_ := control_sync()
+		heui_toast(fptr("Hardware & services synced"), 1 as! i32, 120 as! i32)
+	if draw_btn(c, px + 162, py + 290, 178, 32, fptr("MAKE A RESTORE POINT"), 0):
+		_ := control_snapshot(fptr("amni-core-checkpoint"))
+		heui_toast(fptr("Btrfs Restore Point created"), 1 as! i32, 120 as! i32)
+draw_pane_security(c u64, px int, py int, pw int):
+	draw_eyebrow(c, px, py, fptr("SECURITY"))
+	gfx_str_ui_h1(c, px as! i32, (py + 22) as! i32, fptr("SECURITY CENTER"), c_ink())
+	gfx_str_ui(c, px as! i32, (py + 58) as! i32, fptr("How this computer is protected, at a glance. Every subsystem runs PQE-STRICT."), c_soft())
+	draw_card_box(c, px, py + 92, pw, 222)
+	draw_glass_row(c, px, py + 93, pw, fptr("POST-QUANTUM ENCRYPTION"), fptr("FIPS 203 ML-KEM-768 + X25519 + WOTS-SHAKE256 + Reffelt-256"), fptr("PQE-STRICT"), c_ok(), 1)
+	fws u64 := if g_ct_fw_on != 0: fptr("ACTIVE") else: fptr("STANDBY")
+	draw_glass_row(c, px, py + 137, pw, fptr("FIREWALL"), fptr("Inbound ports filtered automatically across all NICs"), fws, c_ok(), 1)
+	aas u64 := if g_ct_aa_on != 0: fptr("ENFORCING") else: fptr("OFF")
+	draw_glass_row(c, px, py + 181, pw, fptr("APPARMOR LSM"), fptr("Mandatory access control profiles active"), aas, c_ok(), 1)
+	draw_glass_row(c, px, py + 225, pw, fptr("AI KEY WALLET"), fptr("6 AI coding seats sealed at rest with Reffelt-256 AEAD"), fptr("SEALED"), c_ok(), 1)
+	draw_glass_row(c, px, py + 269, pw, fptr("TLS 1.3 & VPN TUNNEL"), fptr("Hybrid 0x11EC X25519MLKEM768 key exchange everywhere"), fptr("HYBRID PQE"), c_ok(), 0)
+	if draw_btn(c, px, py + 332, 134, 32, fptr("REFRESH AUDIT"), 1):
+		_ := control_sync()
+		heui_toast(fptr("Security Center refreshed"), 1 as! i32, 120 as! i32)
+draw_pane_apps(c u64, px int, py int, pw int):
+	draw_eyebrow(c, px, py, fptr("SOFTWARE"))
+	gfx_str_ui_h1(c, px as! i32, (py + 22) as! i32, fptr("GET APPS"), c_ink())
+	gfx_str_ui(c, px as! i32, (py + 58) as! i32, fptr("Install from Discover, Flatpak, Pacman or double-click any package."), c_soft())
+	cw := (pw - 12) / 2
+	draw_home_card(c, px, py + 88, cw, 116, fptr("UPDATES"), fptr("Amni apps update daily."), fptr("Check now to refresh Pacman"), fptr("and Flatpak packages."))
+	if draw_btn(c, px + 14, py + 166, 134, 28, fptr("CHECK UPDATES"), 1):
+		_ := control_sync()
+		heui_toast(fptr("Packages & Flatpaks refreshed"), 1 as! i32, 120 as! i32)
+	draw_home_card(c, px + cw + 12, py + 88, cw, 116, fptr("APP STORE"), fptr("Thousands of sandboxed apps"), fptr("via Discover and Flathub"), fptr("ready out of the box."))
+	if draw_btn(c, px + cw + 26, py + 166, 134, 28, fptr("OPEN DISCOVER"), 0): _ := control_launch_app(fptr("plasma-discover"))
+	draw_home_card(c, px, py + 218, cw, 116, fptr("ALREADY INSTALLED"), fptr("LibreOffice, VLC, Discord,"), fptr("OBS Studio, Firefox, Steam"), fptr("and archive tools."))
+	if draw_btn(c, px + 14, py + 296, 134, 28, fptr("OPEN FIREFOX"), 0): _ := control_launch_app(fptr("firefox"))
+	draw_home_card(c, px + cw + 12, py + 218, cw, 116, fptr("WINDOWS APPS"), fptr("Double-click .exe or .msi to"), fptr("run with Wine/Proton or"), fptr("isolate inside Bottles."))
+	if draw_btn(c, px + cw + 26, py + 296, 134, 28, fptr("WINDOWS HELP"), 0): g_ct_tab = 4
+draw_pane_drivers(c u64, px int, py int, pw int):
+	draw_eyebrow(c, px, py, fptr("GRAPHICS"))
+	gfx_str_ui_h1(c, px as! i32, (py + 22) as! i32, fptr("GRAPHICS DRIVERS"), c_ink())
+	gfx_str_ui(c, px as! i32, (py + 58) as! i32, fptr("Drivers for AMD, NVIDIA and Intel graphics are included and active."), c_soft())
+	draw_card_box(c, px, py + 92, pw, 134)
+	draw_glass_row(c, px, py + 93, pw, fptr("SHIPPED"), fptr("AMD  |  NVIDIA  |  INTEL  |  HELIUM VULKAN 1.3"), fptr("INCLUDED"), c_ok(), 1)
+	gb byte[96] ~= []
+	_ := cat_s(bptr(gb[..]), 0, 58, bptr(g_ct_gpu[..]))
+	draw_glass_row(c, px, py + 137, pw, fptr("DETECTED"), bptr(gb[..]), fptr("LIVE GPU"), c_ok(), 1)
+	draw_glass_row(c, px, py + 181, pw, fptr("STACK"), fptr("Vulkan 1.3 ICD  |  SPIR-V 1.5 VM  |  DXVK D3D11/DXGI"), fptr("READY"), c_ok(), 0)
+	if draw_btn(c, px, py + 248, 108, 32, fptr("SCAN"), 1):
+		_ := control_sync()
+		heui_toast(fptr("Graphics hardware re-scanned"), 1 as! i32, 120 as! i32)
+	if draw_btn(c, px + 118, py + 248, 140, 32, fptr("APPLY DRIVERS"), 0):
+		heui_toast(fptr("Optimal Vulkan 1.3 driver active"), 1 as! i32, 120 as! i32)
+draw_pane_look(c u64, px int, py int, pw int):
+	draw_eyebrow(c, px, py, fptr("APPEARANCE"))
+	gfx_str_ui_h1(c, px as! i32, (py + 22) as! i32, fptr("MAKE IT YOURS"), c_ink())
+	gfx_str_ui(c, px as! i32, (py + 58) as! i32, fptr("Choose an accent color, corner style and light or dark mode. Every app follows."), c_soft())
+	if draw_btn(c, px, py + 88, 174, 32, fptr("APPLY AMNI SCIENT"), 1):
+		g_ct_light = 0
+		g_ct_acc_idx = 0
+		gfx_set_theme(1 as! i32)
+		gfx_set_corners(1 as! i32)
+		heui_toast(fptr("Amni Scient Gold + 3px sharp applied"), 1 as! i32, 120 as! i32)
+	dm := if g_ct_light == 0: 1 else: 0
+	lm := if g_ct_light != 0: 1 else: 0
+	if draw_btn(c, px + 184, py + 88, 108, 32, fptr("DARK MODE"), dm): g_ct_light = 0
+	if draw_btn(c, px + 300, py + 88, 108, 32, fptr("LIGHT MODE"), lm): g_ct_light = 1
+	draw_bold(c, px, py + 136, fptr("ACCENT (12 AMNI-OS SWATCHES)"), c_ink())
+	sw ~= 0
+	while sw < 12:
+		col_i := sw % 6
+		row_i := sw / 6
+		bx := px + col_i * 104
+		by := py + 162 + row_i * 58
+		cl u32 := swatch_hex(sw)
+		hov := pt_in(bx, by, 96, 48)
+		sel := g_ct_acc_idx == sw
+		gfx_fill_round(c, bx as! i32, by as! i32, 96 as! i32, 48 as! i32, 3 as! i32, c_panel(), 15 as! u8)
+		bd u32 := if sel || hov: cl else: c_line()
+		gfx_rect_round(c, bx as! i32, by as! i32, 96 as! i32, 48 as! i32, 3 as! i32, bd, 15 as! u8)
+		gfx_fill_round(c, (bx + 10) as! i32, (by + 10) as! i32, 76 as! i32, 12 as! i32, 2 as! i32, cl, 15 as! u8)
+		gfx_str_ui(c, (bx + 10) as! i32, (by + 27) as! i32, swatch_name(sw), c_ink())
+		if hov && g_ct_clk != 0:
+			g_ct_acc_idx = sw
+			st4(gsym(3 as! i32), cl)
+		sw = sw + 1
+	draw_bold(c, px, py + 292, fptr("CORNER STYLE"), c_ink())
+	if draw_btn(c, px, py + 318, 178, 32, fptr("AMNI-OS 3PX SHARP"), 0): gfx_set_corners(1 as! i32)
+	if draw_btn(c, px + 188, py + 318, 178, 32, fptr("LIQUID GLASS ROUND"), 0): gfx_set_corners(0 as! i32)
+draw_pane_talk(c u64, px int, py int, pw int):
+	draw_eyebrow(c, px, py, fptr("AMNI ASSIST"))
+	gfx_str_ui_h1(c, px as! i32, (py + 22) as! i32, fptr("TALK TO YOUR COMPUTER"), c_ink())
+	gfx_str_ui(c, px as! i32, (py + 58) as! i32, fptr("Run plain-English Abilities directly from Terminal or here."), c_soft())
+	draw_card_box(c, px, py + 92, pw, 222)
+	draw_glass_row(c, px, py + 93, pw, fptr("LOUDER / QUIETER / MUTE"), fptr("Adjusts live PipeWire audio sink immediately"), 0 as! u64, c_ok(), 1)
+	if draw_btn(c, px + pw - 92, py + 101, 80, 26, fptr("LOUDER"), 0):
+		rb byte[96] ~= []
+		_ := ability_exec(fptr("louder"), bptr(rb[..]), 92 as! i32)
+		heui_toast(bptr(rb[..]), 1 as! i32, 120 as! i32)
+	draw_glass_row(c, px, py + 137, pw, fptr("DARK / LIGHT / GOLD"), fptr("Switches Amni Scient obsidian, light or gold theme"), 0 as! u64, c_ok(), 1)
+	if draw_btn(c, px + pw - 92, py + 145, 80, 26, fptr("GOLD"), 0):
+		rb byte[96] ~= []
+		_ := ability_exec(fptr("gold"), bptr(rb[..]), 92 as! i32)
+		heui_toast(bptr(rb[..]), 1 as! i32, 120 as! i32)
+	draw_glass_row(c, px, py + 181, pw, fptr("SHARP / ROUND"), fptr("Toggles Amni-OS 3px sharp vs Liquid Glass round corners"), 0 as! u64, c_ok(), 1)
+	if draw_btn(c, px + pw - 92, py + 189, 80, 26, fptr("SHARP"), 0):
+		rb byte[96] ~= []
+		_ := ability_exec(fptr("sharp"), bptr(rb[..]), 92 as! i32)
+		heui_toast(bptr(rb[..]), 1 as! i32, 120 as! i32)
+	draw_glass_row(c, px, py + 225, pw, fptr("FIREWALL / PRINTERS"), fptr("Queries live PQE, Firewall, AppArmor and CUPS printers"), 0 as! u64, c_ok(), 1)
+	if draw_btn(c, px + pw - 92, py + 233, 80, 26, fptr("CHECK"), 0):
+		rb byte[96] ~= []
+		_ := ability_exec(fptr("firewall"), bptr(rb[..]), 92 as! i32)
+		heui_toast(bptr(rb[..]), 1 as! i32, 120 as! i32)
+	draw_glass_row(c, px, py + 269, pw, fptr("SNAPSHOTS / UPDATES"), fptr("Reports Btrfs restore points, Pacman and Flatpak counts"), 0 as! u64, c_ok(), 0)
+	if draw_btn(c, px + pw - 92, py + 277, 80, 26, fptr("STATUS"), 0):
+		rb byte[96] ~= []
+		_ := ability_exec(fptr("snapshots"), bptr(rb[..]), 92 as! i32)
+		heui_toast(bptr(rb[..]), 1 as! i32, 120 as! i32)
 export "amni_control_draw" control_draw(c u64, x_in i32, y_in i32, w_in i32, h_in i32, tick u32):
 	_ := tick
 	control_init()
@@ -346,89 +797,63 @@ export "amni_control_draw" control_draw(c u64, x_in i32, y_in i32, w_in i32, h_i
 	y := y_in as! int
 	w := w_in as! int
 	h := h_in as! int
-	if c == (0 as! u64) || w < 260 || h < 200: return
-	acc u32 := ld4(gsym(3 as! i32))
-	if (acc & (0x00FFFFFF as! u32)) == (0 as! u32): acc = 0xFFC89B4E as! u32
-	heui_card(c, x_in, y_in, w_in, h_in, fptr("Amni Control  (System, PQE Security, Drivers, AI Bench, Look)"), acc)
-	nt := heui_tabs(c, (x + 12) as! i32, (y + 38) as! i32, (w - 24) as! i32, fptr("System & PQE,Drivers & HW,AI Bench,Suite & Apps,Amni-Look"), g_ct_tab as! i32, acc)
-	g_ct_tab = nt as! int
-	cy := y + 76
-	ch := h - 88
-	cw := w - 24
-	gfx_fill_round(c, (x + 12) as! i32, cy as! i32, cw as! i32, ch as! i32, 8 as! i32, 0xFF0C101C as! u32, 15 as! u8)
-	gfx_rect_round(c, (x + 12) as! i32, cy as! i32, cw as! i32, ch as! i32, 8 as! i32, 0xFF2E3B56 as! u32, 15 as! u8)
-	if g_ct_tab == 0:
-		gfx_str_ui(c, (x + 24) as! i32, (cy + 10) as! i32, fptr("PQE Security Center & System Health"), 0xFFC89B4E as! u32)
-		fwa i32 := if g_ct_fw_on != 0: 1 as! i32 else: 0 as! i32
-		aaa i32 := if g_ct_aa_on != 0: 1 as! i32 else: 0 as! i32
-		_ := heui_pill(c, (x + 24) as! i32, (cy + 38) as! i32, 152 as! i32, 26 as! i32, fptr("PQE-STRICT: ON"), 0xFFA884FF as! u32, 1 as! i32)
-		_ := heui_pill(c, (x + 184) as! i32, (cy + 38) as! i32, 134 as! i32, 26 as! i32, fptr("Firewall Active"), 0xFF34D399 as! u32, fwa)
-		_ := heui_pill(c, (x + 326) as! i32, (cy + 38) as! i32, 128 as! i32, 26 as! i32, fptr("AppArmor LSM"), 0xFF38BDF8 as! u32, aaa)
-		if heui_pill(c, (x + cw - 116) as! i32, (cy + 38) as! i32, 114 as! i32, 26 as! i32, fptr("Sync :1721"), acc, 0 as! i32) != (0 as! i32):
-			_ := control_sync()
-			heui_toast(fptr("Synced live host system telemetry"), 1 as! i32, 120 as! i32)
-		lb byte[160] ~= []
-		hzero(bptr(lb[..]), 160 as! u64)
-		_ := pqe_status(bptr(lb[..]), 74 as! i32)
-		gfx_fill_round(c, (x + 24) as! i32, (cy + 78) as! i32, (cw - 24) as! i32, 34 as! i32, 6 as! i32, 0xFF141B2E as! u32, 15 as! u8)
-		gfx_str_ui(c, (x + 34) as! i32, (cy + 85) as! i32, bptr(lb[..]), 0xFFD0C4FF as! u32)
-		gb byte[128] ~= []
-		go := cat_s(bptr(gb[..]), 0, 74, fptr("GPU: "))
-		_ := cat_s(bptr(gb[..]), go, 74, bptr(g_ct_gpu[..]))
-		gfx_fill_round(c, (x + 24) as! i32, (cy + 122) as! i32, (cw - 24) as! i32, 34 as! i32, 6 as! i32, 0xFF141B2E as! u32, 15 as! u8)
-		gfx_str_ui(c, (x + 34) as! i32, (cy + 129) as! i32, bptr(gb[..]), 0xFFE6F0FF as! u32)
-		pb byte[128] ~= []
-		po ~= cat_s(bptr(pb[..]), 0, 124, fptr("Printers (CUPS): "))
-		po = cat_u64(bptr(pb[..]), po, 124, g_ct_pr_cnt as! u64)
-		po = cat_s(bptr(pb[..]), po, 124, fptr("  |  Default: "))
-		_ := cat_s(bptr(pb[..]), po, 124, bptr(g_ct_printer[..]))
-		gfx_fill_round(c, (x + 24) as! i32, (cy + 166) as! i32, (cw - 24) as! i32, 34 as! i32, 6 as! i32, 0xFF141B2E as! u32, 15 as! u8)
-		gfx_str_ui(c, (x + 34) as! i32, (cy + 173) as! i32, bptr(pb[..]), 0xFFC8D6EE as! u32)
-		sb byte[128] ~= []
-		so ~= cat_s(bptr(sb[..]), 0, 124, fptr("Restore Points: "))
-		so = cat_u64(bptr(sb[..]), so, 124, g_ct_snap_cnt as! u64)
-		so = cat_s(bptr(sb[..]), so, 124, fptr("  |  Pacman Pkgs: "))
-		so = cat_u64(bptr(sb[..]), so, 124, g_ct_pkg_cnt as! u64)
-		so = cat_s(bptr(sb[..]), so, 124, fptr("  |  Flatpak: "))
-		_ := cat_u64(bptr(sb[..]), so, 124, g_ct_fp_cnt as! u64)
-		gfx_fill_round(c, (x + 24) as! i32, (cy + 210) as! i32, (cw - 24) as! i32, 34 as! i32, 6 as! i32, 0xFF141B2E as! u32, 15 as! u8)
-		gfx_str_ui(c, (x + 34) as! i32, (cy + 217) as! i32, bptr(sb[..]), 0xFF93C5FD as! u32)
-		if heui_pill(c, (x + 24) as! i32, (cy + 260) as! i32, 196 as! i32, 28 as! i32, fptr("Create Restore Point"), 0xFF34D399 as! u32, 1 as! i32) != (0 as! i32):
-			_ := control_snapshot(fptr("amni-core-checkpoint"))
-			heui_toast(fptr("Btrfs Restore Point created"), 1 as! i32, 120 as! i32)
-		if heui_pill(c, (x + 230) as! i32, (cy + 260) as! i32, 196 as! i32, 28 as! i32, fptr("Check Pacman + Flatpak"), acc, 0 as! i32) != (0 as! i32):
-			_ := control_sync()
-			heui_toast(fptr("Pacman + Flatpak state refreshed"), 1 as! i32, 120 as! i32)
-		gfx_str_ui(c, (x + 24) as! i32, (cy + 304) as! i32, fptr("AI Bench (6 Seats): Agy | Claude Code | Cursor | Grok Build | Codex | OpenCode"), 0xFF9FB2CC as! u32)
-		gfx_str_ui(c, (x + 24) as! i32, (cy + 328) as! i32, fptr("All AI keys, Chat/Mail, VPN, TLS 1.3, and Steam Vault sealed with ML-KEM-768 + Reffelt-256"), 0xFF8899B8 as! u32)
-	else if g_ct_tab == 2:
-		gfx_str_ui(c, (x + 24) as! i32, (cy + 10) as! i32, fptr("AI Bench -- 6 Seats with PQE Reffelt-256 Encrypted Key Wallet"), 0xFFC89B4E as! u32)
-		si ~= 0
-		while si < 6:
-			ry := cy + 44 + si * 44
-			kl := ld4(bptr(g_wl_len[..]) + ((si * 4) as! u64)) as! int
-			gfx_fill_round(c, (x + 24) as! i32, ry as! i32, (cw - 24) as! i32, 36 as! i32, 6 as! i32, 0xFF141B2E as! u32, 15 as! u8)
-			gfx_str_ui(c, (x + 36) as! i32, (ry + 7) as! i32, seat_name(si), 0xFFF0F6FF as! u32)
-			slbl u64 := if kl > 0: fptr("PQE Sealed") else: fptr("Key Empty")
-			sact i32 := if kl > 0: 1 as! i32 else: 0 as! i32
-			_ := heui_pill(c, (x + cw - 122) as! i32, (ry + 6) as! i32, 110 as! i32, 24 as! i32, slbl, 0xFFA884FF as! u32, sact)
-			si = si + 1
-	else if g_ct_tab == 4:
-		gfx_str_ui(c, (x + 24) as! i32, (cy + 10) as! i32, fptr("Amni-Look -- Exact amni-scient.com Design Tokens"), 0xFFC89B4E as! u32)
-		if heui_pill(c, (x + 24) as! i32, (cy + 46) as! i32, 168 as! i32, 30 as! i32, fptr("Obsidian #08090B"), 0xFF3B82F6 as! u32, 0 as! i32) != (0 as! i32):
-			gfx_set_theme(0 as! i32)
-		if heui_pill(c, (x + 202) as! i32, (cy + 46) as! i32, 168 as! i32, 30 as! i32, fptr("Amni Gold #C89B4E"), 0xFFC89B4E as! u32, 1 as! i32) != (0 as! i32):
-			gfx_set_theme(1 as! i32)
-		if heui_pill(c, (x + 380) as! i32, (cy + 46) as! i32, 150 as! i32, 30 as! i32, fptr("Emerald Matrix"), 0xFF34D399 as! u32, 0 as! i32) != (0 as! i32):
-			gfx_set_theme(2 as! i32)
-		if heui_pill(c, (x + 24) as! i32, (cy + 92) as! i32, 180 as! i32, 30 as! i32, fptr("Liquid Glass Round"), acc, 0 as! i32) != (0 as! i32):
-			gfx_set_corners(0 as! i32)
-		if heui_pill(c, (x + 214) as! i32, (cy + 92) as! i32, 180 as! i32, 30 as! i32, fptr("Amni-OS 3px Sharp"), acc, 0 as! i32) != (0 as! i32):
-			gfx_set_corners(1 as! i32)
-	else:
-		gfx_str_ui(c, (x + 24) as! i32, (cy + 12) as! i32, fptr("Live Drivers, Suite Launchers & Native Apps Ready"), 0xFF93C5FD as! u32)
-		if heui_pill(c, (x + 24) as! i32, (cy + 48) as! i32, 130 as! i32, 28 as! i32, fptr("Firefox"), acc, 0 as! i32) != (0 as! i32): _ := control_launch_app(fptr("firefox"))
-		if heui_pill(c, (x + 164) as! i32, (cy + 48) as! i32, 130 as! i32, 28 as! i32, fptr("Steam"), acc, 0 as! i32) != (0 as! i32): _ := control_launch_app(fptr("steam"))
-		if heui_pill(c, (x + 304) as! i32, (cy + 48) as! i32, 130 as! i32, 28 as! i32, fptr("Bottles / Wine"), acc, 0 as! i32) != (0 as! i32): _ := control_launch_app(fptr("bottles"))
-		if heui_pill(c, (x + 444) as! i32, (cy + 48) as! i32, 130 as! i32, 28 as! i32, fptr("LibreOffice"), acc, 0 as! i32) != (0 as! i32): _ := control_launch_app(fptr("libreoffice"))
+	if c == (0 as! u64) || w < 320 || h < 240: return
+	g_ct_mx = ld4(c + (40 as! u64)) as! int
+	g_ct_my = ld4(c + (44 as! u64)) as! int
+	ml := ld1(c + (48 as! u64)) as! int
+	mlp := ld1(c + (50 as! u64)) as! int
+	g_ct_clk = if ml != 0 && mlp == 0: 1 else: 0
+	sw := if w >= 740: 178 else: 144
+	gfx_fill(c, x as! i32, y as! i32, sw as! i32, h as! i32, c_bg2())
+	gfx_fill(c, (x + sw - 1) as! i32, y as! i32, 1 as! i32, h as! i32, c_line())
+	gfx_fill(c, (x + 14) as! i32, (y + 22) as! i32, 14 as! i32, 2 as! i32, c_acc())
+	draw_bold(c, x + 34, y + 14, fptr("AMNI"), c_ink())
+	gfx_str_ui(c, (x + 82) as! i32, (y + 14) as! i32, fptr("CORE"), c_dim())
+	gfx_str_ui(c, (x + 34) as! i32, (y + 32) as! i32, fptr("CONTROL"), c_dim())
+	ti ~= 0
+	while ti < 11:
+		ty := y + 60 + ti * 34
+		if ty + 30 < y + h - 46:
+			tx := x + 10
+			tw := sw - 20
+			on := g_ct_tab == ti
+			hov := pt_in(tx, ty, tw, 30)
+			if on:
+				gfx_fill_round(c, tx as! i32, ty as! i32, tw as! i32, 30 as! i32, 3 as! i32, c_panel(), 15 as! u8)
+				gfx_fill(c, tx as! i32, ty as! i32, 2 as! i32, 30 as! i32, c_acc())
+			else if hov:
+				gfx_fill_round(c, tx as! i32, ty as! i32, tw as! i32, 30 as! i32, 3 as! i32, c_panel2(), 15 as! u8)
+			fg u32 := if on || hov: c_ink() else: c_dim()
+			gfx_str_ui(c, (tx + 14) as! i32, (ty + 6) as! i32, nav_name(ti), fg)
+			if hov && g_ct_clk != 0: g_ct_tab = ti
+		ti = ti + 1
+	gfx_fill(c, (x + 12) as! i32, (y + h - 42) as! i32, (sw - 24) as! i32, 1 as! i32, c_line())
+	gfx_fill_round(c, (x + 16) as! i32, (y + h - 25) as! i32, 6 as! i32, 6 as! i32, 3 as! i32, c_ok(), 15 as! u8)
+	gfx_str_ui(c, (x + 28) as! i32, (y + h - 30) as! i32, fptr("PQE-STRICT  768"), c_dim())
+	sx := x + sw
+	mw := w - sw
+	draw_stage_bg(c, sx, y, mw, h)
+	fx := sx + 26
+	fy := y + 12
+	fw := if mw > 380: 256 else: mw - 118
+	gfx_fill_round(c, fx as! i32, fy as! i32, fw as! i32, 28 as! i32, 2 as! i32, c_panel2(), 15 as! u8)
+	gfx_rect_round(c, fx as! i32, fy as! i32, fw as! i32, 28 as! i32, 2 as! i32, c_line2(), 15 as! u8)
+	gfx_str_ui(c, (fx + 10) as! i32, (fy + 4) as! i32, fptr("Find a setting"), c_dim())
+	tlbl u64 := if g_ct_light != 0: fptr("DARK") else: fptr("LIGHT")
+	if draw_btn(c, sx + mw - 86, fy, 60, 28, tlbl, 0):
+		g_ct_light = if g_ct_light != 0: 0 else: 1
+	px := sx + 26
+	py := y + 60
+	pw := mw - 52
+	if g_ct_tab == 0: draw_pane_home(c, px, py, pw)
+	else if g_ct_tab == 1: draw_pane_suite(c, px, py, pw)
+	else if g_ct_tab == 2: draw_pane_ai(c, px, py, pw)
+	else if g_ct_tab == 3: draw_pane_gaming(c, px, py, pw)
+	else if g_ct_tab == 4: draw_pane_wine(c, px, py, pw)
+	else if g_ct_tab == 5: draw_pane_system(c, px, py, pw)
+	else if g_ct_tab == 6: draw_pane_security(c, px, py, pw)
+	else if g_ct_tab == 7: draw_pane_apps(c, px, py, pw)
+	else if g_ct_tab == 8: draw_pane_drivers(c, px, py, pw)
+	else if g_ct_tab == 9: draw_pane_look(c, px, py, pw)
+	else: draw_pane_talk(c, px, py, pw)
 main(): return

@@ -1,6 +1,6 @@
 [Desktop Entry]
-Name=Amni-Core (Hybrid PQE Helium OS)
-Comment=Pure-Helium PQE OS Desktop with live Wi-Fi, Bluetooth, PipeWire Audio, Vulkan 1.3 Steam/Proton, CEF 152, and AI Agents
-Exec=/mnt/data/ai/Platform/Amni-Core/scripts/amni-core-session --fullscreen
+Name=Amni-Core Desktop (Hybrid Dev)
+Comment=Pure-Helium PQE OS Desktop with live Wi-Fi, Bluetooth, Audio, Vulkan 1.3 Steam/Proton, Antigravity, Grok Bot, and Claude Code
+Exec=/usr/local/bin/amni-core-session --x11-session
 Type=Application
 DesktopNames=AmniCore

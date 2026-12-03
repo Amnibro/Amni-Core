@@ -1,0 +1,6 @@
+[Desktop Entry]
+Name=Amni-Core Desktop (Wayland Dev)
+Comment=Pure-Helium PQE OS Desktop under kwin_wayland with Antigravity IDE, Grok Bot, Claude Code, Steam/Proton, and live Hardware HAL
+Exec=/usr/local/bin/amni-core-session --wayland-session
+Type=Application
+DesktopNames=AmniCore

@@ -641,15 +641,15 @@ int main(void){
     amni_wallet_set(2, (uint64_t)(uintptr_t)"cursor-pqe-live-seat");
     printf("AMNI-CONTROL PARITY SYNC: live=%d (Firewall/AppArmor/GPU/CUPS/Btrfs/Pacman/Flatpak)\n", ct_live);
     efi_apps_open((uint64_t)(uintptr_t)&g, 16);
-    g.wins[0].x = 108; g.wins[0].y = 40; g.wins[0].w = 720; g.wins[0].h = 560;
+    g.wins[0].x = 84; g.wins[0].y = 26; g.wins[0].w = 864; g.wins[0].h = 610;
     efi_apps_open((uint64_t)(uintptr_t)&g, 0);
-    g.wins[1].x = 842; g.wins[1].y = 40; g.wins[1].w = 420; g.wins[1].h = 560;
+    g.wins[1].x = 958; g.wins[1].y = 26; g.wins[1].w = 310; g.wins[1].h = 610;
     efi_term_run_line(term, (uint64_t)(uintptr_t)"control");
     efi_term_run_line(term, (uint64_t)(uintptr_t)"firewall");
     efi_term_run_line(term, (uint64_t)(uintptr_t)"printers");
     efi_term_run_line(term, (uint64_t)(uintptr_t)"snapshots");
     g.focus_idx = 0; g.wins[0].focused = 1; g.wins[1].focused = 0;
-    g.mx = 460; g.my = 340; g.frame_cnt = 460;
+    g.mx = 918; g.my = 602; g.frame_cnt = 460;
     render_desktop_base(&g, &tm, &parts, W, H);
     gfx_cursor(&g);
     gfx_flip(&g);

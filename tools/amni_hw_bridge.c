@@ -277,6 +277,15 @@ static int build_sys_info(char *out, size_t cap) {
         pkg_cnt = atoi(buf);
     }
     off += (size_t)snprintf(out + off, cap - off, "SYS|%d|%d|%d\n", snap_cnt, fp_cnt, pkg_cnt);
+    const char *home = getenv("HOME");
+    char pbuf[256];
+    int has_agy = (access("/usr/bin/antigravity", X_OK) == 0);
+    if (!has_agy && home) { snprintf(pbuf, sizeof(pbuf), "%s/.local/bin/agy", home); has_agy = (access(pbuf, X_OK) == 0); }
+    int has_grok = (access("/opt/Grok Bot/grok-bot", X_OK) == 0);
+    if (!has_grok && home) { snprintf(pbuf, sizeof(pbuf), "%s/.local/bin/grok", home); has_grok = (access(pbuf, X_OK) == 0); }
+    int has_claude = (access("/usr/bin/claude-desktop", X_OK) == 0);
+    if (!has_claude && home) { snprintf(pbuf, sizeof(pbuf), "%s/.local/bin/claude", home); has_claude = (access(pbuf, X_OK) == 0); }
+    off += (size_t)snprintf(out + off, cap - off, "AI|%d|%d|%d\n", has_agy, has_grok, has_claude);
     return (int)off;
 }
 
@@ -397,8 +406,26 @@ int main(int argc, char **argv) {
                 const char *app = line + 11;
                 if (is_safe_arg(app)) {
                     if (!dry_run) {
-                        char cmd[256];
-                        snprintf(cmd, sizeof(cmd), "nohup %s >/dev/null 2>&1 &", app);
+                        const char *home = getenv("HOME");
+                        const char *ws = "/mnt/data/ai/Platform/Amni-Core";
+                        char cmd[512];
+                        if (strcmp(app, "antigravity") == 0) {
+                            snprintf(cmd, sizeof(cmd), "nohup /usr/bin/antigravity '%s' >/dev/null 2>&1 &", ws);
+                        } else if (strcmp(app, "agy") == 0) {
+                            snprintf(cmd, sizeof(cmd), "nohup konsole --workdir '%s' -e '%s/.local/bin/agy' >/dev/null 2>&1 &", ws, home ? home : "/home/anmire");
+                        } else if (strcmp(app, "grokbot") == 0 || strcmp(app, "grok-bot") == 0) {
+                            snprintf(cmd, sizeof(cmd), "nohup '/opt/Grok Bot/grok-bot' >/dev/null 2>&1 &");
+                        } else if (strcmp(app, "grok") == 0) {
+                            snprintf(cmd, sizeof(cmd), "nohup konsole --workdir '%s' -e '%s/.local/bin/grok' >/dev/null 2>&1 &", ws, home ? home : "/home/anmire");
+                        } else if (strcmp(app, "claudecode") == 0 || strcmp(app, "claude") == 0) {
+                            snprintf(cmd, sizeof(cmd), "nohup konsole --workdir '%s' -e '%s/.local/bin/claude' >/dev/null 2>&1 &", ws, home ? home : "/home/anmire");
+                        } else if (strcmp(app, "claude-desktop") == 0) {
+                            snprintf(cmd, sizeof(cmd), "nohup /usr/bin/claude-desktop >/dev/null 2>&1 &");
+                        } else if (strcmp(app, "devterm") == 0 || strcmp(app, "konsole") == 0) {
+                            snprintf(cmd, sizeof(cmd), "nohup konsole --workdir '%s' >/dev/null 2>&1 &", ws);
+                        } else {
+                            snprintf(cmd, sizeof(cmd), "nohup %s >/dev/null 2>&1 &", app);
+                        }
                         int rc = system(cmd);
                         (void)rc;
                     }

@@ -66,6 +66,7 @@ extern conn_audio_set(pct i32, mt i32) i32 = "amni_conn_audio_set"
 extern conn_power_get(ob u64, oa u64, obr u64, oif u64, cap i32) i32 = "amni_conn_power_get"
 extern control_status(out u64, cap i32) i32 = "amni_control_status"
 extern control_sync() i32 = "amni_control_sync"
+extern control_launch_app(app u64) i32 = "amni_control_launch_app"
 extern ability_exec(cmd u64, out u64, cap i32) i32 = "amni_ability_exec"
 extern vpn_toggle(peer u64, port u16) i32 = "amni_conn_vpn_toggle"
 extern touch_kb_toggle() = "amni_touch_kb_toggle"
@@ -355,7 +356,19 @@ export "efi_term_run_line" term_run_line(t u64, cmd u64):
 		term_puts(t, bptr(sb))
 		term_puts(t, fptr("\n"))
 		return
-	if c_starts(p, fptr("agy ")) != 0 || c_starts(p, fptr("claude ")) != 0 || c_starts(p, fptr("cursor ")) != 0 || c_starts(p, fptr("ask ")) != 0:
+	if c_eq(p, fptr("antigravity")) != 0 || c_eq(p, fptr("agy")) != 0:
+		_ := control_launch_app(fptr("antigravity"))
+		term_puts(t, fptr("Launching Antigravity IDE on /mnt/data/ai/Platform/Amni-Core...\n"))
+		return
+	if c_eq(p, fptr("grokbot")) != 0 || c_eq(p, fptr("grok-bot")) != 0 || c_eq(p, fptr("grok")) != 0:
+		_ := control_launch_app(fptr("grokbot"))
+		term_puts(t, fptr("Launching Grok Bot...\n"))
+		return
+	if c_eq(p, fptr("claudecode")) != 0 || c_eq(p, fptr("claude")) != 0:
+		_ := control_launch_app(fptr("claudecode"))
+		term_puts(t, fptr("Launching Claude Code in /mnt/data/ai/Platform/Amni-Core...\n"))
+		return
+	if c_starts(p, fptr("agy ")) != 0 || c_starts(p, fptr("claude ")) != 0 || c_starts(p, fptr("claudecode ")) != 0 || c_starts(p, fptr("grokbot ")) != 0 || c_starts(p, fptr("grok ")) != 0 || c_starts(p, fptr("cursor ")) != 0 || c_starts(p, fptr("ask ")) != 0:
 		q u64 ~= p + (4 as! u64)
 		if c_starts(p, fptr("agy ")) != 0:
 			agent_set_provider(0 as! i32)
@@ -363,6 +376,15 @@ export "efi_term_run_line" term_run_line(t u64, cmd u64):
 		elif c_starts(p, fptr("claude ")) != 0:
 			agent_set_provider(1 as! i32)
 			q = p + (7 as! u64)
+		elif c_starts(p, fptr("claudecode ")) != 0:
+			agent_set_provider(1 as! i32)
+			q = p + (11 as! u64)
+		elif c_starts(p, fptr("grokbot ")) != 0:
+			agent_set_provider(5 as! i32)
+			q = p + (8 as! u64)
+		elif c_starts(p, fptr("grok ")) != 0:
+			agent_set_provider(5 as! i32)
+			q = p + (5 as! u64)
 		elif c_starts(p, fptr("cursor ")) != 0:
 			agent_set_provider(2 as! i32)
 			q = p + (7 as! u64)

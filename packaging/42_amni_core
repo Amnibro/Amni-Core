@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+set -e
+prefix="/usr"
+exec_prefix="${prefix}"
+datarootdir="/usr/share"
+datadir="${datarootdir}"
+. "${datadir}/grub/grub-mkconfig_lib"
+EFI_IMG="/boot/efi/EFI/AmniCore/BOOTX64.EFI"
+if [ -e "${EFI_IMG}" ] && is_path_readable_by_grub "${EFI_IMG}" ; then
+    echo "Found Amni-Core Bare-Metal UEFI image: ${EFI_IMG}" >&2
+    _ESP_HINTS="$(${grub_probe} --target=hints_string "${EFI_IMG}")"
+    _ESP_UUID="$(${grub_probe} --target=fs_uuid "${EFI_IMG}")"
+    cat << EOF
+if [ "\${grub_platform}" == "efi" ]; then
+    menuentry "Amni-Core (Bare-Metal Helium UEFI — PQE)" --class amni-core --class os {
+        insmod part_gpt
+        insmod fat
+        insmod chain
+        search --fs-uuid --no-floppy --set=root ${_ESP_HINTS} ${_ESP_UUID}
+        chainloader /EFI/AmniCore/BOOTX64.EFI
+    }
+fi
+EOF
+fi

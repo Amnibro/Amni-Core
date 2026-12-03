@@ -7,6 +7,9 @@
 #include <unistd.h>
 
 extern void amni_control_init(void);
+extern void amni_control_set_tab(int32_t tab);
+extern void amni_control_set_light(int32_t on);
+extern void amni_control_set_accent(int32_t idx);
 extern void amni_control_set_peer(uint8_t a, uint8_t b, uint8_t c, uint8_t d, uint16_t port);
 extern int32_t amni_control_sync(void);
 extern int32_t amni_control_snapshot(uint64_t desc);
@@ -21,12 +24,14 @@ static int g_theme = 0, g_corners = 0;
 uint64_t hr_gfx_sym(int32_t k) { (void)k; return (uint64_t)(uintptr_t)&gTH_accent; }
 void gfx_set_theme(int32_t t) { g_theme = t; }
 void gfx_set_corners(int32_t m) { g_corners = m; }
+void gfx_fill(uint64_t c, int32_t x, int32_t y, int32_t w, int32_t h, uint32_t cl) { (void)c;(void)x;(void)y;(void)w;(void)h;(void)cl; }
+void gfx_rect(uint64_t c, int32_t x, int32_t y, int32_t w, int32_t h, uint32_t cl) { (void)c;(void)x;(void)y;(void)w;(void)h;(void)cl; }
 void gfx_fill_round(uint64_t c, int32_t x, int32_t y, int32_t w, int32_t h, int32_t r, uint32_t cl, uint8_t cm) { (void)c;(void)x;(void)y;(void)w;(void)h;(void)r;(void)cl;(void)cm; }
 void gfx_rect_round(uint64_t c, int32_t x, int32_t y, int32_t w, int32_t h, int32_t r, uint32_t cl, uint8_t cm) { (void)c;(void)x;(void)y;(void)w;(void)h;(void)r;(void)cl;(void)cm; }
+uint32_t gfx_blend(uint32_t bg, uint32_t fg, uint8_t a) { (void)fg;(void)a; return bg; }
 void gfx_str_ui(uint64_t c, int32_t x, int32_t y, uint64_t s, uint32_t fg) { (void)c;(void)x;(void)y;(void)s;(void)fg; }
-void amni_heui_card(uint64_t c, int32_t x, int32_t y, int32_t w, int32_t h, uint64_t t, uint32_t a) { (void)c;(void)x;(void)y;(void)w;(void)h;(void)t;(void)a; }
-int32_t amni_heui_pill(uint64_t c, int32_t x, int32_t y, int32_t w, int32_t h, uint64_t l, uint32_t a, int32_t act) { (void)c;(void)x;(void)y;(void)w;(void)h;(void)l;(void)a;(void)act; return 0; }
-int32_t amni_heui_tabs(uint64_t c, int32_t x, int32_t y, int32_t w, uint64_t csv, int32_t cur, uint32_t a) { (void)c;(void)x;(void)y;(void)w;(void)csv;(void)a; return cur; }
+void gfx_str_ui_h1(uint64_t c, int32_t x, int32_t y, uint64_t s, uint32_t fg) { (void)c;(void)x;(void)y;(void)s;(void)fg; }
+int32_t gfx_str_ui_w(uint64_t s) { return s ? (int32_t)strlen((const char *)(uintptr_t)s) * 7 : 0; }
 void amni_heui_toast_push(uint64_t m, int32_t k, int32_t t) { (void)m;(void)k;(void)t; }
 
 static int g_fds[8] = {-1,-1,-1,-1,-1,-1,-1,-1};
@@ -97,7 +102,14 @@ int main(void) {
     CHECK(amni_ability_exec((uint64_t)(uintptr_t)"firewall", (uint64_t)(uintptr_t)ab, sizeof(ab)) > 0 && has_sub(ab, "PQE-STRICT=ON"), "Ability[firewall] reports PQE+Firewall+AppArmor");
     CHECK(amni_ability_exec((uint64_t)(uintptr_t)"printers", (uint64_t)(uintptr_t)ab, sizeof(ab)) > 0 && has_sub(ab, "Printers"), "Ability[printers] reports CUPS printers");
     CHECK(amni_ability_exec((uint64_t)(uintptr_t)"snapshots", (uint64_t)(uintptr_t)ab, sizeof(ab)) > 0 && has_sub(ab, "Snapshots"), "Ability[snapshots] reports Btrfs+Pacman+Flatpak");
-
+    CHECK(amni_ability_exec((uint64_t)(uintptr_t)"light", (uint64_t)(uintptr_t)ab, sizeof(ab)) > 0 && has_sub(ab, "#F3F2EF"), "Ability[light] enables Amni Light #F3F2EF");
+    amni_control_set_light(0);
+    amni_control_set_accent(1);
+    CHECK(gTH_accent == 0xFFA88FE8u, "Control accent swatch 1 (Braid) applies #A88FE8");
+    amni_control_set_accent(0);
+    CHECK(gTH_accent == 0xFFC89B4Eu, "Control accent swatch 0 (Gold) applies #C89B4E");
+    amni_control_set_tab(6);
+    amni_control_set_tab(0);
     char st[256] = {0};
     amni_control_status((uint64_t)(uintptr_t)st, sizeof(st));
     CHECK(has_sub(st, "Amni Control") && has_sub(st, "PQE=STRICT"), "amni_control_status reports PQE=STRICT");

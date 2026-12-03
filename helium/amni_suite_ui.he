@@ -35,6 +35,12 @@ extern conn_vpn_toggle(peer_ip u64, port u16) i32 = "amni_conn_vpn_toggle"
 extern conn_vpn_active() i32 = "amni_conn_vpn_active"
 extern conn_usb_tether(enable i32) i32 = "amni_conn_usb_tether"
 extern conn_status_line(out u64, cap i32) i32 = "amni_conn_status_line"
+extern conn_hw_live() i32 = "amni_conn_hw_live"
+extern conn_sync_hw() i32 = "amni_conn_sync_hw"
+extern conn_audio_get(ov u64, om u64, os u64, cap i32) i32 = "amni_conn_audio_get"
+extern conn_audio_set(pct i32, mt i32) i32 = "amni_conn_audio_set"
+extern conn_power_get(ob u64, oa u64, obr u64, oif u64, cap i32) i32 = "amni_conn_power_get"
+extern conn_bt_connect(idx i32) i32 = "amni_conn_bt_connect"
 extern touch_kb_toggle() = "amni_touch_kb_toggle"
 extern touch_kb_visible() i32 = "amni_touch_kb_visible"
 extern comms_my_fp() u64 = "amni_comms_my_fp"
@@ -847,10 +853,18 @@ export "amni_conn_shade_draw" conn_shade_draw(c u64, x i32, y i32, w i32, h i32)
 	s1 u64 := bptr(g_s1[..])
 	fp u64 := bptr(g_fmt[..])
 	hzero(s1, 128 as! u64)
-	dtb_summary(s1, 116 as! i32)
-	p i32 ~= buf_app_lit(fp, 0 as! i32, 256 as! i32, "HW: ")
-	if ld1(s1) != (0 as! u8): p = buf_app_cstr(fp, p, 256 as! i32, s1, 110 as! i32)
-	else: p = buf_app_lit(fp, p, 256 as! i32, "UEFI Target (x86-64 / AArch64)")
+	p i32 ~= 0 as! i32
+	if conn_hw_live() != (0 as! i32):
+		tp0 u64 := bptr(g_tmp4[..])
+		hzero(tp0, 16 as! u64)
+		_ := conn_power_get(tp0, tp0 + (4 as! u64), tp0 + (8 as! u64), s1, 116 as! i32)
+		p = buf_app_lit(fp, 0 as! i32, 256 as! i32, "LIVE: ")
+		p = buf_app_cstr(fp, p, 256 as! i32, s1, 110 as! i32)
+	else:
+		dtb_summary(s1, 116 as! i32)
+		p = buf_app_lit(fp, 0 as! i32, 256 as! i32, "HW: ")
+		if ld1(s1) != (0 as! u8): p = buf_app_cstr(fp, p, 256 as! i32, s1, 110 as! i32)
+		else: p = buf_app_lit(fp, p, 256 as! i32, "UEFI Target (x86-64 / AArch64)")
 	gfx_fill_round(c, ix, cy, iw, 24 as! i32, 7 as! i32, rgb(20 as! u32, 32 as! u32, 46 as! u32), 15 as! u8)
 	gfx_rect_round(c, ix, cy, iw, 24 as! i32, 7 as! i32, cyan, 15 as! u8)
 	draw_text_clip(c, ix + (8 as! i32), cy + (0 as! i32), iw - (16 as! i32), fp, cyan)
@@ -860,7 +874,7 @@ export "amni_conn_shade_draw" conn_shade_draw(c u64, x i32, y i32, w i32, h i32)
 	vpn_on i32 := conn_vpn_active()
 	if ui_pill(c, ix, cy, tw, 28 as! i32, fptr("VPN PQE-768"), ok_cl, vpn_on) != (0 as! i32):
 		conn_vpn_toggle(fptr("10.17.0.1"), 51820 as! u16)
-		ui_toast(fptr("WireGuard + GF(17) VPN toggled"), 1 as! i32, 130 as! i32)
+		ui_toast(fptr("PQE ML-KEM-768 VPN toggled"), 1 as! i32, 130 as! i32)
 		act = 1 as! i32
 	if ui_pill(c, ix + tw + (6 as! i32), cy, tw, 28 as! i32, fptr("USB-C Tether"), ac, g_tether) != (0 as! i32):
 		if g_tether != (0 as! i32): g_tether = 0 as! i32
@@ -880,7 +894,8 @@ export "amni_conn_shade_draw" conn_shade_draw(c u64, x i32, y i32, w i32, h i32)
 	else: p = buf_app_lit(fp, p, 256 as! i32, "Ready")
 	draw_text_clip(c, ix, cy + (0 as! i32), iw - (68 as! i32), fp, rgb(232 as! u32, 240 as! u32, 255 as! u32))
 	if ui_pill(c, ix + iw - (58 as! i32), cy, 58 as! i32, 24 as! i32, fptr("Scan"), ac, 0 as! i32) != (0 as! i32):
-		conn_wifi_scan()
+		if conn_hw_live() != (0 as! i32): _ := conn_sync_hw()
+		else: _ := conn_wifi_scan()
 		ui_toast(fptr("Wi-Fi scan triggered"), 1 as! i32, 110 as! i32)
 		act = 1 as! i32
 	cy = cy + (28 as! i32)
@@ -912,7 +927,8 @@ export "amni_conn_shade_draw" conn_shade_draw(c u64, x i32, y i32, w i32, h i32)
 		cy = cy + (4 as! i32)
 		gfx_str_ui(c, ix, cy + (0 as! i32), fptr("Bluetooth / BLE"), rgb(232 as! u32, 240 as! u32, 255 as! u32))
 		if ui_pill(c, ix + iw - (58 as! i32), cy, 58 as! i32, 24 as! i32, fptr("Scan"), ac, 0 as! i32) != (0 as! i32):
-			conn_bt_scan()
+			if conn_hw_live() != (0 as! i32): _ := conn_sync_hw()
+			else: _ := conn_bt_scan()
 			ui_toast(fptr("Bluetooth / BLE scan started"), 1 as! i32, 110 as! i32)
 			act = 1 as! i32
 		cy = cy + (28 as! i32)
@@ -928,14 +944,16 @@ export "amni_conn_shade_draw" conn_shade_draw(c u64, x i32, y i32, w i32, h i32)
 			brssi i32 := ld4(tp) as! i32
 			bpair i32 := ld4(tp + (4 as! u64)) as! i32
 			gfx_fill_round(c, ix, cy, iw, 26 as! i32, 6 as! i32, rgb(24 as! u32, 28 as! u32, 42 as! u32), 15 as! u8)
-			p = buf_app_cstr(fp, 0 as! i32, 256 as! i32, s1, 28 as! i32)
+			p = buf_app_cstr(fp, 0 as! i32, 256 as! i32, s1, 26 as! i32)
 			p = buf_app_lit(fp, p, 256 as! i32, "  ")
 			p = buf_app_i32(fp, p, 256 as! i32, brssi)
 			p = buf_app_lit(fp, p, 256 as! i32, "dBm")
 			draw_text_clip(c, ix + (8 as! i32), cy + (1 as! i32), iw - (76 as! i32), fp, rgb(214 as! u32, 224 as! u32, 244 as! u32))
-			if ui_pill(c, ix + iw - (60 as! i32), cy + (2 as! i32), 56 as! i32, 22 as! i32, fptr("Pair"), ok_cl, bpair) != (0 as! i32):
-				conn_bt_pair(bi)
-				ui_toast(fptr("BLE pairing requested"), 1 as! i32, 120 as! i32)
+			btlbl u64 := if bpair != (0 as! i32): fptr("Conn") else: fptr("Pair")
+			if ui_pill(c, ix + iw - (60 as! i32), cy + (2 as! i32), 56 as! i32, 22 as! i32, btlbl, ok_cl, bpair) != (0 as! i32):
+				if conn_hw_live() != (0 as! i32): _ := conn_bt_connect(bi)
+				else: _ := conn_bt_pair(bi)
+				ui_toast(fptr("Bluetooth device connect requested"), 1 as! i32, 120 as! i32)
 				act = 1 as! i32
 			cy = cy + (28 as! i32)
 			bi = bi + (1 as! i32)
@@ -944,24 +962,48 @@ export "amni_conn_shade_draw" conn_shade_draw(c u64, x i32, y i32, w i32, h i32)
 		tp u64 := bptr(g_tmp4[..])
 		hzero(s1, 128 as! u64)
 		hzero(tp, 16 as! u64)
-		conn_cell_status(tp, s1, 48 as! i32)
-		bars i32 := ld4(tp) as! i32
 		gfx_fill_round(c, ix, cell_y, iw, 34 as! i32, 8 as! i32, rgb(22 as! u32, 26 as! u32, 38 as! u32), 15 as! u8)
-		draw_sig_bars(c, ix + (8 as! i32), cell_y + (8 as! i32), bars)
-		p = buf_app_lit(fp, 0 as! i32, 256 as! i32, "Cell: ")
-		if ld1(s1) != (0 as! u8): p = buf_app_cstr(fp, p, 256 as! i32, s1, 24 as! i32)
-		else: p = buf_app_lit(fp, p, 256 as! i32, "Modem")
-		p = buf_app_lit(fp, p, 256 as! i32, "  (")
-		p = buf_app_i32(fp, p, 256 as! i32, bars)
-		p = buf_app_lit(fp, p, 256 as! i32, "/5)")
-		draw_text_clip(c, ix + (38 as! i32), cell_y + (4 as! i32), iw - (122 as! i32), fp, rgb(226 as! u32, 236 as! u32, 252 as! u32))
-		if ui_pill(c, ix + iw - (74 as! i32), cell_y + (5 as! i32), 68 as! i32, 24 as! i32, fptr("AT Test"), ac, 0 as! i32) != (0 as! i32):
-			atp u64 := bptr(g_at_reply[..])
-			hzero(atp, 96 as! u64)
-			conn_cell_cmd(fptr("AT+CSQ"), atp, 90 as! i32)
-			if ld1(atp) != (0 as! u8): ui_toast(atp, 1 as! i32, 140 as! i32)
-			else: ui_toast(fptr("AT+CSQ sent to modem"), 1 as! i32, 120 as! i32)
-			act = 1 as! i32
+		if conn_hw_live() != (0 as! i32):
+			vol i32 := conn_audio_get(tp, tp + (4 as! u64), s1, 48 as! i32)
+			muted i32 := ld4(tp + (4 as! u64)) as! i32
+			tp2 byte[16] ~= []
+			bat i32 := conn_power_get(bptr(tp2[..]), bptr(tp2[..]) + (4 as! u64), bptr(tp2[..]) + (8 as! u64), 0 as! u64, 0 as! i32)
+			ac_on i32 := ld4(bptr(tp2[..]) + (4 as! u64)) as! i32
+			p = buf_app_lit(fp, 0 as! i32, 256 as! i32, "Audio ")
+			p = buf_app_i32(fp, p, 256 as! i32, vol)
+			p = buf_app_lit(fp, p, 256 as! i32, "% | ")
+			if ac_on != (0 as! i32): p = buf_app_lit(fp, p, 256 as! i32, "AC ")
+			else: p = buf_app_lit(fp, p, 256 as! i32, "BAT ")
+			p = buf_app_i32(fp, p, 256 as! i32, bat)
+			p = buf_app_lit(fp, p, 256 as! i32, "%")
+			draw_text_clip(c, ix + (10 as! i32), cell_y + (5 as! i32), iw - (126 as! i32), fp, rgb(226 as! u32, 236 as! u32, 252 as! u32))
+			if ui_pill(c, ix + iw - (116 as! i32), cell_y + (5 as! i32), 28 as! i32, 24 as! i32, fptr("-"), ac, 0 as! i32) != (0 as! i32):
+				_ := conn_audio_set(vol - (5 as! i32), 0 as! i32)
+				act = 1 as! i32
+			if ui_pill(c, ix + iw - (84 as! i32), cell_y + (5 as! i32), 48 as! i32, 24 as! i32, fptr("Mute"), ok_cl, muted) != (0 as! i32):
+				_ := conn_audio_set(vol, 1 as! i32)
+				act = 1 as! i32
+			if ui_pill(c, ix + iw - (32 as! i32), cell_y + (5 as! i32), 28 as! i32, 24 as! i32, fptr("+"), ac, 0 as! i32) != (0 as! i32):
+				_ := conn_audio_set(vol + (5 as! i32), 0 as! i32)
+				act = 1 as! i32
+		else:
+			conn_cell_status(tp, s1, 48 as! i32)
+			bars i32 := ld4(tp) as! i32
+			draw_sig_bars(c, ix + (8 as! i32), cell_y + (8 as! i32), bars)
+			p = buf_app_lit(fp, 0 as! i32, 256 as! i32, "Cell: ")
+			if ld1(s1) != (0 as! u8): p = buf_app_cstr(fp, p, 256 as! i32, s1, 24 as! i32)
+			else: p = buf_app_lit(fp, p, 256 as! i32, "Modem")
+			p = buf_app_lit(fp, p, 256 as! i32, "  (")
+			p = buf_app_i32(fp, p, 256 as! i32, bars)
+			p = buf_app_lit(fp, p, 256 as! i32, "/5)")
+			draw_text_clip(c, ix + (38 as! i32), cell_y + (4 as! i32), iw - (122 as! i32), fp, rgb(226 as! u32, 236 as! u32, 252 as! u32))
+			if ui_pill(c, ix + iw - (74 as! i32), cell_y + (5 as! i32), 68 as! i32, 24 as! i32, fptr("AT Test"), ac, 0 as! i32) != (0 as! i32):
+				atp u64 := bptr(g_at_reply[..])
+				hzero(atp, 96 as! u64)
+				conn_cell_cmd(fptr("AT+CSQ"), atp, 90 as! i32)
+				if ld1(atp) != (0 as! u8): ui_toast(atp, 1 as! i32, 140 as! i32)
+				else: ui_toast(fptr("AT+CSQ sent to modem"), 1 as! i32, 120 as! i32)
+				act = 1 as! i32
 	ui_end()
 	act
 main(): return

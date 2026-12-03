@@ -915,4 +915,11 @@ extern int32_t amni_pqe_aead_open(uint64_t key,uint64_t nonce,uint64_t aad,uint3
 extern void amni_pqe_stats(uint64_t mlkem,uint64_t hybrid,uint64_t seals,uint64_t opens,uint64_t sigs);
 extern int32_t amni_pqe_status(uint64_t out,int32_t cap);
 extern int32_t amni_pqe_selftest(uint64_t out,int32_t cap);
+extern void amni_conn_set_hw_peer(uint8_t a,uint8_t b,uint8_t c,uint8_t d,uint16_t port);
+extern int32_t amni_conn_hw_live(void);
+extern int32_t amni_conn_sync_hw(void);
+extern int32_t amni_conn_audio_get(uint64_t ovol,uint64_t omute,uint64_t osink,int32_t cap);
+extern int32_t amni_conn_audio_set(int32_t pct,int32_t mute_tog);
+extern int32_t amni_conn_power_get(uint64_t obat,uint64_t oac,uint64_t obright,uint64_t oifaces,int32_t cap);
+extern int32_t amni_conn_bt_connect(int32_t idx);
 #endif

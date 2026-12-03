@@ -403,8 +403,12 @@ int main(void){
     amni_diag_log(0, (uint64_t)(uintptr_t)"BOOT", (uint64_t)(uintptr_t)"Amni-Core 100% Pure Helium OS started");
     (void)amni_pci_scan_all();
     amni_conn_init();
-    amni_conn_wifi_scan();
-    amni_conn_bt_scan();
+    extern void amni_conn_set_hw_peer(uint8_t a, uint8_t b, uint8_t c, uint8_t d, uint16_t port);
+    extern int32_t amni_conn_sync_hw(void);
+    amni_conn_set_hw_peer(127, 0, 0, 1, 1721);
+    int32_t hw_synced = amni_conn_sync_hw();
+    printf("AMNI-HW BRIDGE SYNC: live=%d (Wi-Fi/BT/Audio/Power/NICs over TCP :1721)\n", hw_synced);
+    if(!hw_synced){ amni_conn_wifi_scan(); amni_conn_bt_scan(); }
     amni_conn_vpn_toggle((uint64_t)(uintptr_t)"10.17.0.1", 51820);
     amni_touch_init();
     amni_comms_init();

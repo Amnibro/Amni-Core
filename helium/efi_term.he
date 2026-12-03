@@ -60,6 +60,10 @@ extern vk_run_demo(tick u32) i32 = "amni_vk_run_spirv_demo"
 extern vk_sc_checksum() u64 = "amni_vk_sc_checksum"
 extern pqe_status(out u64, cap i32) i32 = "amni_pqe_status"
 extern pqe_selftest(out u64, cap i32) i32 = "amni_pqe_selftest"
+extern conn_sync_hw() i32 = "amni_conn_sync_hw"
+extern conn_audio_get(ov u64, om u64, os u64, cap i32) i32 = "amni_conn_audio_get"
+extern conn_audio_set(pct i32, mt i32) i32 = "amni_conn_audio_set"
+extern conn_power_get(ob u64, oa u64, obr u64, oif u64, cap i32) i32 = "amni_conn_power_get"
 extern vpn_toggle(peer u64, port u16) i32 = "amni_conn_vpn_toggle"
 extern touch_kb_toggle() = "amni_touch_kb_toggle"
 extern comms_exec(cmd u64, clen i32, out u64, ocap i32) i32 = "amni_comms_exec_cmd"
@@ -266,6 +270,40 @@ export "efi_term_run_line" term_run_line(t u64, cmd u64):
 			_ := pqe_status(bptr(pb), 254 as! i32)
 		term_puts(t, bptr(pb))
 		term_puts(t, fptr("\n"))
+		return
+	if c_eq(p, fptr("vol")) != 0 || c_starts(p, fptr("vol ")) != 0:
+		if c_starts(p, fptr("vol mute")) != 0:
+			_ := conn_audio_set(0 as! i32, 1 as! i32)
+		elif c_starts(p, fptr("vol ")) != 0:
+			vp u64 := p + (4 as! u64)
+			nv ~= 0
+			vi ~= 0
+			while true:
+				ch u8 := ld1(vp + (vi as! u64))
+				if ch < (48 as! u8) || ch > (57 as! u8): break
+				nv = nv * 10 + ((ch - (48 as! u8)) as! int)
+				vi = vi + 1
+			_ := conn_audio_set(nv as! i32, 0 as! i32)
+		vb byte[8] ~= []
+		sb byte[64] ~= []
+		vol := conn_audio_get(bptr(vb), bptr(vb) + (4 as! u64), bptr(sb), 62 as! i32)
+		term_puts(t, fptr("Audio: "))
+		term_dec(t, vol as! u64)
+		term_puts(t, fptr("% ["))
+		term_puts(t, bptr(sb))
+		term_puts(t, fptr("]\n"))
+		return
+	if c_eq(p, fptr("hw")) != 0 || c_starts(p, fptr("hw ")) != 0:
+		if c_starts(p, fptr("hw sync")) != 0:
+			_ := conn_sync_hw()
+		pb byte[12] ~= []
+		ifb byte[128] ~= []
+		bat := conn_power_get(bptr(pb), bptr(pb) + (4 as! u64), bptr(pb) + (8 as! u64), bptr(ifb), 126 as! i32)
+		term_puts(t, fptr("HW NICs: "))
+		term_puts(t, bptr(ifb))
+		term_puts(t, fptr(" | Power: "))
+		term_dec(t, bat as! u64)
+		term_puts(t, fptr("%\n"))
 		return
 	if c_eq(p, fptr("vkinfo")) != 0:
 		vb byte[256] ~= []

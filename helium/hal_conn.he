@@ -13,6 +13,11 @@ extern he_x25519_base(out u64, scalar u64) i32 = "amni_x25519_base"
 extern he_pqe_hybrid_kex(sa u64, sb u64, ss_out u64) i32 = "amni_pqe_hybrid_kex"
 extern he_aead_seal(key u64, nonce u64, aad u64, aad_len u32, pt u64, pt_len u32, ct u64, tag u64) = "amni_pqe_aead_seal"
 extern he_aead_open(key u64, nonce u64, aad u64, aad_len u32, ct u64, ct_len u32, tag u64, pt u64) i32 = "amni_pqe_aead_open"
+extern sock_new(nb i32) i32 = "amni_net_sock_new"
+extern sock_conn(sid i32, ip u64, port u16) i32 = "amni_net_sock_connect"
+extern sock_send(sid i32, buf u64, slen u32) i32 = "amni_net_sock_send"
+extern sock_recv(sid i32, buf u64, cap u32) i32 = "amni_net_sock_recv"
+extern sock_close(sid i32) = "amni_net_sock_close"
 g_inited i32 ~= 0 as! i32
 g_tick_cnt u64 ~= 0 as! u64
 g_rng u64 ~= 0 as! u64
@@ -34,6 +39,7 @@ g_hci_tail i32 ~= 0 as! i32
 g_bt_cnt i32 ~= 0 as! i32
 g_bt_name byte[512] ~= []
 g_bt_addr byte[96] ~= []
+g_bt_mac_str byte[320] ~= []
 g_bt_rssi i32[16] ~= []
 g_bt_kind byte[16] ~= []
 g_bt_paired byte[16] ~= []
@@ -59,6 +65,17 @@ g_vpn_pub byte[32] ~= []
 g_vpn_peer_pub byte[32] ~= []
 g_vpn_shared byte[32] ~= []
 g_vpn_key byte[32] ~= []
+g_hw_peer_ip byte[4] ~= []
+g_hw_peer_port u16 ~= 1721 as! u16
+g_hw_live i32 ~= 0 as! i32
+g_hw_ifaces byte[128] ~= []
+g_hw_sink byte[64] ~= []
+g_hw_vol i32 ~= 50 as! i32
+g_hw_mute i32 ~= 0 as! i32
+g_hw_bat i32 ~= 100 as! i32
+g_hw_ac i32 ~= 1 as! i32
+g_hw_bright i32 ~= 100 as! i32
+g_hw_netbuf byte[8192] ~= []
 next_rng() u64:
 	s u64 ~= g_rng
 	if s == (0 as! u64): s = rdtsc() ^ (0x9E3779B97F4A7C15 as! u64)
@@ -718,4 +735,204 @@ export "amni_conn_status_line" conn_status_line(out u64, cap i32) i32:
 	else:
 		p = buf_lit(out, p, cap, "OFF")
 	p
+hw_parse_i32(s u64) i32:
+	neg ~= 0
+	i ~= 0
+	if ld1(s) == (45 as! u8):
+		neg = 1
+		i = 1
+	v ~= 0
+	while true:
+		ch u8 := ld1(s + (i as! u64))
+		if ch < (48 as! u8) || ch > (57 as! u8): break
+		v = v * 10 + ((ch - (48 as! u8)) as! int)
+		i = i + 1
+	if neg != 0: return (0 - v) as! i32
+	return v as! i32
+hw_starts(p u64, lit str) i32:
+	lp u64 := fptr(lit)
+	i ~= 0
+	while true:
+		c u8 := ld1(lp + (i as! u64))
+		if c == (0 as! u8): return 1 as! i32
+		if ld1(p + (i as! u64)) != c: return 0 as! i32
+		i = i + 1
+	0 as! i32
+hw_read_tok(src u64, pos_in int, lim int, dst u64, cap int) int:
+	pos ~= pos_in
+	k ~= 0
+	hzero(dst, cap as! u64)
+	while pos < lim:
+		ch u8 := ld1(src + (pos as! u64))
+		if ch == (124 as! u8) || ch == (10 as! u8) || ch == (13 as! u8): break
+		if k < cap - 1:
+			st1(dst + (k as! u64), ch)
+			k = k + 1
+		pos = pos + 1
+	if pos < lim && ld1(src + (pos as! u64)) == (124 as! u8): pos = pos + 1
+	return pos
+hw_send_cmd(cmd u64, clen u32, resp u64, rcap int) int:
+	if ld1(bptr(g_hw_peer_ip[..])) == (0 as! u8): return -1
+	sid i32 := sock_new(0 as! i32)
+	if sid < (0 as! i32): return -1
+	if sock_conn(sid, bptr(g_hw_peer_ip[..]), g_hw_peer_port) != (0 as! i32):
+		sock_close(sid)
+		return -1
+	if sock_send(sid, cmd, clen) <= (0 as! i32):
+		sock_close(sid)
+		return -1
+	got ~= 0
+	tries ~= 0
+	while resp != (0 as! u64) && got < rcap - 1 && tries < 1500:
+		r := sock_recv(sid, resp + (got as! u64), (rcap - 1 - got) as! u32) as! int
+		if r > 0:
+			got = got + r
+			tries = 0
+		else if r < 0:
+			break
+		else:
+			if got > 0 && tries > 40: break
+			tries = tries + 1
+	sock_close(sid)
+	if resp != (0 as! u64): st1(resp + (got as! u64), 0 as! u8)
+	return got
+export "amni_conn_set_hw_peer" conn_set_hw_peer(a u8, b u8, c u8, d u8, port u16):
+	ensure_init()
+	st1(bptr(g_hw_peer_ip[..]), a)
+	st1(bptr(g_hw_peer_ip[..]) + (1 as! u64), b)
+	st1(bptr(g_hw_peer_ip[..]) + (2 as! u64), c)
+	st1(bptr(g_hw_peer_ip[..]) + (3 as! u64), d)
+	g_hw_peer_port = if port != (0 as! u16): port else: 1721 as! u16
+export "amni_conn_hw_live" conn_hw_live() i32:
+	return g_hw_live
+export "amni_conn_sync_hw" conn_sync_hw() i32:
+	ensure_init()
+	nb u64 := bptr(g_hw_netbuf[..])
+	hzero(nb, 8192 as! u64)
+	got := hw_send_cmd(fptr("SYNC\n"), 5 as! u32, nb, 8100)
+	if got < 6: return 0 as! i32
+	g_hw_live = 1 as! i32
+	wc ~= 0
+	bc ~= 0
+	i ~= 0
+	while i < got:
+		ls := i
+		while i < got && ld1(nb + (i as! u64)) != (10 as! u8): i = i + 1
+		le := i
+		if i < got: i = i + 1
+		lp u64 := nb + (ls as! u64)
+		if hw_starts(lp, "IFACE|") != (0 as! i32):
+			_ := hw_read_tok(nb, ls + 6, le, bptr(g_hw_ifaces[..]), 126)
+		else if hw_starts(lp, "AUDIO|") != (0 as! i32):
+			t1 byte[16] ~= []
+			t2 byte[16] ~= []
+			p ~= hw_read_tok(nb, ls + 6, le, bptr(t1[..]), 16)
+			p = hw_read_tok(nb, p, le, bptr(t2[..]), 16)
+			_ := hw_read_tok(nb, p, le, bptr(g_hw_sink[..]), 62)
+			g_hw_vol = hw_parse_i32(bptr(t1[..]))
+			g_hw_mute = hw_parse_i32(bptr(t2[..]))
+		else if hw_starts(lp, "POWER|") != (0 as! i32):
+			t1 byte[16] ~= []
+			t2 byte[16] ~= []
+			t3 byte[16] ~= []
+			p ~= hw_read_tok(nb, ls + 6, le, bptr(t1[..]), 16)
+			p = hw_read_tok(nb, p, le, bptr(t2[..]), 16)
+			_ := hw_read_tok(nb, p, le, bptr(t3[..]), 16)
+			g_hw_bat = hw_parse_i32(bptr(t1[..]))
+			g_hw_ac = hw_parse_i32(bptr(t2[..]))
+			g_hw_bright = hw_parse_i32(bptr(t3[..]))
+		else if hw_starts(lp, "WIFI|") != (0 as! i32) && wc < 16:
+			t1 byte[16] ~= []
+			t2 byte[16] ~= []
+			t3 byte[16] ~= []
+			sn byte[32] ~= []
+			p ~= hw_read_tok(nb, ls + 5, le, bptr(t1[..]), 16)
+			p = hw_read_tok(nb, p, le, bptr(t2[..]), 16)
+			p = hw_read_tok(nb, p, le, bptr(t3[..]), 16)
+			_ := hw_read_tok(nb, p, le, bptr(sn[..]), 32)
+			slot u64 := bptr(g_wifi_ssid[..]) + ((wc * 32) as! u64)
+			hzero(slot, 32 as! u64)
+			hcopy(slot, bptr(sn[..]), 31 as! u64)
+			g_wifi_rssi[wc] = hw_parse_i32(bptr(t2[..]))
+			g_wifi_sec[wc] = hw_parse_i32(bptr(t3[..])) as! byte
+			if hw_parse_i32(bptr(t1[..])) != (0 as! i32):
+				g_wifi_conn = 1 as! i32
+				hcopy(bptr(g_wifi_cur_ssid[..]), bptr(sn[..]), 31 as! u64)
+				g_wifi_cur_rssi = g_wifi_rssi[wc]
+			wc = wc + 1
+		else if hw_starts(lp, "BT|") != (0 as! i32) && bc < 16:
+			t1 byte[16] ~= []
+			t2 byte[16] ~= []
+			mac byte[20] ~= []
+			nm byte[32] ~= []
+			p ~= hw_read_tok(nb, ls + 3, le, bptr(t1[..]), 16)
+			p = hw_read_tok(nb, p, le, bptr(t2[..]), 16)
+			p = hw_read_tok(nb, p, le, bptr(mac[..]), 20)
+			_ := hw_read_tok(nb, p, le, bptr(nm[..]), 32)
+			nslot u64 := bptr(g_bt_name[..]) + ((bc * 32) as! u64)
+			mslot u64 := bptr(g_bt_mac_str[..]) + ((bc * 20) as! u64)
+			hzero(nslot, 32 as! u64)
+			hcopy(nslot, bptr(nm[..]), 31 as! u64)
+			hzero(mslot, 20 as! u64)
+			hcopy(mslot, bptr(mac[..]), 18 as! u64)
+			g_bt_rssi[bc] = if hw_parse_i32(bptr(t2[..])) != (0 as! i32): (-42 as! i32) else: (-58 as! i32)
+			g_bt_paired[bc] = hw_parse_i32(bptr(t1[..])) as! byte
+			bc = bc + 1
+	if wc > 0: g_wifi_cnt = wc as! i32
+	if bc > 0: g_bt_cnt = bc as! i32
+	return 1 as! i32
+export "amni_conn_audio_get" conn_audio_get(ovol u64, omute u64, osink u64, cap i32) i32:
+	ensure_init()
+	if ovol != (0 as! u64): st4(ovol, g_hw_vol as! u32)
+	if omute != (0 as! u64): st4(omute, g_hw_mute as! u32)
+	if osink != (0 as! u64) && cap > (1 as! i32):
+		hzero(osink, cap as! u64)
+		if ld1(bptr(g_hw_sink[..])) != (0 as! u8):
+			_ := buf_cstr(osink, 0 as! i32, cap, bptr(g_hw_sink[..]), 62 as! i32)
+		else:
+			_ := buf_lit(osink, 0 as! i32, cap, "HDA-PCM")
+	return g_hw_vol
+export "amni_conn_audio_set" conn_audio_set(pct i32, mute_tog i32) i32:
+	ensure_init()
+	if mute_tog != (0 as! i32):
+		g_hw_mute = if g_hw_mute != (0 as! i32): 0 as! i32 else: 1 as! i32
+		if g_hw_live != (0 as! i32):
+			_ := hw_send_cmd(fptr("AUDIO_MUTE\n"), 11 as! u32, 0 as! u64, 0)
+		return g_hw_mute
+	v ~= pct as! int
+	if v < 0: v = 0
+	if v > 150: v = 150
+	g_hw_vol = v as! i32
+	if g_hw_live != (0 as! i32):
+		cb byte[32] ~= []
+		p i32 ~= buf_lit(bptr(cb[..]), 0 as! i32, 30 as! i32, "AUDIO_SET ")
+		p = buf_u64(bptr(cb[..]), p, 30 as! i32, v as! u64)
+		p = buf_lit(bptr(cb[..]), p, 30 as! i32, "\n")
+		_ := hw_send_cmd(bptr(cb[..]), p as! u32, 0 as! u64, 0)
+	return g_hw_vol
+export "amni_conn_power_get" conn_power_get(obat u64, oac u64, obright u64, oifaces u64, cap i32) i32:
+	ensure_init()
+	if obat != (0 as! u64): st4(obat, g_hw_bat as! u32)
+	if oac != (0 as! u64): st4(oac, g_hw_ac as! u32)
+	if obright != (0 as! u64): st4(obright, g_hw_bright as! u32)
+	if oifaces != (0 as! u64) && cap > (1 as! i32):
+		hzero(oifaces, cap as! u64)
+		if ld1(bptr(g_hw_ifaces[..])) != (0 as! u8):
+			_ := buf_cstr(oifaces, 0 as! i32, cap, bptr(g_hw_ifaces[..]), 126 as! i32)
+		else:
+			_ := buf_lit(oifaces, 0 as! i32, cap, "UEFI-SNP")
+	return g_hw_bat
+export "amni_conn_bt_connect" conn_bt_connect(idx i32) i32:
+	ensure_init()
+	if idx < (0 as! i32) || idx >= g_bt_cnt: return 0 as! i32
+	g_bt_paired[idx as! int] = 1 as! byte
+	if g_hw_live != (0 as! i32):
+		mslot u64 := bptr(g_bt_mac_str[..]) + (((idx as! int) * 20) as! u64)
+		if ld1(mslot) != (0 as! u8):
+			cb byte[48] ~= []
+			p i32 ~= buf_lit(bptr(cb[..]), 0 as! i32, 46 as! i32, "BT_CONNECT ")
+			p = buf_cstr(bptr(cb[..]), p, 46 as! i32, mslot, 18 as! i32)
+			p = buf_lit(bptr(cb[..]), p, 46 as! i32, "\n")
+			_ := hw_send_cmd(bptr(cb[..]), p as! u32, 0 as! u64, 0)
+	return 1 as! i32
 main(): return

@@ -408,7 +408,7 @@ int main(void){
     amni_conn_vpn_toggle((uint64_t)(uintptr_t)"10.17.0.1", 51820);
     amni_touch_init();
     amni_comms_init();
-    amni_chat_send(0, (uint64_t)(uintptr_t)"Hey Anthony! Pure Helium E2E ChaCha20-Poly1305 is LIVE!");
+    amni_chat_send(0, (uint64_t)(uintptr_t)"Hey Anthony! Pure Helium PQE ML-KEM-768 + Reffelt-256 is LIVE!");
     efi_apps_init();
 
     char he_out[256] = {0};
@@ -616,6 +616,8 @@ int main(void){
     efi_term_run_line(term, (uint64_t)(uintptr_t)"vkinfo");
     efi_term_run_line(term, (uint64_t)(uintptr_t)"vkrun");
     efi_term_run_line(term, (uint64_t)(uintptr_t)"steam");
+    efi_term_run_line(term, (uint64_t)(uintptr_t)"pqe audit");
+    efi_term_run_line(term, (uint64_t)(uintptr_t)"pqe");
     g.focus_idx = 0; g.wins[0].focused = 1; g.wins[1].focused = 0;
     g.mx = 540; g.my = 340; g.frame_cnt = 420;
     render_desktop_base(&g, &tm, &parts, W, H);

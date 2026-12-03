@@ -10,8 +10,9 @@ extern he_sha256(data u64, slen u32, digest u64) = "amni_sha256"
 extern he_gf17_sbox(x i64) i64 = "amni_gf17_sbox"
 extern he_x25519(out u64, scalar u64, u u64) i32 = "amni_x25519"
 extern he_x25519_base(out u64, scalar u64) i32 = "amni_x25519_base"
-extern he_aead_seal(key u64, nonce u64, aad u64, aad_len u32, pt u64, pt_len u32, ct u64, tag u64) = "amni_aead_chacha20poly1305_seal"
-extern he_aead_open(key u64, nonce u64, aad u64, aad_len u32, ct u64, ct_len u32, tag u64, pt u64) i32 = "amni_aead_chacha20poly1305_open"
+extern he_pqe_hybrid_kex(sa u64, sb u64, ss_out u64) i32 = "amni_pqe_hybrid_kex"
+extern he_aead_seal(key u64, nonce u64, aad u64, aad_len u32, pt u64, pt_len u32, ct u64, tag u64) = "amni_pqe_aead_seal"
+extern he_aead_open(key u64, nonce u64, aad u64, aad_len u32, ct u64, ct_len u32, tag u64, pt u64) i32 = "amni_pqe_aead_open"
 g_inited i32 ~= 0 as! i32
 g_tick_cnt u64 ~= 0 as! u64
 g_rng u64 ~= 0 as! u64
@@ -609,7 +610,7 @@ vpn_handshake_selftest() i32:
 	hzero(bptr(peer_priv[..]), 32 as! u64)
 	he_sha256(pi, 68 as! u32, bptr(peer_priv[..]))
 	he_x25519_base(bptr(g_vpn_peer_pub[..]), bptr(peer_priv[..]))
-	he_x25519(bptr(g_vpn_shared[..]), bptr(g_vpn_priv[..]), bptr(g_vpn_peer_pub[..]))
+	_ := he_pqe_hybrid_kex(bptr(g_vpn_priv[..]), bptr(peer_priv[..]), bptr(g_vpn_shared[..]))
 	pq_mix byte[64] ~= []
 	hzero(bptr(pq_mix[..]), 64 as! u64)
 	mp u64 := bptr(pq_mix[..])
@@ -625,10 +626,10 @@ vpn_handshake_selftest() i32:
 	nonce byte[12] ~= []
 	hzero(bptr(nonce[..]), 12 as! u64)
 	st1(bptr(nonce[..]) + (11 as! u64), 1 as! u8)
-	aadp u64 := fptr("Noise_IKpsk2_25519_GF17_ChaChaPoly")
-	aadlen u32 := len("Noise_IKpsk2_25519_GF17_ChaChaPoly") as! u32
-	ptp u64 := fptr("AMNI-WG-PQ17-HANDSHAKE-OK")
-	ptlen u32 := len("AMNI-WG-PQ17-HANDSHAKE-OK") as! u32
+	aadp u64 := fptr("Noise_IKpsk2_X25519MLKEM768_Reffelt256")
+	aadlen u32 := len("Noise_IKpsk2_X25519MLKEM768_Reffelt256") as! u32
+	ptp u64 := fptr("AMNI-WG-PQE-MLKEM768-OK")
+	ptlen u32 := len("AMNI-WG-PQE-MLKEM768-OK") as! u32
 	ct byte[32] ~= []
 	tag byte[16] ~= []
 	dec byte[32] ~= []

@@ -58,6 +58,8 @@ extern steam_sync_peer() i32 = "amni_steam_sync_peer"
 extern steam_launch(appid u32) i32 = "amni_steam_launch"
 extern vk_run_demo(tick u32) i32 = "amni_vk_run_spirv_demo"
 extern vk_sc_checksum() u64 = "amni_vk_sc_checksum"
+extern pqe_status(out u64, cap i32) i32 = "amni_pqe_status"
+extern pqe_selftest(out u64, cap i32) i32 = "amni_pqe_selftest"
 extern vpn_toggle(peer u64, port u16) i32 = "amni_conn_vpn_toggle"
 extern touch_kb_toggle() = "amni_touch_kb_toggle"
 extern comms_exec(cmd u64, clen i32, out u64, ocap i32) i32 = "amni_comms_exec_cmd"
@@ -251,9 +253,19 @@ export "efi_term_run_line" term_run_line(t u64, cmd u64):
 		term_puts(t, fptr("Files:   pwd cd <dir> ls [dir] cat <file> mkdir <dir> rm <file> write <file> <text>\n"))
 		term_puts(t, fptr("Helium:  he <code>  hegpu  hegfx  gf17  b17 <num>\n"))
 		term_puts(t, fptr("AI:      agy <q>  claude <q>  cursor <q>  ask <q>  agent [status|peer <ip:port>|key <k>|provider <p>]\n"))
-		term_puts(t, fptr("Gaming:  steam [sync|launch <id>]  vkinfo  vkrun\n"))
+		term_puts(t, fptr("Gaming:  steam [sync|launch <id>]  vkinfo  vkrun  pqe [audit]\n"))
 		term_puts(t, fptr("Net:     net  dhcp  ping <ip>  dns <host>  fetch <url>\n"))
 		term_puts(t, fptr("Exec:    run <file>  elf <file>  pe <file>  wine <file>  wasm <file>\n"))
+		return
+	if c_eq(p, fptr("pqe")) != 0 || c_starts(p, fptr("pqe ")) != 0:
+		pb byte[256] ~= []
+		hzero(bptr(pb), 256 as! u64)
+		if c_starts(p, fptr("pqe audit")) != 0:
+			_ := pqe_selftest(bptr(pb), 254 as! i32)
+		else:
+			_ := pqe_status(bptr(pb), 254 as! i32)
+		term_puts(t, bptr(pb))
+		term_puts(t, fptr("\n"))
 		return
 	if c_eq(p, fptr("vkinfo")) != 0:
 		vb byte[256] ~= []

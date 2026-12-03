@@ -318,7 +318,7 @@ draw_wrapped_text(c u64, x i32, y i32, w i32, max_h i32, src u64, fg u32):
 draw_tab_chat(c u64, x i32, y i32, w i32, h i32, tick u32, ac u32):
 	ok_cl u32 := rgb(48 as! u32, 212 as! u32, 148 as! u32)
 	ui_card(c, x, y, w, h, fptr("Amni-Chat"), ac)
-	badge_p u64 := fptr("ChaCha20-Poly1305 E2E")
+	badge_p u64 := fptr("PQE ML-KEM-768 E2E")
 	bw i32 := gfx_str_ui_w(badge_p) + (24 as! i32)
 	if w > (bw + (120 as! i32)):
 		bx i32 := x + w - bw - (12 as! i32)
@@ -740,7 +740,7 @@ draw_tab_connect(c u64, x i32, y i32, w i32, h i32, tick u32, ac u32):
 	st_p u64 ~= s1
 	if ld1(st_p) == (0 as! u8): st_p = fptr("Standby -- Ready to Host or Join")
 	draw_text_clip(c, x + (24 as! i32), y + (72 as! i32), w - (48 as! i32), st_p, rgb(242 as! u32, 247 as! u32, 255 as! u32))
-	gfx_str_ui(c, x + (16 as! i32), y + (108 as! i32), fptr("Cipher: X25519 + ChaCha20-Poly1305 + GF(17) Stream"), rgb(156 as! u32, 170 as! u32, 198 as! u32))
+	gfx_str_ui(c, x + (16 as! i32), y + (108 as! i32), fptr("Cipher: X25519+ML-KEM-768 + Reffelt-256 PQE"), rgb(156 as! u32, 170 as! u32, 198 as! u32))
 	in_y i32 := y + (132 as! i32)
 	kb_w i32 := 42 as! i32
 	in_w i32 := w - (36 as! i32) - kb_w
@@ -858,7 +858,7 @@ export "amni_conn_shade_draw" conn_shade_draw(c u64, x i32, y i32, w i32, h i32)
 	tw i32 := (iw - (12 as! i32)) / (3 as! i32)
 	if tw < (52 as! i32): tw = 52 as! i32
 	vpn_on i32 := conn_vpn_active()
-	if ui_pill(c, ix, cy, tw, 28 as! i32, fptr("VPN GF17"), ok_cl, vpn_on) != (0 as! i32):
+	if ui_pill(c, ix, cy, tw, 28 as! i32, fptr("VPN PQE-768"), ok_cl, vpn_on) != (0 as! i32):
 		conn_vpn_toggle(fptr("10.17.0.1"), 51820 as! u16)
 		ui_toast(fptr("WireGuard + GF(17) VPN toggled"), 1 as! i32, 130 as! i32)
 		act = 1 as! i32

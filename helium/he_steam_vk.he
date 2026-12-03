@@ -34,6 +34,8 @@ extern vk_sc_clear(r f32, g f32, b f32, a f32) = "amni_vk_sc_clear"
 extern vk_sc_draw(vtx u64, stride i32, vcnt i32, first i32, vs u64, fs u64, tf f32) i32 = "amni_vk_sc_draw"
 extern vk_sc_blit(dst u64, dw i32, dh i32, st i32, dx i32, dy i32, vw i32, vh i32) = "amni_vk_sc_blit"
 extern vk_build_demo_spv(is_frag i32, out u64) u32 = "amni_vk_build_demo_spv"
+extern pqe_seal(key u64, nonce u64, aad u64, alen u32, pt u64, plen u32, ct u64, tag u64) = "amni_pqe_aead_seal"
+extern pqe_open(key u64, nonce u64, aad u64, alen u32, ct u64, clen u32, tag u64, pt u64) i32 = "amni_pqe_aead_open"
 g_sv_inited int ~= 0
 g_st_running int ~= 0
 g_st_appid u32 ~= 480 as! u32
@@ -42,6 +44,8 @@ g_st_ach_cnt int ~= 0
 g_st_persona byte[64] ~= []
 g_st_rs_name byte[64] ~= []
 g_st_rs_data byte[4096] ~= []
+g_st_rs_tag byte[16] ~= []
+g_st_rs_key byte[32] ~= []
 g_st_rs_len int ~= 0
 g_vk_inst u64 ~= 0 as! u64
 g_vk_dev u64 ~= 0 as! u64
@@ -232,20 +236,32 @@ st_store_stats(sp u64) i32:
 	return 1 as! i32
 st_rs_write(sp u64, fname u64, data u64, dlen i32) i32:
 	_ := sp
+	steam_vk_init()
 	if fname == (0 as! u64) || data == (0 as! u64) || dlen < (0 as! i32): return 0 as! i32
 	n := dlen as! int
 	if n > 4096: n = 4096
 	hzero(bptr(g_st_rs_name[..]), 64 as! u64)
 	_ := cat_s(bptr(g_st_rs_name[..]), 0, 62, fname)
-	if n > 0: hcopy(bptr(g_st_rs_data[..]), data, n as! u64)
+	ki ~= 0
+	while ki < 32:
+		st1(bptr(g_st_rs_key[..]) + (ki as! u64), (0x5A + ki * 7) as! u8)
+		ki = ki + 1
+	nc byte[12] ~= []
+	hzero(bptr(nc[..]), 12 as! u64)
+	st4(bptr(nc[..]), g_st_appid)
+	if n > 0:
+		pqe_seal(bptr(g_st_rs_key[..]), bptr(nc[..]), bptr(g_st_rs_name[..]), c_len(bptr(g_st_rs_name[..])) as! u32, data, n as! u32, bptr(g_st_rs_data[..]), bptr(g_st_rs_tag[..]))
 	g_st_rs_len = n
 	return 1 as! i32
 st_rs_read(sp u64, fname u64, out u64, cap i32) i32:
 	_ := sp; _ := fname
 	if out == (0 as! u64) || cap <= (0 as! i32) || g_st_rs_len <= 0: return 0 as! i32
 	n := g_st_rs_len
-	if n > (cap as! int): n = cap as! int
-	hcopy(out, bptr(g_st_rs_data[..]), n as! u64)
+	if n > (cap as! int): return 0 as! i32
+	nc byte[12] ~= []
+	hzero(bptr(nc[..]), 12 as! u64)
+	st4(bptr(nc[..]), g_st_appid)
+	if pqe_open(bptr(g_st_rs_key[..]), bptr(nc[..]), bptr(g_st_rs_name[..]), c_len(bptr(g_st_rs_name[..])) as! u32, bptr(g_st_rs_data[..]), n as! u32, bptr(g_st_rs_tag[..]), out) == (0 as! i32): return 0 as! i32
 	return n as! i32
 st_rs_exists(sp u64, fname u64) i32:
 	_ := sp

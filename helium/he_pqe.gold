@@ -1,0 +1,31 @@
+module he_pqe
+
+purpose:
+  OS-wide Post-Quantum Encryption (PQE) core for Amni-Core:
+  FIPS 203 ML-KEM-768 (Module-LWE lattice KEM, q=3329, n=256, k=3),
+  X25519+ML-KEM-768 hybrid key exchange (IANA 0x11EC),
+  WOTS+-SHAKE256 hash-based post-quantum signatures,
+  and Reffelt-256 SPN + SHAKE-256 Encrypt-then-MAC AEAD.
+
+invariants:
+  - ML-KEM-768 uses exact FIPS 203 sizes (ek=1184, dk=2400, ct=1088, ss=32) with FO CCA2 implicit rejection.
+  - All tag, ciphertext, and public-key comparisons run in constant time.
+  - PQE-Strict policy is enabled by default on initialization.
+  - Zero dynamic allocation and zero C stdlib dependencies.
+
+exports:
+  - amni_pqe_init()
+  - amni_pqe_is_strict() i32
+  - amni_pqe_kdf(ikm u64, ilen u32, label u64, llen u32, out u64, olen u32)
+  - amni_mlkem768_keygen(seed64 u64, ek_out u64, dk_out u64) i32
+  - amni_mlkem768_encaps(ek u64, rand32 u64, ct_out u64, ss_out u64) i32
+  - amni_mlkem768_decaps(dk u64, ct u64, ss_out u64) i32
+  - amni_pqe_hybrid_kex(seed_a u64, seed_b u64, ss_out u64) i32
+  - amni_pqe_sig_keygen(seed32 u64, pk_out u64)
+  - amni_pqe_sig_sign(seed32 u64, msg u64, mlen u32, sig_out u64)
+  - amni_pqe_sig_verify(pk32 u64, msg u64, mlen u32, sig u64) i32
+  - amni_pqe_aead_seal(key u64, nonce u64, aad u64, alen u32, pt u64, plen u32, ct u64, tag u64)
+  - amni_pqe_aead_open(key u64, nonce u64, aad u64, alen u32, ct u64, clen u32, tag u64, pt u64) i32
+  - amni_pqe_stats(mlkem u64, hybrid u64, seals u64, opens u64, sigs u64)
+  - amni_pqe_status(out u64, cap i32) i32
+  - amni_pqe_selftest(out u64, cap i32) i32

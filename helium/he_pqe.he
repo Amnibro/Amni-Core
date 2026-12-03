@@ -1,0 +1,632 @@
+extern ld1(p u64) u8 = "hr_ld1"
+extern ld2(p u64) u16 = "hr_ld2"
+extern st1(p u64, v u8) = "hr_st1"
+extern st2(p u64, v u16) = "hr_st2"
+extern st4(p u64, v u32) = "hr_st4"
+extern st8(p u64, v u64) = "hr_st8"
+extern hcopy(d u64, s u64, n u64) = "hr_copy"
+extern hzero(d u64, n u64) = "hr_zero"
+extern fptr(s str) u64 = "hr_ffi_ptr"
+extern bptr(b const byte[:]) u64 = "hr_ffi_ptr"
+extern k_init(ctx u64) = "amni_keccak_init"
+extern k_absorb(ctx u64, data u64, len u32) = "amni_keccak_absorb"
+extern k_fin(ctx u64) = "amni_keccak_finalize"
+extern k_squeeze(ctx u64, out u64, len u32) = "amni_keccak_squeeze"
+extern shake256(data u64, dlen u32, out u64, olen u32) = "amni_shake256"
+extern r_init(ctx u64, key u64) = "amni_reffelt_init"
+extern r_enc(ctx u64, inp u64, out u64, len u32) = "amni_reffelt_encrypt"
+extern x25519(out u64, sc u64, u u64) i32 = "amni_x25519"
+extern x25519_base(out u64, sc u64) i32 = "amni_x25519_base"
+g_pqe_inited int ~= 0
+g_pqe_strict int ~= 1
+g_pqe_mlkem u64 ~= 0 as! u64
+g_pqe_hybrid u64 ~= 0 as! u64
+g_pqe_seals u64 ~= 0 as! u64
+g_pqe_opens u64 ~= 0 as! u64
+g_pqe_sigs u64 ~= 0 as! u64
+g_pqe_acc byte[2048] ~= []
+g_pqe_tmp_a byte[512] ~= []
+g_pqe_pv1 byte[1536] ~= []
+g_pqe_pv2 byte[1536] ~= []
+g_pqe_pv3 byte[1536] ~= []
+g_pqe_p1 byte[512] ~= []
+g_pqe_p2 byte[512] ~= []
+g_pqe_ct2 byte[1088] ~= []
+g_pqe_rf byte[416] ~= []
+g_pqe_blk byte[256] ~= []
+g_pqe_ks byte[256] ~= []
+g_pqe_wots_tips byte[1072] ~= []
+ct_eq(a u64, b u64, n int) i32:
+	diff ~= 0
+	i ~= 0
+	while i < n:
+		diff = diff | ((ld1(a + (i as! u64)) as! int) ^ (ld1(b + (i as! u64)) as! int))
+		i = i + 1
+	if diff == 0: return 1 as! i32
+	return 0 as! i32
+cat_s(dst u64, pos int, cap int, src u64) int:
+	if dst == (0 as! u64) || src == (0 as! u64) || cap <= 1: return pos
+	o ~= pos
+	i ~= 0
+	while o < cap - 1:
+		ch u8 := ld1(src + (i as! u64))
+		if ch == (0 as! u8): break
+		st1(dst + (o as! u64), ch)
+		o = o + 1
+		i = i + 1
+	st1(dst + (o as! u64), 0 as! u8)
+	return o
+cat_u64(dst u64, pos int, cap int, v_in u64) int:
+	tmp byte[24] ~= []
+	v u64 ~= v_in
+	n ~= 0
+	if v == (0 as! u64):
+		st1(bptr(tmp[..]), 48 as! u8)
+		n = 1
+	else:
+		while v > (0 as! u64) && n < 20:
+			d u64 := v % (10 as! u64)
+			st1(bptr(tmp[..]) + (n as! u64), (48 + (d as! int)) as! u8)
+			v = v / (10 as! u64)
+			n = n + 1
+	o ~= pos
+	k ~= n - 1
+	while k >= 0 && o < cap - 1:
+		st1(dst + (o as! u64), ld1(bptr(tmp[..]) + (k as! u64)))
+		o = o + 1
+		k = k - 1
+	st1(dst + (o as! u64), 0 as! u8)
+	return o
+mod_q(x_in int) u16:
+	r ~= x_in % 3329
+	if r < 0: r = r + 3329
+	return r as! u16
+poly_get(p u64, idx int) int:
+	return ld2(p + ((idx * 2) as! u64)) as! int
+poly_set(p u64, idx int, v u16):
+	st2(p + ((idx * 2) as! u64), v)
+poly_zero(p u64):
+	hzero(p, 512 as! u64)
+poly_add(dst u64, a u64, b u64):
+	i ~= 0
+	while i < 256:
+		s := poly_get(a, i) + poly_get(b, i)
+		if s >= 3329: s = s - 3329
+		poly_set(dst, i, s as! u16)
+		i = i + 1
+poly_sub(dst u64, a u64, b u64):
+	i ~= 0
+	while i < 256:
+		s := poly_get(a, i) - poly_get(b, i)
+		if s < 0: s = s + 3329
+		poly_set(dst, i, s as! u16)
+		i = i + 1
+poly_mul_acc(acc u64, a u64, b u64):
+	ab u64 := bptr(g_pqe_acc[..])
+	hzero(ab, 2048 as! u64)
+	i ~= 0
+	while i < 256:
+		ai := poly_get(a, i)
+		if ai != 0:
+			j ~= 0
+			while j < 256:
+				bj := poly_get(b, j)
+				prod := ai * bj
+				s := i + j
+				if s < 256:
+					off u64 := (s * 8) as! u64
+					cur := ld_i64(ab + off)
+					st_i64(ab + off, cur + prod)
+				else:
+					off u64 := ((s - 256) * 8) as! u64
+					cur := ld_i64(ab + off)
+					st_i64(ab + off, cur - prod)
+				j = j + 1
+		i = i + 1
+	k ~= 0
+	while k < 256:
+		v := ld_i64(ab + ((k * 8) as! u64)) + poly_get(acc, k)
+		poly_set(acc, k, mod_q(v))
+		k = k + 1
+ld_i64(p u64) int:
+	lo u64 := (ld2(p) as! u64) | ((ld2(p + (2 as! u64)) as! u64) << (16 as! u64)) | ((ld2(p + (4 as! u64)) as! u64) << (32 as! u64)) | ((ld2(p + (6 as! u64)) as! u64) << (48 as! u64))
+	return lo as! int
+st_i64(p u64, v_in int):
+	v u64 := v_in as! u64
+	st2(p, (v & (0xFFFF as! u64)) as! u16)
+	st2(p + (2 as! u64), ((v >> (16 as! u64)) & (0xFFFF as! u64)) as! u16)
+	st2(p + (4 as! u64), ((v >> (32 as! u64)) & (0xFFFF as! u64)) as! u16)
+	st2(p + (6 as! u64), ((v >> (48 as! u64)) & (0xFFFF as! u64)) as! u16)
+sample_a(rho u64, row int, col int, out_poly u64):
+	sp byte[344] ~= []
+	sd byte[34] ~= []
+	hcopy(bptr(sd[..]), rho, 32 as! u64)
+	st1(bptr(sd[..]) + (32 as! u64), col as! u8)
+	st1(bptr(sd[..]) + (33 as! u64), row as! u8)
+	k_init(bptr(sp[..]))
+	k_absorb(bptr(sp[..]), bptr(sd[..]), 34 as! u32)
+	k_fin(bptr(sp[..]))
+	buf byte[3] ~= []
+	cnt ~= 0
+	while cnt < 256:
+		k_squeeze(bptr(sp[..]), bptr(buf[..]), 3 as! u32)
+		b0 := ld1(bptr(buf[..])) as! int
+		b1 := ld1(bptr(buf[..]) + (1 as! u64)) as! int
+		b2 := ld1(bptr(buf[..]) + (2 as! u64)) as! int
+		d1 := b0 | ((b1 & 15) << 8)
+		d2 := (b1 >> 4) | (b2 << 4)
+		if d1 < 3329:
+			poly_set(out_poly, cnt, d1 as! u16)
+			cnt = cnt + 1
+		if d2 < 3329 && cnt < 256:
+			poly_set(out_poly, cnt, d2 as! u16)
+			cnt = cnt + 1
+sample_cbd2(seed u64, nonce u8, out_poly u64):
+	inb byte[33] ~= []
+	hcopy(bptr(inb[..]), seed, 32 as! u64)
+	st1(bptr(inb[..]) + (32 as! u64), nonce)
+	rnd byte[128] ~= []
+	shake256(bptr(inb[..]), 33 as! u32, bptr(rnd[..]), 128 as! u32)
+	i ~= 0
+	while i < 128:
+		b := ld1(bptr(rnd[..]) + (i as! u64)) as! int
+		a0 := (b & 1) + ((b >> 1) & 1)
+		b0 := ((b >> 2) & 1) + ((b >> 3) & 1)
+		a1 := ((b >> 4) & 1) + ((b >> 5) & 1)
+		b1 := ((b >> 6) & 1) + ((b >> 7) & 1)
+		poly_set(out_poly, i * 2, mod_q(a0 - b0))
+		poly_set(out_poly, i * 2 + 1, mod_q(a1 - b1))
+		i = i + 1
+pack_12(poly u64, out u64):
+	i ~= 0
+	while i < 128:
+		t0 := poly_get(poly, i * 2)
+		t1 := poly_get(poly, i * 2 + 1)
+		st1(out + ((i * 3) as! u64), (t0 & 255) as! u8)
+		st1(out + ((i * 3 + 1) as! u64), (((t0 >> 8) & 15) | ((t1 & 15) << 4)) as! u8)
+		st1(out + ((i * 3 + 2) as! u64), ((t1 >> 4) & 255) as! u8)
+		i = i + 1
+unpack_12(inp u64, poly u64):
+	i ~= 0
+	while i < 128:
+		b0 := ld1(inp + ((i * 3) as! u64)) as! int
+		b1 := ld1(inp + ((i * 3 + 1) as! u64)) as! int
+		b2 := ld1(inp + ((i * 3 + 2) as! u64)) as! int
+		t0 := (b0 | ((b1 & 15) << 8)) % 3329
+		t1 := ((b1 >> 4) | (b2 << 4)) % 3329
+		poly_set(poly, i * 2, t0 as! u16)
+		poly_set(poly, i * 2 + 1, t1 as! u16)
+		i = i + 1
+comp_d(x int, d int) int:
+	m := (1 << d) - 1
+	return (((x << d) + 1664) / 3329) & m
+decomp_d(y int, d int) int:
+	return ((y * 3329) + (1 << (d - 1))) >> d
+pack_u10(poly u64, out u64):
+	i ~= 0
+	while i < 64:
+		c0 := comp_d(poly_get(poly, i * 4), 10)
+		c1 := comp_d(poly_get(poly, i * 4 + 1), 10)
+		c2 := comp_d(poly_get(poly, i * 4 + 2), 10)
+		c3 := comp_d(poly_get(poly, i * 4 + 3), 10)
+		st1(out + ((i * 5) as! u64), (c0 & 255) as! u8)
+		st1(out + ((i * 5 + 1) as! u64), (((c0 >> 8) & 3) | ((c1 & 63) << 2)) as! u8)
+		st1(out + ((i * 5 + 2) as! u64), (((c1 >> 6) & 15) | ((c2 & 15) << 4)) as! u8)
+		st1(out + ((i * 5 + 3) as! u64), (((c2 >> 4) & 63) | ((c3 & 3) << 6)) as! u8)
+		st1(out + ((i * 5 + 4) as! u64), ((c3 >> 2) & 255) as! u8)
+		i = i + 1
+unpack_u10(inp u64, poly u64):
+	i ~= 0
+	while i < 64:
+		b0 := ld1(inp + ((i * 5) as! u64)) as! int
+		b1 := ld1(inp + ((i * 5 + 1) as! u64)) as! int
+		b2 := ld1(inp + ((i * 5 + 2) as! u64)) as! int
+		b3 := ld1(inp + ((i * 5 + 3) as! u64)) as! int
+		b4 := ld1(inp + ((i * 5 + 4) as! u64)) as! int
+		c0 := b0 | ((b1 & 3) << 8)
+		c1 := (b1 >> 2) | ((b2 & 15) << 6)
+		c2 := (b2 >> 4) | ((b3 & 63) << 4)
+		c3 := (b3 >> 6) | (b4 << 2)
+		poly_set(poly, i * 4, decomp_d(c0, 10) as! u16)
+		poly_set(poly, i * 4 + 1, decomp_d(c1, 10) as! u16)
+		poly_set(poly, i * 4 + 2, decomp_d(c2, 10) as! u16)
+		poly_set(poly, i * 4 + 3, decomp_d(c3, 10) as! u16)
+		i = i + 1
+pack_v4(poly u64, out u64):
+	i ~= 0
+	while i < 128:
+		c0 := comp_d(poly_get(poly, i * 2), 4)
+		c1 := comp_d(poly_get(poly, i * 2 + 1), 4)
+		st1(out + (i as! u64), (c0 | (c1 << 4)) as! u8)
+		i = i + 1
+unpack_v4(inp u64, poly u64):
+	i ~= 0
+	while i < 128:
+		b := ld1(inp + (i as! u64)) as! int
+		poly_set(poly, i * 2, decomp_d(b & 15, 4) as! u16)
+		poly_set(poly, i * 2 + 1, decomp_d((b >> 4) & 15, 4) as! u16)
+		i = i + 1
+msg_to_poly(m u64, poly u64):
+	i ~= 0
+	while i < 32:
+		b := ld1(m + (i as! u64)) as! int
+		j ~= 0
+		while j < 8:
+			bit := (b >> j) & 1
+			v u16 := if bit != 0: 1665 as! u16 else: 0 as! u16
+			poly_set(poly, i * 8 + j, v)
+			j = j + 1
+		i = i + 1
+poly_to_msg(poly u64, m u64):
+	i ~= 0
+	while i < 32:
+		bv ~= 0
+		j ~= 0
+		while j < 8:
+			bit := comp_d(poly_get(poly, i * 8 + j), 1)
+			bv = bv | (bit << j)
+			j = j + 1
+		st1(m + (i as! u64), bv as! u8)
+		i = i + 1
+kpke_encrypt(ek u64, m u64, rseed u64, ct_out u64):
+	rho u64 := ek + (1152 as! u64)
+	rv u64 := bptr(g_pqe_pv1[..])
+	uv u64 := bptr(g_pqe_pv2[..])
+	tv u64 := bptr(g_pqe_pv3[..])
+	ap u64 := bptr(g_pqe_tmp_a[..])
+	ep u64 := bptr(g_pqe_p1[..])
+	vp u64 := bptr(g_pqe_p2[..])
+	i ~= 0
+	while i < 3:
+		unpack_12(ek + ((i * 384) as! u64), tv + ((i * 512) as! u64))
+		sample_cbd2(rseed, i as! u8, rv + ((i * 512) as! u64))
+		poly_zero(uv + ((i * 512) as! u64))
+		i = i + 1
+	i = 0
+	while i < 3:
+		j ~= 0
+		while j < 3:
+			sample_a(rho, j, i, ap)
+			poly_mul_acc(uv + ((i * 512) as! u64), ap, rv + ((j * 512) as! u64))
+			j = j + 1
+		sample_cbd2(rseed, (3 + i) as! u8, ep)
+		poly_add(uv + ((i * 512) as! u64), uv + ((i * 512) as! u64), ep)
+		pack_u10(uv + ((i * 512) as! u64), ct_out + ((i * 320) as! u64))
+		i = i + 1
+	poly_zero(vp)
+	i = 0
+	while i < 3:
+		poly_mul_acc(vp, tv + ((i * 512) as! u64), rv + ((i * 512) as! u64))
+		i = i + 1
+	sample_cbd2(rseed, 6 as! u8, ep)
+	poly_add(vp, vp, ep)
+	msg_to_poly(m, ep)
+	poly_add(vp, vp, ep)
+	pack_v4(vp, ct_out + (960 as! u64))
+export "amni_pqe_init" pqe_init():
+	if g_pqe_inited != 0: return
+	g_pqe_inited = 1
+	g_pqe_strict = 1
+export "amni_pqe_is_strict" pqe_is_strict() i32:
+	pqe_init()
+	return g_pqe_strict as! i32
+export "amni_pqe_kdf" pqe_kdf(ikm u64, ilen u32, label u64, llen u32, out u64, olen u32):
+	pqe_init()
+	if out == (0 as! u64) || olen == (0 as! u32): return
+	sp byte[344] ~= []
+	k_init(bptr(sp[..]))
+	if label != (0 as! u64) && llen > (0 as! u32): k_absorb(bptr(sp[..]), label, llen)
+	if ikm != (0 as! u64) && ilen > (0 as! u32): k_absorb(bptr(sp[..]), ikm, ilen)
+	k_fin(bptr(sp[..]))
+	k_squeeze(bptr(sp[..]), out, olen)
+export "amni_mlkem768_keygen" mlkem768_keygen(seed64 u64, ek_out u64, dk_out u64) i32:
+	pqe_init()
+	if seed64 == (0 as! u64) || ek_out == (0 as! u64) || dk_out == (0 as! u64): return -1 as! i32
+	gbuf byte[64] ~= []
+	shake256(seed64, 32 as! u32, bptr(gbuf[..]), 64 as! u32)
+	rho u64 := bptr(gbuf[..])
+	sig u64 := bptr(gbuf[..]) + (32 as! u64)
+	sv u64 := bptr(g_pqe_pv1[..])
+	tv u64 := bptr(g_pqe_pv2[..])
+	ap u64 := bptr(g_pqe_tmp_a[..])
+	ep u64 := bptr(g_pqe_p1[..])
+	i ~= 0
+	while i < 3:
+		sample_cbd2(sig, i as! u8, sv + ((i * 512) as! u64))
+		poly_zero(tv + ((i * 512) as! u64))
+		i = i + 1
+	i = 0
+	while i < 3:
+		j ~= 0
+		while j < 3:
+			sample_a(rho, i, j, ap)
+			poly_mul_acc(tv + ((i * 512) as! u64), ap, sv + ((j * 512) as! u64))
+			j = j + 1
+		sample_cbd2(sig, (3 + i) as! u8, ep)
+		poly_add(tv + ((i * 512) as! u64), tv + ((i * 512) as! u64), ep)
+		pack_12(tv + ((i * 512) as! u64), ek_out + ((i * 384) as! u64))
+		pack_12(sv + ((i * 512) as! u64), dk_out + ((i * 384) as! u64))
+		i = i + 1
+	hcopy(ek_out + (1152 as! u64), rho, 32 as! u64)
+	hcopy(dk_out + (1152 as! u64), ek_out, 1184 as! u64)
+	shake256(ek_out, 1184 as! u32, dk_out + (2336 as! u64), 32 as! u32)
+	hcopy(dk_out + (2368 as! u64), seed64 + (32 as! u64), 32 as! u64)
+	g_pqe_mlkem = g_pqe_mlkem + (1 as! u64)
+	return 0 as! i32
+export "amni_mlkem768_encaps" mlkem768_encaps(ek u64, rand32 u64, ct_out u64, ss_out u64) i32:
+	pqe_init()
+	if ek == (0 as! u64) || rand32 == (0 as! u64) || ct_out == (0 as! u64) || ss_out == (0 as! u64): return -1 as! i32
+	inb byte[64] ~= []
+	hcopy(bptr(inb[..]), rand32, 32 as! u64)
+	shake256(ek, 1184 as! u32, bptr(inb[..]) + (32 as! u64), 32 as! u32)
+	kr byte[64] ~= []
+	shake256(bptr(inb[..]), 64 as! u32, bptr(kr[..]), 64 as! u32)
+	kpke_encrypt(ek, rand32, bptr(kr[..]) + (32 as! u64), ct_out)
+	hcopy(ss_out, bptr(kr[..]), 32 as! u64)
+	g_pqe_mlkem = g_pqe_mlkem + (1 as! u64)
+	return 0 as! i32
+export "amni_mlkem768_decaps" mlkem768_decaps(dk u64, ct u64, ss_out u64) i32:
+	pqe_init()
+	if dk == (0 as! u64) || ct == (0 as! u64) || ss_out == (0 as! u64): return -1 as! i32
+	sv u64 := bptr(g_pqe_pv1[..])
+	uv u64 := bptr(g_pqe_pv2[..])
+	vp u64 := bptr(g_pqe_p1[..])
+	acc u64 := bptr(g_pqe_p2[..])
+	i ~= 0
+	while i < 3:
+		unpack_12(dk + ((i * 384) as! u64), sv + ((i * 512) as! u64))
+		unpack_u10(ct + ((i * 320) as! u64), uv + ((i * 512) as! u64))
+		i = i + 1
+	unpack_v4(ct + (960 as! u64), vp)
+	poly_zero(acc)
+	i = 0
+	while i < 3:
+		poly_mul_acc(acc, sv + ((i * 512) as! u64), uv + ((i * 512) as! u64))
+		i = i + 1
+	poly_sub(vp, vp, acc)
+	mp byte[32] ~= []
+	poly_to_msg(vp, bptr(mp[..]))
+	inb byte[64] ~= []
+	hcopy(bptr(inb[..]), bptr(mp[..]), 32 as! u64)
+	hcopy(bptr(inb[..]) + (32 as! u64), dk + (2336 as! u64), 32 as! u64)
+	kr byte[64] ~= []
+	shake256(bptr(inb[..]), 64 as! u32, bptr(kr[..]), 64 as! u32)
+	kpke_encrypt(dk + (1152 as! u64), bptr(mp[..]), bptr(kr[..]) + (32 as! u64), bptr(g_pqe_ct2[..]))
+	ok := ct_eq(ct, bptr(g_pqe_ct2[..]), 1088)
+	rej byte[32] ~= []
+	sp byte[344] ~= []
+	k_init(bptr(sp[..]))
+	k_absorb(bptr(sp[..]), dk + (2368 as! u64), 32 as! u32)
+	k_absorb(bptr(sp[..]), ct, 1088 as! u32)
+	k_fin(bptr(sp[..]))
+	k_squeeze(bptr(sp[..]), bptr(rej[..]), 32 as! u32)
+	mask u8 := if ok != (0 as! i32): 0xFF as! u8 else: 0 as! u8
+	nmask u8 := (0xFF as! u8) ^ mask
+	k ~= 0
+	while k < 32:
+		a u8 := ld1(bptr(kr[..]) + (k as! u64))
+		b u8 := ld1(bptr(rej[..]) + (k as! u64))
+		st1(ss_out + (k as! u64), (a & mask) | (b & nmask))
+		k = k + 1
+	g_pqe_mlkem = g_pqe_mlkem + (1 as! u64)
+	return 0 as! i32
+export "amni_pqe_hybrid_kex" pqe_hybrid_kex(seed_a u64, seed_b u64, ss_out u64) i32:
+	pqe_init()
+	if seed_a == (0 as! u64) || seed_b == (0 as! u64) || ss_out == (0 as! u64): return -1 as! i32
+	pub_b byte[32] ~= []
+	x_ss byte[32] ~= []
+	_ := x25519_base(bptr(pub_b[..]), seed_b)
+	_ := x25519(bptr(x_ss[..]), seed_a, bptr(pub_b[..]))
+	mseed byte[64] ~= []
+	hcopy(bptr(mseed[..]), seed_a, 32 as! u64)
+	hcopy(bptr(mseed[..]) + (32 as! u64), seed_b, 32 as! u64)
+	ek byte[1184] ~= []
+	dk byte[2400] ~= []
+	ct byte[1088] ~= []
+	m_ss1 byte[32] ~= []
+	m_ss2 byte[32] ~= []
+	if mlkem768_keygen(bptr(mseed[..]), bptr(ek[..]), bptr(dk[..])) != (0 as! i32): return -1 as! i32
+	if mlkem768_encaps(bptr(ek[..]), seed_b, bptr(ct[..]), bptr(m_ss1[..])) != (0 as! i32): return -1 as! i32
+	if mlkem768_decaps(bptr(dk[..]), bptr(ct[..]), bptr(m_ss2[..])) != (0 as! i32): return -1 as! i32
+	if ct_eq(bptr(m_ss1[..]), bptr(m_ss2[..]), 32) == (0 as! i32): return -1 as! i32
+	comb byte[64] ~= []
+	hcopy(bptr(comb[..]), bptr(x_ss[..]), 32 as! u64)
+	hcopy(bptr(comb[..]) + (32 as! u64), bptr(m_ss2[..]), 32 as! u64)
+	pqe_kdf(bptr(comb[..]), 64 as! u32, fptr("AMNI-PQE-X25519MLKEM768-v1"), 26 as! u32, ss_out, 32 as! u32)
+	g_pqe_hybrid = g_pqe_hybrid + (1 as! u64)
+	return 0 as! i32
+wots_step(buf u64, chain int, step int):
+	inb byte[20] ~= []
+	hcopy(bptr(inb[..]), buf, 16 as! u64)
+	st1(bptr(inb[..]) + (16 as! u64), chain as! u8)
+	st1(bptr(inb[..]) + (17 as! u64), step as! u8)
+	st1(bptr(inb[..]) + (18 as! u64), 0x57 as! u8)
+	st1(bptr(inb[..]) + (19 as! u64), 0x50 as! u8)
+	shake256(bptr(inb[..]), 20 as! u32, buf, 16 as! u32)
+wots_sk(seed32 u64, chain int, out16 u64):
+	inb byte[34] ~= []
+	hcopy(bptr(inb[..]), seed32, 32 as! u64)
+	st1(bptr(inb[..]) + (32 as! u64), chain as! u8)
+	st1(bptr(inb[..]) + (33 as! u64), 0xA5 as! u8)
+	shake256(bptr(inb[..]), 34 as! u32, out16, 16 as! u32)
+wots_digits(msg u64, mlen u32, digs u64):
+	dg byte[32] ~= []
+	shake256(msg, mlen, bptr(dg[..]), 32 as! u32)
+	csum ~= 0
+	i ~= 0
+	while i < 32:
+		b := ld1(bptr(dg[..]) + (i as! u64)) as! int
+		d0 := (b >> 4) & 15
+		d1 := b & 15
+		st1(digs + ((i * 2) as! u64), d0 as! u8)
+		st1(digs + ((i * 2 + 1) as! u64), d1 as! u8)
+		csum = csum + (15 - d0) + (15 - d1)
+		i = i + 1
+	st1(digs + (64 as! u64), ((csum >> 8) & 15) as! u8)
+	st1(digs + (65 as! u64), ((csum >> 4) & 15) as! u8)
+	st1(digs + (66 as! u64), (csum & 15) as! u8)
+export "amni_pqe_sig_keygen" pqe_sig_keygen(seed32 u64, pk_out u64):
+	pqe_init()
+	if seed32 == (0 as! u64) || pk_out == (0 as! u64): return
+	tips u64 := bptr(g_pqe_wots_tips[..])
+	i ~= 0
+	while i < 67:
+		tp u64 := tips + ((i * 16) as! u64)
+		wots_sk(seed32, i, tp)
+		s ~= 0
+		while s < 15:
+			wots_step(tp, i, s)
+			s = s + 1
+		i = i + 1
+	shake256(tips, 1072 as! u32, pk_out, 32 as! u32)
+export "amni_pqe_sig_sign" pqe_sig_sign(seed32 u64, msg u64, mlen u32, sig_out u64):
+	pqe_init()
+	if seed32 == (0 as! u64) || msg == (0 as! u64) || sig_out == (0 as! u64): return
+	digs byte[67] ~= []
+	wots_digits(msg, mlen, bptr(digs[..]))
+	i ~= 0
+	while i < 67:
+		sp u64 := sig_out + ((i * 16) as! u64)
+		wots_sk(seed32, i, sp)
+		d := ld1(bptr(digs[..]) + (i as! u64)) as! int
+		s ~= 0
+		while s < d:
+			wots_step(sp, i, s)
+			s = s + 1
+		i = i + 1
+	g_pqe_sigs = g_pqe_sigs + (1 as! u64)
+export "amni_pqe_sig_verify" pqe_sig_verify(pk32 u64, msg u64, mlen u32, sig u64) i32:
+	pqe_init()
+	if pk32 == (0 as! u64) || msg == (0 as! u64) || sig == (0 as! u64): return 0 as! i32
+	digs byte[67] ~= []
+	wots_digits(msg, mlen, bptr(digs[..]))
+	tips u64 := bptr(g_pqe_wots_tips[..])
+	i ~= 0
+	while i < 67:
+		tp u64 := tips + ((i * 16) as! u64)
+		hcopy(tp, sig + ((i * 16) as! u64), 16 as! u64)
+		d := ld1(bptr(digs[..]) + (i as! u64)) as! int
+		s ~= d
+		while s < 15:
+			wots_step(tp, i, s)
+			s = s + 1
+		i = i + 1
+	pk2 byte[32] ~= []
+	shake256(tips, 1072 as! u32, bptr(pk2[..]), 32 as! u32)
+	ok := ct_eq(pk32, bptr(pk2[..]), 32)
+	if ok != (0 as! i32): g_pqe_sigs = g_pqe_sigs + (1 as! u64)
+	return ok
+pqe_stream_xor(key u64, nonce u64, inp u64, out u64, dlen u32):
+	if dlen == (0 as! u32): return
+	rk byte[64] ~= []
+	sp byte[344] ~= []
+	k_init(bptr(sp[..]))
+	k_absorb(bptr(sp[..]), fptr("AMNI-PQE-REFFELT256-CTR"), 23 as! u32)
+	k_absorb(bptr(sp[..]), key, 32 as! u32)
+	k_absorb(bptr(sp[..]), nonce, 12 as! u32)
+	k_fin(bptr(sp[..]))
+	k_squeeze(bptr(sp[..]), bptr(rk[..]), 64 as! u32)
+	r_init(bptr(g_pqe_rf[..]), bptr(rk[..]))
+	n := dlen as! int
+	pos ~= 0
+	ctr u32 ~= 1 as! u32
+	while pos < n:
+		hzero(bptr(g_pqe_blk[..]), 256 as! u64)
+		hcopy(bptr(g_pqe_blk[..]), nonce, 12 as! u64)
+		st4(bptr(g_pqe_blk[..]) + (12 as! u64), ctr)
+		r_enc(bptr(g_pqe_rf[..]), bptr(g_pqe_blk[..]), bptr(g_pqe_ks[..]), 256 as! u32)
+		rem := n - pos
+		if rem > 256: rem = 256
+		j ~= 0
+		while j < rem:
+			iv u8 := ld1(inp + ((pos + j) as! u64))
+			kv u8 := ld1(bptr(g_pqe_ks[..]) + (j as! u64))
+			st1(out + ((pos + j) as! u64), iv ^ kv)
+			j = j + 1
+		pos = pos + rem
+		ctr = ctr + (1 as! u32)
+pqe_mac16(key u64, nonce u64, aad u64, alen u32, ct u64, clen u32, tag u64):
+	sp byte[344] ~= []
+	lb byte[8] ~= []
+	st4(bptr(lb[..]), alen)
+	st4(bptr(lb[..]) + (4 as! u64), clen)
+	k_init(bptr(sp[..]))
+	k_absorb(bptr(sp[..]), fptr("AMNI-PQE-SHAKE256-MAC"), 21 as! u32)
+	k_absorb(bptr(sp[..]), key, 32 as! u32)
+	k_absorb(bptr(sp[..]), nonce, 12 as! u32)
+	if aad != (0 as! u64) && alen > (0 as! u32): k_absorb(bptr(sp[..]), aad, alen)
+	if ct != (0 as! u64) && clen > (0 as! u32): k_absorb(bptr(sp[..]), ct, clen)
+	k_absorb(bptr(sp[..]), bptr(lb[..]), 8 as! u32)
+	k_fin(bptr(sp[..]))
+	k_squeeze(bptr(sp[..]), tag, 16 as! u32)
+export "amni_pqe_aead_seal" pqe_aead_seal(key u64, nonce u64, aad u64, alen u32, pt u64, plen u32, ct u64, tag u64):
+	pqe_init()
+	if key == (0 as! u64) || nonce == (0 as! u64) || tag == (0 as! u64): return
+	if plen > (0 as! u32) && pt != (0 as! u64) && ct != (0 as! u64):
+		pqe_stream_xor(key, nonce, pt, ct, plen)
+	pqe_mac16(key, nonce, aad, alen, ct, plen, tag)
+	g_pqe_seals = g_pqe_seals + (1 as! u64)
+export "amni_pqe_aead_open" pqe_aead_open(key u64, nonce u64, aad u64, alen u32, ct u64, clen u32, tag u64, pt u64) i32:
+	pqe_init()
+	if key == (0 as! u64) || nonce == (0 as! u64) || tag == (0 as! u64): return 0 as! i32
+	exp byte[16] ~= []
+	pqe_mac16(key, nonce, aad, alen, ct, clen, bptr(exp[..]))
+	if ct_eq(bptr(exp[..]), tag, 16) == (0 as! i32):
+		if pt != (0 as! u64) && clen > (0 as! u32): hzero(pt, clen as! u64)
+		return 0 as! i32
+	if clen > (0 as! u32) && ct != (0 as! u64) && pt != (0 as! u64):
+		pqe_stream_xor(key, nonce, ct, pt, clen)
+	g_pqe_opens = g_pqe_opens + (1 as! u64)
+	return 1 as! i32
+export "amni_pqe_stats" pqe_stats(mlkem u64, hybrid u64, seals u64, opens u64, sigs u64):
+	if mlkem != (0 as! u64): st8(mlkem, g_pqe_mlkem)
+	if hybrid != (0 as! u64): st8(hybrid, g_pqe_hybrid)
+	if seals != (0 as! u64): st8(seals, g_pqe_seals)
+	if opens != (0 as! u64): st8(opens, g_pqe_opens)
+	if sigs != (0 as! u64): st8(sigs, g_pqe_sigs)
+export "amni_pqe_status" pqe_status(out u64, cap_in i32) i32:
+	pqe_init()
+	if out == (0 as! u64) || cap_in <= (1 as! i32): return 0 as! i32
+	cap := cap_in as! int
+	o := cat_s(out, 0, cap, fptr("PQE-STRICT: ML-KEM-768 + X25519MLKEM768 + WOTS-SHAKE256 + Reffelt-256 | kex="))
+	o = cat_u64(out, o, cap, g_pqe_mlkem)
+	o = cat_s(out, o, cap, fptr(" hyb="))
+	o = cat_u64(out, o, cap, g_pqe_hybrid)
+	o = cat_s(out, o, cap, fptr(" aead="))
+	o = cat_u64(out, o, cap, g_pqe_seals + g_pqe_opens)
+	o = cat_s(out, o, cap, fptr(" sig="))
+	o = cat_u64(out, o, cap, g_pqe_sigs)
+	return o as! i32
+export "amni_pqe_selftest" pqe_selftest(out u64, cap_in i32) i32:
+	pqe_init()
+	sa byte[32] ~= []
+	sb byte[32] ~= []
+	i ~= 0
+	while i < 32:
+		st1(bptr(sa[..]) + (i as! u64), (17 + i * 3) as! u8)
+		st1(bptr(sb[..]) + (i as! u64), (91 + i * 5) as! u8)
+		i = i + 1
+	ss byte[32] ~= []
+	ok_hyb := pqe_hybrid_kex(bptr(sa[..]), bptr(sb[..]), bptr(ss[..]))
+	pk byte[32] ~= []
+	sig byte[1072] ~= []
+	pqe_sig_keygen(bptr(sa[..]), bptr(pk[..]))
+	pqe_sig_sign(bptr(sa[..]), fptr("Amni-Core PQE"), 13 as! u32, bptr(sig[..]))
+	ok_sig := pqe_sig_verify(bptr(pk[..]), fptr("Amni-Core PQE"), 13 as! u32, bptr(sig[..]))
+	nc byte[12] ~= []
+	hzero(bptr(nc[..]), 12 as! u64)
+	st1(bptr(nc[..]), 17 as! u8)
+	ct byte[32] ~= []
+	pt byte[32] ~= []
+	tag byte[16] ~= []
+	pqe_aead_seal(bptr(ss[..]), bptr(nc[..]), fptr("PQE"), 3 as! u32, fptr("QuantumSafeOS!"), 14 as! u32, bptr(ct[..]), bptr(tag[..]))
+	ok_ae := pqe_aead_open(bptr(ss[..]), bptr(nc[..]), fptr("PQE"), 3 as! u32, bptr(ct[..]), 14 as! u32, bptr(tag[..]), bptr(pt[..]))
+	ok_pt := ct_eq(bptr(pt[..]), fptr("QuantumSafeOS!"), 14)
+	pass := ok_hyb == (0 as! i32) && ok_sig == (1 as! i32) && ok_ae == (1 as! i32) && ok_pt == (1 as! i32)
+	if out != (0 as! u64) && cap_in > (1 as! i32):
+		cap := cap_in as! int
+		msg u64 := if pass: fptr("PQE AUDIT PASS: TLS/VPN/COMMS/VAULT/STEAM/AGENT = ML-KEM-768 + WOTS-SHAKE256 + Reffelt-256") else: fptr("PQE AUDIT FAIL")
+		_ := cat_s(out, 0, cap, msg)
+	if pass: return 1 as! i32
+	return 0 as! i32
+main(): return

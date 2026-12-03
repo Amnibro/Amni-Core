@@ -900,4 +900,19 @@ extern void amni_steam_stream_stats(uint64_t out_live,uint64_t out_frames,uint64
 extern int32_t amni_steam_status(uint64_t out,int32_t cap);
 extern int32_t amni_steam_vkinfo(uint64_t out,int32_t cap);
 extern void amni_steam_draw(uint64_t c,int32_t x,int32_t y,int32_t w,int32_t h,uint32_t tick);
+extern void amni_pqe_init(void);
+extern int32_t amni_pqe_is_strict(void);
+extern void amni_pqe_kdf(uint64_t ikm,uint32_t ilen,uint64_t label,uint32_t llen,uint64_t out,uint32_t olen);
+extern int32_t amni_mlkem768_keygen(uint64_t seed64,uint64_t ek_out,uint64_t dk_out);
+extern int32_t amni_mlkem768_encaps(uint64_t ek,uint64_t rand32,uint64_t ct_out,uint64_t ss_out);
+extern int32_t amni_mlkem768_decaps(uint64_t dk,uint64_t ct,uint64_t ss_out);
+extern int32_t amni_pqe_hybrid_kex(uint64_t seed_a,uint64_t seed_b,uint64_t ss_out);
+extern void amni_pqe_sig_keygen(uint64_t seed32,uint64_t pk_out);
+extern void amni_pqe_sig_sign(uint64_t seed32,uint64_t msg,uint32_t mlen,uint64_t sig_out);
+extern int32_t amni_pqe_sig_verify(uint64_t pk32,uint64_t msg,uint32_t mlen,uint64_t sig);
+extern void amni_pqe_aead_seal(uint64_t key,uint64_t nonce,uint64_t aad,uint32_t alen,uint64_t pt,uint32_t plen,uint64_t ct,uint64_t tag);
+extern int32_t amni_pqe_aead_open(uint64_t key,uint64_t nonce,uint64_t aad,uint32_t alen,uint64_t ct,uint32_t clen,uint64_t tag,uint64_t pt);
+extern void amni_pqe_stats(uint64_t mlkem,uint64_t hybrid,uint64_t seals,uint64_t opens,uint64_t sigs);
+extern int32_t amni_pqe_status(uint64_t out,int32_t cap);
+extern int32_t amni_pqe_selftest(uint64_t out,int32_t cap);
 #endif

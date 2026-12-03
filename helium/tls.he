@@ -140,7 +140,7 @@ export "amni_tls_build_client_hello" tls_build_client_hello(ctx u64, sni u64, ou
 	ext_len_pos u32 := p; wr_u16(out, p, 0 as! u16)
 	ext_start u32 := p
 	wr_u16(out, p, 0x002B as! u16); wr_u16(out, p, 3 as! u16); wr_u8(out, p, 2 as! u8); wr_u16(out, p, 0x0304 as! u16)
-	wr_u16(out, p, 0x000A as! u16); wr_u16(out, p, 4 as! u16); wr_u16(out, p, 2 as! u16); wr_u16(out, p, 0x001D as! u16)
+	wr_u16(out, p, 0x000A as! u16); wr_u16(out, p, 6 as! u16); wr_u16(out, p, 4 as! u16); wr_u16(out, p, 0x11EC as! u16); wr_u16(out, p, 0x001D as! u16)
 	wr_u16(out, p, 0x000D as! u16); wr_u16(out, p, 8 as! u16); wr_u16(out, p, 6 as! u16)
 	wr_u16(out, p, 0x0403 as! u16); wr_u16(out, p, 0x0804 as! u16); wr_u16(out, p, 0x0401 as! u16)
 	wr_u16(out, p, 0x0033 as! u16); wr_u16(out, p, 38 as! u16); wr_u16(out, p, 36 as! u16); wr_u16(out, p, 0x001D as! u16); wr_u16(out, p, 32 as! u16)

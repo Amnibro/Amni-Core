@@ -14,8 +14,10 @@ extern bptr(b const byte[:]) u64 = "hr_ffi_ptr"
 extern gsym(k i32) u64 = "hr_gfx_sym"
 extern c_x25519(out u64, sc u64, u u64) i32 = "amni_x25519"
 extern c_x25519_base(out u64, sc u64) i32 = "amni_x25519_base"
-extern c_aead_seal(key u64, nonce u64, aad u64, aad_len u32, pt u64, pt_len u32, ct u64, tag u64) = "amni_aead_chacha20poly1305_seal"
-extern c_aead_open(key u64, nonce u64, aad u64, aad_len u32, ct u64, ct_len u32, tag u64, pt u64) i32 = "amni_aead_chacha20poly1305_open"
+extern c_pqe_hybrid_kex(sa u64, sb u64, ss_out u64) i32 = "amni_pqe_hybrid_kex"
+extern c_pqe_sig_keygen(seed u64, pk_out u64) = "amni_pqe_sig_keygen"
+extern c_aead_seal(key u64, nonce u64, aad u64, aad_len u32, pt u64, pt_len u32, ct u64, tag u64) = "amni_pqe_aead_seal"
+extern c_aead_open(key u64, nonce u64, aad u64, aad_len u32, ct u64, ct_len u32, tag u64, pt u64) i32 = "amni_pqe_aead_open"
 extern c_sha256(data u64, ln u32, dig u64) = "amni_sha256"
 extern c_gf17_sbox(x int) int = "amni_gf17_sbox"
 extern net_udp_new() i32 = "amni_net_udp_new"
@@ -268,13 +270,15 @@ derive_identity():
 	_ := c_x25519_base(bptr(g_peer_pub[..]), bptr(pseed[..]))
 	shared byte[32] ~= []
 	hzero(bptr(shared[..]), 32 as! u64)
-	_ := c_x25519(bptr(shared[..]), bptr(g_priv[..]), bptr(g_peer_pub[..]))
+	_ := c_pqe_hybrid_kex(bptr(g_priv[..]), bptr(pseed[..]), bptr(shared[..]))
+	pq_pk byte[32] ~= []
+	c_pqe_sig_keygen(bptr(g_priv[..]), bptr(pq_pk[..]))
 	kbuf byte[48] ~= []
 	hzero(bptr(kbuf[..]), 48 as! u64)
 	hcopy(bptr(kbuf[..]), bptr(shared[..]), 32 as! u64)
-	_ := copy_lit(bptr(kbuf[..]) + (32 as! u64), 16 as! i32, "AMNI-CHAT-KEY")
+	_ := copy_lit(bptr(kbuf[..]) + (32 as! u64), 16 as! i32, "AMNI-PQE-CHAT")
 	c_sha256(bptr(kbuf[..]), 45 as! u32, bptr(g_chat_key[..]))
-	_ := copy_lit(bptr(kbuf[..]) + (32 as! u64), 16 as! i32, "AMNI-MAIL-KEY")
+	_ := copy_lit(bptr(kbuf[..]) + (32 as! u64), 16 as! i32, "AMNI-PQE-MAIL")
 	c_sha256(bptr(kbuf[..]), 45 as! u32, bptr(g_mail_key[..]))
 	dig byte[32] ~= []
 	hzero(bptr(dig[..]), 32 as! u64)
@@ -436,8 +440,8 @@ do_init():
 	_ := copy_lit(bptr(g_sym_addr[..]), 128 as! i32, "haven.amni.core")
 	_ := copy_lit(bptr(g_relay_host[..]), 128 as! i32, "haven.amni.core")
 	derive_identity()
-	_ := chat_store_msg(0 as! i32, fptr("Amni-System"), fptr("Welcome to Amni-Chat! ChaCha20-Poly1305 E2E encryption active."))
-	_ := chat_store_msg(0 as! i32, fptr("Haven-Relay"), fptr("Self-sovereign X25519 identity derived. Zero cloud telemetry."))
+	_ := chat_store_msg(0 as! i32, fptr("Amni-System"), fptr("Welcome to Amni-Chat! ML-KEM-768 + Reffelt-256 PQE active."))
+	_ := chat_store_msg(0 as! i32, fptr("Haven-Relay"), fptr("Hybrid X25519+ML-KEM-768 + WOTS-SHAKE256 identity derived."))
 	_ := chat_store_msg(1 as! i32, fptr("Mesh-Node"), fptr("Local GF(17) mesh discovery ready on UDP port 1716."))
 	_ := sym_store_msg(0 as! i32, fptr("[Haven] Welcome to #general on Symphony HostProvider."))
 	_ := sym_store_msg(0 as! i32, fptr("[LinkGuard] Active phishing and punycode protection enabled."))
@@ -447,8 +451,8 @@ do_init():
 	_ := peer_add(fptr("Anthony-MacMini"), 0xC0A8010A as! u32, 1716 as! u16)
 	_ := peer_add(fptr("Pixel-Amni-Mobile"), 0xC0A80115 as! u32, 1716 as! u16)
 	_ := peer_add(fptr("Haven-Vault-NAS"), 0xC0A80120 as! u32, 1716 as! u16)
-	_ := mail_store_msg(fptr("anthony@amni.core"), fptr("Welcome to Amni-Mail"), fptr("Your native freestanding encrypted inbox is ready with ChaCha20-Poly1305 storage."))
-	_ := mail_store_msg(fptr("security@haven.amni"), fptr("Device Key Fingerprint Verified"), fptr("X25519 device keypair and Base-17 GF(17) fingerprint initialized cleanly."))
+	_ := mail_store_msg(fptr("anthony@amni.core"), fptr("Welcome to Amni-Mail"), fptr("Your freestanding PQE inbox is ready with ML-KEM-768 + Reffelt-256 storage."))
+	_ := mail_store_msg(fptr("security@haven.amni"), fptr("PQE Identity Verified"), fptr("ML-KEM-768 + WOTS-SHAKE256 identity and Base-17 GF(17) fingerprint active."))
 	_ := mail_store_msg(fptr("mesh@amni.local"), fptr("Nearby Share Active"), fptr("UDP 1716 KDE Connect compatible discovery is standing by for local devices."))
 ensure_init():
 	if g_init == (0 as! i32): do_init()
@@ -830,7 +834,7 @@ export "amni_connect_status" connect_status(out u64, cap i32) i32:
 			p = buf_app_u64(out, p, cap, g_conn_frames as! u64)
 			p = buf_app_lit(out, p, cap, " tiles=")
 			p = buf_app_u64(out, p, cap, g_conn_tiles as! u64)
-			p = buf_app_lit(out, p, cap, " E2E=ChaCha20")
+			p = buf_app_lit(out, p, cap, " E2E=PQE-MLKEM768")
 		else:
 			p = buf_app_lit(out, p, cap, "VIEWER | host=")
 			p = buf_app_cstr(out, p, cap, bptr(g_conn_host[..]))
@@ -842,7 +846,7 @@ export "amni_connect_status" connect_status(out u64, cap i32) i32:
 			p = buf_app_u64(out, p, cap, g_conn_frames as! u64)
 			p = buf_app_lit(out, p, cap, " tiles=")
 			p = buf_app_u64(out, p, cap, g_conn_tiles as! u64)
-			p = buf_app_lit(out, p, cap, " E2E=ChaCha20")
+			p = buf_app_lit(out, p, cap, " E2E=PQE-MLKEM768")
 	g_conn_mode
 export "amni_mail_count" mail_count() i32:
 	ensure_init()

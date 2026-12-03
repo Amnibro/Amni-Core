@@ -985,25 +985,27 @@ export "gfx_taskbar" g_taskbar(c u64, t u64):
   colX := clockX - 14 - colW
   if t != (0 as! u64):
     istr_ui(c, colX, ty + 12, dbp, col(182, 194, 214))
-  tx ~= colX - 178
+  tx ~= colX - 226
   if tx < winX0 + wsp: tx = winX0 + wsp
   ifill(c, tx - 10, ty + 11, 1, 28, col(78, 90, 114))
   dr := crad(3)
-  ifill_round(c, tx, ty + 22, 6, 6, dr, col(55, 195, 95), 15)
-  istr_ui(c, tx + 10, ty + 12, fptr("FS"), col(192, 202, 222))
+  ifill_round(c, tx, ty + 22, 6, 6, dr, col(168, 132, 255), 15)
+  istr_ui(c, tx + 10, ty + 12, fptr("PQE"), col(196, 176, 255))
+  ifill_round(c, tx + 50, ty + 22, 6, 6, dr, col(55, 195, 95), 15)
+  istr_ui(c, tx + 60, ty + 12, fptr("FS"), col(192, 202, 222))
   nup := ld1(gs(27)) != (0 as! u8)
   nc1 u32 := if nup: col(56, 205, 128) else: col(90, 96, 110)
   nc2 u32 := if nup: col(128, 232, 174) else: col(116, 122, 136)
   ns u64 := if nup: fptr("NET") else: fptr("OFF")
-  ifill_round(c, tx + 42, ty + 22, 6, 6, dr, nc1, 15)
-  istr_ui(c, tx + 52, ty + 12, ns, nc2)
+  ifill_round(c, tx + 92, ty + 22, 6, 6, dr, nc1, 15)
+  istr_ui(c, tx + 102, ty + 12, ns, nc2)
   wcs byte[8] ~= []; wcsp u64 := bptr(wcs[..])
   st1(wcsp, (48 + nw) as! u8); st1(wcsp + 1, 32 as! u8); st1(wcsp + 2, 119 as! u8); st1(wcsp + 3, 105 as! u8); st1(wcsp + 4, 110 as! u8); st1(wcsp + 5, 0 as! u8)
   wcc u32 := if nw != 0: acc else: col(90, 96, 110)
-  ifill_round(c, tx + 96, ty + 22, 6, 6, dr, wcc, 15)
-  istr_ui(c, tx + 106, ty + 12, wcsp, col(190, 202, 222))
+  ifill_round(c, tx + 146, ty + 22, 6, 6, dr, wcc, 15)
+  istr_ui(c, tx + 156, ty + 12, wcsp, col(190, 202, 222))
   if ld1(gs(26)) != (0 as! u8):
-    ifill_round(c, tx + 150, ty + 22, 6, 6, dr, col(240, 196, 64), 15)
+    ifill_round(c, tx + 200, ty + 22, 6, 6, dr, col(240, 196, 64), 15)
 export "gfx_topbar" g_topbar(c u64, t u64):
   H := 26; W := ld4(c + 24) as! int
   acc u32 := ld4(gs(3)); wht u32 := col(255, 255, 255); blk u32 := col(0, 0, 0)

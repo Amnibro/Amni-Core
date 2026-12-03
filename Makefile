@@ -631,11 +631,13 @@ test: prep $(HE_HOST_OBJS) $(TEST_SRCS)
 	$(MAKE) $(BUILD_DIR)/he_hal_pci_drv_host.o
 	$(CC) $(CFLAGS) -o $(BUILD_DIR)/test_hal_pci $(TESTS_DIR)/test_hal_pci.c $(BUILD_DIR)/he_hal_pci_drv_host.o
 	./$(BUILD_DIR)/test_hal_pci
-	$(MAKE) $(BUILD_DIR)/he_he_agent_host.o $(BUILD_DIR)/he_he_lang_host.o $(BUILD_DIR)/he_gf17_host.o
-	$(CC) $(CFLAGS) -o $(BUILD_DIR)/test_he_agent $(TESTS_DIR)/test_he_agent.c $(BUILD_DIR)/he_he_agent_host.o $(BUILD_DIR)/he_he_lang_host.o $(BUILD_DIR)/he_gf17_host.o
+	$(MAKE) $(BUILD_DIR)/he_he_pqe_host.o $(BUILD_DIR)/he_he_agent_host.o $(BUILD_DIR)/he_he_lang_host.o $(BUILD_DIR)/he_gf17_host.o
+	$(CC) $(CFLAGS) -o $(BUILD_DIR)/test_pqe $(TESTS_DIR)/test_pqe.c $(BUILD_DIR)/he_he_pqe_host.o $(BUILD_DIR)/he_keccak_host.o $(BUILD_DIR)/he_reffelt_host.o $(BUILD_DIR)/he_x25519_host.o
+	./$(BUILD_DIR)/test_pqe
+	$(CC) $(CFLAGS) -o $(BUILD_DIR)/test_he_agent $(TESTS_DIR)/test_he_agent.c $(BUILD_DIR)/he_he_agent_host.o $(BUILD_DIR)/he_he_lang_host.o $(BUILD_DIR)/he_gf17_host.o $(BUILD_DIR)/he_he_pqe_host.o $(BUILD_DIR)/he_keccak_host.o $(BUILD_DIR)/he_reffelt_host.o $(BUILD_DIR)/he_x25519_host.o
 	./$(BUILD_DIR)/test_he_agent
 	$(MAKE) $(BUILD_DIR)/he_he_vk_spirv_host.o $(BUILD_DIR)/he_he_steam_vk_host.o
-	$(CC) $(CFLAGS) -o $(BUILD_DIR)/test_steam_vk $(TESTS_DIR)/test_steam_vk.c $(BUILD_DIR)/he_he_vk_spirv_host.o $(BUILD_DIR)/he_he_steam_vk_host.o
+	$(CC) $(CFLAGS) -o $(BUILD_DIR)/test_steam_vk $(TESTS_DIR)/test_steam_vk.c $(BUILD_DIR)/he_he_vk_spirv_host.o $(BUILD_DIR)/he_he_steam_vk_host.o $(BUILD_DIR)/he_he_pqe_host.o $(BUILD_DIR)/he_keccak_host.o $(BUILD_DIR)/he_reffelt_host.o $(BUILD_DIR)/he_x25519_host.o
 	./$(BUILD_DIR)/test_steam_vk
 clean:
 	rm -rf $(BUILD_DIR)/*

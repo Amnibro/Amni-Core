@@ -10,6 +10,7 @@ extern bptr(b const byte[:]) u64 = "hr_ffi_ptr"
 extern os_state() u64 = "hr_os_state"
 extern gsym(k i32) u64 = "hr_gfx_sym"
 extern hw_summary(out u64, cap i32) i32 = "amni_hw_summary"
+extern pqe_status_ext(out u64, cap i32) i32 = "amni_pqe_status"
 extern diag_export(out u64, cap i32) i32 = "amni_diag_export"
 extern diag_log(lvl i32, tag u64, msg u64) = "amni_diag_log"
 extern he_run(src u64, slen i32, out u64, ocap i32) i32 = "amni_he_run"
@@ -354,7 +355,7 @@ build_sys_ctx():
 	hzero(bptr(hwb[..]), 160 as! u64)
 	_ := hw_summary(bptr(hwb[..]), 158 as! i32)
 	o = cat_s(cp, o, 1020, bptr(hwb[..]))
-	o = cat_s(cp, o, 1020, fptr(" | Tools: TOOL:PCI, TOOL:DIAG, TOOL:HE <code>, TOOL:THEME <0-2>, TOOL:CORNERS <0|1>"))
+	o = cat_s(cp, o, 1020, fptr(" | Tools: TOOL:PCI, TOOL:PQE, TOOL:DIAG, TOOL:HE <code>, TOOL:THEME <0-2>, TOOL:CORNERS <0|1>"))
 export "amni_agent_exec_tool" agent_exec_tool(cmd u64, out u64, cap_in i32) i32:
 	if cmd == (0 as! u64) || out == (0 as! u64) || cap_in <= (1 as! i32): return 0 as! i32
 	cap := cap_in as! int
@@ -364,6 +365,13 @@ export "amni_agent_exec_tool" agent_exec_tool(cmd u64, out u64, cap_in i32) i32:
 	if starts_ci(p, fptr("TOOL:")) != 0:
 		p = p + (5 as! u64)
 		while ld1(p) == (32 as! u8): p = p + (1 as! u64)
+	if starts_ci(p, fptr("PQE")) != 0:
+		o := cat_s(out, 0, cap, fptr("[PQE] "))
+		hwb byte[200] ~= []
+		hzero(bptr(hwb[..]), 200 as! u64)
+		_ := pqe_status_ext(bptr(hwb[..]), 196 as! i32)
+		o = cat_s(out, o, cap, bptr(hwb[..]))
+		return o as! i32
 	if starts_ci(p, fptr("PCI")) != 0:
 		o := cat_s(out, 0, cap, fptr("[PCIe] "))
 		hwb byte[160] ~= []

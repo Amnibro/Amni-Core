@@ -23,6 +23,7 @@ extern cmpxchg8(p u64, ex i64, cmp i64) i64 = "hr_cmpxchg8"
 extern fptr(s str) u64 = "hr_ffi_ptr"
 extern bptr(b const byte[:]) u64 = "hr_ffi_ptr"
 extern w32_gui_resolve(func u64) u64 = "w32_gui_resolve"
+extern steam_vk_resolve(func u64) u64 = "amni_steam_vk_resolve"
 extern w32_gui_reset() = "w32_gui_reset"
 extern w32_sys_resolve(func u64) u64 = "w32_sys_resolve"
 extern w32_sys_reset() = "w32_sys_reset"
@@ -1891,6 +1892,10 @@ win_LoadLibraryA(name u64) u64:
 		if streqi_s(name, "gdi32") || streqi_s(name, "gdi32.dll"): return 0x30000000 as! u64
 		if streqi_s(name, "advapi32") || streqi_s(name, "advapi32.dll"): return 0x40000000 as! u64
 		if streqi_s(name, "msvcrt") || streqi_s(name, "msvcrt.dll"): return 0x50000000 as! u64
+		if streqi_s(name, "steam_api64") || streqi_s(name, "steam_api64.dll") || streqi_s(name, "steam_api") || streqi_s(name, "steam_api.dll"): return 0x61000000 as! u64
+		if streqi_s(name, "vulkan-1") || streqi_s(name, "vulkan-1.dll"): return 0x62000000 as! u64
+		if streqi_s(name, "xinput1_4") || streqi_s(name, "xinput1_4.dll") || streqi_s(name, "xinput1_3.dll") || streqi_s(name, "xinput9_1_0.dll"): return 0x63000000 as! u64
+		if streqi_s(name, "dxgi") || streqi_s(name, "dxgi.dll") || streqi_s(name, "d3d11") || streqi_s(name, "d3d11.dll") || streqi_s(name, "opengl32") || streqi_s(name, "opengl32.dll"): return 0x64000000 as! u64
 	if name != (0 as! u64) && g_dll_load != (0 as! u64):
 		h u64 := c_call<u64>(g_dll_load, name)
 		if h != (0 as! u64): return h
@@ -2701,6 +2706,8 @@ export "amni_win32_resolve" amni_win32_resolve(dll u64, func_in u64) u64:
 	r = w32_sys_resolve(f)
 	if r != (0 as! u64): return r
 	r = w32_net_resolve(f)
+	if r != (0 as! u64): return r
+	r = steam_vk_resolve(f)
 	if r != (0 as! u64): return r
 	r = resolve_fallback(f)
 	if r != (0 as! u64): return r

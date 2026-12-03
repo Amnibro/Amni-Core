@@ -1,0 +1,696 @@
+extern ld1(p u64) u8 = "hr_ld1"
+extern st1(p u64, v u8) = "hr_st1"
+extern ld2(p u64) u16 = "hr_ld2"
+extern st2(p u64, v u16) = "hr_st2"
+extern ld4(p u64) u32 = "hr_ld4"
+extern st4(p u64, v u32) = "hr_st4"
+extern ld8(p u64) u64 = "hr_ld8"
+extern st8(p u64, v u64) = "hr_st8"
+extern hcopy(d u64, s u64, n u64) = "hr_copy"
+extern hzero(d u64, n u64) = "hr_zero"
+extern fptr(s str) u64 = "hr_ffi_ptr"
+extern bptr(b const byte[:]) u64 = "hr_ffi_ptr"
+extern gsym(k i32) u64 = "hr_gfx_sym"
+extern hw_summary(out u64, cap i32) i32 = "amni_hw_summary"
+extern diag_log(lvl i32, tag u64, msg u64) = "amni_diag_log"
+extern hegfx_demo(fb u64, w i32, h i32, st i32, vx i32, vy i32, vw i32, vh i32, tick u32) = "amni_hegfx_demo_frame"
+extern sock_new(nb i32) i32 = "amni_net_sock_new"
+extern sock_conn(sid i32, ip u64, port u16) i32 = "amni_net_sock_connect"
+extern sock_send(sid i32, buf u64, slen u32) i32 = "amni_net_sock_send"
+extern sock_recv(sid i32, buf u64, cap u32) i32 = "amni_net_sock_recv"
+extern sock_close(sid i32) = "amni_net_sock_close"
+extern gfx_fill_round(c u64, x i32, y i32, w i32, h i32, r i32, cl u32, cm u8) = "gfx_fill_round"
+extern gfx_rect_round(c u64, x i32, y i32, w i32, h i32, r i32, cl u32, cm u8) = "gfx_rect_round"
+extern gfx_str_ui(c u64, x i32, y i32, s u64, fg u32) = "gfx_str_ui"
+extern heui_card(c u64, x i32, y i32, w i32, h i32, title u64, accent u32) = "amni_heui_card"
+extern heui_pill(c u64, x i32, y i32, w i32, h i32, label u64, accent u32, active i32) i32 = "amni_heui_pill"
+extern heui_toast(msg u64, kind i32, ttl i32) = "amni_heui_toast_push"
+g_sv_inited int ~= 0
+g_st_running int ~= 0
+g_st_appid u32 ~= 480 as! u32
+g_st_uid u64 ~= 76561198000000017 as! u64
+g_st_ach_cnt int ~= 0
+g_st_persona byte[64] ~= []
+g_st_rs_name byte[64] ~= []
+g_st_rs_data byte[4096] ~= []
+g_st_rs_len int ~= 0
+g_vk_inst u64 ~= 0 as! u64
+g_vk_dev u64 ~= 0 as! u64
+g_vk_draws u64 ~= 0 as! u64
+g_vk_presents u64 ~= 0 as! u64
+g_vk_clears u64 ~= 0 as! u64
+g_vk_mem_off int ~= 0
+g_vk_mem_pool byte[65536] ~= []
+g_vk_cmd_rec int ~= 0
+g_xi_pkt u32 ~= 1 as! u32
+g_xi_btns u16 ~= 0 as! u16
+g_xi_lx i16 ~= 0 as! i16
+g_xi_ly i16 ~= 0 as! i16
+g_gl_clears u64 ~= 0 as! u64
+g_st_peer_ip byte[4] ~= []
+g_st_peer_port u16 ~= 1720 as! u16
+g_lib_cnt int ~= 0
+g_lib_sel int ~= 0
+g_lib_ids byte[64] ~= []
+g_lib_mb byte[64] ~= []
+g_lib_names byte[1024] ~= []
+g_st_netbuf byte[8192] ~= []
+g_st_status_msg byte[160] ~= []
+c_len(s u64) int:
+	if s == (0 as! u64): return 0
+	n ~= 0
+	while ld1(s + (n as! u64)) != (0 as! u8): n = n + 1
+	return n
+eq(a u64, b str) bool:
+	if a == (0 as! u64): return false
+	bp u64 := fptr(b)
+	i ~= 0
+	while true:
+		ca u8 := ld1(a + (i as! u64))
+		cb u8 := ld1(bp + (i as! u64))
+		if ca != cb: return false
+		if ca == (0 as! u8): return true
+		i = i + 1
+	return false
+cat_s(dst u64, pos int, cap int, src u64) int:
+	if dst == (0 as! u64) || src == (0 as! u64) || cap <= 1: return pos
+	o ~= pos
+	i ~= 0
+	while o < cap - 1:
+		ch u8 := ld1(src + (i as! u64))
+		if ch == (0 as! u8): break
+		st1(dst + (o as! u64), ch)
+		o = o + 1
+		i = i + 1
+	st1(dst + (o as! u64), 0 as! u8)
+	return o
+cat_ch(dst u64, pos int, cap int, ch u8) int:
+	if dst == (0 as! u64) || pos >= cap - 1: return pos
+	st1(dst + (pos as! u64), ch)
+	st1(dst + ((pos + 1) as! u64), 0 as! u8)
+	return pos + 1
+cat_u64(dst u64, pos int, cap int, v_in u64) int:
+	tmp byte[24] ~= []
+	v u64 ~= v_in
+	n ~= 0
+	if v == (0 as! u64):
+		st1(bptr(tmp[..]), 48 as! u8)
+		n = 1
+	else:
+		while v > (0 as! u64) && n < 20:
+			d u64 := v % (10 as! u64)
+			st1(bptr(tmp[..]) + (n as! u64), (48 + (d as! int)) as! u8)
+			v = v / (10 as! u64)
+			n = n + 1
+	o ~= pos
+	k ~= n - 1
+	while k >= 0 && o < cap - 1:
+		st1(dst + (o as! u64), ld1(bptr(tmp[..]) + (k as! u64)))
+		o = o + 1
+		k = k - 1
+	st1(dst + (o as! u64), 0 as! u8)
+	return o
+parse_u64(s u64) u64:
+	v u64 ~= 0 as! u64
+	i ~= 0
+	while true:
+		ch u8 := ld1(s + (i as! u64))
+		if ch < (48 as! u8) || ch > (57 as! u8): break
+		v = v * (10 as! u64) + ((ch - (48 as! u8)) as! u64)
+		i = i + 1
+	return v
+export "amni_steam_vk_init" steam_vk_init():
+	if g_sv_inited != 0: return
+	g_sv_inited = 1
+	g_st_appid = 480 as! u32
+	g_st_uid = 76561198000000017 as! u64
+	g_st_peer_port = 1720 as! u16
+	g_xi_pkt = 1 as! u32
+	hzero(bptr(g_st_persona[..]), 64 as! u64)
+	_ := cat_s(bptr(g_st_persona[..]), 0, 62, fptr("Anthony"))
+	hzero(bptr(g_st_status_msg[..]), 160 as! u64)
+	_ := cat_s(bptr(g_st_status_msg[..]), 0, 158, fptr("Vulkan 1.3 + SteamAPI64 + XInput"))
+st_init() i32:
+	steam_vk_init()
+	g_st_running = 1
+	diag_log(0 as! i32, fptr("STEAM"), fptr("SteamAPI_Init OK"))
+	return 1 as! i32
+st_init_flat(err u64) i32:
+	_ := err
+	_ := st_init()
+	return 0 as! i32
+st_shutdown():
+	g_st_running = 0
+st_run_cb():
+	return
+st_is_running() i32:
+	if g_st_running != 0: return 1 as! i32
+	return 0 as! i32
+st_restart_app(appid u32) i32:
+	if appid != (0 as! u32): g_st_appid = appid
+	return 0 as! i32
+st_create_iface(ver u64) u64:
+	_ := ver
+	return 0x57EA0001 as! u64
+st_ctx_init(p u64) u64:
+	if p != (0 as! u64): st8(p, 0x57EA0001 as! u64)
+	return 0x57EA0001 as! u64
+st_get_uid(sp u64) u64:
+	_ := sp
+	steam_vk_init()
+	return g_st_uid
+st_logged_on(sp u64) i32:
+	_ := sp
+	return 1 as! i32
+st_is_sub(sp u64) i32:
+	_ := sp
+	return 1 as! i32
+st_is_sub_app(sp u64, appid u32) i32:
+	_ := sp
+	_ := appid
+	return 1 as! i32
+st_lang(sp u64) u64:
+	_ := sp
+	return fptr("english")
+st_persona(sp u64) u64:
+	_ := sp
+	steam_vk_init()
+	return bptr(g_st_persona[..])
+st_get_appid(sp u64) u32:
+	_ := sp
+	steam_vk_init()
+	return g_st_appid
+st_overlay(sp u64) i32:
+	_ := sp
+	return 1 as! i32
+st_country(sp u64) u64:
+	_ := sp
+	return fptr("US")
+st_set_ach(sp u64, name u64) i32:
+	_ := sp
+	if name != (0 as! u64): g_st_ach_cnt = g_st_ach_cnt + 1
+	return 1 as! i32
+st_store_stats(sp u64) i32:
+	_ := sp
+	return 1 as! i32
+st_rs_write(sp u64, fname u64, data u64, sz i32) i32:
+	_ := sp
+	if fname == (0 as! u64) || data == (0 as! u64) || sz <= (0 as! i32): return 0 as! i32
+	n := sz as! int
+	if n > 4096: n = 4096
+	hzero(bptr(g_st_rs_name[..]), 64 as! u64)
+	_ := cat_s(bptr(g_st_rs_name[..]), 0, 62, fname)
+	hcopy(bptr(g_st_rs_data[..]), data, n as! u64)
+	g_st_rs_len = n
+	return 1 as! i32
+st_rs_read(sp u64, fname u64, data u64, cap i32) i32:
+	_ := sp
+	if fname == (0 as! u64) || data == (0 as! u64) || cap <= (0 as! i32) || g_st_rs_len <= 0: return 0 as! i32
+	n := if (cap as! int) < g_st_rs_len: cap as! int else: g_st_rs_len
+	hcopy(data, bptr(g_st_rs_data[..]), n as! u64)
+	return n as! i32
+st_rs_exists(sp u64, fname u64) i32:
+	_ := sp
+	if fname == (0 as! u64) || g_st_rs_len <= 0: return 0 as! i32
+	return 1 as! i32
+vk_ok_0() i32: return 0 as! i32
+vk_ok_1(a u64) i32: _ := a; return 0 as! i32
+vk_ok_2(a u64, b u64) i32: _ := a; _ := b; return 0 as! i32
+vk_void_1(a u64): _ := a
+vk_void_2(a u64, b u64): _ := a; _ := b
+vk_void_3(a u64, b u64, c u64): _ := a; _ := b; _ := c
+vk_void_4(a u64, b u64, c u64, d u64): _ := a; _ := b; _ := c; _ := d
+vk_enum_ver(out u64) i32:
+	if out != (0 as! u64): st4(out, 0x00403000 as! u32)
+	return 0 as! i32
+vk_create_inst(ci u64, alloc u64, out u64) i32:
+	_ := ci; _ := alloc
+	steam_vk_init()
+	g_vk_inst = 0x766B0001 as! u64
+	if out != (0 as! u64): st8(out, g_vk_inst)
+	return 0 as! i32
+vk_destroy_inst(inst u64, alloc u64):
+	_ := inst; _ := alloc
+	g_vk_inst = 0 as! u64
+vk_enum_phys(inst u64, pcnt u64, pdevs u64) i32:
+	_ := inst
+	if pcnt == (0 as! u64): return -1 as! i32
+	if pdevs == (0 as! u64):
+		st4(pcnt, 1 as! u32)
+		return 0 as! i32
+	cnt := ld4(pcnt) as! int
+	if cnt >= 1:
+		st8(pdevs, 0x766B0010 as! u64)
+		st4(pcnt, 1 as! u32)
+	return 0 as! i32
+vk_phys_props(pdev u64, props u64):
+	_ := pdev
+	if props == (0 as! u64): return
+	hzero(props, 824 as! u64)
+	st4(props, 0x00403000 as! u32)
+	st4(props + (4 as! u64), 0x00010017 as! u32)
+	st4(props + (8 as! u64), 0x1002 as! u32)
+	st4(props + (12 as! u64), 0x1717 as! u32)
+	st4(props + (16 as! u64), 2 as! u32)
+	np u64 := props + (20 as! u64)
+	o := cat_s(np, 0, 250, fptr("Amni-Core Helium Vulkan 1.3 ("))
+	hwb byte[96] ~= []
+	hzero(bptr(hwb[..]), 96 as! u64)
+	_ := hw_summary(bptr(hwb[..]), 92 as! i32)
+	o = cat_s(np, o, 250, bptr(hwb[..]))
+	_ := cat_s(np, o, 250, fptr(")"))
+vk_phys_feats(pdev u64, feats u64):
+	_ := pdev
+	if feats != (0 as! u64): hzero(feats, 220 as! u64)
+vk_phys_mem(pdev u64, mp u64):
+	_ := pdev
+	if mp == (0 as! u64): return
+	hzero(mp, 520 as! u64)
+	st4(mp, 1 as! u32)
+	st4(mp + (4 as! u64), 7 as! u32)
+	st4(mp + (8 as! u64), 0 as! u32)
+	st4(mp + (260 as! u64), 1 as! u32)
+	st8(mp + (264 as! u64), 536870912 as! u64)
+	st4(mp + (272 as! u64), 1 as! u32)
+vk_phys_qfam(pdev u64, pcnt u64, pprops u64):
+	_ := pdev
+	if pcnt == (0 as! u64): return
+	if pprops == (0 as! u64):
+		st4(pcnt, 1 as! u32)
+		return
+	st4(pcnt, 1 as! u32)
+	st4(pprops, 7 as! u32)
+	st4(pprops + (4 as! u64), 1 as! u32)
+	st4(pprops + (8 as! u64), 64 as! u32)
+	st4(pprops + (12 as! u64), 1 as! u32)
+	st4(pprops + (16 as! u64), 1 as! u32)
+	st4(pprops + (20 as! u64), 1 as! u32)
+vk_enum_dev_ext(pdev u64, layer u64, pcnt u64, pprops u64) i32:
+	_ := pdev; _ := layer
+	if pcnt == (0 as! u64): return 0 as! i32
+	if pprops == (0 as! u64):
+		st4(pcnt, 1 as! u32)
+		return 0 as! i32
+	st4(pcnt, 1 as! u32)
+	hzero(pprops, 260 as! u64)
+	_ := cat_s(pprops, 0, 254, fptr("VK_KHR_swapchain"))
+	st4(pprops + (256 as! u64), 70 as! u32)
+	return 0 as! i32
+vk_create_dev(pdev u64, ci u64, alloc u64, out u64) i32:
+	_ := pdev; _ := ci; _ := alloc
+	g_vk_dev = 0x766B0020 as! u64
+	if out != (0 as! u64): st8(out, g_vk_dev)
+	return 0 as! i32
+vk_get_queue(dev u64, fam u32, qi u32, out u64):
+	_ := dev; _ := fam; _ := qi
+	if out != (0 as! u64): st8(out, 0x766B0030 as! u64)
+vk_create_obj4(a u64, b u64, c u64, out u64) i32:
+	_ := a; _ := b; _ := c
+	if out != (0 as! u64): st8(out, 0x766B0100 as! u64)
+	return 0 as! i32
+vk_create_pipe(dev u64, cache u64, cnt u32, cis u64, alloc u64, out u64) i32:
+	_ := dev; _ := cache; _ := cis; _ := alloc
+	if out != (0 as! u64) && cnt > (0 as! u32): st8(out, 0x766B0200 as! u64)
+	return 0 as! i32
+vk_alloc_mem(dev u64, ai u64, alloc u64, out u64) i32:
+	_ := dev; _ := alloc
+	sz := if ai != (0 as! u64): (ld8(ai + (16 as! u64)) as! int) else: 256
+	if sz <= 0: sz = 256
+	sz = (sz + 15) & (~15)
+	if g_vk_mem_off + sz > 65536: g_vk_mem_off = 0
+	p u64 := bptr(g_vk_mem_pool[..]) + (g_vk_mem_off as! u64)
+	g_vk_mem_off = g_vk_mem_off + sz
+	if out != (0 as! u64): st8(out, p)
+	return 0 as! i32
+vk_map_mem(dev u64, mem u64, off u64, sz u64, flags u32, out u64) i32:
+	_ := dev; _ := sz; _ := flags
+	if out != (0 as! u64): st8(out, mem + off)
+	return 0 as! i32
+vk_bind_mem(dev u64, obj u64, mem u64, off u64) i32:
+	_ := dev; _ := obj; _ := mem; _ := off
+	return 0 as! i32
+vk_get_sc_imgs(dev u64, sc u64, pcnt u64, imgs u64) i32:
+	_ := dev; _ := sc
+	if pcnt == (0 as! u64): return 0 as! i32
+	if imgs == (0 as! u64):
+		st4(pcnt, 2 as! u32)
+		return 0 as! i32
+	st4(pcnt, 2 as! u32)
+	st8(imgs, 0x766B0300 as! u64)
+	st8(imgs + (8 as! u64), 0x766B0301 as! u64)
+	return 0 as! i32
+vk_acq_img(dev u64, sc u64, to u64, sem u64, fnc u64, pidx u64) i32:
+	_ := dev; _ := sc; _ := to; _ := sem; _ := fnc
+	if pidx != (0 as! u64): st4(pidx, (g_vk_presents & (1 as! u64)) as! u32)
+	return 0 as! i32
+vk_alloc_cmd(dev u64, ai u64, out u64) i32:
+	_ := dev; _ := ai
+	if out != (0 as! u64): st8(out, 0x766B0400 as! u64)
+	return 0 as! i32
+vk_begin_cmd(cb u64, bi u64) i32:
+	_ := cb; _ := bi
+	g_vk_cmd_rec = 1
+	return 0 as! i32
+vk_end_cmd(cb u64) i32:
+	_ := cb
+	g_vk_cmd_rec = 0
+	return 0 as! i32
+vk_cmd_draw(cb u64, vc u32, ic u32, fv u32, fi u32):
+	_ := cb; _ := vc; _ := ic; _ := fv; _ := fi
+	g_vk_draws = g_vk_draws + (1 as! u64)
+vk_cmd_clear(cb u64, img u64, lay u32, clr u64, cnt u32, rng u64):
+	_ := cb; _ := img; _ := lay; _ := clr; _ := cnt; _ := rng
+	g_vk_clears = g_vk_clears + (1 as! u64)
+vk_queue_submit(q u64, cnt u32, subs u64, fnc u64) i32:
+	_ := q; _ := cnt; _ := subs; _ := fnc
+	return 0 as! i32
+vk_queue_present(q u64, pi u64) i32:
+	_ := q; _ := pi
+	g_vk_presents = g_vk_presents + (1 as! u64)
+	return 0 as! i32
+vk_wait_fences(dev u64, cnt u32, fncs u64, all u32, to u64) i32:
+	_ := dev; _ := cnt; _ := fncs; _ := all; _ := to
+	return 0 as! i32
+xi_get_state(user u32, st u64) u32:
+	if user != (0 as! u32): return 1167 as! u32
+	if st == (0 as! u64): return 87 as! u32
+	steam_vk_init()
+	hzero(st, 16 as! u64)
+	st4(st, g_xi_pkt)
+	st2(st + (4 as! u64), g_xi_btns)
+	st2(st + (8 as! u64), g_xi_lx as! u16)
+	st2(st + (10 as! u64), g_xi_ly as! u16)
+	return 0 as! u32
+xi_set_state(user u32, vib u64) u32:
+	_ := vib
+	if user != (0 as! u32): return 1167 as! u32
+	return 0 as! u32
+xi_get_caps(user u32, flags u32, caps u64) u32:
+	_ := flags
+	if user != (0 as! u32): return 1167 as! u32
+	if caps != (0 as! u64):
+		hzero(caps, 20 as! u64)
+		st1(caps, 1 as! u8)
+		st1(caps + (1 as! u64), 1 as! u8)
+	return 0 as! u32
+gl_clear(mask u32):
+	_ := mask
+	g_gl_clears = g_gl_clears + (1 as! u64)
+gl_swap(hdc u64) i32:
+	_ := hdc
+	g_vk_presents = g_vk_presents + (1 as! u64)
+	return 1 as! i32
+gl_ctx(hdc u64) u64:
+	_ := hdc
+	return 0x676C0001 as! u64
+dxgi_factory(riid u64, out u64) i32:
+	_ := riid
+	if out != (0 as! u64): st8(out, 0x64330001 as! u64)
+	return 0 as! i32
+d3d11_create(a u64, b u32, c u64, d u32, e u64, f u32, g u32, odev u64, ofl u64, octx u64) i32:
+	_ := a; _ := b; _ := c; _ := d; _ := e; _ := f; _ := g
+	if odev != (0 as! u64): st8(odev, 0x64330010 as! u64)
+	if ofl != (0 as! u64): st4(ofl, 0xB000 as! u32)
+	if octx != (0 as! u64): st8(octx, 0x64330020 as! u64)
+	return 0 as! i32
+vk_get_proc(obj u64, name u64) u64:
+	_ := obj
+	return steam_vk_resolve(name)
+export "amni_xinput_set_state" xinput_set_state(btns u16, lx i16, ly i16):
+	g_xi_btns = btns
+	g_xi_lx = lx
+	g_xi_ly = ly
+	g_xi_pkt = g_xi_pkt + (1 as! u32)
+export "amni_vk_stats" vk_stats(draws u64, presents u64, clears u64):
+	if draws != (0 as! u64): st8(draws, g_vk_draws)
+	if presents != (0 as! u64): st8(presents, g_vk_presents)
+	if clears != (0 as! u64): st8(clears, g_vk_clears)
+export "amni_steam_vk_resolve" steam_vk_resolve(f u64) u64:
+	if f == (0 as! u64): return 0 as! u64
+	if eq(f, "SteamAPI_Init") || eq(f, "SteamAPI_InitSafe"): return c_callback(st_init)
+	if eq(f, "SteamAPI_InitFlat"): return c_callback(st_init_flat)
+	if eq(f, "SteamAPI_Shutdown"): return c_callback(st_shutdown)
+	if eq(f, "SteamAPI_RunCallbacks"): return c_callback(st_run_cb)
+	if eq(f, "SteamAPI_IsSteamRunning"): return c_callback(st_is_running)
+	if eq(f, "SteamAPI_RestartAppIfNecessary"): return c_callback(st_restart_app)
+	if eq(f, "SteamInternal_CreateInterface") || eq(f, "SteamInternal_FindOrCreateUserInterface"): return c_callback(st_create_iface)
+	if eq(f, "SteamInternal_ContextInit"): return c_callback(st_ctx_init)
+	if eq(f, "SteamAPI_ISteamUser_GetSteamID"): return c_callback(st_get_uid)
+	if eq(f, "SteamAPI_ISteamUser_BLoggedOn"): return c_callback(st_logged_on)
+	if eq(f, "SteamAPI_ISteamApps_BIsSubscribed"): return c_callback(st_is_sub)
+	if eq(f, "SteamAPI_ISteamApps_BIsSubscribedApp"): return c_callback(st_is_sub_app)
+	if eq(f, "SteamAPI_ISteamApps_GetCurrentGameLanguage"): return c_callback(st_lang)
+	if eq(f, "SteamAPI_ISteamFriends_GetPersonaName"): return c_callback(st_persona)
+	if eq(f, "SteamAPI_ISteamUtils_GetAppID"): return c_callback(st_get_appid)
+	if eq(f, "SteamAPI_ISteamUtils_IsOverlayEnabled"): return c_callback(st_overlay)
+	if eq(f, "SteamAPI_ISteamUtils_GetIPCountry"): return c_callback(st_country)
+	if eq(f, "SteamAPI_ISteamUserStats_SetAchievement"): return c_callback(st_set_ach)
+	if eq(f, "SteamAPI_ISteamUserStats_StoreStats") || eq(f, "SteamAPI_ISteamUserStats_RequestCurrentStats"): return c_callback(st_store_stats)
+	if eq(f, "SteamAPI_ISteamRemoteStorage_FileWrite"): return c_callback(st_rs_write)
+	if eq(f, "SteamAPI_ISteamRemoteStorage_FileRead"): return c_callback(st_rs_read)
+	if eq(f, "SteamAPI_ISteamRemoteStorage_FileExists"): return c_callback(st_rs_exists)
+	if eq(f, "vkGetInstanceProcAddr") || eq(f, "vkGetDeviceProcAddr"): return c_callback(vk_get_proc)
+	if eq(f, "vkEnumerateInstanceVersion"): return c_callback(vk_enum_ver)
+	if eq(f, "vkEnumerateInstanceExtensionProperties") || eq(f, "vkEnumerateInstanceLayerProperties"): return c_callback(vk_enum_dev_ext)
+	if eq(f, "vkCreateInstance"): return c_callback(vk_create_inst)
+	if eq(f, "vkDestroyInstance"): return c_callback(vk_destroy_inst)
+	if eq(f, "vkEnumeratePhysicalDevices"): return c_callback(vk_enum_phys)
+	if eq(f, "vkGetPhysicalDeviceProperties"): return c_callback(vk_phys_props)
+	if eq(f, "vkGetPhysicalDeviceFeatures"): return c_callback(vk_phys_feats)
+	if eq(f, "vkGetPhysicalDeviceMemoryProperties"): return c_callback(vk_phys_mem)
+	if eq(f, "vkGetPhysicalDeviceQueueFamilyProperties"): return c_callback(vk_phys_qfam)
+	if eq(f, "vkEnumerateDeviceExtensionProperties"): return c_callback(vk_enum_dev_ext)
+	if eq(f, "vkCreateDevice"): return c_callback(vk_create_dev)
+	if eq(f, "vkDestroyDevice"): return c_callback(vk_void_2)
+	if eq(f, "vkGetDeviceQueue"): return c_callback(vk_get_queue)
+	if eq(f, "vkDeviceWaitIdle") || eq(f, "vkQueueWaitIdle"): return c_callback(vk_ok_1)
+	if eq(f, "vkCreateSwapchainKHR") || eq(f, "vkCreateCommandPool") || eq(f, "vkCreateBuffer") || eq(f, "vkCreateImage") || eq(f, "vkCreateImageView") || eq(f, "vkCreateShaderModule") || eq(f, "vkCreateRenderPass") || eq(f, "vkCreateFramebuffer") || eq(f, "vkCreateFence") || eq(f, "vkCreateSemaphore"): return c_callback(vk_create_obj4)
+	if eq(f, "vkDestroySwapchainKHR") || eq(f, "vkDestroyCommandPool") || eq(f, "vkDestroyBuffer") || eq(f, "vkDestroyImage") || eq(f, "vkDestroyImageView") || eq(f, "vkDestroyShaderModule") || eq(f, "vkDestroyRenderPass") || eq(f, "vkDestroyFramebuffer") || eq(f, "vkDestroyFence") || eq(f, "vkDestroySemaphore") || eq(f, "vkDestroyPipeline"): return c_callback(vk_void_3)
+	if eq(f, "vkCreateGraphicsPipelines"): return c_callback(vk_create_pipe)
+	if eq(f, "vkGetSwapchainImagesKHR"): return c_callback(vk_get_sc_imgs)
+	if eq(f, "vkAcquireNextImageKHR"): return c_callback(vk_acq_img)
+	if eq(f, "vkAllocateMemory"): return c_callback(vk_alloc_mem)
+	if eq(f, "vkFreeMemory"): return c_callback(vk_void_3)
+	if eq(f, "vkMapMemory"): return c_callback(vk_map_mem)
+	if eq(f, "vkUnmapMemory"): return c_callback(vk_void_2)
+	if eq(f, "vkBindBufferMemory") || eq(f, "vkBindImageMemory"): return c_callback(vk_bind_mem)
+	if eq(f, "vkAllocateCommandBuffers"): return c_callback(vk_alloc_cmd)
+	if eq(f, "vkBeginCommandBuffer"): return c_callback(vk_begin_cmd)
+	if eq(f, "vkEndCommandBuffer"): return c_callback(vk_end_cmd)
+	if eq(f, "vkCmdBeginRenderPass") || eq(f, "vkCmdBindPipeline") || eq(f, "vkCmdSetViewport") || eq(f, "vkCmdSetScissor"): return c_callback(vk_void_4)
+	if eq(f, "vkCmdEndRenderPass"): return c_callback(vk_void_1)
+	if eq(f, "vkCmdDraw") || eq(f, "vkCmdDrawIndexed"): return c_callback(vk_cmd_draw)
+	if eq(f, "vkCmdClearColorImage"): return c_callback(vk_cmd_clear)
+	if eq(f, "vkQueueSubmit"): return c_callback(vk_queue_submit)
+	if eq(f, "vkQueuePresentKHR"): return c_callback(vk_queue_present)
+	if eq(f, "vkWaitForFences"): return c_callback(vk_wait_fences)
+	if eq(f, "vkResetFences"): return c_callback(vk_ok_2)
+	if eq(f, "XInputGetState"): return c_callback(xi_get_state)
+	if eq(f, "XInputSetState"): return c_callback(xi_set_state)
+	if eq(f, "XInputGetCapabilities"): return c_callback(xi_get_caps)
+	if eq(f, "XInputEnable"): return c_callback(vk_void_1)
+	if eq(f, "CreateDXGIFactory") || eq(f, "CreateDXGIFactory1") || eq(f, "CreateDXGIFactory2"): return c_callback(dxgi_factory)
+	if eq(f, "D3D11CreateDevice") || eq(f, "D3D11CreateDeviceAndSwapChain"): return c_callback(d3d11_create)
+	if eq(f, "glClear"): return c_callback(gl_clear)
+	if eq(f, "glClearColor") || eq(f, "glViewport") || eq(f, "glFlush"): return c_callback(vk_void_4)
+	if eq(f, "wglCreateContext"): return c_callback(gl_ctx)
+	if eq(f, "wglMakeCurrent") || eq(f, "wglSwapBuffers"): return c_callback(gl_swap)
+	return 0 as! u64
+acf_find_val(acf u64, key u64, out u64, cap int) int:
+	klen := c_len(key)
+	if acf == (0 as! u64) || klen <= 0 || out == (0 as! u64): return 0
+	st1(out, 0 as! u8)
+	i ~= 0
+	while ld1(acf + (i as! u64)) != (0 as! u8):
+		if ld1(acf + (i as! u64)) == (34 as! u8):
+			k ~= 0
+			m ~= 1
+			while k < klen:
+				if ld1(acf + ((i + 1 + k) as! u64)) != ld1(key + (k as! u64)):
+					m = 0
+					break
+				k = k + 1
+			if m != 0 && ld1(acf + ((i + 1 + klen) as! u64)) == (34 as! u8):
+				p ~= i + 2 + klen
+				while ld1(acf + (p as! u64)) == (32 as! u8) || ld1(acf + (p as! u64)) == (9 as! u8): p = p + 1
+				if ld1(acf + (p as! u64)) == (34 as! u8):
+					p = p + 1
+					o ~= 0
+					while o < cap - 1:
+						ch u8 := ld1(acf + (p as! u64))
+						if ch == (0 as! u8) || ch == (34 as! u8): break
+						st1(out + (o as! u64), ch)
+						o = o + 1
+						p = p + 1
+					st1(out + (o as! u64), 0 as! u8)
+					return o
+		i = i + 1
+	return 0
+export "amni_steam_add_app" steam_add_app(appid u32, size_mb u32, name u64) i32:
+	steam_vk_init()
+	if name == (0 as! u64) || g_lib_cnt >= 16: return -1 as! i32
+	idx := g_lib_cnt
+	st4(bptr(g_lib_ids[..]) + ((idx * 4) as! u64), appid)
+	st4(bptr(g_lib_mb[..]) + ((idx * 4) as! u64), size_mb)
+	slot u64 := bptr(g_lib_names[..]) + ((idx * 64) as! u64)
+	hzero(slot, 64 as! u64)
+	_ := cat_s(slot, 0, 62, name)
+	g_lib_cnt = g_lib_cnt + 1
+	return idx as! i32
+export "amni_steam_parse_acf" steam_parse_acf(acf u64) i32:
+	if acf == (0 as! u64): return -1 as! i32
+	idb byte[32] ~= []
+	nmb byte[64] ~= []
+	szb byte[32] ~= []
+	if acf_find_val(acf, fptr("appid"), bptr(idb[..]), 30) <= 0: return -1 as! i32
+	if acf_find_val(acf, fptr("name"), bptr(nmb[..]), 62) <= 0: return -1 as! i32
+	_ := acf_find_val(acf, fptr("SizeOnDisk"), bptr(szb[..]), 30)
+	aid u32 := parse_u64(bptr(idb[..])) as! u32
+	sz_mb u32 := (parse_u64(bptr(szb[..])) / (1048576 as! u64)) as! u32
+	return steam_add_app(aid, sz_mb, bptr(nmb[..]))
+export "amni_steam_app_count" steam_app_count() i32:
+	return g_lib_cnt as! i32
+export "amni_steam_set_peer" steam_set_peer(a u8, b u8, c u8, d u8, port u16):
+	steam_vk_init()
+	st1(bptr(g_st_peer_ip[..]), a)
+	st1(bptr(g_st_peer_ip[..]) + (1 as! u64), b)
+	st1(bptr(g_st_peer_ip[..]) + (2 as! u64), c)
+	st1(bptr(g_st_peer_ip[..]) + (3 as! u64), d)
+	g_st_peer_port = if port != (0 as! u16): port else: 1720 as! u16
+export "amni_steam_sync_peer" steam_sync_peer() i32:
+	steam_vk_init()
+	if ld1(bptr(g_st_peer_ip[..])) == (0 as! u8): return 0 as! i32
+	sid i32 := sock_new(0 as! i32)
+	if sid < (0 as! i32): return 0 as! i32
+	pip u64 := bptr(g_st_peer_ip[..])
+	ppt u16 := g_st_peer_port as! u16
+	if sock_conn(sid, pip, ppt) != (0 as! i32):
+		sock_close(sid)
+		return 0 as! i32
+	cmd u64 := fptr("LIST\n")
+	if sock_send(sid, cmd, 5 as! u32) <= (0 as! i32):
+		sock_close(sid)
+		return 0 as! i32
+	nb u64 := bptr(g_st_netbuf[..])
+	hzero(nb, 8192 as! u64)
+	got ~= 0
+	tries ~= 0
+	while got < 8100 && tries < 2000:
+		r := sock_recv(sid, nb + (got as! u64), (8100 - got) as! u32) as! int
+		if r > 0:
+			got = got + r
+			tries = 0
+		else if r < 0:
+			break
+		else:
+			if got > 0 && tries > 40: break
+			tries = tries + 1
+	sock_close(sid)
+	if got < 4: return 0 as! i32
+	g_lib_cnt = 0
+	i ~= 0
+	while i < got && ld1(nb + (i as! u64)) != (10 as! u8): i = i + 1
+	if i < got: i = i + 1
+	while i < got && g_lib_cnt < 16:
+		idb byte[24] ~= []
+		mbb byte[24] ~= []
+		nmb byte[64] ~= []
+		hzero(bptr(idb[..]), 24 as! u64)
+		hzero(bptr(mbb[..]), 24 as! u64)
+		hzero(bptr(nmb[..]), 64 as! u64)
+		k ~= 0
+		while i < got && ld1(nb + (i as! u64)) != (124 as! u8) && ld1(nb + (i as! u64)) != (10 as! u8):
+			if k < 20: st1(bptr(idb[..]) + (k as! u64), ld1(nb + (i as! u64))); k = k + 1
+			i = i + 1
+		if i < got && ld1(nb + (i as! u64)) == (124 as! u8): i = i + 1
+		k = 0
+		while i < got && ld1(nb + (i as! u64)) != (124 as! u8) && ld1(nb + (i as! u64)) != (10 as! u8):
+			if k < 20: st1(bptr(mbb[..]) + (k as! u64), ld1(nb + (i as! u64))); k = k + 1
+			i = i + 1
+		if i < got && ld1(nb + (i as! u64)) == (124 as! u8): i = i + 1
+		k = 0
+		while i < got && ld1(nb + (i as! u64)) != (10 as! u8) && ld1(nb + (i as! u64)) != (13 as! u8):
+			if k < 60: st1(bptr(nmb[..]) + (k as! u64), ld1(nb + (i as! u64))); k = k + 1
+			i = i + 1
+		while i < got && (ld1(nb + (i as! u64)) == (10 as! u8) || ld1(nb + (i as! u64)) == (13 as! u8)): i = i + 1
+		if ld1(bptr(nmb[..])) != (0 as! u8):
+			_ := steam_add_app(parse_u64(bptr(idb[..])) as! u32, parse_u64(bptr(mbb[..])) as! u32, bptr(nmb[..]))
+	return g_lib_cnt as! i32
+export "amni_steam_status" steam_status(out u64, cap_in i32) i32:
+	steam_vk_init()
+	if out == (0 as! u64) || cap_in <= (1 as! i32): return 0 as! i32
+	cap := cap_in as! int
+	o := cat_s(out, 0, cap, fptr("Amni-Steam: Vulkan 1.3 ICD | steam_api64 | XInput | apps="))
+	o = cat_u64(out, o, cap, g_lib_cnt as! u64)
+	o = cat_s(out, o, cap, fptr(" | draws="))
+	o = cat_u64(out, o, cap, g_vk_draws)
+	o = cat_s(out, o, cap, fptr(" presents="))
+	o = cat_u64(out, o, cap, g_vk_presents)
+	return o as! i32
+export "amni_steam_vkinfo" steam_vkinfo(out u64, cap_in i32) i32:
+	steam_vk_init()
+	if out == (0 as! u64) || cap_in <= (1 as! i32): return 0 as! i32
+	cap := cap_in as! int
+	o := cat_s(out, 0, cap, fptr("Vulkan 1.3.0 ICD: Amni-Core Helium GPU | Ext: VK_KHR_swapchain | HW: "))
+	hwb byte[128] ~= []
+	hzero(bptr(hwb[..]), 128 as! u64)
+	_ := hw_summary(bptr(hwb[..]), 126 as! i32)
+	o = cat_s(out, o, cap, bptr(hwb[..]))
+	return o as! i32
+export "amni_steam_draw" steam_draw(c u64, x_in i32, y_in i32, w_in i32, h_in i32, tick u32):
+	steam_vk_init()
+	x := x_in as! int
+	y := y_in as! int
+	w := w_in as! int
+	h := h_in as! int
+	if c == (0 as! u64) || w < 200 || h < 180: return
+	acc u32 := ld4(gsym(3 as! i32))
+	if (acc & (0x00FFFFFF as! u32)) == (0 as! u32): acc = 0xFF3B82F6 as! u32
+	heui_card(c, x_in, y_in, w_in, h_in, fptr("Amni-Steam  (Vulkan 1.3 ICD + SteamAPI64 + Proton Bridge)"), acc)
+	_ := heui_pill(c, (x + 12) as! i32, (y + 40) as! i32, 112 as! i32, 24 as! i32, fptr("Vulkan 1.3"), 0xFF34D399 as! u32, 1 as! i32)
+	_ := heui_pill(c, (x + 130) as! i32, (y + 40) as! i32, 118 as! i32, 24 as! i32, fptr("steam_api64"), acc, 0 as! i32)
+	_ := heui_pill(c, (x + 254) as! i32, (y + 40) as! i32, 92 as! i32, 24 as! i32, fptr("XInput 1.4"), acc, 0 as! i32)
+	if heui_pill(c, (x + w - 122) as! i32, (y + 40) as! i32, 110 as! i32, 24 as! i32, fptr("Sync :1720"), 0xFF38BDF8 as! u32, 0 as! i32) != (0 as! i32):
+		n := steam_sync_peer()
+		if n > (0 as! i32): heui_toast(fptr("Synced Steam Library over :1720"), 1 as! i32, 120 as! i32)
+	lw := (w - 32) * 52 / 100
+	rw := w - 32 - lw - 10
+	cy := y + 74
+	ch := h - 86
+	gfx_fill_round(c, (x + 12) as! i32, cy as! i32, lw as! i32, ch as! i32, 8 as! i32, 0xFF0C101C as! u32, 15 as! u8)
+	gfx_rect_round(c, (x + 12) as! i32, cy as! i32, lw as! i32, ch as! i32, 8 as! i32, 0xFF2E3B56 as! u32, 15 as! u8)
+	gfx_str_ui(c, (x + 22) as! i32, (cy + 6) as! i32, fptr("Steam Library (ACF / Bridge)"), 0xFF93C5FD as! u32)
+	ry ~= cy + 32
+	i ~= 0
+	while i < g_lib_cnt && ry + 34 < cy + ch - 8:
+		sel := i == g_lib_sel
+		rbg u32 := if sel: 0xFF1A2844 as! u32 else: 0xFF111726 as! u32
+		gfx_fill_round(c, (x + 18) as! i32, ry as! i32, (lw - 12) as! i32, 32 as! i32, 6 as! i32, rbg, 15 as! u8)
+		if sel: gfx_rect_round(c, (x + 18) as! i32, ry as! i32, (lw - 12) as! i32, 32 as! i32, 6 as! i32, acc, 15 as! u8)
+		nm u64 := bptr(g_lib_names[..]) + ((i * 64) as! u64)
+		gfx_str_ui(c, (x + 26) as! i32, (ry + 3) as! i32, nm, 0xFFF0F6FF as! u32)
+		ry = ry + 38
+		i = i + 1
+	if g_lib_cnt == 0:
+		gfx_str_ui(c, (x + 22) as! i32, (cy + 40) as! i32, fptr("Run 'steam peer <IP> 1720' or copy .acf"), 0xFF8899B8 as! u32)
+	rx := x + 12 + lw + 10
+	gfx_fill_round(c, rx as! i32, cy as! i32, rw as! i32, ch as! i32, 8 as! i32, 0xFF0C101C as! u32, 15 as! u8)
+	gfx_rect_round(c, rx as! i32, cy as! i32, rw as! i32, ch as! i32, 8 as! i32, 0xFF2E3B56 as! u32, 15 as! u8)
+	bb u64 := ld8(c + (8 as! u64))
+	cw := ld4(c + (24 as! u64)) as! i32
+	ch2 := ld4(c + (28 as! u64)) as! i32
+	st := ld4(c + (32 as! u64)) as! i32
+	vph := ch - 110
+	if bb != (0 as! u64) && rw > 40 && vph > 60:
+		hegfx_demo(bb, cw, ch2, st, (rx + 8) as! i32, (cy + 8) as! i32, (rw - 16) as! i32, vph as! i32, tick)
+	ty := cy + vph + 14
+	sb byte[160] ~= []
+	hzero(bptr(sb[..]), 160 as! u64)
+	_ := steam_status(bptr(sb[..]), 158 as! i32)
+	gfx_str_ui(c, (rx + 10) as! i32, ty as! i32, fptr("Vulkan 1.3 Live Surface"), 0xFF34D399 as! u32)
+	gfx_str_ui(c, (rx + 10) as! i32, (ty + 20) as! i32, bptr(g_st_status_msg[..]), 0xFFC8D6EE as! u32)
+	if heui_pill(c, (rx + 10) as! i32, (cy + ch - 38) as! i32, (rw - 20) as! i32, 28 as! i32, fptr("Launch via Vulkan 1.3 / Proton"), acc, 1 as! i32) != (0 as! i32):
+		_ := st_init()
+		g_vk_presents = g_vk_presents + (1 as! u64)
+		heui_toast(fptr("Launched with SteamAPI64 + Vulkan 1.3"), 1 as! i32, 120 as! i32)
+main(): return

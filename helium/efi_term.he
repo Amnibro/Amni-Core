@@ -52,6 +52,9 @@ extern agent_set_key(key u64) = "amni_agent_set_key"
 extern agent_load_cfg(buf u64, blen i32) i32 = "amni_agent_load_cfg"
 extern agent_status(out u64, cap i32) i32 = "amni_agent_status"
 extern agent_ask(prompt u64, out u64, ocap i32) i32 = "amni_agent_ask"
+extern steam_status(out u64, cap i32) i32 = "amni_steam_status"
+extern steam_vkinfo(out u64, cap i32) i32 = "amni_steam_vkinfo"
+extern steam_sync_peer() i32 = "amni_steam_sync_peer"
 extern vpn_toggle(peer u64, port u16) i32 = "amni_conn_vpn_toggle"
 extern touch_kb_toggle() = "amni_touch_kb_toggle"
 extern comms_exec(cmd u64, clen i32, out u64, ocap i32) i32 = "amni_comms_exec_cmd"
@@ -245,8 +248,25 @@ export "efi_term_run_line" term_run_line(t u64, cmd u64):
 		term_puts(t, fptr("Files:   pwd cd <dir> ls [dir] cat <file> mkdir <dir> rm <file> write <file> <text>\n"))
 		term_puts(t, fptr("Helium:  he <code>  hegpu  hegfx  gf17  b17 <num>\n"))
 		term_puts(t, fptr("AI:      agy <q>  claude <q>  cursor <q>  ask <q>  agent [status|peer <ip:port>|key <k>|provider <p>]\n"))
+		term_puts(t, fptr("Gaming:  steam [sync]  vkinfo\n"))
 		term_puts(t, fptr("Net:     net  dhcp  ping <ip>  dns <host>  fetch <url>\n"))
 		term_puts(t, fptr("Exec:    run <file>  elf <file>  pe <file>  wine <file>  wasm <file>\n"))
+		return
+	if c_eq(p, fptr("vkinfo")) != 0:
+		vb byte[256] ~= []
+		hzero(bptr(vb), 256 as! u64)
+		_ := steam_vkinfo(bptr(vb), 254 as! i32)
+		term_puts(t, bptr(vb))
+		term_puts(t, fptr("\n"))
+		return
+	if c_eq(p, fptr("steam")) != 0 || c_starts(p, fptr("steam ")) != 0:
+		if c_starts(p, fptr("steam sync")) != 0:
+			_ := steam_sync_peer()
+		sb byte[256] ~= []
+		hzero(bptr(sb), 256 as! u64)
+		_ := steam_status(bptr(sb), 254 as! i32)
+		term_puts(t, bptr(sb))
+		term_puts(t, fptr("\n"))
 		return
 	if c_starts(p, fptr("agy ")) != 0 || c_starts(p, fptr("claude ")) != 0 || c_starts(p, fptr("cursor ")) != 0 || c_starts(p, fptr("ask ")) != 0:
 		q u64 ~= p + (4 as! u64)

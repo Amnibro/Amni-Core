@@ -30,6 +30,8 @@ extern int32_t amni_pci_scan_all(void);
 extern void amni_agent_set_peer(uint8_t a, uint8_t b, uint8_t c, uint8_t d, uint16_t port);
 extern void amni_agent_set_provider(int32_t p);
 extern int32_t amni_agent_ask(uint64_t prompt, uint64_t out, int32_t ocap);
+extern void amni_steam_set_peer(uint8_t a, uint8_t b, uint8_t c, uint8_t d, uint16_t port);
+extern int32_t amni_steam_sync_peer(void);
 uint32_t amni_pci_cfg_read(uint8_t bus, uint8_t dev, uint8_t func, uint8_t reg){
     if(bus == 0 && dev == 1 && func == 0){ if(reg == 0) return 0x74801002u; if(reg == 8) return 0x03000000u; return 0; }
     if(bus == 0 && dev == 2 && func == 0){ if(reg == 0) return 0xA80A144Du; if(reg == 8) return 0x01080200u; return 0; }
@@ -587,6 +589,34 @@ int main(void){
     if(!check_fb_health("10_amni_agent.png", fb, W, H)) return 1;
     save_bgra_png("screenshots/10_amni_agent.png", fb, W, H);
 
-    printf("ALL 10 REAL HELIUM OS SCREENSHOTS (LIQUID GLASS + ROUND/SHARP + LIVE CEF 152 + LIVE AMNI-AGENT) RENDERED & VALIDATED!\n");
+    close_all_wins(&g);
+    amni_steam_set_peer(127, 0, 0, 1, 1720);
+    int32_t sapps = amni_steam_sync_peer();
+    printf("AMNI-STEAM BRIDGE SYNC: %d real Steam apps loaded over TCP :1720\n", sapps);
+    extern uint64_t amni_steam_vk_resolve(uint64_t);
+    typedef int32_t (*fn_st_init_t)(void);
+    typedef void (*fn_vk_draw_t)(uint64_t, uint32_t, uint32_t, uint32_t, uint32_t);
+    typedef int32_t (*fn_vk_pres_t)(uint64_t, uint64_t);
+    fn_st_init_t p_st = (fn_st_init_t)(uintptr_t)amni_steam_vk_resolve((uint64_t)(uintptr_t)"SteamAPI_Init");
+    fn_vk_draw_t p_dr = (fn_vk_draw_t)(uintptr_t)amni_steam_vk_resolve((uint64_t)(uintptr_t)"vkCmdDraw");
+    fn_vk_pres_t p_pr = (fn_vk_pres_t)(uintptr_t)amni_steam_vk_resolve((uint64_t)(uintptr_t)"vkQueuePresentKHR");
+    if(p_st) p_st();
+    if(p_dr) p_dr(1, 36, 1, 0, 0);
+    if(p_pr) p_pr(1, 0);
+    efi_apps_open((uint64_t)(uintptr_t)&g, 15);
+    g.wins[0].x = 108; g.wins[0].y = 40; g.wins[0].w = 720; g.wins[0].h = 560;
+    efi_apps_open((uint64_t)(uintptr_t)&g, 0);
+    g.wins[1].x = 842; g.wins[1].y = 40; g.wins[1].w = 420; g.wins[1].h = 560;
+    efi_term_run_line(term, (uint64_t)(uintptr_t)"vkinfo");
+    efi_term_run_line(term, (uint64_t)(uintptr_t)"steam");
+    g.focus_idx = 0; g.wins[0].focused = 1; g.wins[1].focused = 0;
+    g.mx = 540; g.my = 340; g.frame_cnt = 420;
+    render_desktop_base(&g, &tm, &parts, W, H);
+    gfx_cursor(&g);
+    gfx_flip(&g);
+    if(!check_fb_health("11_amni_steam_vulkan.png", fb, W, H)) return 1;
+    save_bgra_png("screenshots/11_amni_steam_vulkan.png", fb, W, H);
+
+    printf("ALL 11 REAL HELIUM OS SCREENSHOTS (LIQUID GLASS + CEF 152 + AMNI-AGENT + AMNI-STEAM VULKAN 1.3) RENDERED & VALIDATED!\n");
     return 0;
 }

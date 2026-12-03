@@ -634,6 +634,9 @@ test: prep $(HE_HOST_OBJS) $(TEST_SRCS)
 	$(MAKE) $(BUILD_DIR)/he_he_agent_host.o $(BUILD_DIR)/he_he_lang_host.o $(BUILD_DIR)/he_gf17_host.o
 	$(CC) $(CFLAGS) -o $(BUILD_DIR)/test_he_agent $(TESTS_DIR)/test_he_agent.c $(BUILD_DIR)/he_he_agent_host.o $(BUILD_DIR)/he_he_lang_host.o $(BUILD_DIR)/he_gf17_host.o
 	./$(BUILD_DIR)/test_he_agent
+	$(MAKE) $(BUILD_DIR)/he_he_steam_vk_host.o
+	$(CC) $(CFLAGS) -o $(BUILD_DIR)/test_steam_vk $(TESTS_DIR)/test_steam_vk.c $(BUILD_DIR)/he_he_steam_vk_host.o
+	./$(BUILD_DIR)/test_steam_vk
 clean:
 	rm -rf $(BUILD_DIR)/*
 .PHONY: all clean prep phase1_host phase1_display test

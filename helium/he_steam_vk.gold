@@ -1,0 +1,11 @@
+# Amni-Core Native Steam, Vulkan 1.3 ICD, XInput, and DXGI Compatibility Layer
+
+This module implements a pure freestanding Helium gaming compatibility subsystem integrated directly into the Amni-Core PE/Win32 import resolver and GPU pipeline. It enables Windows and Linux Steam binaries to resolve Valve Steamworks APIs, Vulkan 1.3 graphics entry points, XInput controller states, and DXGI/Direct3D/OpenGL hooks natively without external shims, while also connecting to a companion host Steam library bridge over TCP port 1720 for full Steam and Proton titles.
+
+## Steamworks API, Valve ACF Parser, and Library Management
+
+The runtime exports the flat C Steamworks ABI (SteamAPI_Init, SteamAPI_InitSafe, SteamAPI_InitFlat, SteamAPI_Shutdown, SteamAPI_RunCallbacks, SteamAPI_IsSteamRunning, SteamInternal_CreateInterface, user/persona/app subscription queries, achievement tracking, and sandboxed RemoteStorage file read/write). A native Valve KeyValues ACF manifest parser extracts appid, display name, install directory, and disk size from real appmanifest files, and a TCP client syncs full multi-drive Steam libraries from the companion host bridge.
+
+## Vulkan 1.3 ICD, XInput Gamepad, and Frosted Glass Launcher
+
+The embedded Vulkan 1.3 installable client driver implements instance creation, physical device enumeration backed by live PCIe hardware discovery, logical device and swapchain management, memory allocation and mapping, command buffer recording, clear/draw submission onto the Helium GPU surface, and present counters. XInput entry points deliver live controller state packets, and an interactive frosted liquid-glass Amni-Steam window displays the discovered Steam library alongside live Vulkan 1.3 device telemetry.

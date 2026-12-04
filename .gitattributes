@@ -1,0 +1,13 @@
+*.md linguist-documentation
+docs/** linguist-documentation
+checklists/** linguist-documentation
+helium/*.gold linguist-documentation
+changelog.md linguist-documentation
+architecture_map.md linguist-documentation
+programs/rootfs/** linguist-vendored
+programs/**/*.ttf linguist-vendored
+src/kernel/wasm_hello.h linguist-generated
+src/kernel/wasm_paint.h linguist-generated
+src/kernel/wasm_list.h linguist-generated
+src/kernel/wasm_coreexplore.h linguist-generated
+src/kernel/wasm_browser.h linguist-generated

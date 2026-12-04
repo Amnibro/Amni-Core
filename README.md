@@ -39,6 +39,11 @@ Active development. The desktop and native binary execution work today; the API 
 
 `bash scripts/build_efi.sh` produces `build/BOOTX64.EFI`, which boots under QEMU/OVMF or from a UEFI USB stick.
 
+
+## License
+
+This repository is CC BY-NC 4.0. Free for personal, research, educational, and non-profit use. See [LICENSE](LICENSE). For commercial licensing, contact me through GitHub.
+
 ---
 
 *Screenshots are preliminary, captured from real QEMU/OVMF boots. Part of the [Amni-Scient](https://amni-scient.com/amni-core) project family.*

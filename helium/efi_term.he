@@ -33,6 +33,23 @@ extern exec_linux(term u64, path u64, args u64) i32 = "efi_exec_linux_file"
 extern exec_pe(term u64, path u64, args u64) i32 = "efi_exec_pe_file"
 extern kth_demo(term u64) = "efi_kth_demo"
 extern apply_res(idx i32) = "efi_apply_resolution"
+extern res_mode(i i32) u32 = "efi_res_mode"
+extern kb_find(s u64) i32 = "efi_kb_find"
+extern skin() i32 = "efi_skin"
+extern skin_apply(c u64, id i32, wall i32, save_it i32) i32 = "efi_skin_apply"
+extern skin_next(c u64) i32 = "efi_skin_next"
+extern skin_off(c u64) = "efi_skin_off"
+extern skin_wall_name() u64 = "efi_skin_wall_name"
+extern kb_apply(id i32, save i32) i32 = "efi_kb_apply"
+extern kb_layout() i32 = "efi_kb_layout"
+extern kb_layout_name(id i32) u64 = "efi_kb_layout_name"
+extern ptr_speed(n i32) i32 = "efi_ptr_speed"
+extern hid_text() u64 = "efi_hid_text"
+extern ptr_count() i32 = "efi_ptr_count"
+extern boot_entry(mode i32, out u64, cap i32) i32 = "efi_boot_entry"
+extern ser_puts(s u64) = "efi_ser_puts"
+extern str_cat(o u64, cap i32, pos i32, s u64) i32 = "efi_str_cat"
+extern str_dec(o u64, cap i32, pos i32, v i64) i32 = "efi_str_dec"
 extern apps_open(c u64, app_id i32) = "efi_apps_open"
 extern gf17_inv(x i64) i64 = "amni_gf17_inv"
 extern gf17_sbox(x i64) i64 = "amni_gf17_sbox"
@@ -257,7 +274,9 @@ export "efi_term_run_line" term_run_line(t u64, cmd u64):
 	if ld1(p) == (0 as! u8):
 		return
 	if c_eq(p, fptr("help")) != 0:
-		term_puts(t, fptr("System:  help clear uname sysinfo mem kth theme <0-2> glass <40-160> res <0-3> reboot shutdown\n"))
+		term_puts(t, fptr("System:  help clear uname sysinfo mem kth theme <0-2> glass <40-160> res [n] settings reboot shutdown\n"))
+		term_puts(t, fptr("Input:   kbd [us|azerty|qwertz|dvorak|colemak]  pointer [1-20]  hid\n"))
+		term_puts(t, fptr("Boot:    bootentry [add|first]   Skin: skin [default|amni-os|next]\n"))
 		term_puts(t, fptr("Files:   pwd cd <dir> ls [dir] cat <file> mkdir <dir> rm <file> write <file> <text>\n"))
 		term_puts(t, fptr("Helium:  he <code>  hegpu  hegfx  gf17  b17 <num>\n"))
 		term_puts(t, fptr("AI:      agy <q>  claude <q>  cursor <q>  ask <q>  agent [status|peer <ip:port>|key <k>|provider <p>]\n"))
@@ -464,6 +483,10 @@ export "efi_term_run_line" term_run_line(t u64, cmd u64):
 		term_dec(t, dot as! u64)
 		term_putc(t, 10 as! u8)
 		return
+	if c_eq(p, fptr("settings")) != 0:
+		apps_open(ld8(os_state() + (64 as! u64)), 4 as! i32)
+		term_puts(t, fptr("Opened Settings.\n"))
+		return
 	if c_eq(p, fptr("hegfx")) != 0:
 		apps_open(ld8(os_state() + (64 as! u64)), 1 as! i32)
 		term_puts(t, fptr("Opened Helium Hub + 3D GPU Showcase.\n"))
@@ -594,6 +617,7 @@ export "efi_term_run_line" term_run_line(t u64, cmd u64):
 		return
 	if c_starts(p, fptr("theme ")) != 0:
 		tid int := (parse_u64(p + (6 as! u64)) as! int) % 3
+		skin_off(ld8(os_state() + (64 as! u64)))
 		st4(os_state() + (184 as! u64), tid as! u32)
 		gfx_set_theme(tid as! i32)
 		toast_push(fptr("Theme updated"), 1 as! i32, 120 as! i32)
@@ -607,6 +631,81 @@ export "efi_term_run_line" term_run_line(t u64, cmd u64):
 			gv = 160
 		st4(gsym(2), gv as! u32)
 		term_puts(t, fptr("Glass translucency updated.\n"))
+		return
+	if c_eq(p, fptr("res")) != 0:
+		rn := res_mode(-1 as! i32) as! int
+		ri ~= 0
+		while ri < rn:
+			wh u32 := res_mode(ri as! i32)
+			term_puts(t, fptr("res "))
+			term_dec(t, ri as! u64)
+			term_puts(t, fptr("  "))
+			term_dec(t, (wh >> (16 as! u32)) as! u64)
+			term_puts(t, fptr("x"))
+			term_dec(t, (wh & (0xFFFF as! u32)) as! u64)
+			nt u64 := if ri == 0: fptr("  native\n") else: fptr("\n")
+			term_puts(t, nt)
+			ri = ri + 1
+		return
+	if c_eq(p, fptr("skin")) != 0 || c_starts(p, fptr("skin ")) != 0:
+		gc u64 := ld8(os_state() + (64 as! u64))
+		a ~= p + (4 as! u64)
+		while ld1(a) == (32 as! u8): a = a + (1 as! u64)
+		r i32 := if c_eq(a, fptr("default")) != 0: skin_apply(gc, 0 as! i32, 0 as! i32, 1 as! i32) else: if c_eq(a, fptr("amni-os")) != 0: skin_apply(gc, 1 as! i32, -1 as! i32, 1 as! i32) else: if c_eq(a, fptr("next")) != 0: skin_next(gc) else: skin()
+		cur u64 := if skin() == (1 as! i32): fptr("Skin: Amni-OS ") else: fptr("Skin: Default ")
+		term_puts(t, cur)
+		term_puts(t, skin_wall_name())
+		em u64 := if r < (0 as! i32): fptr(" (use skin default, skin amni-os or skin next)\n") else: fptr("\n")
+		term_puts(t, em)
+		return
+	if c_eq(p, fptr("kbd")) != 0 || c_starts(p, fptr("kbd ")) != 0:
+		a ~= p + (3 as! u64)
+		while ld1(a) == (32 as! u8): a = a + (1 as! u64)
+		id i32 := if ld1(a) == (0 as! u8): kb_layout() else: kb_find(a)
+		if id < (0 as! i32):
+			term_puts(t, fptr("kbd: unknown layout. Use us, azerty, qwertz, dvorak or colemak.\n"))
+			ser_puts(fptr("KBD: unknown "))
+			ser_puts(a)
+			ser_puts(fptr("\r\n"))
+			return
+		if ld1(a) != (0 as! u8): _ := kb_apply(id, 1 as! i32)
+		term_puts(t, fptr("Keyboard layout: "))
+		term_puts(t, kb_layout_name(id))
+		term_puts(t, fptr("\n"))
+		return
+	if c_eq(p, fptr("pointer")) != 0 || c_starts(p, fptr("pointer ")) != 0:
+		sv i32 := if ld1(p + (7 as! u64)) == (32 as! u8): ptr_speed(parse_u64(p + (8 as! u64)) as! i32) else: ptr_speed(0 as! i32)
+		term_puts(t, fptr("Pointer speed: "))
+		gc u64 := ld8(os_state() + (64 as! u64))
+		pb byte[80] ~= []
+		hzero(bptr(pb), 80 as! u64)
+		pp i32 ~= str_dec(bptr(pb), 80 as! i32, 0 as! i32, sv as! i64)
+		pp = str_cat(bptr(pb), 80 as! i32, pp, fptr(" of 20, pointer at "))
+		pp = str_dec(bptr(pb), 80 as! i32, pp, ld4(gc + (40 as! u64)) as! i64)
+		pp = str_cat(bptr(pb), 80 as! i32, pp, fptr(","))
+		pp = str_dec(bptr(pb), 80 as! i32, pp, ld4(gc + (44 as! u64)) as! i64)
+		term_puts(t, bptr(pb))
+		term_puts(t, fptr("\n"))
+		ser_puts(fptr("PTR: speed "))
+		ser_puts(bptr(pb))
+		ser_puts(fptr("\r\n"))
+		return
+	if c_eq(p, fptr("hid")) != 0:
+		pc := ptr_count() as! int
+		term_puts(t, fptr("Firmware pointers: "))
+		term_dec(t, (pc % 100) as! u64)
+		term_puts(t, fptr("  Amni HID pointers: "))
+		term_dec(t, (pc / 100) as! u64)
+		term_puts(t, fptr("\n"))
+		term_puts(t, hid_text())
+		return
+	if c_eq(p, fptr("bootentry")) != 0 || c_starts(p, fptr("bootentry ")) != 0:
+		bm i32 := if c_eq(p, fptr("bootentry add")) != 0: 1 as! i32 else: if c_eq(p, fptr("bootentry first")) != 0: 2 as! i32 else: 0 as! i32
+		bb byte[170] ~= []
+		hzero(bptr(bb), 160 as! u64)
+		_ := boot_entry(bm, bptr(bb), 170 as! i32)
+		term_puts(t, bptr(bb))
+		ser_puts(bptr(bb))
 		return
 	if c_starts(p, fptr("res ")) != 0:
 		ri int := parse_u64(p + (4 as! u64)) as! int

@@ -1,0 +1,508 @@
+extern ld1(p u64) u8 = "hr_ld1"
+extern st1(p u64, v u8) = "hr_st1"
+extern ld2(p u64) u16 = "hr_ld2"
+extern st2(p u64, v u16) = "hr_st2"
+extern ld4(p u64) u32 = "hr_ld4"
+extern st4(p u64, v u32) = "hr_st4"
+extern ld8(p u64) u64 = "hr_ld8"
+extern st8(p u64, v u64) = "hr_st8"
+extern hzero(d u64, n u64) = "hr_zero"
+extern hcopy(d u64, s u64, n u64) = "hr_copy"
+extern fptr(s str) u64 = "hr_ffi_ptr"
+extern bptr(b const byte[:]) u64 = "hr_ffi_ptr"
+extern os_state() u64 = "hr_os_state"
+extern ser_puts(s u64) = "efi_ser_puts"
+extern ser_dec(v u64) = "efi_ser_dec"
+g_ptr_speed int ~= 0
+g_ptr_ax int ~= 0
+g_ptr_ay int ~= 0
+g_sp u64[8] ~= []
+g_sp_n int ~= 0
+g_scan_tick int ~= 0
+g_hd_n int ~= 0
+g_hd_h u64[4] ~= []
+g_hd_io u64[4] ~= []
+g_hd_buf byte[256] ~= []
+g_hd_rid int[4] ~= []
+g_hd_xb int[4] ~= []
+g_hd_xs int[4] ~= []
+g_hd_yb int[4] ~= []
+g_hd_ys int[4] ~= []
+g_hd_wb int[4] ~= []
+g_hd_ws int[4] ~= []
+g_hd_b1 int[4] ~= []
+g_hd_b2 int[4] ~= []
+g_hd_b3 int[4] ~= []
+g_hd_abs int[4] ~= []
+g_hd_sgn int[4] ~= []
+g_hd_xmin int[4] ~= []
+g_hd_xmax int[4] ~= []
+g_hd_ymin int[4] ~= []
+g_hd_ymax int[4] ~= []
+g_hd_dx int[4] ~= []
+g_hd_dy int[4] ~= []
+g_hd_ax int[4] ~= []
+g_hd_ay int[4] ~= []
+g_hd_new int[4] ~= []
+g_hd_btn int[4] ~= []
+g_hd_seen u64[16] ~= []
+g_hd_seen_n int ~= 0
+g_bp int[256] ~= []
+g_us int[16] ~= []
+g_rd byte[1024] ~= []
+g_txt byte[1024] ~= []
+g_txt_n int ~= 0
+export "efi_str_cat" str_cat(o u64, cap i32, pos i32, s u64) i32:
+	p ~= pos as! int
+	i ~= 0 as! u64
+	while p < (cap as! int) - 1 && ld1(s + i) != (0 as! u8):
+		st1(o + (p as! u64), ld1(s + i))
+		p = p + 1
+		i = i + (1 as! u64)
+	st1(o + (p as! u64), 0 as! u8)
+	return p as! i32
+export "efi_str_dec" str_dec(o u64, cap i32, pos i32, v i64) i32:
+	t byte[24] ~= []
+	n ~= 23
+	x ~= if v < (0 as! i64): -(v as! int) else: v as! int
+	st1(bptr(t) + (23 as! u64), 0 as! u8)
+	while n == 23 || x > 0:
+		n = n - 1
+		st1(bptr(t) + (n as! u64), (48 + x % 10) as! u8)
+		x = x / 10
+	if v < (0 as! i64):
+		n = n - 1
+		st1(bptr(t) + (n as! u64), 45 as! u8)
+	return str_cat(o, cap, pos, bptr(t) + (n as! u64))
+txt_s(s u64):
+	g_txt_n = str_cat(bptr(g_txt), 1024 as! i32, g_txt_n as! i32, s) as! int
+txt_d(v int):
+	g_txt_n = str_dec(bptr(g_txt), 1024 as! i32, g_txt_n as! i32, v as! i64) as! int
+guid(p u64, a u32, b u16, c u16, d u64) u64:
+	st4(p, a)
+	st2(p + (4 as! u64), b)
+	st2(p + (6 as! u64), c)
+	st8(p + (8 as! u64), d)
+	return p
+bs() u64: ld8(os_state() + (32 as! u64))
+has_proto(h u64, gp u64) int:
+	o byte[8] ~= []
+	st8(bptr(o), 0 as! u64)
+	r := if c_call<u64>(ld8(bs() + (152 as! u64)), h, gp, bptr(o)) == (0 as! u64) && ld8(bptr(o)) != (0 as! u64): 1 else: 0
+	return r
+export "efi_irq0_vec" efi_irq0_vec() i32:
+	g byte[16] ~= []
+	o byte[8] ~= []
+	vb byte[8] ~= []
+	st8(bptr(o), 0 as! u64)
+	st8(bptr(vb), 0 as! u64)
+	gp u64 := guid(bptr(g), 0x38321DBA as! u32, 0x4FE0 as! u16, 0x4E17 as! u16, 0xC1EDEA553041EC8A as! u64)
+	ok u64 := c_call<u64>(ld8(bs() + (320 as! u64)), gp, 0 as! u64, bptr(o))
+	p u64 := ld8(bptr(o))
+	r i32 := -1 as! i32
+	if ok == (0 as! u64) && p != (0 as! u64):
+		r = if c_call<u64>(ld8(p + (32 as! u64)), p, 0 as! u64, bptr(vb)) == (0 as! u64): ld1(bptr(vb)) as! i32 else: -1 as! i32
+	return r
+handles(gp u64, oc u64, oh u64) int:
+	st8(oc, 0 as! u64)
+	st8(oh, 0 as! u64)
+	r := if c_call<u64>(ld8(bs() + (312 as! u64)), 2 as! u32, gp, 0 as! u64, oc, oh) == (0 as! u64): 1 else: 0
+	return r
+proto_of(h u64, gp u64) u64:
+	o byte[8] ~= []
+	st8(bptr(o), 0 as! u64)
+	_ := c_call<u64>(ld8(bs() + (152 as! u64)), h, gp, bptr(o))
+	return ld8(bptr(o))
+export "efi_ptr_speed" ptr_speed(n i32) i32:
+	g_ptr_speed = if n >= 1 && n <= 20: n as! int else: if g_ptr_speed < 1: 10 else: g_ptr_speed
+	return g_ptr_speed as! i32
+export "efi_ptr_rel" ptr_rel(c u64, dx i32, dy i32):
+	ax := if dx < (0 as! i32): -(dx as! int) else: dx as! int
+	ay := if dy < (0 as! i32): -(dy as! int) else: dy as! int
+	m := if ax > ay: ax else: ay
+	e := if m <= 1: 0 else: if m >= 15: 14 else: m - 1
+	g := (ptr_speed(0 as! i32) as! int * 256 * (7 + e)) / 70
+	g_ptr_ax = g_ptr_ax + (dx as! int) * g
+	g_ptr_ay = g_ptr_ay + (dy as! int) * g
+	px := g_ptr_ax / 256
+	py := g_ptr_ay / 256
+	g_ptr_ax = g_ptr_ax - px * 256
+	g_ptr_ay = g_ptr_ay - py * 256
+	w := ld4(c + (24 as! u64)) as! int
+	h := ld4(c + (28 as! u64)) as! int
+	nx ~= (ld4(c + (40 as! u64)) as! i32 as! int) + px
+	ny ~= (ld4(c + (44 as! u64)) as! i32 as! int) + py
+	nx = if nx < 0: 0 else: if w > 0 && nx >= w: w - 1 else: nx
+	ny = if ny < 0: 0 else: if h > 0 && ny >= h: h - 1 else: ny
+	st4(c + (40 as! u64), nx as! u32)
+	st4(c + (44 as! u64), ny as! u32)
+sval(d u64, n int) int:
+	v ~= 0
+	v = if n >= 1: ld1(d) as! int else: v
+	v = if n >= 2: v | ((ld1(d + (1 as! u64)) as! int) << 8) else: v
+	v = if n >= 4: v | ((ld1(d + (2 as! u64)) as! int) << 16) | ((ld1(d + (3 as! u64)) as! int) << 24) else: v
+	return v
+sext(v int, bits int) int:
+	r := if bits > 0 && bits < 63 && (v & (1 << (bits - 1))) != 0: v - (1 << bits) else: v
+	return r
+export "efi_hid_parse" hid_parse(d u64, n i32, k i32) i32:
+	s := k as! int
+	i ~= 0
+	while i < 256:
+		g_bp[i] = 0
+		i = i + 1
+	page ~= 0
+	rsz ~= 0
+	rcnt ~= 0
+	rid ~= 0
+	lmin ~= 0
+	lmax ~= 0
+	nus ~= 0
+	umin ~= -1
+	umax ~= -1
+	depth ~= 0
+	appd ~= -1
+	frid ~= -1
+	xb ~= -1
+	xs ~= 0
+	yb ~= -1
+	ys ~= 0
+	wb ~= -1
+	ws ~= 0
+	b1 ~= -1
+	b2 ~= -1
+	b3 ~= -1
+	xab ~= 0
+	xmn ~= 0
+	xmx ~= 0
+	ymn ~= 0
+	ymx ~= 0
+	p ~= 0
+	nn := n as! int
+	while p < nn:
+		b := ld1(d + (p as! u64)) as! int
+		if b == 0xFE:
+			ln := if p + 1 < nn: ld1(d + ((p + 1) as! u64)) as! int else: 0
+			p = p + 3 + ln
+			continue
+		sz := if (b & 3) == 3: 4 else: b & 3
+		ty := (b >> 2) & 3
+		tg := b >> 4
+		u := if p + 1 + sz <= nn: sval(d + ((p + 1) as! u64), sz) else: 0
+		sv := sext(u, sz * 8)
+		p = p + 1 + sz
+		if ty == 1:
+			page = if tg == 0: u else: page
+			lmin = if tg == 1: sv else: lmin
+			lx := if sv < lmin: u else: sv
+			lmax = if tg == 2: lx else: lmax
+			rsz = if tg == 7: u else: rsz
+			rid = if tg == 8: u & 255 else: rid
+			rcnt = if tg == 9: u else: rcnt
+		elif ty == 2:
+			if tg == 0 && nus < 16:
+				g_us[nus] = u
+				nus = nus + 1
+			umin = if tg == 1: u else: umin
+			umax = if tg == 2: u else: umax
+		elif ty == 0:
+			if tg == 10:
+				uc := if nus > 0: g_us[0] else: if umin >= 0: umin else: 0
+				up := if uc > 0xFFFF: uc >> 16 else: page
+				ul := uc & 0xFFFF
+				if (b & 3) != 0 && (u & 255) == 1 && appd < 0 && up == 1 && (ul == 1 || ul == 2): appd = depth
+				depth = depth + 1
+			elif tg == 12:
+				depth = depth - 1
+				appd = if appd >= 0 && depth <= appd: -1 else: appd
+			elif tg == 8:
+				bp ~= g_bp[rid]
+				j ~= 0
+				cst := (u & 1) != 0
+				var_f := (u & 2) != 0
+				absf := if (u & 4) != 0: 0 else: 1
+				while j < rcnt && j < 4096:
+					ri := if umin + j <= umax: umin + j else: umax
+					li := if j < nus: j else: nus - 1
+					us := if umin >= 0: ri else: if nus > 0: g_us[li] else: 0
+					up := if us > 0xFFFF: us >> 16 else: page
+					ul := us & 0xFFFF
+					ok := !cst && var_f && appd >= 0 && (frid < 0 || frid == rid)
+					if ok && up == 1 && ul == 0x30 && xb < 0:
+						xb = bp
+						xs = rsz
+						xab = absf
+						xmn = lmin
+						xmx = lmax
+						frid = rid
+					elif ok && up == 1 && ul == 0x31 && yb < 0:
+						yb = bp
+						ys = rsz
+						ymn = lmin
+						ymx = lmax
+						frid = rid
+					elif ok && up == 1 && ul == 0x38 && wb < 0:
+						wb = bp
+						ws = rsz
+					elif ok && up == 9 && ul == 1 && b1 < 0: b1 = bp
+					elif ok && up == 9 && ul == 2 && b2 < 0: b2 = bp
+					elif ok && up == 9 && ul == 3 && b3 < 0: b3 = bp
+					bp = bp + rsz
+					j = j + 1
+				g_bp[rid] = bp
+			if tg == 8 || tg == 9 || tg == 11 || tg == 10:
+				nus = 0
+				umin = -1
+				umax = -1
+	if xb < 0 || yb < 0 || s < 0 || s >= 4:
+		return 0 as! i32
+	g_hd_rid[s] = if frid > 0: frid else: 0
+	g_hd_xb[s] = xb
+	g_hd_xs[s] = xs
+	g_hd_yb[s] = yb
+	g_hd_ys[s] = ys
+	g_hd_wb[s] = wb
+	g_hd_ws[s] = ws
+	g_hd_b1[s] = b1
+	g_hd_b2[s] = b2
+	g_hd_b3[s] = b3
+	g_hd_abs[s] = xab
+	g_hd_sgn[s] = if xmn < 0: 1 else: 0
+	g_hd_xmin[s] = xmn
+	g_hd_xmax[s] = xmx
+	g_hd_ymin[s] = ymn
+	g_hd_ymax[s] = ymx
+	return 1 as! i32
+bits(r u64, n int, at int, w int, sg int) int:
+	v ~= 0
+	i ~= 0
+	while i < w && i < 32:
+		q := at + i
+		bit := if (q >> 3) < n: ((ld1(r + ((q >> 3) as! u64)) as! int) >> (q & 7)) & 1 else: 0
+		v = v | (bit << i)
+		i = i + 1
+	r2 := if sg != 0: sext(v, w) else: v
+	return r2
+export "efi_hid_report" hid_report(k i32, r u64, len i32) i32:
+	s := k as! int
+	n ~= len as! int
+	p ~= r
+	if g_hd_rid[s] > 0:
+		if n < 1 || (ld1(r) as! int) != g_hd_rid[s]: return 0 as! i32
+		p = r + (1 as! u64)
+		n = n - 1
+	sg := g_hd_sgn[s]
+	x := bits(p, n, g_hd_xb[s], g_hd_xs[s], sg)
+	yg := if g_hd_ymin[s] < 0: 1 else: 0
+	y := bits(p, n, g_hd_yb[s], g_hd_ys[s], yg)
+	bt ~= 0
+	bt = if g_hd_b1[s] >= 0 && bits(p, n, g_hd_b1[s], 1, 0) != 0: bt | 1 else: bt
+	bt = if g_hd_b2[s] >= 0 && bits(p, n, g_hd_b2[s], 1, 0) != 0: bt | 2 else: bt
+	bt = if g_hd_b3[s] >= 0 && bits(p, n, g_hd_b3[s], 1, 0) != 0: bt | 4 else: bt
+	g_hd_btn[s] = bt
+	if g_hd_abs[s] != 0:
+		g_hd_ax[s] = x
+		g_hd_ay[s] = y
+	else:
+		g_hd_dx[s] = g_hd_dx[s] + x
+		g_hd_dy[s] = g_hd_dy[s] + y
+	g_hd_new[s] = 1
+	return 1 as! i32
+export "efi_hid_irq" hid_irq(data u64, dlen u64, ctx u64, status u32) u64:
+	if status == (0 as! u32) && data != (0 as! u64) && ctx < (4 as! u64):
+		_ := hid_report(ctx as! i32, data, dlen as! i32)
+	return 0 as! u64
+hid_ctl(io u64, rt int, rq int, val int, idx int, len int, buf u64) int:
+	req byte[8] ~= []
+	st1(bptr(req), rt as! u8)
+	st1(bptr(req) + (1 as! u64), rq as! u8)
+	st2(bptr(req) + (2 as! u64), val as! u16)
+	st2(bptr(req) + (4 as! u64), idx as! u16)
+	st2(bptr(req) + (6 as! u64), len as! u16)
+	us byte[4] ~= []
+	st4(bptr(us), 0 as! u32)
+	dir := if len == 0: 2 else: if (rt & 0x80) != 0: 0 else: 1
+	rc := c_call<u64>(ld8(io), io, bptr(req), dir as! u32, 200 as! u32, buf, len as! u64, bptr(us))
+	r := if rc == (0 as! u64): 1 else: 0
+	return r
+hid_take(h u64, io u64, ifn int, sub int, pr int) int:
+	if g_hd_n >= 4: return 0
+	k := g_hd_n
+	hzero(bptr(g_rd), 1024 as! u64)
+	cfg byte[16] ~= []
+	hzero(bptr(cfg), 16 as! u64)
+	tl ~= if c_call<u64>(ld8(io + (56 as! u64)), io, bptr(cfg)) == (0 as! u64): ld2(bptr(cfg) + (2 as! u64)) as! int else: 0
+	tl = if tl > 1024: 1024 else: tl
+	hd := if tl >= 9: hid_ctl(io, 0x80, 6, 0x0200, 0, tl, bptr(g_rd)) else: 0
+	rl ~= 0
+	q ~= 0
+	inif ~= 0
+	while hd != 0 && q + 2 <= tl && rl == 0:
+		dl := ld1(bptr(g_rd) + (q as! u64)) as! int
+		dt := ld1(bptr(g_rd) + ((q + 1) as! u64)) as! int
+		if dl < 2: break
+		me := (ld1(bptr(g_rd) + ((q + 2) as! u64)) as! int) == ifn && ld1(bptr(g_rd) + ((q + 3) as! u64)) == (0 as! u8)
+		inif = if dt == 4 && me: 1 else: if dt == 4: 0 else: inif
+		rl = if dt == 0x21 && inif != 0 && dl >= 9: ld2(bptr(g_rd) + ((q + 7) as! u64)) as! int else: 0
+		q = q + dl
+	rl = if rl < 1 || rl > 1024: 0 else: rl
+	hzero(bptr(g_rd), 1024 as! u64)
+	ok := rl > 0 && hid_ctl(io, 0x81, 6, 0x2200, ifn, rl, bptr(g_rd)) != 0
+	if !ok || hid_parse(bptr(g_rd), rl as! i32, k as! i32) == (0 as! i32): return 0
+	ed byte[8] ~= []
+	nep := ld1(bptr(g_ifd) + (4 as! u64)) as! int
+	ep ~= 0
+	mps ~= 8
+	ivl ~= 8
+	e ~= 0
+	while e < nep && ep == 0:
+		hzero(bptr(ed), 8 as! u64)
+		if c_call<u64>(ld8(io + (72 as! u64)), io, e as! u8, bptr(ed)) == (0 as! u64) && (ld1(bptr(ed) + (2 as! u64)) & (0x80 as! u8)) != (0 as! u8) && (ld1(bptr(ed) + (3 as! u64)) & (3 as! u8)) == (3 as! u8):
+			ep = ld1(bptr(ed) + (2 as! u64)) as! int
+			mps = (ld2(bptr(ed) + (4 as! u64)) as! int) & 0x7FF
+			ivl = ld1(bptr(ed) + (6 as! u64)) as! int
+		e = e + 1
+	if ep == 0: return 0
+	if sub == 1: _ := hid_ctl(io, 0x21, 0x0B, 1, ifn, 0, 0 as! u64)
+	_ := hid_ctl(io, 0x21, 0x0A, 0, ifn, 0, 0 as! u64)
+	mps = if mps < 1: 8 else: if mps > 64: 64 else: mps
+	ivl = if ivl < 1: 1 else: if ivl > 16: 16 else: ivl
+	rc := c_call<u64>(ld8(io + (16 as! u64)), io, ep as! u8, 1 as! u8, ivl as! u64, mps as! u64, c_callback(hid_irq), k as! u64)
+	if rc != (0 as! u64): return 0
+	g_hd_h[k] = h
+	g_hd_io[k] = io
+	g_hd_dx[k] = 0
+	g_hd_dy[k] = 0
+	g_hd_new[k] = 0
+	g_hd_btn[k] = 0
+	g_hd_n = g_hd_n + 1
+	ser_puts(fptr("HID: take if="))
+	ser_dec(ifn as! u64)
+	ser_puts(fptr(" rid="))
+	ser_dec(g_hd_rid[k] as! u64)
+	ser_puts(fptr(" x="))
+	ser_dec(g_hd_xb[k] as! u64)
+	ser_puts(fptr("/"))
+	ser_dec(g_hd_xs[k] as! u64)
+	ser_puts(fptr(" y="))
+	ser_dec(g_hd_yb[k] as! u64)
+	ser_puts(fptr("/"))
+	ser_dec(g_hd_ys[k] as! u64)
+	ser_puts(fptr(" abs="))
+	ser_dec(g_hd_abs[k] as! u64)
+	ser_puts(fptr(" ep="))
+	ser_dec(ep as! u64)
+	ser_puts(fptr("\r\n"))
+	return 1
+g_ifd byte[16] ~= []
+export "efi_hid_scan" hid_scan():
+	if bs() == (0 as! u64): return
+	gb byte[16] ~= []
+	cb byte[8] ~= []
+	hb byte[8] ~= []
+	if handles(guid(bptr(gb), 0x31878C87 as! u32, 0x0B75 as! u16, 0x11D5 as! u16, 0x4DC13F2790004F9A as! u64), bptr(cb), bptr(hb)) != 0:
+		n := ld8(bptr(cb)) as! int
+		g_sp_n = 0
+		i ~= 0
+		while i < n && g_sp_n < 8:
+			pp := proto_of(ld8(ld8(bptr(hb)) + ((i * 8) as! u64)), bptr(gb))
+			if pp != (0 as! u64):
+				g_sp[g_sp_n] = pp
+				g_sp_n = g_sp_n + 1
+			i = i + 1
+		_ := c_call<u64>(ld8(bs() + (72 as! u64)), ld8(bptr(hb)))
+	ug byte[16] ~= []
+	pg byte[16] ~= []
+	kg byte[16] ~= []
+	_ := guid(bptr(ug), 0x2B2F68D6 as! u32, 0x0CD2 as! u16, 0x44CF as! u16, 0x755B1B0BA2BB8B8E as! u64)
+	_ := guid(bptr(pg), 0x31878C87 as! u32, 0x0B75 as! u16, 0x11D5 as! u16, 0x4DC13F2790004F9A as! u64)
+	_ := guid(bptr(kg), 0x387477C1 as! u32, 0x69C7 as! u16, 0x11D2 as! u16, 0x3B7269C9A000398E as! u64)
+	if handles(bptr(ug), bptr(cb), bptr(hb)) == 0: return
+	n := ld8(bptr(cb)) as! int
+	hs := ld8(bptr(hb))
+	i ~= 0
+	while i < n:
+		h := ld8(hs + ((i * 8) as! u64))
+		sn ~= 0
+		while sn < g_hd_seen_n && g_hd_seen[sn] != h: sn = sn + 1
+		io := if sn < g_hd_seen_n: 0 as! u64 else: proto_of(h, bptr(ug))
+		hzero(bptr(g_ifd), 16 as! u64)
+		if io != (0 as! u64) && c_call<u64>(ld8(io + (64 as! u64)), io, bptr(g_ifd)) == (0 as! u64) && ld1(bptr(g_ifd) + (5 as! u64)) == (3 as! u8):
+			if g_hd_seen_n < 16:
+				g_hd_seen[g_hd_seen_n] = h
+				g_hd_seen_n = g_hd_seen_n + 1
+			ifn := ld1(bptr(g_ifd) + (2 as! u64)) as! int
+			sub := ld1(bptr(g_ifd) + (6 as! u64)) as! int
+			pr := ld1(bptr(g_ifd) + (7 as! u64)) as! int
+			fp := has_proto(h, bptr(pg))
+			fk := has_proto(h, bptr(kg))
+			tk := if fp == 0 && fk == 0: hid_take(h, io, ifn, sub, pr) else: 0
+			txt_s(fptr("usb hid if "))
+			txt_d(ifn)
+			txt_s(fptr(" sub "))
+			txt_d(sub)
+			txt_s(fptr(" proto "))
+			txt_d(pr)
+			lb := if fp != 0: fptr(" firmware mouse") else: if fk != 0: fptr(" firmware keyboard") else: if tk != 0: fptr(" amni pointer") else: fptr(" no pointer")
+			txt_s(lb)
+			txt_s(fptr("\n"))
+			ser_puts(fptr("HID: if="))
+			ser_dec(ifn as! u64)
+			ser_puts(fptr(" sub="))
+			ser_dec(sub as! u64)
+			ser_puts(fptr(" proto="))
+			ser_dec(pr as! u64)
+			ser_puts(fptr(" fwmouse="))
+			ser_dec(fp as! u64)
+			ser_puts(fptr(" fwkbd="))
+			ser_dec(fk as! u64)
+			ser_puts(fptr(" amni="))
+			ser_dec(tk as! u64)
+			ser_puts(fptr("\r\n"))
+		i = i + 1
+	_ := c_call<u64>(ld8(bs() + (72 as! u64)), hs)
+export "efi_hid_text" hid_text() u64:
+	return bptr(g_txt)
+export "efi_ptr_count" ptr_count() i32:
+	return (g_sp_n + g_hd_n * 100) as! i32
+export "efi_hid_poll" hid_poll(c u64) u8:
+	g_scan_tick = g_scan_tick + 1
+	if (g_scan_tick & 127) == 1:
+		hid_scan()
+	b := bs()
+	if b == (0 as! u64): return 0 as! u8
+	btn ~= 0
+	w := ld4(c + (24 as! u64)) as! int
+	h := ld4(c + (28 as! u64)) as! int
+	k ~= 0
+	while k < g_hd_n:
+		ot := c_call<u64>(ld8(b + (24 as! u64)), 31 as! u64)
+		dx := g_hd_dx[k]
+		dy := g_hd_dy[k]
+		nw := g_hd_new[k]
+		ax := g_hd_ax[k]
+		ay := g_hd_ay[k]
+		g_hd_dx[k] = 0
+		g_hd_dy[k] = 0
+		g_hd_new[k] = 0
+		_ := c_call<u64>(ld8(b + (32 as! u64)), ot)
+		btn = btn | g_hd_btn[k]
+		if nw != 0 && g_hd_abs[k] == 0 && (dx != 0 || dy != 0): ptr_rel(c, dx as! i32, dy as! i32)
+		xr := g_hd_xmax[k] - g_hd_xmin[k]
+		yr := g_hd_ymax[k] - g_hd_ymin[k]
+		if nw != 0 && g_hd_abs[k] != 0 && xr > 0 && yr > 0 && w > 1 && h > 1:
+			st4(c + (40 as! u64), (((ax - g_hd_xmin[k]) * (w - 1)) / xr) as! u32)
+			st4(c + (44 as! u64), (((ay - g_hd_ymin[k]) * (h - 1)) / yr) as! u32)
+		k = k + 1
+	i ~= 0
+	st byte[16] ~= []
+	while i < g_sp_n:
+		sp := g_sp[i]
+		hzero(bptr(st), 16 as! u64)
+		if c_call<u64>(ld8(sp + (8 as! u64)), sp, bptr(st)) == (0 as! u64):
+			ptr_rel(c, ld4(bptr(st)) as! i32, ld4(bptr(st) + (4 as! u64)) as! i32)
+			btn = if ld1(bptr(st) + (12 as! u64)) != (0 as! u8): btn | 1 else: btn
+			btn = if ld1(bptr(st) + (13 as! u64)) != (0 as! u8): btn | 2 else: btn
+		i = i + 1
+	return btn as! u8
+main(): return

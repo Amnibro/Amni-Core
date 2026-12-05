@@ -39,6 +39,8 @@ Active development. The desktop and native binary execution work today; the API 
 
 `bash scripts/build_efi.sh` produces `build/BOOTX64.EFI`, which boots under QEMU/OVMF or from a UEFI USB stick.
 
+To boot it from a USB stick or install it next to Windows or Linux on an existing EFI partition, see [docs/INSTALL-EFI.md](docs/INSTALL-EFI.md).
+
 ---
 
 *Screenshots are preliminary, captured from real QEMU/OVMF boots. Part of the [Amni-Scient](https://amni-scient.com/amni-core) project family.*

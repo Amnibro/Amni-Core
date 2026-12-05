@@ -13,3 +13,13 @@ Each desktop frame refreshes animations, procedural or file-backed wallpapers, a
 ## Interactive Event Dispatch
 
 Keyboard input routes first to the Spotlight command palette when open, supporting live filtering, selection navigation, and instant command or application launch. Otherwise, global shortcuts toggle the command palette, open the Start menu, cycle windows, or forward keystrokes to the focused application. Pointer clicks and drags drive window focus, close, minimize, maximize, resize, titlebar dragging with screen-edge snapping, desktop icon dragging and launching, taskbar switching, menu actions, and application client interactions.
+
+## Display Mode Selection
+
+GOP modes are enumerated and the eight largest usable modes (at least 800x600, 32-bit, up to 7680x4320) are kept, largest first. The monitor's preferred timing is read from the EDID Active protocol, then the EDID Discovered protocol, then the QEMU bochs display's EDID block over PCI I/O, and the mode that matches it becomes mode 0 and is set. Without EDID the firmware's boot mode is kept when it is at least 1024x720, otherwise the largest mode within 1920x1200 is used. The choice is logged as `GOP: edid= pref= modes= boot= pick=`. `efi_res_mode` exposes the kept modes to the `res` command and Settings.
+
+## Boot Entry
+
+`efi_boot_entry(mode, out, cap)` reports, adds, or adds and promotes an "Amni-Core" Boot#### load option. The option's device path is the boot volume plus `\EFI\amni\amnicore.efi` when that file exists, otherwise the running image's path. An existing Amni-Core entry or the first free Boot0000 to Boot00FF slot is used, and BootOrder is appended or, for mode 2, prepended.
+
+Boot also loads the saved keyboard layout and skin after the file system is mounted, keeps dropped desktop icons inside the work area, and redraws the Amni-OS wallpaper after a resolution change.

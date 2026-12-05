@@ -7,6 +7,7 @@ extern st4(p u64, v u32) = "hr_st4"
 extern ld8(p u64) u64 = "hr_ld8"
 extern st8(p u64, v u64) = "hr_st8"
 extern hzero(d u64, n u64) = "hr_zero"
+extern hcopy(d u64, s u64, n u64) = "hr_copy"
 extern hcpy(d u64, s u64, n u64) = "hr_cpy"
 extern fptr(s str) u64 = "hr_ffi_ptr"
 extern bptr(b const byte[:]) u64 = "hr_ffi_ptr"
@@ -71,6 +72,11 @@ extern wallpaper_render(ctx u64) = "amni_wallpaper_render"
 extern file_init(ctx u64, bs u64, img u64) i32 = "amni_efi_file_init"
 extern file_read(ctx u64, path u64, odata u64, osz u64) i32 = "amni_efi_file_read"
 extern file_free(ctx u64, data u64) = "amni_efi_file_free"
+extern wpath(dst u64, src u64, cap i32) = "amni_efi_wpath"
+extern kb_load() = "efi_kb_load"
+extern skin_load(c u64) = "efi_skin_load"
+extern skin_reapply(c u64) = "efi_skin_reapply"
+extern str_cat(o u64, cap i32, pos i32, s u64) i32 = "efi_str_cat"
 extern wm_blit(bb u64, stride u32, w u32, h u32) = "amni_wm_blit"
 extern hegpu_init(fb u64, bb u64, w i32, h i32, stride i32, has_vgpu i32) i32 = "amni_hegpu_init"
 extern hegpu_mark_all() = "amni_hegpu_mark_all"
@@ -106,6 +112,10 @@ g_sysctx byte[224] ~= []
 g_kapi byte[368] ~= []
 g_memmap byte[8192] ~= []
 g_modes u32[8] ~= []
+g_mode_wh u32[8] ~= []
+g_edid byte[128] ~= []
+g_bo byte[1024] ~= []
+g_bv byte[1024] ~= []
 g_mode_cnt int ~= 0
 g_icon_ox int ~= 0
 g_icon_oy int ~= 0
@@ -202,47 +212,274 @@ probe_memory(bs u64) u64:
 	mb u64 := (pages * (4 as! u64)) / (1024 as! u64)
 	res u64 := if mb > (0 as! u64): mb else: 512 as! u64
 	return res
+edid_dtd(b u64, ow u64, oh u64) int:
+	if b == (0 as! u64): return 0
+	if ld4(b) != (0xFFFFFF00 as! u32) || ld4(b + (4 as! u64)) != (0x00FFFFFF as! u32) || ld2(b + (54 as! u64)) == (0 as! u16): return 0
+	d u64 := b + (54 as! u64)
+	st4(ow, ((ld1(d + (2 as! u64)) as! u32) | (((ld1(d + (4 as! u64)) as! u32) >> (4 as! u32)) << (8 as! u32))))
+	st4(oh, ((ld1(d + (5 as! u64)) as! u32) | (((ld1(d + (7 as! u64)) as! u32) >> (4 as! u32)) << (8 as! u32))))
+	return 1
+edid_bochs(bs u64) u64:
+	gb byte[16] ~= []
+	st4(bptr(gb), 0x4CF5B200 as! u32)
+	st2(bptr(gb) + (4 as! u64), 0x68B8 as! u16)
+	st2(bptr(gb) + (6 as! u64), 0x4CA5 as! u16)
+	st8(bptr(gb) + (8 as! u64), 0x9A02503F3EB2EC9E as! u64)
+	cb byte[8] ~= []
+	hb byte[8] ~= []
+	st8(bptr(cb), 0 as! u64)
+	st8(bptr(hb), 0 as! u64)
+	flhb u64 := ld8(bs + (312 as! u64))
+	fhp u64 := ld8(bs + (152 as! u64))
+	if flhb == (0 as! u64) || fhp == (0 as! u64): return 0 as! u64
+	if c_call<u64>(flhb, 2 as! u32, bptr(gb), 0 as! u64, bptr(cb), bptr(hb)) != (0 as! u64): return 0 as! u64
+	n u64 := ld8(bptr(cb))
+	hs u64 := ld8(bptr(hb))
+	res u64 ~= 0 as! u64
+	i u64 ~= 0 as! u64
+	while i < n && res == (0 as! u64):
+		pp byte[8] ~= []
+		st8(bptr(pp), 0 as! u64)
+		if c_call<u64>(fhp, ld8(hs + i * (8 as! u64)), bptr(gb), bptr(pp)) == (0 as! u64):
+			pio u64 := ld8(bptr(pp))
+			id byte[4] ~= []
+			st4(bptr(id), 0 as! u32)
+			_ := c_call<u64>(ld8(pio + (48 as! u64)), pio, 2 as! u32, 0 as! u32, 1 as! u64, bptr(id))
+			if ld4(bptr(id)) == (0x11111234 as! u32) && c_call<u64>(ld8(pio + (16 as! u64)), pio, 0 as! u32, 2 as! u8, 0 as! u64, 128 as! u64, bptr(g_edid)) == (0 as! u64): res = bptr(g_edid)
+		i = i + (1 as! u64)
+	_ := c_call<u64>(ld8(bs + (72 as! u64)), hs)
+	return res
+edid_pref(bs u64, ow u64, oh u64) int:
+	pa u64 := bs_locate_proto(bs, 0xBD8C1056 as! u32, 0x9F36 as! u16, 0x44EC as! u16, 0x92 as! u8, 0xA8 as! u8, 0xA6 as! u8, 0x33 as! u8, 0x7F as! u8, 0x81 as! u8, 0x79 as! u8, 0x86 as! u8)
+	pd u64 := bs_locate_proto(bs, 0x1C0C34F6 as! u32, 0xD380 as! u16, 0x41FA as! u16, 0xA0 as! u8, 0x49 as! u8, 0x8A as! u8, 0xD0 as! u8, 0x6C as! u8, 0x1A as! u8, 0x66 as! u8, 0xAA as! u8)
+	ba u64 := if pa != (0 as! u64) && ld4(pa) >= (128 as! u32): ld8(pa + (8 as! u64)) else: 0 as! u64
+	bd u64 := if pd != (0 as! u64) && ld4(pd) >= (128 as! u32): ld8(pd + (8 as! u64)) else: 0 as! u64
+	if edid_dtd(ba, ow, oh) != 0: return 1
+	if edid_dtd(bd, ow, oh) != 0: return 2
+	if edid_dtd(edid_bochs(bs), ow, oh) != 0: return 3
+	return 0
 init_gop(bs u64) u64:
 	gop u64 := bs_locate_proto(bs, 0x9042A9DE as! u32, 0x23DC as! u16, 0x4A38 as! u16, 0x96 as! u8, 0xFB as! u8, 0x7A as! u8, 0xDE as! u8, 0xD0 as! u8, 0x80 as! u8, 0x51 as! u8, 0x6A as! u8)
-	if gop == (0 as! u64):
-		return 0 as! u64
+	if gop == (0 as! u64): return 0 as! u64
 	mode_p u64 := ld8(gop + (24 as! u64))
-	if mode_p == (0 as! u64):
-		return gop
+	if mode_p == (0 as! u64): return gop
 	max_m int := ld4(mode_p) as! int
+	cur int := ld4(mode_p + (4 as! u64)) as! int
 	fn_qm u64 := ld8(gop)
 	fn_sm u64 := ld8(gop + (8 as! u64))
-	best int := -1
-	best_area int := 0
+	eb byte[8] ~= []
+	hzero(bptr(eb), 8 as! u64)
+	src := edid_pref(bs, bptr(eb), bptr(eb) + (4 as! u64))
+	ew ~= ld4(bptr(eb)) as! int
+	eh ~= ld4(bptr(eb) + (4 as! u64)) as! int
+	pick := -1
+	bw ~= 0
+	bh ~= 0
+	ci ~= -1
+	cw ~= 0
+	ch ~= 0
+	ca ~= 0
 	g_mode_cnt = 0
 	i := 0
-	while i < max_m && i < 64:
+	while i < max_m && i < 256:
 		isz byte[8] ~= []
 		ip byte[8] ~= []
 		st8(bptr(isz), 0 as! u64)
 		st8(bptr(ip), 0 as! u64)
 		rc u64 := c_call<u64>(fn_qm, gop, i as! u32, bptr(isz), bptr(ip))
-		if rc == (0 as! u64):
-			inf u64 := ld8(bptr(ip))
-			if inf != (0 as! u64):
-				hr int := ld4(inf + (4 as! u64)) as! int
-				vr int := ld4(inf + (8 as! u64)) as! int
-				pf u32 := ld4(inf + (12 as! u64))
-				if pf <= (1 as! u32) && hr >= 800 && vr >= 600:
-					if g_mode_cnt < 4:
-						g_modes[g_mode_cnt] = i as! u32
-						g_mode_cnt = g_mode_cnt + 1
-					area := hr * vr
-					if hr == 1280 && vr == 720:
-						best = i
-						best_area = 99999999
-					elif hr <= 1920 && vr <= 1080 && area > best_area:
-						best = i
-						best_area = area
+		inf u64 := if rc == (0 as! u64): ld8(bptr(ip)) else: 0 as! u64
+		if inf != (0 as! u64):
+			hr int := ld4(inf + (4 as! u64)) as! int
+			vr int := ld4(inf + (8 as! u64)) as! int
+			pf u32 := ld4(inf + (12 as! u64))
+			if pf <= (1 as! u32) && hr >= 800 && vr >= 600 && hr <= 7680 && vr <= 4320:
+				if src != 0 && hr == ew && vr == eh: pick = i
+				if i == cur:
+					bw = hr
+					bh = vr
+				if hr <= 1920 && vr <= 1200 && hr * vr > ca:
+					ci = i
+					cw = hr
+					ch = vr
+					ca = hr * vr
+				area := hr * vr
+				k ~= g_mode_cnt
+				while k > 0 && (((g_mode_wh[k - 1] >> (16 as! u32)) as! int) * ((g_mode_wh[k - 1] & (0xFFFF as! u32)) as! int)) < area:
+					if k < 8:
+						g_modes[k] = g_modes[k - 1]
+						g_mode_wh[k] = g_mode_wh[k - 1]
+					k = k - 1
+				if k < 8:
+					g_modes[k] = i as! u32
+					g_mode_wh[k] = ((hr as! u32) << (16 as! u32)) | (vr as! u32)
+					g_mode_cnt = if g_mode_cnt < 8: g_mode_cnt + 1 else: 8
 		i = i + 1
-	if best >= 0 && fn_sm != (0 as! u64):
-		_ := c_call<u64>(fn_sm, gop, best as! u32)
+	bok := pick < 0 && bw >= 1024 && bh >= 720
+	ew = if pick >= 0: ew else: if bok: bw else: cw
+	eh = if pick >= 0: eh else: if bok: bh else: ch
+	pick = if pick >= 0: pick else: if bok: cur else: ci
+	if pick >= 0:
+		k ~= 0
+		while k < g_mode_cnt && g_modes[k] != (pick as! u32): k = k + 1
+		cap := if g_mode_cnt < 8: g_mode_cnt else: 7
+		k = if k >= g_mode_cnt: cap else: k
+		g_mode_cnt = if k >= g_mode_cnt: k + 1 else: g_mode_cnt
+		while k > 0:
+			g_modes[k] = g_modes[k - 1]
+			g_mode_wh[k] = g_mode_wh[k - 1]
+			k = k - 1
+		g_modes[0] = pick as! u32
+		g_mode_wh[0] = ((ew as! u32) << (16 as! u32)) | (eh as! u32)
+	sel int := if g_mode_cnt > 0: g_modes[0] as! int else: -1
+	ser_puts(fptr("GOP: edid="))
+	ser_dec(src as! u64)
+	ser_puts(fptr(" pref="))
+	ser_dec(ew as! u64)
+	ser_puts(fptr("x"))
+	ser_dec(eh as! u64)
+	ser_puts(fptr(" modes="))
+	ser_dec(g_mode_cnt as! u64)
+	ser_puts(fptr(" boot="))
+	ser_dec(cur as! u64)
+	ser_puts(fptr(" pick="))
+	ser_dec((g_mode_wh[0] >> (16 as! u32)) as! u64)
+	ser_puts(fptr("x"))
+	ser_dec((g_mode_wh[0] & (0xFFFF as! u32)) as! u64)
+	ser_puts(fptr("\r\n"))
+	if sel >= 0 && sel != cur && fn_sm != (0 as! u64): _ := c_call<u64>(fn_sm, gop, sel as! u32)
 	return gop
+bo_hex4(d u64, n int, wide int):
+	k ~= 0
+	while k < 4:
+		v := (n >> ((3 - k) * 4)) & 15
+		ch := if v < 10: 48 + v else: 55 + v
+		if wide != 0: st2(d + ((k * 2) as! u64), ch as! u16)
+		else: st1(d + (k as! u64), ch as! u8)
+		k = k + 1
+bo_name(d u64, n int):
+	wpath(d, fptr("Boot0000"), 16 as! i32)
+	bo_hex4(d + (8 as! u64), n, 1)
+bo_proto(h u64, a u32, b u16, c u16, t u64) u64:
+	bs u64 := ld8(os_state() + (32 as! u64))
+	gb byte[16] ~= []
+	st4(bptr(gb), a)
+	st2(bptr(gb) + (4 as! u64), b)
+	st2(bptr(gb) + (6 as! u64), c)
+	st8(bptr(gb) + (8 as! u64), t)
+	ob byte[8] ~= []
+	st8(bptr(ob), 0 as! u64)
+	if h == (0 as! u64) || c_call<u64>(ld8(bs + (152 as! u64)), h, bptr(gb), bptr(ob)) != (0 as! u64): return 0 as! u64
+	return ld8(bptr(ob))
+bo_desc(d u64) int:
+	ds u64 := fptr("Amni-Core")
+	i ~= 0 as! u64
+	while ld1(ds + i) != (0 as! u8) && ld2(d + i * (2 as! u64)) == (ld1(ds + i) as! u16): i = i + (1 as! u64)
+	r := if ld1(ds + i) == (0 as! u8) && ld2(d + i * (2 as! u64)) == (0 as! u16): 1 else: 0
+	return r
+export "efi_boot_entry" boot_entry(mode i32, out u64, cap i32) i32:
+	rt u64 := ld8(os_state() + (40 as! u64))
+	gv byte[16] ~= []
+	st4(bptr(gv), 0x8BE4DF61 as! u32)
+	st2(bptr(gv) + (4 as! u64), 0x93CA as! u16)
+	st2(bptr(gv) + (6 as! u64), 0x11D2 as! u16)
+	st8(bptr(gv) + (8 as! u64), 0x8C2B0398E0000DAA as! u64)
+	li u64 := bo_proto(ld8(os_state() + (8 as! u64)), 0x5B1B31A1 as! u32, 0x9562 as! u16, 0x11D2 as! u16, 0x3B7269C9A0003F8E as! u64)
+	dp u64 := if li != (0 as! u64): bo_proto(ld8(li + (24 as! u64)), 0x09576E91 as! u32, 0x6D3F as! u16, 0x11D2 as! u16, 0x3B7269C9A000398E as! u64) else: 0 as! u64
+	if rt == (0 as! u64) || dp == (0 as! u64):
+		_ := str_cat(out, cap, 0 as! i32, fptr("bootentry: firmware boot services unavailable\n"))
+		return 0 as! i32
+	ap u64 := fptr("\\EFI\\amni\\amnicore.efi")
+	wa byte[64] ~= []
+	wpath(bptr(wa), ap, 32 as! i32)
+	od byte[8] ~= []
+	osz byte[8] ~= []
+	st8(bptr(od), 0 as! u64)
+	st8(bptr(osz), 0 as! u64)
+	va := file_read(bptr(g_files), bptr(wa), bptr(od), bptr(osz)) != (0 as! i32)
+	if va: file_free(bptr(g_files), ld8(bptr(od)))
+	b u64 := bptr(g_bo)
+	hzero(b, 1024 as! u64)
+	st4(b, 1 as! u32)
+	wpath(b + (6 as! u64), fptr("Amni-Core"), 16 as! i32)
+	o ~= 26
+	n ~= dp
+	while ld1(n) != (0x7F as! u8) && o < 700:
+		ln := ld2(n + (2 as! u64)) as! int
+		if ln < 4: break
+		hcopy(b + (o as! u64), n, ln as! u64)
+		o = o + ln
+		n = n + (ln as! u64)
+	if va:
+		st1(b + (o as! u64), 4 as! u8)
+		st1(b + ((o + 1) as! u64), 4 as! u8)
+		st2(b + ((o + 2) as! u64), 50 as! u16)
+		hcopy(b + ((o + 4) as! u64), bptr(wa), 46 as! u64)
+		o = o + 50
+	else:
+		f ~= ld8(li + (32 as! u64))
+		while f != (0 as! u64) && ld1(f) != (0x7F as! u8) && o < 1000:
+			ln := ld2(f + (2 as! u64)) as! int
+			if ln < 4 || o + ln > 1000: break
+			hcopy(b + (o as! u64), f, ln as! u64)
+			o = o + ln
+			f = f + (ln as! u64)
+	st4(b + (o as! u64), 0x0004FF7F as! u32)
+	o = o + 4
+	st2(b + (4 as! u64), (o - 26) as! u16)
+	fgv u64 := ld8(rt + (72 as! u64))
+	fsv u64 := ld8(rt + (88 as! u64))
+	nm byte[32] ~= []
+	sz byte[8] ~= []
+	found ~= -1
+	free ~= -1
+	k ~= 0
+	while k < 256 && found < 0:
+		bo_name(bptr(nm), k)
+		st8(bptr(sz), 1024 as! u64)
+		rc u64 := c_call<u64>(fgv, bptr(nm), bptr(gv), 0 as! u64, bptr(sz), bptr(g_bv))
+		found = if rc == (0 as! u64) && bo_desc(bptr(g_bv) + (6 as! u64)) != 0: k else: found
+		free = if free < 0 && rc == (0x800000000000000E as! u64): k else: free
+		k = k + 1
+	num := if found >= 0: found else: free
+	hx byte[8] ~= []
+	hzero(bptr(hx), 8 as! u64)
+	bo_hex4(bptr(hx), num, 0)
+	p i32 ~= str_cat(out, cap, 0 as! i32, fptr("bootentry: Boot"))
+	p = str_cat(out, cap, p, bptr(hx))
+	p = str_cat(out, cap, p, fptr(" Amni-Core -> "))
+	p = if va: str_cat(out, cap, p, ap) else: str_cat(out, cap, p, fptr("this loader's path"))
+	if mode == (0 as! i32) || num < 0:
+		p = if found >= 0: str_cat(out, cap, p, fptr(" (present)\n")) else: str_cat(out, cap, p, fptr(" (not registered; run 'bootentry add')\n"))
+		return 1 as! i32
+	bo_name(bptr(nm), num)
+	if c_call<u64>(fsv, bptr(nm), bptr(gv), 7 as! u32, o as! u64, b) != (0 as! u64):
+		p = str_cat(out, cap, p, fptr(" (firmware refused the boot variable)\n"))
+		return 0 as! i32
+	wb byte[32] ~= []
+	wpath(bptr(wb), fptr("BootOrder"), 16 as! i32)
+	st8(bptr(sz), 1024 as! u64)
+	cnt ~= if c_call<u64>(fgv, bptr(wb), bptr(gv), 0 as! u64, bptr(sz), bptr(g_bv)) == (0 as! u64): (ld8(bptr(sz)) / (2 as! u64)) as! int else: 0
+	q ~= 0
+	j ~= 0
+	while j < cnt:
+		e := ld2(bptr(g_bv) + ((j * 2) as! u64)) as! int
+		if e != num:
+			st2(bptr(g_bo) + ((q * 2) as! u64), e as! u16)
+			q = q + 1
+		j = j + 1
+	if mode == (2 as! i32):
+		j = q
+		while j > 0:
+			st2(bptr(g_bo) + ((j * 2) as! u64), ld2(bptr(g_bo) + (((j - 1) * 2) as! u64)))
+			j = j - 1
+		st2(bptr(g_bo), num as! u16)
+	else: st2(bptr(g_bo) + ((q * 2) as! u64), num as! u16)
+	q = q + 1
+	orc u64 := c_call<u64>(fsv, bptr(wb), bptr(gv), 7 as! u32, (q * 2) as! u64, bptr(g_bo))
+	p = if orc != (0 as! u64): str_cat(out, cap, p, fptr(" (saved, BootOrder update refused)\n")) else: if mode == (2 as! i32): str_cat(out, cap, p, fptr(" (saved, first in BootOrder)\n")) else: str_cat(out, cap, p, fptr(" (saved, last in BootOrder)\n"))
+	return 1 as! i32
+export "efi_res_mode" res_mode(i i32) u32:
+	return if i < (0 as! i32): g_mode_cnt as! u32 else: if (i as! int) < g_mode_cnt: g_mode_wh[i] else: 0 as! u32
 export "efi_apply_resolution" efi_apply_res(idx i32):
 	m := idx as! int
 	if m < 0 || m >= g_mode_cnt:
@@ -270,6 +507,7 @@ export "efi_apply_resolution" efi_apply_res(idx i32):
 	has_v i32 := ld4(os_state() + (272 as! u64)) as! i32
 	_ := hegpu_init(fb, bb, w, h, stride, has_v)
 	he_set_canvas(bb, w, h, stride)
+	skin_reapply(c)
 	heui_toast_push(fptr("Display mode updated"), 1 as! i32, 120 as! i32)
 connect_all(bs u64):
 	if bs == (0 as! u64):
@@ -323,15 +561,7 @@ autorun_boot():
 	if ld4(bptr(g_files)) == (0 as! u32):
 		return
 	wp byte[48] ~= []
-	hzero(bptr(wp), 48 as! u64)
-	ap u64 := fptr("\\EFI\\amni\\autorun.txt")
-	ai := 0
-	while ai < 22:
-		ch u8 := ld1(ap + (ai as! u64))
-		st2(bptr(wp) + ((ai * 2) as! u64), ch as! u16)
-		if ch == (0 as! u8):
-			break
-		ai = ai + 1
+	wpath(bptr(wp), fptr("\\EFI\\amni\\autorun.txt"), 24 as! i32)
 	od byte[8] ~= []
 	os byte[8] ~= []
 	st8(bptr(od), 0 as! u64)
@@ -738,8 +968,14 @@ handle_mouse(c u64):
 		idrag int := ld1(c + (1372 as! u64)) as! i8 as! int
 		if idrag >= 0 && idrag < 15:
 			st1(c + (1372 as! u64), (-1 as! i8) as! u8)
-			cx int := ld4(c + (1252 as! u64) + ((idrag * 4) as! u64)) as! i32 as! int
-			cy int := ld4(c + (1312 as! u64) + ((idrag * 4) as! u64)) as! i32 as! int
+			cx ~= ld4(c + (1252 as! u64) + ((idrag * 4) as! u64)) as! i32 as! int
+			cy ~= ld4(c + (1312 as! u64) + ((idrag * 4) as! u64)) as! i32 as! int
+			lx := (ld4(c + (24 as! u64)) as! int) - 56
+			ly := (ld4(c + (28 as! u64)) as! int) - 134
+			cx = if cx < 0: 0 else: if cx > lx: lx else: cx
+			cy = if cy < 0: 0 else: if cy > ly: ly else: cy
+			st4(c + (1252 as! u64) + ((idrag * 4) as! u64), cx as! u32)
+			st4(c + (1312 as! u64) + ((idrag * 4) as! u64), cy as! u32)
 			ddx := cx - g_icon_ox
 			ddy := cy - g_icon_oy
 			if ddx < 0:
@@ -839,6 +1075,8 @@ export "efi_main" amni_efi_main(img u64, sys u64) u64:
 		wp_h u32 := ld4(c + (1572 as! u64))
 		wallpaper_init(bptr(g_wp), wp_w, wp_h, wp_d)
 	_ := file_init(bptr(g_files), bs, img)
+	kb_load()
+	skin_load(c)
 	net_init()
 	vgpu_init()
 	has_v i32 := ld4(st + (272 as! u64)) as! i32

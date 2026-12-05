@@ -29,6 +29,8 @@ g_flt_istack: .skip 8
 g_lx_timer_rip: .skip 8
 .globl g_lx_timer_ticks
 g_lx_timer_ticks: .skip 8
+.globl g_lx_chain
+g_lx_chain: .skip 8
 .globl g_preempt_ticks
 g_preempt_ticks: .skip 8
 .globl g_bp_lo
@@ -265,6 +267,10 @@ amni_lx_timer_isr:
 	pop %rcx
 	pop %rax
 	pop %rbp
+	cmpq $0, g_lx_chain(%rip)
+	je 1f
+	jmp *g_lx_chain(%rip)
+1:
 	iretq
 
 .globl pe32_gateway

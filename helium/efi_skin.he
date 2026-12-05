@@ -1,0 +1,196 @@
+extern ld1(p u64) u8 = "hr_ld1"
+extern st1(p u64, v u8) = "hr_st1"
+extern ld2(p u64) u16 = "hr_ld2"
+extern st2(p u64, v u16) = "hr_st2"
+extern ld4(p u64) u32 = "hr_ld4"
+extern st4(p u64, v u32) = "hr_st4"
+extern ld8(p u64) u64 = "hr_ld8"
+extern hzero(d u64, n u64) = "hr_zero"
+extern fptr(s str) u64 = "hr_ffi_ptr"
+extern bptr(b const byte[:]) u64 = "hr_ffi_ptr"
+extern os_state() u64 = "hr_os_state"
+extern ser_puts(s u64) = "efi_ser_puts"
+extern ser_dec(v u64) = "efi_ser_dec"
+extern f_read(ctx u64, path u64, od u64, os u64) i32 = "amni_efi_file_read"
+extern f_write(ctx u64, path u64, data u64, sz u64) i32 = "amni_efi_file_write"
+extern f_free(ctx u64, data u64) = "amni_efi_file_free"
+extern f_list(ctx u64, dir u64, ents u64, max i32) i32 = "amni_efi_file_list"
+extern wpath(dst u64, src u64, cap i32) = "amni_efi_wpath"
+extern set_theme(id i32) = "gfx_set_theme"
+extern theme_snap(buf u64, restore i32) = "gfx_theme_snap"
+extern gen_wall(c u64) = "gfx_gen_wallpaper"
+extern wp_mode(ctx u64, mode u32) = "amni_wallpaper_set_mode"
+extern wp_inval() = "amni_wallpaper_invalidate"
+extern jpeg_into(data u64, ln i32, out u64, mw i32, mh i32, osz u64) i32 = "amni_img_decode_into"
+g_skin int ~= 0
+g_prev int ~= 0
+g_wall int ~= 0
+g_wn int ~= 0
+g_wi int[20] ~= []
+g_ents byte[2880] ~= []
+g_name byte[72] ~= []
+g_tmp u64 ~= 0 as! u64
+g_snap byte[72] ~= []
+fs() u64: ld8(os_state() + (72 as! u64))
+bs() u64: ld8(os_state() + (32 as! u64))
+lc(ch int) int: if ch >= 65 && ch <= 90: ch + 32 else: ch
+is_jpg(e u64) int:
+	n ~= 0
+	while n < 63 && ld2(e + ((n * 2) as! u64)) != (0 as! u16):
+		n = n + 1
+	if n < 5: return 0
+	b := e + (((n - 4) * 2) as! u64)
+	ok := ld2(b) == (46 as! u16) && lc(ld2(b + (2 as! u64)) as! int) == 106 && lc(ld2(b + (4 as! u64)) as! int) == 112 && lc(ld2(b + (6 as! u64)) as! int) == 103
+	return if ok: 1 else: 0
+scan():
+	g_wn = 0
+	f := fs()
+	if f == (0 as! u64) || ld4(f) == (0 as! u32): return
+	dp byte[98] ~= []
+	wpath(bptr(dp), fptr("\\EFI\\amni\\skins\\amni-os"), 48 as! i32)
+	n := f_list(f, bptr(dp), bptr(g_ents), 20 as! i32) as! int
+	i ~= 0
+	while i < n:
+		e := bptr(g_ents) + ((i * 144) as! u64)
+		if ld1(e + (136 as! u64)) == (0 as! u8) && is_jpg(e) != 0:
+			g_wi[g_wn] = i
+			g_wn = g_wn + 1
+		i = i + 1
+ent(k int) u64: bptr(g_ents) + ((g_wi[k] * 144) as! u64)
+set_name(k int):
+	hzero(bptr(g_name), 72 as! u64)
+	e := ent(k)
+	j ~= 0
+	while j < 60 && ld2(e + ((j * 2) as! u64)) != (0 as! u16) && ld2(e + ((j * 2) as! u64)) != (46 as! u16):
+		st1(bptr(g_name) + (j as! u64), (ld2(e + ((j * 2) as! u64)) & (127 as! u16)) as! u8)
+		j = j + 1
+find_default() int:
+	k ~= 0
+	r ~= 0
+	while k < g_wn:
+		set_name(k)
+		r = if ld8(bptr(g_name)) == ld8(fptr("AmniScie")): k else: r
+		k = k + 1
+	return r
+cover(c u64, src u64, iw int, ih int) int:
+	d := ld8(c + (1560 as! u64))
+	w := ld4(c + (1568 as! u64)) as! int
+	h := ld4(c + (1572 as! u64)) as! int
+	if d == (0 as! u64) || w <= 0 || h <= 0 || iw <= 0 || ih <= 0: return 0
+	wide := iw * h > ih * w
+	cw := if wide: (ih * w) / h else: iw
+	ch := if wide: ih else: (iw * h) / w
+	ox := (iw - cw) / 2
+	oy := (ih - ch) / 2
+	y ~= 0
+	while y < h:
+		sr := src + ((((oy + (y * ch) / h) * iw) * 4) as! u64)
+		dr := d + (((y * w) * 4) as! u64)
+		x ~= 0
+		while x < w:
+			st4(dr + ((x * 4) as! u64), ld4(sr + (((ox + (x * cw) / w) * 4) as! u64)))
+			x = x + 1
+		y = y + 1
+	return 1
+load_wall(c u64, k int) int:
+	if k < 0 || k >= g_wn: return 0
+	if g_tmp == (0 as! u64):
+		o byte[8] ~= []
+		hzero(bptr(o), 8 as! u64)
+		_ := c_call<u64>(ld8(bs() + (64 as! u64)), 2 as! u64, (2560 * 1440 * 4) as! u64, bptr(o))
+		g_tmp = ld8(bptr(o))
+	if g_tmp == (0 as! u64): return 0
+	pb byte[200] ~= []
+	hzero(bptr(pb), 200 as! u64)
+	wpath(bptr(pb), fptr("\\EFI\\amni\\skins\\amni-os\\"), 48 as! i32)
+	e := ent(k)
+	j ~= 0
+	while j < 63 && ld2(e + ((j * 2) as! u64)) != (0 as! u16):
+		st2(bptr(pb) + (((24 + j) * 2) as! u64), ld2(e + ((j * 2) as! u64)))
+		j = j + 1
+	st2(bptr(pb) + (((24 + j) * 2) as! u64), 0 as! u16)
+	od byte[8] ~= []
+	osz byte[8] ~= []
+	hzero(bptr(od), 8 as! u64)
+	hzero(bptr(osz), 8 as! u64)
+	if f_read(fs(), bptr(pb), bptr(od), bptr(osz)) == (0 as! i32) || ld8(bptr(od)) == (0 as! u64): return 0
+	dim byte[8] ~= []
+	hzero(bptr(dim), 8 as! u64)
+	r := jpeg_into(ld8(bptr(od)), ld8(bptr(osz)) as! i32, g_tmp, 2560 as! i32, 1440 as! i32, bptr(dim))
+	f_free(fs(), ld8(bptr(od)))
+	if r < (0 as! i32): return 0
+	return cover(c, g_tmp, ld4(bptr(dim)) as! int, ld4(bptr(dim) + (4 as! u64)) as! int)
+save():
+	rec byte[8] ~= []
+	hzero(bptr(rec), 8 as! u64)
+	st1(bptr(rec), g_skin as! u8)
+	st1(bptr(rec) + (1 as! u64), g_wall as! u8)
+	st1(bptr(rec) + (2 as! u64), g_prev as! u8)
+	wp byte[98] ~= []
+	wpath(bptr(wp), fptr("\\EFI\\amni\\skin.cfg"), 48 as! i32)
+	_ := f_write(fs(), bptr(wp), bptr(rec), 8 as! u64)
+log():
+	ser_puts(fptr("SKIN: "))
+	nm u64 := if g_skin == 1: fptr("amni-os wall=") else: fptr("default theme=")
+	ser_puts(nm)
+	v := if g_skin == 1: g_wall else: g_prev
+	ser_dec(v as! u64)
+	ser_puts(fptr(" "))
+	ser_puts(bptr(g_name))
+	ser_puts(fptr(" of "))
+	ser_dec(g_wn as! u64)
+	ser_puts(fptr("\r\n"))
+export "efi_skin" skin_get() i32: g_skin as! i32
+export "efi_skin_wall_name" skin_wall_name() u64: bptr(g_name)
+export "efi_skin_apply" skin_apply(c u64, id i32, wall i32, save_it i32) i32:
+	if id < (0 as! i32) || id > (1 as! i32) || c == (0 as! u64): return -1 as! i32
+	cur := ld1(os_state() + (184 as! u64)) as! int
+	if g_skin == 0 && id == (1 as! i32):
+		theme_snap(bptr(g_snap), 0 as! i32)
+		g_prev = cur
+	g_skin = id as! int
+	hzero(bptr(g_name), 72 as! u64)
+	if g_skin == 1:
+		scan()
+		k := if wall < (0 as! i32) || (wall as! int) >= g_wn: find_default() else: wall as! int
+		g_wall = k
+		set_theme(3 as! i32)
+		st4(os_state() + (184 as! u64), 3 as! u32)
+		set_name(k)
+		ok := load_wall(c, k)
+		if ok == 0:
+			gen_wall(c)
+		md u32 := if ok != 0: 4 as! u32 else: 0 as! u32
+		wp_mode(ld8(os_state() + (112 as! u64)), md)
+	else:
+		theme_snap(bptr(g_snap), 1 as! i32)
+		st4(os_state() + (184 as! u64), g_prev as! u32)
+		gen_wall(c)
+		wp_inval()
+		wp_mode(ld8(os_state() + (112 as! u64)), 0 as! u32)
+	if save_it != (0 as! i32): save()
+	log()
+	return id
+export "efi_skin_next" skin_next(c u64) i32:
+	if g_skin != 1 || g_wn == 0: return -1 as! i32
+	return skin_apply(c, 1 as! i32, ((g_wall + 1) % g_wn) as! i32, 1 as! i32)
+export "efi_skin_off" skin_off(c u64):
+	if g_skin == 1: _ := skin_apply(c, 0 as! i32, 0 as! i32, 1 as! i32)
+export "efi_skin_reapply" skin_reapply(c u64):
+	if g_skin == 1: _ := skin_apply(c, 1 as! i32, g_wall as! i32, 0 as! i32)
+export "efi_skin_load" skin_load(c u64):
+	wp byte[98] ~= []
+	wpath(bptr(wp), fptr("\\EFI\\amni\\skin.cfg"), 48 as! i32)
+	od byte[8] ~= []
+	osz byte[8] ~= []
+	hzero(bptr(od), 8 as! u64)
+	hzero(bptr(osz), 8 as! u64)
+	f := fs()
+	if f == (0 as! u64) || f_read(f, bptr(wp), bptr(od), bptr(osz)) == (0 as! i32) || ld8(bptr(od)) == (0 as! u64): return
+	d := ld8(bptr(od))
+	s := ld1(d) as! i32
+	w := ld1(d + (1 as! u64)) as! i32
+	g_prev = ld1(d + (2 as! u64)) as! int
+	f_free(f, d)
+	if s == (1 as! i32): _ := skin_apply(c, 1 as! i32, w, 0 as! i32)
+main(): return

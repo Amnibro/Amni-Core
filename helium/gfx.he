@@ -8,6 +8,8 @@ extern hzero(d u64, n u64) = "hr_zero"
 extern fptr(s str) u64 = "hr_ffi_ptr"
 extern bptr(b const byte[:]) u64 = "hr_ffi_ptr"
 extern gsym(k i32) u64 = "hr_gfx_sym"
+extern ser_puts(s u64) = "efi_ser_puts"
+extern ser_dec(v u64) = "efi_ser_dec"
 extern coop_cnt() i32 = "coop_active_count"
 extern font8x8_ptr() u64 = "gfx_font8x8_ptr"
 extern font8x16_ptr() u64 = "gfx_font8x16_ptr"
@@ -70,10 +72,24 @@ export "gfx_set_theme" g_set_theme(id_in i32):
   sti32(gs(23), 1)
   if id == 1:
     st4(gs(3), col(212, 166, 84)); st4(gs(4), col(18, 17, 21)); st4(gs(5), col(11, 10, 14)); st4(gs(6), col(24, 22, 26)); st4(gs(7), col(14, 13, 17)); st4(gs(8), col(68, 58, 46)); st4(gs(9), col(246, 243, 236)); st4(gs(10), col(20, 18, 22))
+  else if id == 3:
+    st4(gs(3), col(200, 155, 78)); st4(gs(4), col(13, 15, 18)); st4(gs(5), col(8, 9, 11)); st4(gs(6), col(22, 25, 30)); st4(gs(7), col(11, 12, 15)); st4(gs(8), col(58, 52, 40)); st4(gs(9), col(237, 239, 242)); st4(gs(10), col(13, 15, 18))
   else if id == 2:
     st4(gs(3), col(167, 139, 250)); st4(gs(4), col(16, 16, 28)); st4(gs(5), col(10, 11, 20)); st4(gs(6), col(22, 22, 38)); st4(gs(7), col(13, 14, 26)); st4(gs(8), col(66, 58, 98)); st4(gs(9), col(238, 242, 255)); st4(gs(10), col(18, 17, 32))
   else:
     st4(gs(3), col(59, 130, 246)); st4(gs(4), col(14, 18, 28)); st4(gs(5), col(9, 12, 20)); st4(gs(6), col(19, 25, 40)); st4(gs(7), col(11, 15, 25)); st4(gs(8), col(52, 68, 98)); st4(gs(9), col(242, 246, 255)); st4(gs(10), col(14, 20, 34))
+export "gfx_theme_snap" g_theme_snap(buf u64, restore i32):
+  i ~= 3
+  while i <= 13:
+    p := buf + ((i * 4) as! u64)
+    if restore != (0 as! i32): st4(gs(i), ld4(p))
+    else: st4(p, ld4(gs(i)))
+    i = if i == 10: 13 else: i + 1
+  if restore != (0 as! i32):
+    st1(gs(11), ld1(buf))
+    g_tg_valid = 0
+    sti32(gs(23), 1)
+  else: st1(buf, ld1(gs(11)))
 glass_tint(p u32, tr int, tg int, tb int, ta int) u32:
   ia := 255 - ta
   return cola((cr(p) * ia + tr * ta) / 255, (cg(p) * ia + tg * ta) / 255, (cb(p) * ia + tb * ta) / 255, ca(p))
@@ -431,6 +447,21 @@ export "gfx_gen_wallpaper" g_gen_wallpaper(c u64):
       st4(wd + (((y * W + x) * 4) as! u64), col(r, g, b))
       x = x + 1
     y = y + 1
+ilayout_icons(c u64):
+  ty := (ld4(c + 28) as! int) - 50; pw ~= 90; i ~= 0
+  while i < 15:
+    lw := istr_ui_w(app_name(i)) + 14
+    pw = if lw > pw: lw else: pw
+    i = i + 1
+  rows ~= (ty - 134) / 90 + 1
+  rows = if rows < 1: 1 else: rows
+  i = 0
+  while i < 15:
+    x := 40 + (i / rows) * pw; y := 50 + (i % rows) * 90
+    sti32(c + 1252 + ((i * 4) as! u64), x); sti32(c + 1312 + ((i * 4) as! u64), y)
+    ser_puts(fptr("DESK_ICON ")); ser_dec(i as! u64); ser_puts(fptr(" ")); ser_dec(x as! u64); ser_puts(fptr(" ")); ser_dec(y as! u64); ser_puts(fptr(" 56 72\r\n"))
+    i = i + 1
+  ser_puts(fptr("DESK_WORK ")); ser_dec(ld4(c + 24) as! u64); ser_puts(fptr(" ")); ser_dec(ty as! u64); ser_puts(fptr("\r\n"))
 export "gfx_init" g_init(c u64, gop u64, ptr u64, bs u64, inp u64, rt u64):
   st8(c + 1624, gop); st8(c + 1632, ptr); st8(c + 1640, bs); st8(c + 1648, inp); st8(c + 1656, rt)
   mode u64 := ld8(gop + 24)
@@ -445,12 +476,8 @@ export "gfx_init" g_init(c u64, gop u64, ptr u64, bs u64, inp u64, rt u64):
   st1(c + 1232, 1 as! u8); st1(c + 1233, 0 as! u8); sti32(c + 1236, 0); sti32(c + 1240, 0)
   st1(c + 1248, 255 as! u8); st4(c + 1384, 0 as! u32); st1(c + 1616, 1 as! u8)
   st1(c + 1372, 255 as! u8); sti32(c + 1376, 0); sti32(c + 1380, 0)
+  ilayout_icons(c)
   i ~= 0
-  while i < 15:
-    sti32(c + 1252 + ((i * 4) as! u64), 40)
-    sti32(c + 1312 + ((i * 4) as! u64), 50 + i * 90)
-    i = i + 1
-  i = 0
   while i < 16:
     st1(c + 1208 + (i as! u64), i as! u8)
     i = i + 1

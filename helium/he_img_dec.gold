@@ -9,3 +9,4 @@ The decoder parses standard ITU-T T.81 baseline sequential streams covering star
 ## Texture Cache and Clipped Bilinear Painting
 
 Up to eight decoded web images are cached by URL in static memory. The blitter scales cached images smoothly with bilinear interpolation, applies optional anti-aliased rounded corner masking, and clips all pixel writes strictly to the active browser viewport bounds before writing directly into the bare-metal backbuffer.
+`amni_img_decode_into(data, len, out, max_w, max_h, out_size)` decodes a baseline JPEG straight into a caller buffer instead of a cache slot, scaling down to fit max_w by max_h while keeping the aspect ratio, and writes the decoded width and height to out_size. The Amni-OS skin uses it for full-size wallpapers.

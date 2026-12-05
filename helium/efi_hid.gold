@@ -1,0 +1,15 @@
+# efi_hid
+
+USB HID pointer support and pointer motion for the Amni-Core UEFI kernel.
+
+`efi_ptr_rel(ctx, dx, dy)` turns relative device counts into cursor motion. The gain is the pointer speed (1 to 20, 10 by default) times an acceleration factor that rises from 1x for single-count moves to 3x for moves of 15 counts or more. Fractions are kept in 1/256 pixel accumulators per axis, so slow low-DPI mice move smoothly instead of jumping in steps, and the cursor is clamped to the screen. `efi_ptr_speed(n)` sets the speed when n is 1 to 20 and returns the current speed.
+
+`efi_hid_scan()` refreshes every firmware SimplePointer instance and walks UsbIo handles for HID interfaces the firmware does not already drive as a pointer or keyboard. For each one it reads the report descriptor length from the HID descriptor inside the configuration descriptor, fetches the report descriptor, parses it, switches boot-subclass interfaces to the report protocol, sets idle, and starts an asynchronous interrupt transfer on the interrupt IN endpoint.
+
+`efi_hid_parse(desc, len, slot)` understands short and long items, usage pages, usage minimum and maximum, report size, count and ID, logical minimum and maximum, and nested collections. Inside a Generic Desktop Mouse or Pointer application collection it records the bit offset, size and signedness of X, Y, the wheel and buttons 1 to 3 for the report ID that carries them, and whether X and Y are absolute. Reports with other IDs on the same interface, such as keyboard or vendor reports from a wireless receiver, are ignored.
+
+`efi_hid_report` decodes one report into per-slot motion and button accumulators, `efi_hid_irq` is the firmware callback, and `efi_hid_poll(ctx)` drains the accumulators at high TPL, applies relative motion through `efi_ptr_rel`, scales absolute motion to the screen, polls all SimplePointer instances, rescans every 128 polls for hot-plugged devices, and returns the merged button mask. `efi_hid_text` and `efi_ptr_count` report what was found for the `hid` terminal command.
+
+`efi_irq0_vec()` returns the firmware's IRQ0 vector from the Legacy 8259 protocol, or -1 when the protocol is absent.
+
+`efi_str_cat` and `efi_str_dec` append text and decimal numbers to a byte buffer.

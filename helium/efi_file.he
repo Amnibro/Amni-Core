@@ -1,3 +1,4 @@
+extern ld1(p u64) u8 = "hr_ld1"
 extern st1(p u64, v u8) = "hr_st1"
 extern ld2(p u64) u16 = "hr_ld2"
 extern st2(p u64, v u16) = "hr_st2"
@@ -160,6 +161,12 @@ export "amni_efi_file_write" file_write(ctx u64, path u64, data u64, sz u64) i32
 	s u64 := fp_write(file, wszp, data)
 	cl u64 := fp_close(file)
 	if s == (0 as! u64) && ld8(wszp) == sz: 1 as! i32 else: 0 as! i32
+export "amni_efi_wpath" wpath(dst u64, src u64, cap i32):
+	i ~= 0
+	while i < (cap as! int) - 1 && ld1(src + (i as! u64)) != (0 as! u8):
+		st2(dst + ((i * 2) as! u64), ld1(src + (i as! u64)) as! u16)
+		i = i + 1
+	st2(dst + ((i * 2) as! u64), 0 as! u16)
 export "amni_efi_file_create" file_create(ctx u64, path u64) i32:
 	if ctx == (0 as! u64) || (ld8(ctx + (16 as! u64)) & (255 as! u64)) == (0 as! u64) || path == (0 as! u64): return 0 as! i32
 	fb byte[8] ~= []; fbp u64 := bptr(fb[..]); st8(fbp, 0 as! u64)

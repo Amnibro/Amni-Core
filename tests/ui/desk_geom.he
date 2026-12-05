@@ -1,0 +1,51 @@
+use std
+use os
+main():
+	a := args()
+	if a.len < 2:
+		write_stderr("usage: desk_geom serial.log\n")
+		return
+	txt byte[>..] ~= []
+	if !read_file(a[1], txt):
+		write_stderr("cannot read log\n")
+		return
+	xs int[>..] ~= []
+	ys int[>..] ~= []
+	ws int[>..] ~= []
+	hs int[>..] ~= []
+	sw := 0
+	ty := 0
+	for ln in split(txt[..], 10 as byte):
+		f := words(ln)
+		if f.len >= 6 && f[0] == "DESK_ICON":
+			if to_int(f[1]) == 0:
+				xs.clear()
+				ys.clear()
+				ws.clear()
+				hs.clear()
+			xs.push(to_int(f[2]))
+			ys.push(to_int(f[3]))
+			ws.push(to_int(f[4]))
+			hs.push(to_int(f[5]))
+		if f.len >= 3 && f[0] == "DESK_WORK":
+			sw = to_int(f[1])
+			ty = to_int(f[2])
+	bad := 0
+	mingap := 1000000
+	for i xs.len:
+		inside := xs[i] >= 0 && ys[i] >= 0 && xs[i] + ws[i] <= sw && ys[i] + hs[i] <= ty
+		bad = if inside: bad else: bad + 1
+		top := false
+		for k xs.len:
+			top = top || (xs[k] == xs[i] && ys[k] == ys[0])
+		bad = if top: bad else: bad + 1
+		for j xs.len:
+			if j > i:
+				gx := max(xs[j] - (xs[i] + ws[i]), xs[i] - (xs[j] + ws[j]))
+				gy := max(ys[j] - (ys[i] + hs[i]), ys[i] - (ys[j] + hs[j]))
+				g := max(gx, gy)
+				mingap = min(mingap, g)
+				bad = if g >= 12: bad else: bad + 1
+	ok := bad == 0 && xs.len > 0 && ty > 0
+	res := if ok: "PASS" else: "FAIL"
+	print(res, " icons=", xs.len, " work=", sw, "x", ty, " min_gap=", mingap, " violations=", bad)

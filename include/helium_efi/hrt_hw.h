@@ -575,7 +575,7 @@ static inline void hr_int80(void){__asm__ volatile("int $0x80");}
 #endif
 extern uint8_t g_os_state[];
 static inline uint64_t hr_os_state(void){return(uint64_t)(uintptr_t)g_os_state;}
-extern uint64_t g_flt_istack,g_lx_timer_rip,g_lx_timer_ticks,g_preempt_ticks,g_bp_lo,g_bp_hi,g_tick,g_apic_base,gKthHeartbeat;
+extern uint64_t g_flt_istack,g_lx_timer_rip,g_lx_timer_ticks,g_preempt_ticks,g_bp_lo,g_bp_hi,g_tick,g_apic_base,gKthHeartbeat,g_lx_chain;
 extern uint64_t g_retfar2,g_pe_backptr,g_caller_farptr,g_gw_farptr,g_wine_img_last_phys;
 extern int32_t mouse_active,g_pe_exited,g_pe_exitcode,g_pe_ret_eip,g_pe_ret_eax,g_pe_ret_esp;
 static inline uint64_t hr_main_sym(int32_t k){
@@ -599,6 +599,7 @@ static inline uint64_t hr_main_sym(int32_t k){
 		case 16:return(uint64_t)(uintptr_t)&g_pe_exitcode;
 		case 17:return(uint64_t)(uintptr_t)&g_pe_ret_eip;
 		case 18:return(uint64_t)(uintptr_t)&g_pe_ret_eax;
+		case 20:return(uint64_t)(uintptr_t)&g_lx_chain;
 		default:return(uint64_t)(uintptr_t)&g_pe_ret_esp;
 	}
 }
@@ -637,6 +638,37 @@ extern void efi_kb_poll(void);
 extern int32_t efi_kb_read(uint64_t out_key);
 extern void efi_mouse_init(void);
 extern void efi_mouse_poll(uint64_t gfx_ctx);
+extern int32_t efi_irq0_vec(void);
+extern int32_t efi_skin(void);
+extern uint64_t efi_skin_wall_name(void);
+extern int32_t efi_skin_apply(uint64_t c,int32_t id,int32_t wall,int32_t save_it);
+extern int32_t efi_skin_next(uint64_t c);
+extern void efi_skin_reapply(uint64_t c);
+extern void efi_skin_off(uint64_t c);
+extern void amni_wallpaper_set_mode(uint64_t ctx,uint32_t mode);
+extern void amni_wallpaper_invalidate(void);
+extern void gfx_theme_snap(uint64_t buf,int32_t restore);
+extern void efi_skin_load(uint64_t c);
+extern int32_t amni_img_decode_into(uint64_t data,int32_t ln,uint64_t out,int32_t mw,int32_t mh,uint64_t osz);
+extern void amni_efi_wpath(uint64_t dst,uint64_t src,int32_t cap);
+extern void efi_hid_scan(void);
+extern uint8_t efi_hid_poll(uint64_t c);
+extern void efi_ptr_rel(uint64_t c,int32_t dx,int32_t dy);
+extern int32_t efi_ptr_speed(int32_t n);
+extern int32_t efi_ptr_count(void);
+extern uint64_t efi_hid_text(void);
+extern int32_t efi_hid_parse(uint64_t d,int32_t n,int32_t k);
+extern int32_t efi_hid_report(int32_t k,uint64_t r,int32_t len);
+extern uint64_t efi_hid_irq(uint64_t data,uint64_t dlen,uint64_t ctx,uint32_t status);
+extern void efi_kb_load(void);
+extern int32_t efi_kb_find(uint64_t s);
+extern int32_t efi_kb_apply(int32_t id,int32_t save);
+extern int32_t efi_kb_layout(void);
+extern uint64_t efi_kb_layout_name(int32_t id);
+extern int32_t efi_boot_entry(int32_t mode,uint64_t out,int32_t cap);
+extern uint32_t efi_res_mode(int32_t i);
+extern int32_t efi_str_cat(uint64_t o,int32_t cap,int32_t pos,uint64_t s);
+extern int32_t efi_str_dec(uint64_t o,int32_t cap,int32_t pos,int64_t v);
 extern void efi_net_init(void);
 extern int32_t efi_net_dhcp(void);
 extern int32_t efi_net_ping(uint64_t ip4);

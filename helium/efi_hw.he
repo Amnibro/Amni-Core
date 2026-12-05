@@ -34,11 +34,19 @@ extern hsidt(p u64) = "hr_sidt"
 extern mfence() = "hr_mfence"
 extern lfence() = "hr_lfence"
 extern os_state() u64 = "hr_os_state"
+extern ptr_rel(c u64, dx i32, dy i32) = "efi_ptr_rel"
+extern hid_poll(c u64) u8 = "efi_hid_poll"
+extern hid_scan() = "efi_hid_scan"
+extern f_read(ctx u64, path u64, od u64, os u64) i32 = "amni_efi_file_read"
+extern f_write(ctx u64, path u64, data u64, sz u64) i32 = "amni_efi_file_write"
+extern f_free(ctx u64, data u64) = "amni_efi_file_free"
+extern wpath(dst u64, src u64, cap i32) = "amni_efi_wpath"
 extern msym(k i32) u64 = "hr_main_sym"
 extern misr(k i32) u64 = "hr_main_isr"
 extern gsym(k i32) u64 = "hr_gfx_sym"
 extern esym(k i32) u64 = "hr_esys_sym"
 extern lxsym(k i32) u64 = "hr_lx_sym"
+extern irq0_vec() i32 = "efi_irq0_vec"
 extern sub_idt() u64 = "hr_ptr_sub_idt"
 extern make_idt_gate(e u64, h u64, sel u16, tp u8) = "amni_sub_make_idt_gate"
 extern font8x8() u64 = "gfx_font8x8_ptr"
@@ -72,11 +80,13 @@ g_kb_tail i32 ~= 0 as! i32
 g_kb_shift u8 ~= 0 as! u8
 g_kb_e0 u8 ~= 0 as! u8
 g_kb_cfg_orig u8 ~= 0 as! u8
+g_kb_layout int ~= 0
+g_kb_altgr int ~= 0
+g_kb_ex u64 ~= 0 as! u64
+g_kb_ex_tried int ~= 0
 g_ps2_enabled i32 ~= 0 as! i32
 g_ps2_cycle i32 ~= 0 as! i32
 g_ps2_pkt byte[3] ~= []
-g_ps2_x i32 ~= 0 as! i32
-g_ps2_y i32 ~= 0 as! i32
 g_ps2_btn u8 ~= 0 as! u8
 g_abs_btn_latch u8 ~= 0 as! u8
 g_vmm_pci u64 ~= 0 as! u64
@@ -441,11 +451,86 @@ kb_map_sym(code u8, sh int) u8:
 	if code == (0x4E as! u8): return 43 as! u8
 	if code == (0x37 as! u8): return 42 as! u8
 	return 0 as! u8
+kb_tab(l int, ag int, w int) u64:
+	if ag != 0:
+		if l == 1: return if w == 0: fptr("234567890-=") else: fptr("~#{[|`\\^@]}")
+		if l == 2: return if w == 0: fptr("q7890-]") else: fptr("@{[]}\\~")
+		return 0 as! u64
+	if l == 1: return if w == 0: fptr("qwaz;m,./QWAZ:M<>1234567890-!@#$%^&*()[]'\"\\") else: fptr("azqwm,;:!AZQWM?./&e\"'(-e_ca)1234567890^$u%*")
+	if l == 2: return if w == 0: fptr("yzYZ-@#^&*()_+[]{};:'\"\\|<>/?`") else: fptr("zyZYs\"#&/()=?`u+U*oOaA#';:-_^")
+	if l == 3: return if w == 0: fptr("qwertyuiop[]sdfghjkl;'zxcvbn,./QWERTYUIOP{}SDFGHJKL:\"ZXCVBN<>?-=_+") else: fptr("',.pyfgcrl/=oeuidhtns-;qjkxbwvz\"<>PYFGCRL?+OEUIDHTNS_:QJKXBWVZ[]{}")
+	if l == 4: return if w == 0: fptr("ertyuiopsdfgjklnERTYUIOPSDFGJKLN;:") else: fptr("fpgjluy;rstdneikFPGJLUY:RSTDNEIKoO")
+	return 0 as! u64
+kb_find(tf u64, tt u64, uc u16) u16:
+	i ~= 0 as! u64
+	while tf != (0 as! u64) && ld1(tf + i) != (0 as! u8):
+		if (ld1(tf + i) as! u16) == uc: return ld1(tt + i) as! u16
+		i = i + (1 as! u64)
+	return 0 as! u16
+kb_lay(uc u16, ag int) u16:
+	if g_kb_layout <= 0 || uc < (33 as! u16) || uc > (126 as! u16): return uc
+	a u16 := if ag != 0: kb_find(kb_tab(g_kb_layout, 1, 0), kb_tab(g_kb_layout, 1, 1), uc) else: 0 as! u16
+	if a != (0 as! u16): return a
+	b u16 := kb_find(kb_tab(g_kb_layout, 0, 0), kb_tab(g_kb_layout, 0, 1), uc)
+	return if b != (0 as! u16): b else: uc
+export "efi_kb_layout_name" kb_layout_name(id i32) u64:
+	if id == (1 as! i32): return fptr("azerty")
+	if id == (2 as! i32): return fptr("qwertz")
+	if id == (3 as! i32): return fptr("dvorak")
+	if id == (4 as! i32): return fptr("colemak")
+	return if id == (0 as! i32): fptr("us") else: 0 as! u64
+export "efi_kb_layout" kb_layout() i32:
+	return g_kb_layout as! i32
+export "efi_kb_find" kb_find_name(s u64) i32:
+	k ~= 0
+	while k < 6:
+		nm u64 := if k == 5: fptr("qwerty") else: kb_layout_name(k as! i32)
+		i ~= 0 as! u64
+		while ld1(nm + i) != (0 as! u8) && (ld1(s + i) | (0x20 as! u8)) == ld1(nm + i): i = i + (1 as! u64)
+		if ld1(nm + i) == (0 as! u8) && ld1(s + i) <= (32 as! u8): return if k == 5: 0 as! i32 else: k as! i32
+		k = k + 1
+	return -1 as! i32
+kb_cfg(wp u64):
+	wpath(wp, fptr("\\EFI\\amni\\keyboard.cfg"), 48 as! i32)
+export "efi_kb_apply" kb_apply(id i32, save i32) i32:
+	if id < (0 as! i32) || id > (4 as! i32): return -1 as! i32
+	g_kb_layout = id as! int
+	nm u64 := kb_layout_name(id)
+	wp byte[98] ~= []
+	kb_cfg(bptr(wp))
+	rec byte[8] ~= []
+	hzero(bptr(rec), 8 as! u64)
+	hcopy(bptr(rec), nm, cstrlen(nm) as! u64)
+	ok i32 := if save != (0 as! i32): f_write(ld8(os_state() + (72 as! u64)), bptr(wp), bptr(rec), 8 as! u64) else: 0 as! i32
+	ser_lit("KBD: layout=")
+	efi_ser_puts(nm)
+	sm u64 := if ok != (0 as! i32): fptr(" saved\r\n") else: fptr("\r\n")
+	efi_ser_puts(sm)
+	return id
+export "efi_kb_load" kb_load():
+	wp byte[98] ~= []
+	kb_cfg(bptr(wp))
+	od byte[8] ~= []
+	osz byte[8] ~= []
+	st8(bptr(od), 0 as! u64)
+	st8(bptr(osz), 0 as! u64)
+	fs u64 := ld8(os_state() + (72 as! u64))
+	if f_read(fs, bptr(wp), bptr(od), bptr(osz)) == (0 as! i32) || ld8(bptr(od)) == (0 as! u64): return
+	nb byte[20] ~= []
+	hzero(bptr(nb), 20 as! u64)
+	cn u64 := if ld8(bptr(osz)) < (15 as! u64): ld8(bptr(osz)) else: 15 as! u64
+	hcopy(bptr(nb), ld8(bptr(od)), cn)
+	f_free(fs, ld8(bptr(od)))
+	_ := kb_apply(kb_find_name(bptr(nb)), 0 as! i32)
 kb_decode_byte(d u8):
 	if d == (0xE0 as! u8):
 		g_kb_e0 = 1 as! u8
 		return
 	code u8 := d & (0x7F as! u8)
+	if g_kb_e0 != (0 as! u8) && code == (0x38 as! u8):
+		g_kb_altgr = if (d & (0x80 as! u8)) != (0 as! u8): 0 else: 1
+		g_kb_e0 = 0 as! u8
+		return
 	if (d & (0x80 as! u8)) != (0 as! u8):
 		g_kb_e0 = 0 as! u8
 		if code == (0x2A as! u8) || code == (0x36 as! u8):
@@ -493,7 +578,7 @@ kb_decode_byte(d u8):
 			ch u8 := kb_map_letter(code, up)
 			if ch == (0 as! u8):
 				ch = kb_map_sym(code, sh)
-			uc = ch as! u16
+			uc = kb_lay(ch as! u16, g_kb_altgr)
 	if scn != (0 as! u16) || uc != (0 as! u16):
 		kb_push(scn, uc)
 ser_rx_poll():
@@ -517,22 +602,34 @@ ser_rx_poll():
 		lim = lim - 1
 uefi_kb_poll():
 	con_in u64 := ld8(os_state() + (24 as! u64))
-	if con_in == (0 as! u64):
-		return
-	rks u64 := ld8(con_in + (8 as! u64))
-	if rks == (0 as! u64):
-		return
-	k byte[4] ~= []
+	if con_in == (0 as! u64): return
+	if g_kb_ex_tried == 0:
+		g_kb_ex_tried = 1
+		gb byte[16] ~= []
+		st4(bptr(gb), 0xDD9E7534 as! u32)
+		st2(bptr(gb) + (4 as! u64), 0x7762 as! u16)
+		st2(bptr(gb) + (6 as! u64), 0x4698 as! u16)
+		st8(bptr(gb) + (8 as! u64), 0xAA25A61785F5148C as! u64)
+		ob byte[8] ~= []
+		st8(bptr(ob), 0 as! u64)
+		sys u64 := ld8(os_state())
+		g_kb_ex = if sys != (0 as! u64) && bs_handle_proto(ld8(sys + (40 as! u64)), bptr(gb), bptr(ob)) == (0 as! u64): ld8(bptr(ob)) else: 0 as! u64
+	rks u64 := if g_kb_ex != (0 as! u64): ld8(g_kb_ex + (8 as! u64)) else: ld8(con_in + (8 as! u64))
+	if rks == (0 as! u64): return
+	k byte[16] ~= []
 	lim := 16
 	while lim > 0:
-		st4(bptr(k), 0 as! u32)
-		rc u64 := c_call<u64>(rks, con_in, bptr(k))
-		if rc != (0 as! u64):
-			break
+		hzero(bptr(k), 16 as! u64)
+		rc u64 := if g_kb_ex != (0 as! u64): c_call<u64>(rks, g_kb_ex, bptr(k)) else: c_call<u64>(rks, con_in, bptr(k))
+		if rc != (0 as! u64): break
 		scn u16 := ld2(bptr(k))
-		uc u16 := ld2(bptr(k) + (2 as! u64))
-		if scn != (0 as! u16) || uc != (0 as! u16):
-			kb_push(scn, uc)
+		uc0 u16 := ld2(bptr(k) + (2 as! u64))
+		ss u32 := ld4(bptr(k) + (4 as! u64))
+		sv := (ss & (0x80000000 as! u32)) != (0 as! u32)
+		ag := if sv && (ss & (0x10 as! u32)) != (0 as! u32): 1 else: 0
+		ct := sv && (ss & (0x0C as! u32)) != (0 as! u32) && ((uc0 | (0x20 as! u16)) >= (97 as! u16)) && ((uc0 | (0x20 as! u16)) <= (122 as! u16))
+		uc u16 := if ct: uc0 & (0x1F as! u16) else: kb_lay(uc0, ag)
+		if scn != (0 as! u16) || uc != (0 as! u16): kb_push(scn, uc)
 		lim = lim - 1
 export "efi_kb_init" efi_kb_init():
 	ps2_flush()
@@ -696,6 +793,7 @@ export "efi_mouse_init" efi_mouse_init():
 	if absp == (0 as! u64):
 		absp = bs_locate_proto(0x8D59D32B as! u32, 0xC655 as! u16, 0x4AE9 as! u16, 0x9B as! u8, 0x15 as! u8, 0xF2 as! u8, 0x59 as! u8, 0x04 as! u8, 0x99 as! u8, 0x2A as! u8, 0x43 as! u8)
 		st8(os_state() + (48 as! u64), absp)
+	hid_scan()
 ps2_poll(c u64):
 	lim := 100
 	w i32 := ld4(c + (24 as! u64)) as! i32
@@ -713,17 +811,13 @@ ps2_poll(c u64):
 			g_ps2_cycle = g_ps2_cycle + (1 as! i32)
 			if g_ps2_cycle == (3 as! i32):
 				g_ps2_cycle = 0 as! i32
-				dx i32 := (ld1(bptr(g_ps2_pkt) + (1 as! u64)) as! i8) as! i32
-				dy i32 := (ld1(bptr(g_ps2_pkt) + (2 as! u64)) as! i8) as! i32
-				g_ps2_btn = ld1(bptr(g_ps2_pkt)) & (0x07 as! u8)
-				g_ps2_x = g_ps2_x + dx
-				g_ps2_y = g_ps2_y - dy
-				if g_ps2_x < (0 as! i32): g_ps2_x = 0 as! i32
-				if g_ps2_y < (0 as! i32): g_ps2_y = 0 as! i32
-				if w > (0 as! i32) && g_ps2_x >= w: g_ps2_x = w - (1 as! i32)
-				if h > (0 as! i32) && g_ps2_y >= h: g_ps2_y = h - (1 as! i32)
-				st4(c + (40 as! u64), g_ps2_x as! u32)
-				st4(c + (44 as! u64), g_ps2_y as! u32)
+				b0 u8 := ld1(bptr(g_ps2_pkt))
+				dx ~= ld1(bptr(g_ps2_pkt) + (1 as! u64)) as! i32
+				dy ~= ld1(bptr(g_ps2_pkt) + (2 as! u64)) as! i32
+				dx = if (b0 & (0x10 as! u8)) != (0 as! u8): dx - (256 as! i32) else: dx
+				dy = if (b0 & (0x20 as! u8)) != (0 as! u8): dy - (256 as! i32) else: dy
+				g_ps2_btn = b0 & (0x07 as! u8)
+				if (b0 & (0xC0 as! u8)) == (0 as! u8): ptr_rel(c, dx, -dy)
 				mlv u8 := if (g_ps2_btn & (1 as! u8)) != (0 as! u8): 1 as! u8 else: 0 as! u8
 				mrv u8 := if (g_ps2_btn & (2 as! u8)) != (0 as! u8): 1 as! u8 else: 0 as! u8
 				st1(c + (48 as! u64), mlv)
@@ -782,39 +876,14 @@ export "efi_mouse_poll" efi_mouse_poll(c u64):
 				b2 u8 := if (ab & (2 as! u32)) != (0 as! u32): 2 as! u8 else: 0 as! u8
 				g_abs_btn_latch = b1 | b2
 				st4(msym(14 as! i32), 2 as! u32)
-	ml u8 := if ((g_ps2_btn & (1 as! u8)) != (0 as! u8)) || ((g_abs_btn_latch & (1 as! u8)) != (0 as! u8)): 1 as! u8 else: 0 as! u8
-	mr u8 := if ((g_ps2_btn & (2 as! u8)) != (0 as! u8)) || ((g_abs_btn_latch & (2 as! u8)) != (0 as! u8)): 1 as! u8 else: 0 as! u8
+	px u32 := ld4(c + (40 as! u64))
+	py u32 := ld4(c + (44 as! u64))
+	hb u8 := hid_poll(c)
+	ml u8 := if ((g_ps2_btn | g_abs_btn_latch | hb) & (1 as! u8)) != (0 as! u8): 1 as! u8 else: 0 as! u8
+	mr u8 := if ((g_ps2_btn | g_abs_btn_latch | hb) & (2 as! u8)) != (0 as! u8): 1 as! u8 else: 0 as! u8
 	st1(c + (48 as! u64), ml)
 	st1(c + (49 as! u64), mr)
-	ptr u64 := ld8(c + (1632 as! u64))
-	if ml == (0 as! u8) && mr == (0 as! u8) && ptr != (0 as! u64):
-		pev u64 := ld8(ptr + (16 as! u64))
-		bs_check_event(pev)
-		pst byte[16] ~= []
-		hzero(bptr(pst), 16 as! u64)
-		pgs u64 := ld8(ptr + (8 as! u64))
-		if pgs != (0 as! u64):
-			prc u64 := c_call<u64>(pgs, ptr, bptr(pst))
-			if prc == (0 as! u64):
-				dx i32 ~= ld4(bptr(pst)) as! i32
-				dy i32 ~= ld4(bptr(pst) + (4 as! u64)) as! i32
-				if dx > (24 as! i32): dx = 24 as! i32
-				elif dx < (-24 as! i32): dx = -24 as! i32
-				if dy > (24 as! i32): dy = 24 as! i32
-				elif dy < (-24 as! i32): dy = -24 as! i32
-				nx i32 ~= (ld4(c + (40 as! u64)) as! i32) + dx
-				ny i32 ~= (ld4(c + (44 as! u64)) as! i32) + dy
-				wi i32 := w as! i32
-				hi i32 := h as! i32
-				if nx < (0 as! i32): nx = 0 as! i32
-				if ny < (0 as! i32): ny = 0 as! i32
-				if wi > (0 as! i32) && nx >= wi: nx = wi - (1 as! i32)
-				if hi > (0 as! i32) && ny >= hi: ny = hi - (1 as! i32)
-				st4(c + (40 as! u64), nx as! u32)
-				st4(c + (44 as! u64), ny as! u32)
-				st1(c + (48 as! u64), ld1(c + (48 as! u64)) | ld1(bptr(pst) + (12 as! u64)))
-				st1(c + (49 as! u64), ld1(c + (49 as! u64)) | ld1(bptr(pst) + (13 as! u64)))
-				st4(msym(14 as! i32), 3 as! u32)
+	if hb != (0 as! u8) || px != ld4(c + (40 as! u64)) || py != ld4(c + (44 as! u64)): st4(msym(14 as! i32), 3 as! u32)
 net_up() int:
 	v u8 := ld1(gsym(27 as! i32))
 	r := if v != (0 as! u8): 1 else: 0
@@ -3113,7 +3182,8 @@ export "amni_sub_fault_log" amni_sub_fault_log(vec u64, rip u64, err u64, cr2 u6
 			i = i + 1
 		ser_lit("\r\n")
 export "amni_lx_timer_c" amni_lx_timer_c(fr u64):
-	outb(0x20 as! u16, 0x20 as! u8)
+	if ld8(msym(20 as! i32)) == (0 as! u64):
+		outb(0x20 as! u16, 0x20 as! u8)
 	tp u64 := msym(2 as! i32)
 	ticks u64 := ld8(tp) + (1 as! u64)
 	st8(tp, ticks)
@@ -3183,21 +3253,28 @@ export "efi_hw_install_faults" efi_hw_install_faults():
 	base u64 := ld8(bptr(idtr) + (2 as! u64))
 	if base != (0 as! u64):
 		cs u16 := rdcs() as! u16
-		make_idt_gate(base + (0x200 as! u64), misr(10 as! i32), cs, 0x8E as! u8)
-		outb(0x20 as! u16, 0x11 as! u8)
-		outb(0xA0 as! u16, 0x11 as! u8)
-		outb(0x21 as! u16, 0x20 as! u8)
-		outb(0xA1 as! u16, 0x28 as! u8)
-		outb(0x21 as! u16, 0x04 as! u8)
-		outb(0xA1 as! u16, 0x02 as! u8)
-		outb(0x21 as! u16, 0x01 as! u8)
-		outb(0xA1 as! u16, 0x01 as! u8)
-		outb(0xA1 as! u16, 0xFF as! u8)
-		outb(0x21 as! u16, 0xFE as! u8)
-		outb(0x43 as! u16, 0x36 as! u8)
-		outb(0x40 as! u16, 0x9C as! u8)
-		outb(0x40 as! u16, 0x2E as! u8)
-		ser_lit("WINE-TEST: timer armed (PIT 100Hz -> vec0x20)\r\n")
+		v i32 := irq0_vec()
+		apic u64 := rdmsr(0x1B as! u32) & (0xFFFFFFFFFFFFF000 as! u64)
+		lvt u32 := 0x10000 as! u32
+		if v <= (0 as! i32) && apic != (0 as! u64):
+			lvt = vld4(apic + (0x320 as! u64))
+		v = if v > (0 as! i32): v else: if (lvt & (0x10000 as! u32)) == (0 as! u32) && (lvt & (0xFF as! u32)) >= (0x20 as! u32): (lvt & (0xFF as! u32)) as! i32 else: -1 as! i32
+		src := if lvt == (0x10000 as! u32): "8259" else: "lapic"
+		if v > (0 as! i32):
+			e u64 := base + ((v * (16 as! i32)) as! u64)
+			old u64 := ((vld8(e) & (0xFFFF as! u64)) | ((vld8(e) >> (32 as! u64)) & (0xFFFF0000 as! u64))) | ((vld8(e + (8 as! u64)) & (0xFFFFFFFF as! u64)) << (32 as! u64))
+			bs u64 := ld8(os_state() + (32 as! u64))
+			tpl u64 := c_call<u64>(ld8(bs + (24 as! u64)), 31 as! u64)
+			st8(msym(20 as! i32), old)
+			make_idt_gate(e, misr(10 as! i32), cs, 0x8E as! u8)
+			_ := c_call<u64>(ld8(bs + (32 as! u64)), tpl)
+			ser_lit("TIMER: sampler chained to firmware timer ")
+			ser_lit(src)
+			ser_lit(" vec=0x")
+			efi_ser_hex32(v as! u32)
+			ser_lit("\r\n")
+		else:
+			ser_lit("TIMER: firmware timer vector unknown, sampler not armed\r\n")
 preempt_seed():
 	idtr byte[10] ~= []
 	hzero(bptr(idtr), 10 as! u64)

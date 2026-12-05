@@ -6,6 +6,12 @@ extern ld8(p u64) u64 = "hr_ld8"
 extern hzero(d u64, n u64) = "hr_zero"
 extern bptr(b const byte[:]) u64 = "hr_ffi_ptr"
 g_img_cnt int ~= 0
+g_into u64 ~= 0 as! u64
+g_into_w int ~= 0
+g_into_h int ~= 0
+g_into_ow int ~= 0
+g_into_oh int ~= 0
+g_nul byte[8] ~= []
 g_img_url byte[2048] ~= []
 g_img_w byte[32] ~= []
 g_img_h byte[32] ~= []
@@ -427,23 +433,30 @@ export "amni_img_decode_jpeg" img_decode_jpeg(url u64, data u64, ln_in i32) i32:
 		pos = se
 	if sos_pos < 0 || w <= 0 || h <= 0 || ncomp <= 0:
 		return -1 as! i32
-	slot := if g_img_cnt < 8: g_img_cnt else: 7
-	if g_img_cnt < 8:
+	into := g_into
+	g_into = 0 as! u64
+	lw := if into != (0 as! u64): g_into_w else: 384
+	lh := if into != (0 as! u64): g_into_h else: 216
+	slot := if into != (0 as! u64): 0 else: if g_img_cnt < 8: g_img_cnt else: 7
+	if into == (0 as! u64) && g_img_cnt < 8:
 		g_img_cnt = g_img_cnt + 1
 	tw ~= w
 	th ~= h
-	if tw > 384:
-		th = (th * 384) / tw
-		tw = 384
-	if th > 216:
-		tw = (tw * 216) / th
-		th = 216
+	if tw > lw:
+		th = (th * lw) / tw
+		tw = lw
+	if th > lh:
+		tw = (tw * lh) / th
+		th = lh
 	if tw < 1: tw = 1
 	if th < 1: th = 1
-	sti(bptr(g_img_w), slot, tw)
-	sti(bptr(g_img_h), slot, th)
-	c_cpy(bptr(g_img_url) + ((slot * 256) as! u64), url, 255)
-	dst u64 := bptr(g_img_px) + ((slot * 82944 * 4) as! u64)
+	g_into_ow = tw
+	g_into_oh = th
+	if into == (0 as! u64):
+		sti(bptr(g_img_w), slot, tw)
+		sti(bptr(g_img_h), slot, th)
+		c_cpy(bptr(g_img_url) + ((slot * 256) as! u64), url, 255)
+	dst u64 := if into != (0 as! u64): into else: bptr(g_img_px) + ((slot * 82944 * 4) as! u64)
 	hzero(dst, (tw * th * 4) as! u64)
 	h0 := ld1(bptr(g_c_h)) as! int
 	v0 := ld1(bptr(g_c_v)) as! int
@@ -519,6 +532,18 @@ export "amni_img_decode_jpeg" img_decode_jpeg(url u64, data u64, ln_in i32) i32:
 			mx = mx + 1
 		my = my + 1
 	return slot as! i32
+export "amni_img_decode_into" img_decode_into(data u64, ln i32, out u64, mw i32, mh i32, osz u64) i32:
+	g_into = out
+	g_into_w = mw as! int
+	g_into_h = mh as! int
+	g_into_ow = 0
+	g_into_oh = 0
+	hzero(bptr(g_nul), 8 as! u64)
+	r := img_decode_jpeg(bptr(g_nul), data, ln)
+	g_into = 0 as! u64
+	st4(osz, g_into_ow as! u32)
+	st4(osz + (4 as! u64), g_into_oh as! u32)
+	return r
 export "amni_img_blit" img_blit(c u64, slot_in i32, dx_in i32, dy_in i32, dw_in i32, dh_in i32, rad_in i32, vy0_in i32, vy1_in i32):
 	s := slot_in as! int
 	if c == (0 as! u64) || s < 0 || s >= g_img_cnt:

@@ -1,0 +1,9 @@
+# efi_skin
+
+Desktop skins for Amni-Core: the default skin and the Amni-OS skin.
+
+The Amni-OS skin applies the Amni-OS palette (near-black surfaces, warm gold accent, light text) to the desktop, start bar, windows and icons through theme 3, and shows an Amni-OS wallpaper. Wallpapers are the baseline JPEG files in `\EFI\amni\skins\amni-os`. They are decoded at up to 2560x1600 into a scratch buffer and scaled to cover the screen, keeping their aspect ratio and cropping the overflow evenly. AmniScient, the Amni-OS default, is shown first. The animated wallpaper engine is switched to its static mode so the picture stays in place. If no wallpaper can be read, the procedural wallpaper is drawn in the Amni-OS palette instead.
+
+`efi_skin_apply(ctx, id, wall, save)` selects skin 0 (default) or 1 (Amni-OS). A wall index of -1 picks the default wallpaper. Entering the Amni-OS skin snapshots the current palette and theme id, and returning to the default skin restores that snapshot, regenerates the procedural wallpaper and restarts the animated wallpaper. When save is nonzero the choice is written to `\EFI\amni\skin.cfg` as an 8-byte record: skin, wallpaper index, previous theme. Each change logs `SKIN:` to serial.
+
+`efi_skin_next(ctx)` moves to the next Amni-OS wallpaper and saves it. `efi_skin_off(ctx)` returns to the default skin when the Amni-OS skin is active, and is called before a theme is picked. `efi_skin_reapply(ctx)` redraws the Amni-OS wallpaper after a display mode change. `efi_skin_load(ctx)` restores the saved skin at boot. `efi_skin` returns the active skin and `efi_skin_wall_name` returns the name of the current wallpaper without its extension.

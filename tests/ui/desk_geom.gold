@@ -1,0 +1,5 @@
+# desk_geom
+
+Geometric check for the Amni-Core desktop icon layout, run on the host against a QEMU serial log.
+
+The program takes the path of a serial log. It reads every `DESK_ICON index x y width height` line, starting over whenever icon 0 appears so only the last layout counts, and the `DESK_WORK width top` line that gives the work area above the taskbar. It then checks that every icon lies fully inside the work area, that every icon shares its left edge with an icon in the top row, and that every pair of icons is at least 12 px apart horizontally or vertically. It prints one line: PASS or FAIL, the icon count, the work area, the smallest gap found and the number of violations. A log with no icons or no work area fails.

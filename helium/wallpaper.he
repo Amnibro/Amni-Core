@@ -67,7 +67,7 @@ export "amni_wallpaper_init" wallpaper_init(ctx u64, w u32, h u32, buf u64):
 		st1(mc + (9 as! u64), (wp_prng(sa) & (255 as! u32)) as! u8)
 		st1(mc + (10 as! u64), ((160 as! u32) + (wp_prng(sa) % (96 as! u32))) as! u8)
 export "amni_wallpaper_set_mode" wallpaper_set_mode(ctx u64, mode u32):
-	if mode >= (4 as! u32): return
+	if mode >= (5 as! u32): return
 	st4(ctx, mode); st4(ctx + (4 as! u64), 0 as! u32)
 	if mode == (2 as! u32):
 		sa u64 := ctx + (3900 as! u64)

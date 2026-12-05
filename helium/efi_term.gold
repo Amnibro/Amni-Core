@@ -9,3 +9,7 @@ Each terminal instance maintains a fixed text scrollback buffer, active command 
 ## Interactive Shell Commands
 
 Line dispatch parses built-in system, filesystem, cryptographic, networking, binary loader, and native Helium commands. Supported operations include directory listing, file reading, writing, creation, and deletion over the EFI Simple File System, GF(17) field and GPU vector checks, live theme, glass translucency, and display mode tuning, DHCP, ping, DNS lookup, and HTTP fetching, ELF, PE, and WebAssembly execution, cooperative kernel thread demonstrations, direct in-OS Helium code evaluation, and firmware reboot or shutdown requests.
+
+## Input, Display, Boot and Skin Commands
+
+`kbd [us|azerty|qwertz|dvorak|colemak]` shows or switches the keyboard layout. `pointer [1-20]` shows or sets the pointer speed. `hid` lists the pointing devices found. `res [n]` lists or sets display modes, with mode 0 marked native. `bootentry [add|first]` reports or registers the Amni-Core firmware boot entry. `skin [default|amni-os|next]` shows or switches the desktop skin and Amni-OS wallpaper. `settings` opens Settings.

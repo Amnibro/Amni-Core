@@ -3,7 +3,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 CLANG=${CLANG:-clang}
 LLD=${LLD:-lld-link}
-HC=${HC:-$([ -x /home/anmire/ai/amni-lang/he-web-mips/build/hc ] && echo /home/anmire/ai/amni-lang/he-web-mips/build/hc || ([ -x /home/anmire/ai/amni-lang/helium/build/hc ] && echo /home/anmire/ai/amni-lang/helium/build/hc || command -v hc))}
+HC=${HC:-$([ -x "$HOME/ai/amni-lang/helium/build/hc" ] && echo "$HOME/ai/amni-lang/helium/build/hc" || ([ -x /mnt/data/ai/amni-lang/helium/build/hc ] && echo /mnt/data/ai/amni-lang/helium/build/hc || ([ -x "$HOME/ai/amni-lang/he-web-mips/build/hc" ] && echo "$HOME/ai/amni-lang/he-web-mips/build/hc" || command -v hc)))}
 CF="-target x86_64-unknown-windows -ffreestanding -fshort-wchar -mno-red-zone -Iinclude -O2 -Wall -Wextra -DWASM_KERNEL -fno-vectorize -fno-slp-vectorize"
 HE_CF="-target x86_64-unknown-windows -ffreestanding -fshort-wchar -mno-red-zone -Iinclude/helium_efi -O2 -w -fno-builtin -fno-vectorize -fno-slp-vectorize"
 mkdir -p build

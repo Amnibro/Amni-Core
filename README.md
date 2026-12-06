@@ -37,7 +37,7 @@ Active development. The desktop and native binary execution work today; the API 
 
 ## Build
 
-`bash scripts/build_efi.sh` produces `build/BOOTX64.EFI`, which boots under QEMU/OVMF or from a UEFI USB stick.
+The shipped UEFI OS image is built from freestanding Helium modules (`helium/*.he`, specified in Gold `helium/*.gold`, with `helium/efi_main.he` as the kernel entry point) plus two x86-64 assembly stubs (`arch/x86_64/hw.S` and `arch/x86_64/hw_main.S`). `bash scripts/build_efi.sh` compiles the Helium modules to C with `hc` (`HC` defaults to `$HOME/ai/amni-lang/helium/build/hc`), compiles and links freestanding with `clang` and `lld-link`, and produces `build/BOOTX64.EFI`, which boots under QEMU/OVMF or from a UEFI USB stick. Legacy C sources under `src/` remain only as a host regression reference harness (`scripts/run_tests.sh`).
 
 To boot it from a USB stick or install it next to Windows or Linux on an existing EFI partition, see [docs/INSTALL-EFI.md](docs/INSTALL-EFI.md).
 

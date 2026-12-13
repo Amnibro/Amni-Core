@@ -3,6 +3,7 @@ extern st1(p u64, v u8) = "hr_st1"
 extern ld4(p u64) u32 = "hr_ld4"
 extern st4(p u64, v u32) = "hr_st4"
 extern ld8(p u64) u64 = "hr_ld8"
+extern st8(p u64, v u64) = "hr_st8"
 extern hcopy(d u64, s u64, n u64) = "hr_copy"
 extern hzero(d u64, n u64) = "hr_zero"
 extern fptr(s str) u64 = "hr_ffi_ptr"
@@ -30,6 +31,13 @@ extern gfx_set_corners(m i32) = "gfx_set_corners"
 extern heui_card(c u64, x i32, y i32, w i32, h i32, title u64, accent u32) = "amni_heui_card"
 extern heui_pill(c u64, x i32, y i32, w i32, h i32, label u64, accent u32, active i32) i32 = "amni_heui_pill"
 extern heui_toast(msg u64, kind i32, ttl i32) = "amni_heui_toast_push"
+extern vfs_init() = "amni_vfs_init"
+extern vfs_write(slot i32, path u64, data u64, dlen i32) i32 = "amni_vfs_write"
+extern vfs_read(slot i32, path u64, out u64, cap i32) i32 = "amni_vfs_read"
+extern vfs_fork(src i32, dst i32) i32 = "amni_vfs_fork"
+extern vfs_compact(slot i32) i32 = "amni_vfs_compact"
+extern vfs_diff(parent i32, child i32, out u64, cap i32) i32 = "amni_vfs_diff"
+extern hegpu_lane_stats(lane i32, sub u64, done u64, bad u64, bp u64) = "amni_hegpu_lane_stats"
 g_ag_init int ~= 0
 g_ag_prov int ~= 0
 g_ag_peer_ip byte[4] ~= []
@@ -37,6 +45,11 @@ g_ag_peer_port u16 ~= 1719 as! u16
 g_ag_key byte[192] ~= []
 g_ag_model byte[64] ~= []
 g_ag_auto_tool int ~= 1
+g_ag_pol int ~= 0
+g_ag_max_calls int ~= 32
+g_ag_calls u64 ~= 0 as! u64
+g_ag_denied u64 ~= 0 as! u64
+g_ag_vfs_slot int ~= 0
 g_ag_in byte[256] ~= []
 g_ag_in_len int ~= 0
 g_ag_msgs byte[3072] ~= []
@@ -47,6 +60,7 @@ g_ag_req byte[8192] ~= []
 g_ag_resp byte[16384] ~= []
 g_ag_hdr byte[512] ~= []
 g_ag_tmp byte[2048] ~= []
+g_ag_san byte[512] ~= []
 c_len(s u64) int:
 	if s == (0 as! u64): return 0
 	n ~= 0
@@ -313,7 +327,69 @@ export "amni_agent_load_cfg" agent_load_cfg(buf u64, blen_in i32) i32:
 			hzero(bptr(g_ag_model[..]), 64 as! u64)
 			_ := cat_s(bptr(g_ag_model[..]), 0, 62, lp + (6 as! u64))
 			applied = applied + 1
+		else if starts_ci(lp, fptr("policy=")) != 0:
+			pp u64 := lp + (7 as! u64)
+			g_ag_pol = if starts_ci(pp, fptr("offline")) != 0: 1 else: if starts_ci(pp, fptr("sandbox")) != 0: 2 else: if starts_ci(pp, fptr("attended")) != 0: 3 else: 0
+			applied = applied + 1
 	return applied as! i32
+pol_name(p int) u64:
+	if p == 1: fptr("offline") else: if p == 2: fptr("sandbox") else: if p == 3: fptr("attended") else: fptr("default")
+export "amni_agent_set_policy" agent_set_policy(pol_in i32, max_calls_in i32):
+	v := pol_in as! int
+	g_ag_pol = if v >= 0 && v <= 3: v else: 0
+	g_ag_max_calls = if max_calls_in > (0 as! i32): max_calls_in as! int else: 32
+	g_ag_calls = 0 as! u64
+	g_ag_denied = 0 as! u64
+export "amni_agent_get_policy" agent_get_policy() i32:
+	g_ag_pol as! i32
+export "amni_agent_policy_stats" agent_policy_stats(out_calls u64, out_denied u64):
+	if out_calls != (0 as! u64): st8(out_calls, g_ag_calls)
+	if out_denied != (0 as! u64): st8(out_denied, g_ag_denied)
+export "amni_agent_sanitize" agent_sanitize(src u64, dst u64, cap_in i32) i32:
+	if src == (0 as! u64) || dst == (0 as! u64) || cap_in <= (1 as! i32): return 0 as! i32
+	cap := cap_in as! int
+	o ~= 0
+	i ~= 0
+	while o < cap - 1:
+		ch u8 := ld1(src + (i as! u64))
+		if ch == (0 as! u8): break
+		p u64 := src + (i as! u64)
+		if starts_ci(p, fptr("TOOL:")) != 0:
+			o = cat_s(dst, o, cap, fptr("T00L_"))
+			i = i + 5
+		elif starts_ci(p, fptr("<tool_call>")) != 0:
+			o = cat_s(dst, o, cap, fptr("[tool_call]"))
+			i = i + 11
+		elif starts_ci(p, fptr("</tool_call>")) != 0:
+			o = cat_s(dst, o, cap, fptr("[/tool_call]"))
+			i = i + 12
+		elif starts_ci(p, fptr("<|im_start|>")) != 0:
+			o = cat_s(dst, o, cap, fptr("[im_start]"))
+			i = i + 12
+		elif starts_ci(p, fptr("<|im_end|>")) != 0:
+			o = cat_s(dst, o, cap, fptr("[im_end]"))
+			i = i + 10
+		else:
+			o = cat_ch(dst, o, cap, ch)
+			i = i + 1
+	st1(dst + (o as! u64), 0 as! u8)
+	o as! i32
+policy_gate(cls int, out u64, cap int) int:
+	if g_ag_max_calls > 0 && (g_ag_calls as! int) >= g_ag_max_calls:
+		g_ag_denied = g_ag_denied + (1 as! u64)
+		_ := cat_s(out, 0, cap, fptr("[POLICY BUDGET] tool call limit reached"))
+		return 0
+	allow_exec := if g_ag_pol == 3: 0 else: 1
+	allow_ui := if g_ag_pol == 2 || g_ag_pol == 3: 0 else: 1
+	allow_net := if g_ag_pol == 0: 1 else: 0
+	allow := if cls == 0: 1 else: if cls == 1: allow_exec else: if cls == 2: allow_ui else: allow_net
+	if allow == 0:
+		g_ag_denied = g_ag_denied + (1 as! u64)
+		msg u64 := if g_ag_pol == 3: fptr("[POLICY ASK] approval required") else: fptr("[POLICY DENY] blocked by capability profile")
+		_ := cat_s(out, 0, cap, msg)
+		return 0
+	g_ag_calls = g_ag_calls + (1 as! u64)
+	1
 export "amni_agent_status" agent_status(out u64, cap_in i32) i32:
 	if out == (0 as! u64) || cap_in <= (1 as! i32): return 0 as! i32
 	cap := cap_in as! int
@@ -338,10 +414,12 @@ export "amni_agent_status" agent_status(out u64, cap_in i32) i32:
 	else:
 		o = cat_s(out, o, cap, fptr("offline-helper"))
 	o = cat_s(out, o, cap, fptr(" key="))
-	if ld1(bptr(g_ag_key[..])) != (0 as! u8):
-		o = cat_s(out, o, cap, fptr("set"))
-	else:
-		o = cat_s(out, o, cap, fptr("none"))
+	kstr u64 := if ld1(bptr(g_ag_key[..])) != (0 as! u8): fptr("set") else: fptr("none")
+	o = cat_s(out, o, cap, kstr)
+	o = cat_s(out, o, cap, fptr(" policy="))
+	o = cat_s(out, o, cap, pol_name(g_ag_pol))
+	o = cat_s(out, o, cap, fptr(" vfs="))
+	o = cat_u64(out, o, cap, g_ag_vfs_slot as! u64)
 	return o as! i32
 build_sys_ctx():
 	cp u64 := bptr(g_ag_ctx[..])
@@ -351,14 +429,14 @@ build_sys_ctx():
 	o = cat_u64(cp, o, 1020, ld8(os_state() + (120 as! u64)))
 	o = cat_s(cp, o, 1020, fptr("MB | NET="))
 	nup := ld1(gsym(27 as! i32)) != (0 as! u8)
-	if nup: o = cat_s(cp, o, 1020, fptr("UP"))
-	else: o = cat_s(cp, o, 1020, fptr("DOWN"))
+	nstr u64 := if nup: fptr("UP") else: fptr("DOWN")
+	o = cat_s(cp, o, 1020, nstr)
 	o = cat_s(cp, o, 1020, fptr(" | HW="))
 	hwb byte[160] ~= []
 	hzero(bptr(hwb[..]), 160 as! u64)
 	_ := hw_summary(bptr(hwb[..]), 158 as! i32)
 	o = cat_s(cp, o, 1020, bptr(hwb[..]))
-	o = cat_s(cp, o, 1020, fptr(" | Tools: TOOL:PCI, TOOL:PQE, TOOL:DIAG, TOOL:HE <code>, TOOL:THEME <0-2>, TOOL:CORNERS <0|1>"))
+	o = cat_s(cp, o, 1020, fptr(" | Tools: TOOL:PCI, TOOL:PQE, TOOL:DIAG, TOOL:HE, TOOL:VFS_WRITE/READ/FORK/SWITCH/DIFF/COMPACT, TOOL:GPU_LANES"))
 export "amni_agent_exec_tool" agent_exec_tool(cmd u64, out u64, cap_in i32) i32:
 	if cmd == (0 as! u64) || out == (0 as! u64) || cap_in <= (1 as! i32): return 0 as! i32
 	cap := cap_in as! int
@@ -369,6 +447,7 @@ export "amni_agent_exec_tool" agent_exec_tool(cmd u64, out u64, cap_in i32) i32:
 		p = p + (5 as! u64)
 		while ld1(p) == (32 as! u8): p = p + (1 as! u64)
 	if starts_ci(p, fptr("PQE")) != 0:
+		if policy_gate(0, out, cap) == 0: return c_len(out) as! i32
 		o := cat_s(out, 0, cap, fptr("[PQE] "))
 		hwb byte[200] ~= []
 		hzero(bptr(hwb[..]), 200 as! u64)
@@ -376,6 +455,7 @@ export "amni_agent_exec_tool" agent_exec_tool(cmd u64, out u64, cap_in i32) i32:
 		o = cat_s(out, o, cap, bptr(hwb[..]))
 		return o as! i32
 	if starts_ci(p, fptr("PCI")) != 0:
+		if policy_gate(0, out, cap) == 0: return c_len(out) as! i32
 		o := cat_s(out, 0, cap, fptr("[PCIe] "))
 		hwb byte[160] ~= []
 		hzero(bptr(hwb[..]), 160 as! u64)
@@ -383,12 +463,14 @@ export "amni_agent_exec_tool" agent_exec_tool(cmd u64, out u64, cap_in i32) i32:
 		o = cat_s(out, o, cap, bptr(hwb[..]))
 		return o as! i32
 	if starts_ci(p, fptr("DIAG")) != 0:
+		if policy_gate(0, out, cap) == 0: return c_len(out) as! i32
 		o := cat_s(out, 0, cap, fptr("[DIAG] "))
 		hzero(bptr(g_ag_tmp[..]), 2048 as! u64)
 		_ := diag_export(bptr(g_ag_tmp[..]), 320 as! i32)
 		o = cat_s(out, o, cap, bptr(g_ag_tmp[..]))
 		return o as! i32
 	if starts_ci(p, fptr("HE ")) != 0:
+		if policy_gate(1, out, cap) == 0: return c_len(out) as! i32
 		code u64 := p + (3 as! u64)
 		cl := c_len(code)
 		hzero(bptr(g_ag_tmp[..]), 2048 as! u64)
@@ -396,22 +478,97 @@ export "amni_agent_exec_tool" agent_exec_tool(cmd u64, out u64, cap_in i32) i32:
 		o := cat_s(out, 0, cap, fptr("[HE] "))
 		o = cat_s(out, o, cap, bptr(g_ag_tmp[..]))
 		return o as! i32
+	if starts_ci(p, fptr("VFS_WRITE ")) != 0:
+		if policy_gate(0, out, cap) == 0: return c_len(out) as! i32
+		vfs_init()
+		ap u64 := p + (10 as! u64)
+		sp ~= 0
+		while ld1(ap + (sp as! u64)) != (0 as! u8) && ld1(ap + (sp as! u64)) != (32 as! u8) && sp < 120: sp = sp + 1
+		pb byte[128] ~= []
+		hzero(bptr(pb[..]), 128 as! u64)
+		if sp > 0: hcopy(bptr(pb[..]), ap, sp as! u64)
+		dp u64 := if ld1(ap + (sp as! u64)) == (32 as! u8): ap + ((sp + 1) as! u64) else: fptr("")
+		rc := vfs_write(g_ag_vfs_slot as! i32, bptr(pb[..]), dp, c_len(dp) as! i32) as! int
+		msg u64 := if rc >= 0: fptr("[VFS] Written") else: fptr("[VFS] Write denied")
+		return cat_s(out, 0, cap, msg) as! i32
+	if starts_ci(p, fptr("VFS_READ ")) != 0:
+		if policy_gate(0, out, cap) == 0: return c_len(out) as! i32
+		vfs_init()
+		hzero(bptr(g_ag_tmp[..]), 512 as! u64)
+		rc := vfs_read(g_ag_vfs_slot as! i32, p + (9 as! u64), bptr(g_ag_tmp[..]), 480 as! i32) as! int
+		if rc < 0: return cat_s(out, 0, cap, fptr("[VFS] Read denied")) as! i32
+		_ := agent_sanitize(bptr(g_ag_tmp[..]), bptr(g_ag_san[..]), 480 as! i32)
+		o := cat_s(out, 0, cap, fptr("[VFS] "))
+		o = cat_s(out, o, cap, bptr(g_ag_san[..]))
+		return o as! i32
+	if starts_ci(p, fptr("VFS_FORK ")) != 0:
+		if policy_gate(0, out, cap) == 0: return c_len(out) as! i32
+		vfs_init()
+		dst := (ld1(p + (9 as! u64)) as! int) - 48
+		rc := vfs_fork(g_ag_vfs_slot as! i32, dst as! i32) as! int
+		msg u64 := if rc == 0: fptr("[VFS] CoW fork OK") else: fptr("[VFS] Fork failed")
+		return cat_s(out, 0, cap, msg) as! i32
+	if starts_ci(p, fptr("VFS_SWITCH ")) != 0:
+		if policy_gate(0, out, cap) == 0: return c_len(out) as! i32
+		sl := (ld1(p + (11 as! u64)) as! int) - 48
+		if sl >= 0 && sl < 8:
+			g_ag_vfs_slot = sl
+			return cat_s(out, 0, cap, fptr("[VFS] Switched branch")) as! i32
+		return cat_s(out, 0, cap, fptr("[VFS] Bad slot")) as! i32
+	if starts_ci(p, fptr("VFS_DIFF ")) != 0:
+		if policy_gate(0, out, cap) == 0: return c_len(out) as! i32
+		vfs_init()
+		dst := (ld1(p + (9 as! u64)) as! int) - 48
+		hzero(bptr(g_ag_tmp[..]), 512 as! u64)
+		dn := vfs_diff(g_ag_vfs_slot as! i32, dst as! i32, bptr(g_ag_tmp[..]), 480 as! i32) as! int
+		if dn <= 0: return cat_s(out, 0, cap, fptr("[VFS] No diff")) as! i32
+		o := cat_s(out, 0, cap, fptr("[VFS DIFF]\n"))
+		o = cat_s(out, o, cap, bptr(g_ag_tmp[..]))
+		return o as! i32
+	if starts_ci(p, fptr("VFS_COMPACT")) != 0:
+		if policy_gate(0, out, cap) == 0: return c_len(out) as! i32
+		vfs_init()
+		fr := vfs_compact(g_ag_vfs_slot as! i32) as! int
+		fr_u u64 := if fr > 0: fr as! u64 else: 0 as! u64
+		o := cat_s(out, 0, cap, fptr("[VFS] Compacted bytes="))
+		o = cat_u64(out, o, cap, fr_u)
+		return o as! i32
+	if starts_ci(p, fptr("GPU_LANES")) != 0:
+		if policy_gate(0, out, cap) == 0: return c_len(out) as! i32
+		s0 byte[8] ~= []
+		s1 byte[8] ~= []
+		s2 byte[8] ~= []
+		s3 byte[8] ~= []
+		hegpu_lane_stats(-1 as! i32, bptr(s0[..]), bptr(s1[..]), bptr(s2[..]), bptr(s3[..]))
+		o := cat_s(out, 0, cap, fptr("[GPU8] sub="))
+		o = cat_u64(out, o, cap, ld8(bptr(s0[..])))
+		o = cat_s(out, o, cap, fptr(" done="))
+		o = cat_u64(out, o, cap, ld8(bptr(s1[..])))
+		o = cat_s(out, o, cap, fptr(" bad="))
+		o = cat_u64(out, o, cap, ld8(bptr(s2[..])))
+		o = cat_s(out, o, cap, fptr(" bp="))
+		o = cat_u64(out, o, cap, ld8(bptr(s3[..])))
+		return o as! i32
 	if starts_ci(p, fptr("THEME ")) != 0:
+		if policy_gate(2, out, cap) == 0: return c_len(out) as! i32
 		tid := (ld1(p + (6 as! u64)) as! int) - 48
 		if tid >= 0 && tid <= 2:
 			gfx_set_theme(tid as! i32)
 			return cat_s(out, 0, cap, fptr("[UI] Theme updated")) as! i32
 	if starts_ci(p, fptr("CORNERS ")) != 0:
+		if policy_gate(2, out, cap) == 0: return c_len(out) as! i32
 		cm := (ld1(p + (8 as! u64)) as! int) - 48
 		cmv i32 := if cm != 0: 1 as! i32 else: 0 as! i32
 		gfx_set_corners(cmv)
 		return cat_s(out, 0, cap, fptr("[UI] Corner style updated")) as! i32
 	if starts_ci(p, fptr("NET")) != 0:
+		if policy_gate(3, out, cap) == 0: return c_len(out) as! i32
 		nup := ld1(gsym(27 as! i32)) != (0 as! u8)
-		if nup: return cat_s(out, 0, cap, fptr("[NET] Link UP (DHCP active, TLS 1.3 + TCP ready)")) as! i32
-		return cat_s(out, 0, cap, fptr("[NET] Link DOWN -- run 'dhcp' or attach Ethernet/USB-C tether")) as! i32
+		nmsg u64 := if nup: fptr("[NET] Link UP (DHCP active, TLS 1.3 + TCP ready)") else: fptr("[NET] Link DOWN -- run 'dhcp' or attach Ethernet/USB-C tether")
+		return cat_s(out, 0, cap, nmsg) as! i32
 	return 0 as! i32
 try_peer_ask(prompt u64, out u64, cap int) int:
+	if g_ag_pol == 1 || g_ag_pol == 2: return 0
 	if ld1(bptr(g_ag_peer_ip[..])) == (0 as! u8): return 0
 	sid i32 := sock_new(0 as! i32)
 	if sid < (0 as! i32): return 0
@@ -460,6 +617,7 @@ try_peer_ask(prompt u64, out u64, cap int) int:
 	if nl >= got - 1: return 0
 	return cat_s(out, 0, cap, rp + ((nl + 1) as! u64))
 try_https_api(prompt u64, out u64, cap int) int:
+	if g_ag_pol == 1 || g_ag_pol == 2: return 0
 	if ld1(bptr(g_ag_key[..])) == (0 as! u8): return 0
 	host u64 ~= fptr("api.anthropic.com")
 	path u64 ~= fptr("/v1/messages")
@@ -567,17 +725,42 @@ export "amni_agent_ask" agent_ask(prompt u64, out u64, ocap_in i32) i32:
 	if n <= 0:
 		n = offline_helper(prompt, bptr(rep[..]), 500)
 	msg_push(2, bptr(rep[..]))
-	if g_ag_auto_tool != 0 && contains_ci(bptr(rep[..]), fptr("TOOL:")) != 0:
+	if g_ag_auto_tool != 0:
+		tcmd byte[256] ~= []
+		hzero(bptr(tcmd[..]), 256 as! u64)
+		found ~= 0
 		ti ~= 0
 		while ld1(bptr(rep[..]) + (ti as! u64)) != (0 as! u8):
-			if starts_ci(bptr(rep[..]) + (ti as! u64), fptr("TOOL:")) != 0:
-				tout byte[384] ~= []
-				hzero(bptr(tout[..]), 384 as! u64)
-				tn := agent_exec_tool(bptr(rep[..]) + (ti as! u64), bptr(tout[..]), 380 as! i32) as! int
-				if tn > 0:
-					msg_push(3, bptr(tout[..]))
+			rp2 u64 := bptr(rep[..]) + (ti as! u64)
+			if starts_ci(rp2, fptr("<tool_call>")) != 0:
+				s0 := ti + 11
+				e0 ~= s0
+				while ld1(bptr(rep[..]) + (e0 as! u64)) != (0 as! u8) && starts_ci(bptr(rep[..]) + (e0 as! u64), fptr("</tool_call>")) == 0: e0 = e0 + 1
+				if ld1(bptr(rep[..]) + (e0 as! u64)) != (0 as! u8) && e0 > s0:
+					clen := if e0 - s0 > 250: 250 else: e0 - s0
+					hcopy(bptr(tcmd[..]), bptr(rep[..]) + (s0 as! u64), clen as! u64)
+					st1(bptr(tcmd[..]) + (clen as! u64), 0 as! u8)
+					found = 1
+					break
+			at_ls := if ti == 0: 1 else: if ld1(bptr(rep[..]) + ((ti - 1) as! u64)) == (10 as! u8): 1 else: 0
+			if at_ls != 0 && starts_ci(rp2, fptr("TOOL:")) != 0:
+				e1 ~= ti
+				while ld1(bptr(rep[..]) + (e1 as! u64)) != (0 as! u8) && ld1(bptr(rep[..]) + (e1 as! u64)) != (10 as! u8): e1 = e1 + 1
+				clen := if e1 - ti > 250: 250 else: e1 - ti
+				hcopy(bptr(tcmd[..]), rp2, clen as! u64)
+				st1(bptr(tcmd[..]) + (clen as! u64), 0 as! u8)
+				found = 1
 				break
 			ti = ti + 1
+		if found != 0:
+			tout byte[384] ~= []
+			tsan byte[384] ~= []
+			hzero(bptr(tout[..]), 384 as! u64)
+			hzero(bptr(tsan[..]), 384 as! u64)
+			tn := agent_exec_tool(bptr(tcmd[..]), bptr(tout[..]), 380 as! i32) as! int
+			if tn > 0:
+				_ := agent_sanitize(bptr(tout[..]), bptr(tsan[..]), 380 as! i32)
+				msg_push(3, bptr(tsan[..]))
 	diag_log(0 as! i32, fptr("AGENT"), prov_name(g_ag_prov))
 	if out != (0 as! u64) && ocap > 1:
 		return cat_s(out, 0, ocap, bptr(rep[..])) as! i32

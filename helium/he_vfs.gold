@@ -1,0 +1,7 @@
+# he_vfs
+
+Freestanding O(1) Copy-on-Write sandboxed VRAM filesystem with iterative compaction GC, branch diff, and Post-Quantum AEAD file sealing for Amni-Core OS.
+
+Provides 8 isolated workspace slots (`0..7`) backed by append-only inode, open-addressing FNV-1a hash table, path, and data arenas. Lexical path normalization (`amni_vfs_norm`) confines all accesses inside `/workspace`, `/tmp`, `/skills`, and `/sys`, rejecting `..` root escapes, `~`/`$VAR` expansions, reserved control bytes, and arbitrary host paths, while `amni_vfs_seal_ns` locks `/skills` and `/sys` read-only.
+
+Copy-on-write branching (`amni_vfs_fork`) shares parent file data read-only with zero file-data copying and isolates child modifications in an append-only overlay. `amni_vfs_compact` reclaims dead overlay bytes in place via non-recursive heapsort, `amni_vfs_diff` emits host-git-free `+`/`M`/`-` branch diffs, and `amni_vfs_seal_file`/`amni_vfs_open_file` protect files outside the enclave using Amni-Core's Reffelt-256 + SHAKE-256 PQE-AEAD with normalized path AAD and immediate scratch zeroization.

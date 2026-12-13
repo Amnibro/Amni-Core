@@ -69,7 +69,17 @@ uint32_t amni_pci_cfg_read(uint8_t bus, uint8_t dev, uint8_t func, uint8_t reg) 
 }
 void efi_ser_puts(uint64_t s) { (void)s; }
 void efi_ser_putc(uint8_t c) { (void)c; }
+void efi_ser_dec(uint64_t v) { (void)v; }
 void efi_apply_resolution(int32_t idx) { (void)idx; }
+uint32_t efi_res_mode(int32_t i) { return i == 0 ? ((1280u << 16) | 720u) : 0u; }
+int32_t efi_boot_entry(int32_t mode, uint64_t out, int32_t cap) { (void)mode; return out && cap > 1 ? snprintf((char *)(uintptr_t)out, (size_t)cap, "Hybrid host session") : 0; }
+static int32_t g_host_kbl = 0;
+uint64_t efi_kb_layout_name(int32_t id) { static const char *n[5] = {"us","azerty","qwertz","dvorak","colemak"}; return (id >= 0 && id < 5) ? (uint64_t)(uintptr_t)n[id] : 0; }
+int32_t efi_kb_layout(void) { return g_host_kbl; }
+int32_t efi_kb_find(uint64_t s) { const char *p = (const char *)(uintptr_t)s; if (!p) return -1; return strncasecmp(p,"azerty",6)==0 ? 1 : strncasecmp(p,"qwertz",6)==0 ? 2 : strncasecmp(p,"dvorak",6)==0 ? 3 : strncasecmp(p,"colemak",7)==0 ? 4 : (strncasecmp(p,"us",2)==0 || strncasecmp(p,"qwerty",6)==0) ? 0 : -1; }
+int32_t efi_kb_apply(int32_t id, int32_t save) { (void)save; if (id < 0 || id > 4) return -1; g_host_kbl = id; return id; }
+void efi_kb_load(void) {}
+void amni_efi_wpath(uint64_t dst, uint64_t src, int32_t cap) { uint16_t *d = (uint16_t *)(uintptr_t)dst; const uint8_t *s = (const uint8_t *)(uintptr_t)src; int32_t i = 0; if (!d || !s || cap <= 0) return; while (i < cap - 1 && s[i]) { d[i] = s[i]; i++; } d[i] = 0; }
 int32_t efi_net_dhcp(void) { return 1; }
 int32_t efi_net_ping(uint64_t ip4) { (void)ip4; return 1; }
 int32_t amni_net_dns_resolve(uint64_t host, uint64_t out_ip) {

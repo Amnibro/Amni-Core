@@ -1,0 +1,8 @@
+# test_gcpu_core
+
+Pure freestanding Helium host verification suite for Amni-Core's 8-lane SPSC GPU ring ABI, O(1) Copy-on-Write sandboxed VRAM VFS with Post-Quantum AEAD enclave, and agent capability policy/anti-injection boundary.
+
+Verifies 23 end-to-end invariants across three subsystems:
+- `he_gpu` 8-lane SPSC ring ABI: concurrent GF(17) dot-product submission and round-robin draining across lanes 0, 3, and 7; completion token lap-tag and checksum validation; corrupted DMA record rejection (`BAD_RECORD`) isolated from healthy lanes; per-lane response-ring backpressure isolation and clean resume after polling.
+- `he_vfs` O(1) CoW VRAM VFS: lexical path normalization blocking `/etc/passwd`, `..` root escape, `/tmp` floor escape, and `~` expansion; read-only sealed `/skills` namespace enforcement; zero-data-copy CoW fork, parent/child isolation, nested CoW fork, host-git-free `+`/`M`/`-` branch diff, base-pin compaction guard, iterative heapsort overlay GC reclamation, and Reffelt-256 + SHAKE-256 PQE-AEAD seal/open with path-AAD mismatch and 1-bit ciphertext tamper rejection.
+- `he_agent` capability policy and anti-injection: `amni_agent_sanitize` neutralization of `TOOL:`, `<tool_call>`, `<|im_start|>`, and `<|im_end|>`; sanitized `TOOL:VFS_READ` output; live `TOOL:VFS_WRITE/FORK/SWITCH/DIFF` and `TOOL:GPU_LANES` execution; `sandbox` blocking UI/network tools, `attended` requiring approval for `HE`, per-session call budget enforcement, and status telemetry reporting.

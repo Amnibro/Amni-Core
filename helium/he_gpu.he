@@ -25,6 +25,10 @@ g_tot_frames u64 ~= 0 as! u64
 g_last_tiles i32 ~= 0 as! i32
 g_blur_line byte[10240] ~= []
 g_blur_col byte[6400] ~= []
+g_lane_req byte[16384] ~= []
+g_lane_resp byte[4096] ~= []
+g_lane_ctl byte[512] ~= []
+g_lane_rr i32 ~= 0 as! i32
 ring_ptr(idx u32) u64:
 	bptr(g_ring[..]) + ((idx as! u64) * (56 as! u64))
 target_buf() u64:
@@ -432,6 +436,7 @@ export "amni_hegpu_init" hegpu_init(fb u64, bb u64, w i32, h i32, stride i32, ha
 	g_rcount = 0 as! i32
 	g_last_tiles = 0 as! i32
 	hzero(bptr(g_dirty[..]), 512 as! u64)
+	hegpu_lane_reset(-1 as! i32)
 	if w <= (0 as! i32) || h <= (0 as! i32) || stride <= (0 as! i32):
 		g_tx = 0 as! i32
 		g_ty = 0 as! i32
@@ -443,6 +448,174 @@ export "amni_hegpu_init" hegpu_init(fb u64, bb u64, w i32, h i32, stride i32, ha
 	g_tx = tx
 	g_ty = ty
 	1 as! i32
+exec_cmd(cmd i32, a0 u64, a1 u64, a2 u64, a3 u64, a4 u64, a5 u64):
+	if cmd == (1 as! i32):
+		op_fill(0 as! i32, 0 as! i32, g_w, g_h, a0 as! u32)
+	else if cmd == (2 as! i32):
+		op_fill(a0 as! i32, a1 as! i32, a2 as! i32, a3 as! i32, a4 as! u32)
+	else if cmd == (3 as! i32):
+		op_blit(a0, a1 as! i32, a2 as! i32, a3 as! i32, a4 as! i32, a5 as! i32)
+	else if cmd == (4 as! i32):
+		op_blur(a0 as! i32, a1 as! i32, a2 as! i32, a3 as! i32, a4 as! i32)
+	else if cmd == (5 as! i32):
+		op_grad(a0 as! i32, a1 as! i32, a2 as! i32, a3 as! i32, a4 as! u32, a5 as! u32)
+	else if cmd == (6 as! i32):
+		op_composite(a0, a1 as! i32, a2 as! i32, a3 as! i32, a4 as! i32, a5)
+	else if cmd == (7 as! i32):
+		op i32 := a0 as! i32
+		if op == (0 as! i32): hegpu_gf17_vadd(a1, a2, a3, a4 as! i32)
+		else if op == (1 as! i32): hegpu_gf17_vmul(a1, a2, a3, a4 as! i32)
+		else if op == (2 as! i32):
+			d u32 := hegpu_gf17_dot(a2, a3, a4 as! i32)
+			if a1 != (0 as! u64): st4(a1, d)
+		else if op == (3 as! i32):
+			kk i32 := (a5 & (0xFFFFFFFF as! u64)) as! i32
+			nn i32 := ((a5 >> (32 as! u64)) & (0xFFFFFFFF as! u64)) as! i32
+			hegpu_gf17_matmul(a1, a2, a3, a4 as! i32, kk, nn)
+	else if cmd == (8 as! i32):
+		hegpu_present_tiles()
+lane_mix32(v_in u32) u32:
+	x u32 ~= v_in
+	x = (x ^ (x >> (16 as! u32))) * (0x7feb352d as! u32)
+	x = (x ^ (x >> (15 as! u32))) * (0x847ca78b as! u32)
+	x ^ (x >> (16 as! u32))
+lane_req_chk(lane i32, seq u64, cmd u32, a0 u64, a1 u64, a2 u64, a3 u64, a4 u64, a5 u64) u32:
+	h u32 ~= lane_mix32((lane as! u32) ^ (cmd * (17 as! u32)) ^ (seq as! u32) ^ ((seq >> (32 as! u64)) as! u32))
+	h = lane_mix32(h ^ (a0 as! u32) ^ ((a0 >> (32 as! u64)) as! u32))
+	h = lane_mix32(h ^ (a1 as! u32) ^ ((a1 >> (32 as! u64)) as! u32))
+	h = lane_mix32(h ^ (a2 as! u32) ^ ((a2 >> (32 as! u64)) as! u32))
+	h = lane_mix32(h ^ (a3 as! u32) ^ ((a3 >> (32 as! u64)) as! u32))
+	h = lane_mix32(h ^ (a4 as! u32) ^ ((a4 >> (32 as! u64)) as! u32))
+	lane_mix32(h ^ (a5 as! u32) ^ ((a5 >> (32 as! u64)) as! u32) ^ (0x414d4e17 as! u32))
+lane_resp_chk(lane i32, seq u64, st u32) u32:
+	lane_mix32((lane as! u32) ^ (seq as! u32) ^ ((seq >> (32 as! u64)) as! u32) ^ (st * (17 as! u32)) ^ (0x414d4e17 as! u32))
+lane_ctl_p(lane i32, off u64) u64:
+	bptr(g_lane_ctl[..]) + (((lane as! u64) * (64 as! u64)) + off)
+lane_req_p(lane i32, slot u32) u64:
+	bptr(g_lane_req[..]) + ((((lane as! u64) * (32 as! u64)) + (slot as! u64)) * (64 as! u64))
+lane_resp_p(lane i32, slot u32) u64:
+	bptr(g_lane_resp[..]) + ((((lane as! u64) * (32 as! u64)) + (slot as! u64)) * (16 as! u64))
+export "amni_hegpu_lane_reset" hegpu_lane_reset(lane i32):
+	if lane < (0 as! i32):
+		hzero(bptr(g_lane_req[..]), 16384 as! u64)
+		hzero(bptr(g_lane_resp[..]), 4096 as! u64)
+		hzero(bptr(g_lane_ctl[..]), 512 as! u64)
+		g_lane_rr = 0 as! i32
+		return
+	if lane >= (8 as! i32): return
+	hzero(lane_req_p(lane, 0 as! u32), 2048 as! u64)
+	hzero(lane_resp_p(lane, 0 as! u32), 512 as! u64)
+	hzero(lane_ctl_p(lane, 0 as! u64), 64 as! u64)
+export "amni_hegpu_lane_ring_ptr" hegpu_lane_ring_ptr(lane i32, slot i32) u64:
+	if lane < (0 as! i32) || lane >= (8 as! i32) || slot < (0 as! i32) || slot >= (32 as! i32): return 0 as! u64
+	lane_req_p(lane, slot as! u32)
+export "amni_hegpu_lane_submit" hegpu_lane_submit(lane i32, cmd i32, a0 u64, a1 u64, a2 u64, a3 u64, a4 u64, a5 u64) i32:
+	if lane < (0 as! i32) || lane >= (8 as! i32): return 0 as! i32
+	rh u64 := ld8(lane_ctl_p(lane, 0 as! u64))
+	rt u64 := ld8(lane_ctl_p(lane, 8 as! u64))
+	if (rt - rh) >= (32 as! u64):
+		st8(lane_ctl_p(lane, 56 as! u64), ld8(lane_ctl_p(lane, 56 as! u64)) + (1 as! u64))
+		return 0 as! i32
+	p u64 := lane_req_p(lane, (rt & (31 as! u64)) as! u32)
+	chk u32 := lane_req_chk(lane, rt, cmd as! u32, a0, a1, a2, a3, a4, a5)
+	st8(p, rt)
+	st4(p + (8 as! u64), cmd as! u32)
+	st4(p + (12 as! u64), chk)
+	st8(p + (16 as! u64), a0)
+	st8(p + (24 as! u64), a1)
+	st8(p + (32 as! u64), a2)
+	st8(p + (40 as! u64), a3)
+	st8(p + (48 as! u64), a4)
+	st8(p + (56 as! u64), a5)
+	st8(lane_ctl_p(lane, 8 as! u64), rt + (1 as! u64))
+	st8(lane_ctl_p(lane, 32 as! u64), ld8(lane_ctl_p(lane, 32 as! u64)) + (1 as! u64))
+	1 as! i32
+export "amni_hegpu_lane_drain" hegpu_lane_drain(max_rounds_in i32) i32:
+	rounds i32 := if max_rounds_in <= (0 as! i32): 32 as! i32 else: max_rounds_in
+	executed i32 ~= 0 as! i32
+	r i32 ~= 0 as! i32
+	while r < rounds:
+		prog i32 ~= 0 as! i32
+		k i32 ~= 0 as! i32
+		while k < (8 as! i32):
+			lane i32 := (g_lane_rr + k) & (7 as! i32)
+			rh u64 := ld8(lane_ctl_p(lane, 0 as! u64))
+			rt u64 := ld8(lane_ctl_p(lane, 8 as! u64))
+			if rt > rh:
+				th u64 := ld8(lane_ctl_p(lane, 16 as! u64))
+				tt u64 := ld8(lane_ctl_p(lane, 24 as! u64))
+				if (tt - th) >= (31 as! u64):
+					st8(lane_ctl_p(lane, 56 as! u64), ld8(lane_ctl_p(lane, 56 as! u64)) + (1 as! u64))
+				else:
+					p u64 := lane_req_p(lane, (rh & (31 as! u64)) as! u32)
+					seq u64 := ld8(p)
+					cmd u32 := ld4(p + (8 as! u64))
+					chk u32 := ld4(p + (12 as! u64))
+					a0 u64 := ld8(p + (16 as! u64))
+					a1 u64 := ld8(p + (24 as! u64))
+					a2 u64 := ld8(p + (32 as! u64))
+					a3 u64 := ld8(p + (40 as! u64))
+					a4 u64 := ld8(p + (48 as! u64))
+					a5 u64 := ld8(p + (56 as! u64))
+					exp u32 := lane_req_chk(lane, rh, cmd, a0, a1, a2, a3, a4, a5)
+					ok i32 := if seq == rh && chk == exp: 1 as! i32 else: 0 as! i32
+					st u32 := if ok != (0 as! i32): 1 as! u32 else: 2 as! u32
+					if ok != (0 as! i32):
+						exec_cmd(cmd as! i32, a0, a1, a2, a3, a4, a5)
+						st8(lane_ctl_p(lane, 40 as! u64), ld8(lane_ctl_p(lane, 40 as! u64)) + (1 as! u64))
+						g_tot_cmds = g_tot_cmds + (1 as! u64)
+						executed = executed + (1 as! i32)
+					else:
+						st8(lane_ctl_p(lane, 48 as! u64), ld8(lane_ctl_p(lane, 48 as! u64)) + (1 as! u64))
+					rp u64 := lane_resp_p(lane, (tt & (31 as! u64)) as! u32)
+					st8(rp, tt)
+					st4(rp + (8 as! u64), st)
+					st4(rp + (12 as! u64), lane_resp_chk(lane, tt, st))
+					st8(lane_ctl_p(lane, 0 as! u64), rh + (1 as! u64))
+					st8(lane_ctl_p(lane, 24 as! u64), tt + (1 as! u64))
+					prog = 1 as! i32
+			k = k + (1 as! i32)
+		g_lane_rr = (g_lane_rr + (1 as! i32)) & (7 as! i32)
+		if prog == (0 as! i32): break
+		r = r + (1 as! i32)
+	executed
+export "amni_hegpu_lane_poll" hegpu_lane_poll(lane i32, out_seq u64, out_status u64) i32:
+	if lane < (0 as! i32) || lane >= (8 as! i32): return 0 as! i32
+	th u64 := ld8(lane_ctl_p(lane, 16 as! u64))
+	tt u64 := ld8(lane_ctl_p(lane, 24 as! u64))
+	if th >= tt: return 0 as! i32
+	rp u64 := lane_resp_p(lane, (th & (31 as! u64)) as! u32)
+	seq u64 := ld8(rp)
+	st u32 := ld4(rp + (8 as! u64))
+	chk u32 := ld4(rp + (12 as! u64))
+	exp u32 := lane_resp_chk(lane, th, st)
+	st8(lane_ctl_p(lane, 16 as! u64), th + (1 as! u64))
+	if seq != th || chk != exp: return -1 as! i32
+	if out_seq != (0 as! u64): st8(out_seq, seq)
+	if out_status != (0 as! u64): st4(out_status, st)
+	1 as! i32
+export "amni_hegpu_lane_stats" hegpu_lane_stats(lane i32, out_sub u64, out_done u64, out_bad u64, out_bp u64):
+	sub u64 ~= 0 as! u64
+	done u64 ~= 0 as! u64
+	bad u64 ~= 0 as! u64
+	bp u64 ~= 0 as! u64
+	if lane < (0 as! i32):
+		i i32 ~= 0 as! i32
+		while i < (8 as! i32):
+			sub = sub + ld8(lane_ctl_p(i, 32 as! u64))
+			done = done + ld8(lane_ctl_p(i, 40 as! u64))
+			bad = bad + ld8(lane_ctl_p(i, 48 as! u64))
+			bp = bp + ld8(lane_ctl_p(i, 56 as! u64))
+			i = i + (1 as! i32)
+	else if lane < (8 as! i32):
+		sub = ld8(lane_ctl_p(lane, 32 as! u64))
+		done = ld8(lane_ctl_p(lane, 40 as! u64))
+		bad = ld8(lane_ctl_p(lane, 48 as! u64))
+		bp = ld8(lane_ctl_p(lane, 56 as! u64))
+	if out_sub != (0 as! u64): st8(out_sub, sub)
+	if out_done != (0 as! u64): st8(out_done, done)
+	if out_bad != (0 as! u64): st8(out_bad, bad)
+	if out_bp != (0 as! u64): st8(out_bp, bp)
 export "amni_hegpu_mark_dirty" hegpu_mark_dirty(x i32, y i32, w i32, h i32):
 	mark_dirty_rect(x, y, w, h)
 export "amni_hegpu_mark_all" hegpu_mark_all():
@@ -474,31 +647,7 @@ export "amni_hegpu_flush" hegpu_flush() i32:
 		a5 u64 := ld8(p + (48 as! u64))
 		g_rtail = (g_rtail + (1 as! u32)) & (255 as! u32)
 		g_rcount = g_rcount - (1 as! i32)
-		if cmd == (1 as! i32):
-			op_fill(0 as! i32, 0 as! i32, g_w, g_h, a0 as! u32)
-		else if cmd == (2 as! i32):
-			op_fill(a0 as! i32, a1 as! i32, a2 as! i32, a3 as! i32, a4 as! u32)
-		else if cmd == (3 as! i32):
-			op_blit(a0, a1 as! i32, a2 as! i32, a3 as! i32, a4 as! i32, a5 as! i32)
-		else if cmd == (4 as! i32):
-			op_blur(a0 as! i32, a1 as! i32, a2 as! i32, a3 as! i32, a4 as! i32)
-		else if cmd == (5 as! i32):
-			op_grad(a0 as! i32, a1 as! i32, a2 as! i32, a3 as! i32, a4 as! u32, a5 as! u32)
-		else if cmd == (6 as! i32):
-			op_composite(a0, a1 as! i32, a2 as! i32, a3 as! i32, a4 as! i32, a5)
-		else if cmd == (7 as! i32):
-			op i32 := a0 as! i32
-			if op == (0 as! i32): hegpu_gf17_vadd(a1, a2, a3, a4 as! i32)
-			else if op == (1 as! i32): hegpu_gf17_vmul(a1, a2, a3, a4 as! i32)
-			else if op == (2 as! i32):
-				d u32 := hegpu_gf17_dot(a2, a3, a4 as! i32)
-				if a1 != (0 as! u64): st4(a1, d)
-			else if op == (3 as! i32):
-				kk i32 := (a5 & (0xFFFFFFFF as! u64)) as! i32
-				nn i32 := ((a5 >> (32 as! u64)) & (0xFFFFFFFF as! u64)) as! i32
-				hegpu_gf17_matmul(a1, a2, a3, a4 as! i32, kk, nn)
-		else if cmd == (8 as! i32):
-			hegpu_present_tiles()
+		exec_cmd(cmd, a0, a1, a2, a3, a4, a5)
 		executed = executed + (1 as! i32)
 		g_tot_cmds = g_tot_cmds + (1 as! u64)
 	executed

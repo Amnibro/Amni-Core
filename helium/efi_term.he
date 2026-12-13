@@ -58,6 +58,7 @@ extern he_run(src u64, slen i32, out u64, ocap i32) i32 = "amni_he_run"
 extern hehub_exec(cmd u64, clen i32, out u64, ocap i32) i32 = "amni_hehub_exec_cmd"
 extern hegpu_dot(a u64, b u64, n i32) u32 = "amni_hegpu_gf17_dot"
 extern hegpu_stats(cmds u64, tiles u64, frames u64, hw u64) = "amni_hegpu_stats"
+extern hegpu_lane_stats(lane i32, sub u64, done u64, bad u64, bp u64) = "amni_hegpu_lane_stats"
 extern toast_push(msg u64, kind i32, ttl i32) = "amni_heui_toast_push"
 extern dtb_summary(out u64, cap i32) i32 = "amni_dtb_summary"
 extern conn_status(out u64, cap i32) i32 = "amni_conn_status_line"
@@ -69,6 +70,8 @@ extern agent_set_key(key u64) = "amni_agent_set_key"
 extern agent_load_cfg(buf u64, blen i32) i32 = "amni_agent_load_cfg"
 extern agent_status(out u64, cap i32) i32 = "amni_agent_status"
 extern agent_ask(prompt u64, out u64, ocap i32) i32 = "amni_agent_ask"
+extern agent_exec_tool(cmd u64, out u64, cap i32) i32 = "amni_agent_exec_tool"
+extern vfs_stats(slot i32, files u64, used u64, live u64, base u64) = "amni_vfs_stats"
 extern steam_status(out u64, cap i32) i32 = "amni_steam_status"
 extern steam_vkinfo(out u64, cap i32) i32 = "amni_steam_vkinfo"
 extern steam_sync_peer() i32 = "amni_steam_sync_peer"
@@ -436,11 +439,51 @@ export "efi_term_run_line" term_run_line(t u64, cmd u64):
 				st1(bptr(cb) + ((9 + ci) as! u64), ld1(p + ((15 + ci) as! u64)))
 				ci = ci + 1
 			_ := agent_load_cfg(bptr(cb), (9 + ci) as! i32)
+		elif c_starts(p, fptr("agent policy ")) != 0:
+			cb byte[96] ~= []
+			hzero(bptr(cb), 96 as! u64)
+			hcpy(bptr(cb), fptr("policy="), 7 as! u64)
+			ci := 0
+			while ci < 70 && ld1(p + ((13 + ci) as! u64)) != (0 as! u8):
+				st1(bptr(cb) + ((7 + ci) as! u64), ld1(p + ((13 + ci) as! u64)))
+				ci = ci + 1
+			_ := agent_load_cfg(bptr(cb), (7 + ci) as! i32)
 		sb byte[256] ~= []
 		hzero(bptr(sb), 256 as! u64)
 		_ := agent_status(bptr(sb), 254 as! i32)
 		term_puts(t, bptr(sb))
 		term_puts(t, fptr("\n"))
+		return
+	if c_eq(p, fptr("vfs")) != 0 || c_starts(p, fptr("vfs ")) != 0:
+		if c_starts(p, fptr("vfs ")) != 0:
+			tc byte[256] ~= []
+			to byte[384] ~= []
+			hzero(bptr(tc), 256 as! u64)
+			hzero(bptr(to), 384 as! u64)
+			hcpy(bptr(tc), fptr("TOOL:VFS_"), 9 as! u64)
+			ci := 0
+			while ci < 240 && ld1(p + ((4 + ci) as! u64)) != (0 as! u8):
+				st1(bptr(tc) + ((9 + ci) as! u64), ld1(p + ((4 + ci) as! u64)))
+				ci = ci + 1
+			rn := agent_exec_tool(bptr(tc), bptr(to), 380 as! i32)
+			if rn > (0 as! i32):
+				term_puts(t, bptr(to))
+				term_putc(t, 10 as! u8)
+				return
+		f0 byte[4] ~= []
+		u0 byte[4] ~= []
+		l0 byte[4] ~= []
+		b0 byte[4] ~= []
+		vfs_stats(0 as! i32, bptr(f0), bptr(u0), bptr(l0), bptr(b0))
+		term_puts(t, fptr("VFS[0]: files="))
+		term_dec(t, ld4(bptr(f0)) as! u64)
+		term_puts(t, fptr(" used="))
+		term_dec(t, ld4(bptr(u0)) as! u64)
+		term_puts(t, fptr(" live="))
+		term_dec(t, ld4(bptr(l0)) as! u64)
+		term_puts(t, fptr(" base="))
+		term_dec(t, ld4(bptr(b0)) as! u64)
+		term_putc(t, 10 as! u8)
 		return
 	if c_eq(p, fptr("clear")) != 0 || c_eq(p, fptr("cls")) != 0:
 		st4(t + (4096 as! u64), 0 as! u32)
@@ -452,6 +495,22 @@ export "efi_term_run_line" term_run_line(t u64, cmd u64):
 		term_puts(t, fptr("RAM: "))
 		term_dec(t, ld8(os_state() + (120 as! u64)))
 		term_puts(t, fptr(" MB  |  Substrate: GF(17)  |  GPU Tiles: Active\n"))
+		return
+	if c_eq(p, fptr("hegpu lanes")) != 0:
+		l0 byte[8] ~= []
+		l1 byte[8] ~= []
+		l2 byte[8] ~= []
+		l3 byte[8] ~= []
+		hegpu_lane_stats(-1 as! i32, bptr(l0), bptr(l1), bptr(l2), bptr(l3))
+		term_puts(t, fptr("HeGPU 8-lane SPSC: sub="))
+		term_dec(t, ld8(bptr(l0)))
+		term_puts(t, fptr(" done="))
+		term_dec(t, ld8(bptr(l1)))
+		term_puts(t, fptr(" bad="))
+		term_dec(t, ld8(bptr(l2)))
+		term_puts(t, fptr(" bp="))
+		term_dec(t, ld8(bptr(l3)))
+		term_putc(t, 10 as! u8)
 		return
 	if c_eq(p, fptr("mem")) != 0 || c_eq(p, fptr("hegpu")) != 0:
 		s0 byte[8] ~= []

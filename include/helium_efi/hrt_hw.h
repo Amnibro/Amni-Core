@@ -966,4 +966,33 @@ extern int32_t amni_wallet_get(int32_t seat,uint64_t out,int32_t cap);
 extern int32_t amni_ability_exec(uint64_t cmd,uint64_t out,int32_t cap);
 extern int32_t amni_control_status(uint64_t out,int32_t cap);
 extern void amni_control_draw(uint64_t c,int32_t x,int32_t y,int32_t w,int32_t h,uint32_t tick);
+extern void amni_hegpu_lane_reset(int32_t lane);
+extern uint64_t amni_hegpu_lane_ring_ptr(int32_t lane,int32_t slot);
+extern int32_t amni_hegpu_lane_submit(int32_t lane,int32_t cmd,uint64_t a0,uint64_t a1,uint64_t a2,uint64_t a3,uint64_t a4,uint64_t a5);
+extern int32_t amni_hegpu_lane_drain(int32_t max_rounds);
+extern int32_t amni_hegpu_lane_poll(int32_t lane,uint64_t out_seq,uint64_t out_status);
+extern void amni_hegpu_lane_stats(int32_t lane,uint64_t out_sub,uint64_t out_done,uint64_t out_bad,uint64_t out_bp);
+extern void amni_vfs_init(void);
+extern int32_t amni_vfs_reset(int32_t slot);
+extern int32_t amni_vfs_seal_ns(int32_t slot);
+extern int32_t amni_vfs_norm(uint64_t cwd,int32_t ncwd,uint64_t inp,int32_t nin,uint64_t out,int32_t ocap);
+extern int32_t amni_vfs_write(int32_t slot,uint64_t path,uint64_t data,int32_t dlen);
+extern int32_t amni_vfs_read(int32_t slot,uint64_t path,uint64_t out,int32_t cap);
+extern int32_t amni_vfs_unlink(int32_t slot,uint64_t path);
+extern int32_t amni_vfs_fork(int32_t src,int32_t dst);
+extern int32_t amni_vfs_compact(int32_t slot);
+extern int32_t amni_vfs_diff(int32_t parent,int32_t child,uint64_t out,int32_t cap);
+extern int32_t amni_vfs_seal_file(int32_t slot,uint64_t path,uint64_t key32,uint64_t nonce12,uint64_t out_ct,int32_t cap,uint64_t out_tag);
+extern int32_t amni_vfs_open_file(int32_t slot,uint64_t path,uint64_t key32,uint64_t nonce12,uint64_t ct,int32_t clen,uint64_t tag);
+extern void amni_vfs_stats(int32_t slot,uint64_t out_files,uint64_t out_used,uint64_t out_live,uint64_t out_base);
+extern void amni_agent_set_policy(int32_t pol,int32_t max_calls);
+extern int32_t amni_agent_get_policy(void);
+extern void amni_agent_policy_stats(uint64_t out_calls,uint64_t out_denied);
+extern int32_t amni_agent_sanitize(uint64_t src,uint64_t dst,int32_t cap);
+#ifdef AMNI_HOST_TEST_GLOBALS
+uint8_t g_os_state[512],gNetUp=1;
+uint32_t gTH_accent=0xFF3B82F6u;
+static inline int32_t hr_host_puts(uint64_t s){return puts((const char*)(uintptr_t)s);}
+static inline void hr_host_exit(int32_t c){exit(c);}
+#endif
 #endif

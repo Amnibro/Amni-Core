@@ -276,4 +276,28 @@ export "amni_web_surface_set_peer" web_surface_set_peer(a u8, b u8, c u8, d u8, 
 	return
 export "amni_pci_cfg_read" pci_cfg_read(bus u8, dev u8, func u8, reg u8) u32:
 	return 0xFFFFFFFF as! u32
+g_aa64_kbl int ~= 0
+export "efi_kb_layout_name" kb_layout_name(id i32) u64:
+	if id == (1 as! i32): return fptr("azerty")
+	if id == (2 as! i32): return fptr("qwertz")
+	if id == (3 as! i32): return fptr("dvorak")
+	if id == (4 as! i32): return fptr("colemak")
+	if id == (0 as! i32): fptr("us") else: 0 as! u64
+export "efi_kb_layout" kb_layout() i32:
+	g_aa64_kbl as! i32
+export "efi_kb_find" kb_find_name(s u64) i32:
+	k ~= 0
+	while k < 6:
+		nm u64 := if k == 5: fptr("qwerty") else: kb_layout_name(k as! i32)
+		i ~= 0 as! u64
+		while ld1(nm + i) != (0 as! u8) && (ld1(s + i) | (0x20 as! u8)) == ld1(nm + i): i = i + (1 as! u64)
+		if ld1(nm + i) == (0 as! u8) && ld1(s + i) <= (32 as! u8): return if k == 5: 0 as! i32 else: k as! i32
+		k = k + 1
+	-1 as! i32
+export "efi_kb_apply" kb_apply(id i32, save i32) i32:
+	if id < (0 as! i32) || id > (4 as! i32): return -1 as! i32
+	g_aa64_kbl = id as! int
+	id
+export "efi_kb_load" kb_load():
+	return
 main(): return

@@ -1,12 +1,10 @@
 # Amni-Core
 
-**A from-scratch operating system that runs real Windows, Linux, and macOS programs natively — with a GPU-forward, frosted-glass desktop.**
-
-Amni-Core is written from zero: its own UEFI bootloader, kernel, memory manager, scheduler, drivers, binary loaders, and window system. No Linux, BSD, or NT underneath. It boots straight into a translucent desktop, and its headline capability is **universal binary execution** — real, unmodified `.exe` (Windows PE), ELF (Linux), and Mach-O (macOS) programs run directly on the kernel, with **no virtual machine and no emulator**.
+Amni-Core boots through UEFI into its own desktop. Its loaders run supported Windows, Linux and macOS binaries on the Amni-Core kernel.
 
 ![Amni-Core desktop](screenshots/desktop.jpg)
 
-## What works today
+## Desktop and kernel
 
 - **Boots on UEFI** to a kernel-native, frosted-glass desktop — real windows, an icon dock, live wallpaper, a taskbar, and built-in apps (terminal, files, settings, …), all rendered by the kernel's own compositor with anti-aliased glass and adjustable translucency.
 - **Runs real unmodified binaries** across three ABIs:
@@ -26,7 +24,7 @@ Amni-Core doesn't ship a VM, Wine, or WSL. It implements the Windows, Linux, and
 
 ## Status & roadmap
 
-Active development. The desktop and native binary execution work today; the API surface is being expanded against real-world software.
+The table tracks the boot process, executable loaders and application compatibility.
 
 | Phase | Focus | Status |
 |---|---|---|

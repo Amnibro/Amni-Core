@@ -10,6 +10,8 @@ extern hcopy(d u64, s u64, n u64) = "hr_copy"
 extern hzero(d u64, n u64) = "hr_zero"
 extern rdcs() u64 = "hr_rdcs"
 extern rdcr3() u64 = "hr_rdcr3"
+extern wrcr3(v u64) = "hr_wrcr3"
+extern term_prompt(t u64) = "efi_term_prompt"
 extern hcli() = "hr_cli"
 extern hsti() = "hr_sti"
 extern fptr(s str) u64 = "hr_ffi_ptr"
@@ -99,6 +101,18 @@ extern l32_set_execve(f u64) = "amni_linux32_set_execve"
 extern l32_reset() = "amni_linux32_reset_regions"
 extern l32_region(v u64, s u64) = "amni_linux32_add_region"
 extern l32_vec() i32 = "amni_linux32_last_faultvec"
+extern gui_res(f u64) u64 = "w32_gui_resolve"
+extern dc_surface(hdc u64, touch i32) u64 = "amni_win32_dc_surface"
+extern set_dc_hook(f u64) = "amni_win32_set_dc_hook"
+extern mono_ns() u64 = "amni_mono_ns"
+extern gfx_fill(c u64, x i32, y i32, w i32, h i32, cl u32) = "gfx_fill"
+extern gfx_line(c u64, x0 i32, y0 i32, x1 i32, y1 i32, cl u32) = "gfx_line"
+extern gfx_str_ui(c u64, x i32, y i32, s u64, fg u32) = "gfx_str_ui"
+extern gfx_str_ui_w(s u64) i32 = "gfx_str_ui_w"
+extern gfx_win_open(c u64, title u64, x i32, y i32, w i32, h i32, app_id u8, tbar u32) i32 = "gfx_win_open"
+extern gfx_win_close(c u64, idx i32) = "gfx_win_close"
+extern gfx_bring_front(c u64, idx i32) = "gfx_bring_front"
+extern gfx_hit_test(c u64, x i32, y i32) i32 = "gfx_hit_test"
 extern l32_cr2() u64 = "amni_linux32_last_cr2"
 extern l32_frame(i i32) u64 = "amni_linux32_last_frame"
 extern lx_run(entry u64, sb u64, ssz u32, aux u64, argc i32, argv u64) i32 = "amni_linux_run"
@@ -151,15 +165,32 @@ g_pe_handler byte[16384] ~= []
 g_pe_argbytes byte[1024] ~= []
 g_pe_isexit byte[256] ~= []
 g_win_is32 i32 ~= 0 as! i32
-g_wclasses byte[640] ~= []
-g_wclass_n i32 ~= 0 as! i32
-g_whwnd byte[2048] ~= []
+g_low_prev u32 ~= 0 as! u32
+g_pg32 u64 ~= 0 as! u64
+g_wclasses byte[1280] ~= []
+g_whwnd byte[8192] ~= []
 g_whwnd_n i32 ~= 0 as! i32
+g_wsurf byte[768] ~= []
+g_dcst byte[1600] ~= []
 g_wfocus u64 ~= 0 as! u64
+g_wcap u64 ~= 0 as! u64
+g_wdown u64 ~= 0 as! u64
+g_win_mx int ~= 0
+g_win_my int ~= 0
+g_vkeys byte[256] ~= []
 g_msgq byte[3072] ~= []
 g_msgq_head i32 ~= 0 as! i32
 g_msgq_tail i32 ~= 0 as! i32
-g_wtimers byte[256] ~= []
+g_wtimers byte[640] ~= []
+g_mbox_h u64 ~= 0 as! u64
+g_mbox_text u64 ~= 0 as! u64
+g_mbox_res int ~= 0
+g_pe_gui int ~= 0
+g_gui_on int ~= 0
+g_gui_wait int ~= 0
+g_gui_slot i32 ~= 0 as! i32
+g_gui_term u64 ~= 0 as! u64
+g_gui_data u64 ~= 0 as! u64
 g_win_quit u32 ~= 0 as! u32
 g_win_quitcode u32 ~= 0 as! u32
 g_menu_ctr u32 ~= 0 as! u32
@@ -364,223 +395,311 @@ export "pe32_gateway_c" pe32_gateway_c(idx u32, esp u64) i64:
 	st4(main_sym(18 as! i32), r as! u32)
 	st4(main_sym(19 as! i32), ((esp as! u32) + (4 as! u32)) + nb)
 	r as! i64
-wcls_ptr(i i32) u64:
-	bptr(g_wclasses[..]) + ((i as! u64) * (80 as! u64))
-whwnd_ptr(i i32) u64:
-	bptr(g_whwnd[..]) + ((i as! u64) * (256 as! u64))
+gi(p u64, o int) int: ld4(p + (o as! u64)) as! i32 as! int
+pi(p u64, o int, v int): st4(p + (o as! u64), v as! u32)
+lo(a int, b int) int: if a < b { a } else { b }
+wcls_ptr(i int) u64: bptr(g_wclasses[..]) + ((i * 80) as! u64)
+whwnd_ptr(i int) u64: bptr(g_whwnd[..]) + ((i * 256) as! u64)
+wsurf_ptr(i int) u64: bptr(g_wsurf[..]) + ((i * 24) as! u64)
+wtmr_ptr(i int) u64: bptr(g_wtimers[..]) + ((i * 40) as! u64)
 wmsg_ptr(i i32) u64:
 	bptr(g_msgq[..]) + ((i as! u64) * (32 as! u64))
-wtmr_ptr(i i32) u64:
-	bptr(g_wtimers[..]) + ((i as! u64) * (32 as! u64))
+hwnd_of(i int) u64: (0x4000 as! u64) + (i as! u64)
+hwnd_ix(h u64) int:
+	if h < (0x4000 as! u64) || h >= ((0x4000 as! u64) + (g_whwnd_n as! u64)): return -1
+	i := (h - (0x4000 as! u64)) as! int
+	if gi(whwnd_ptr(i), 200) == 0: return -1
+	i
 hwnd_get(h u64) u64:
-	if h >= (0x4000 as! u64) && h < ((0x4000 as! u64) + (g_whwnd_n as! u64)):
-		return whwnd_ptr((h - (0x4000 as! u64)) as! i32)
-	0 as! u64
-hdc_hwnd(hdc u64) u64:
-	if hdc >= (0x5100 as! u64) && hdc < ((0x5100 as! u64) + (g_whwnd_n as! u64)):
-		return whwnd_ptr((hdc - (0x5100 as! u64)) as! i32)
-	0 as! u64
+	i := hwnd_ix(h)
+	if i < 0: return 0 as! u64
+	whwnd_ptr(i)
+gui_live() bool: g_gui_on != 0 && g_kth_cur1 > (0 as! i32)
+gui_yield():
+	if g_win_is32 == (0 as! i32):
+		amni_kth_yield(); hsti()
+		return
+	cr u64 := rdcr3(); lowp u64 := esys_sym(46 as! i32)
+	st4(lowp, g_low_prev); hsti(); amni_kth_yield(); hcli(); wrcr3(cr); st4(lowp, 1 as! u32)
+win_child(hw u64) bool: (g4(hw, 136) & (0x40000000 as! u32)) != (0 as! u32) && g8(hw, 168) != (0 as! u64)
+win_has(hw u64, f int) bool: (g4(hw, 208) & (f as! u32)) != (0 as! u32)
+win_flag(hw u64, on int, off int): p4(hw, 208, (g4(hw, 208) & (~(off as! u32))) | (on as! u32))
+win_cw(hw u64) int:
+	w := gi(hw, 120) - (if win_child(hw) { 0 } else { 2 })
+	if w < 1 { 1 } else { w }
+win_ch(hw u64) int:
+	h := gi(hw, 124) - (if win_child(hw) { 0 } else { 31 })
+	if h < 1 { 1 } else { h }
+win_top(i int) int:
+	t ~= i; n ~= 0
+	while win_child(whwnd_ptr(t)) && n < 32:
+		p := hwnd_ix(g8(whwnd_ptr(t), 168))
+		if p < 0: return t
+		t = p; n = n + 1
+	t
+sys_col(i int) int:
+	if i == 5 || i == 14 || i == 20: return 0xFFFFFF
+	if i == 13: return 0xD77800
+	if i == 6 || i == 16: return 0xA0A0A0
+	if i == 17: return 0x6D6D6D
+	if i == 24: return 0xE1FFFF
+	if i == 1 || i == 7 || i == 8 || i == 9 || i == 18 || i == 23: return 0
+	0xF0F0F0
+brush_col(b u64) int:
+	if (b & (0xFF000000 as! u64)) == (0x7C000000 as! u64): return (b & (0xFFFFFF as! u64)) as! int
+	k := (b & (0xFFFFFFFF as! u64)) as! int
+	if k == 0x7B00 || k == 0x7B12: return 0xFFFFFF
+	if k == 0x7B01: return 0xC0C0C0
+	if k == 0x7B02: return 0x808080
+	if k == 0x7B03: return 0x404040
+	if k == 0x7B04: return 0
+	if k > 0 && k < 32: return sys_col(k - 1)
+	-1
+win_fill(px u64, n int, v u32):
+	for k n: st4(px + ((k * 4) as! u64), v)
+wsurf_fit(i int) bool:
+	hw := whwnd_ptr(i); sp := wsurf_ptr(i); w := win_cw(hw); h := win_ch(hw); old := g8(sp, 16)
+	if old != (0 as! u64) && gi(sp, 8) == w && gi(sp, 12) == h: return false
+	px := pool_alloc((w * h * 4) as! u64)
+	if px == (0 as! u64): return false
+	bc := brush_col(g4(hw, 148) as! u64)
+	win_fill(px, w * h, (if bc < 0 { 0xFFFFFF } else { bc }) as! u32)
+	if old != (0 as! u64):
+		ow := gi(sp, 8); rows := lo(h, gi(sp, 12)); n := lo(w, ow)
+		for y rows: hcopy(px + ((y * w * 4) as! u64), old + ((y * ow * 4) as! u64), (n * 4) as! u64)
+		pool_free(old)
+	pi(sp, 0, 1); pi(sp, 4, 1); pi(sp, 8, w); pi(sp, 12, h); p8(sp, 16, px)
+	true
+dc_hook(hdc u64) u64:
+	if hdc < (0x5100 as! u64) || hdc >= (0x5120 as! u64): return 0 as! u64
+	i := (hdc - (0x5100 as! u64)) as! int
+	if hwnd_ix(hwnd_of(i)) < 0: return 0 as! u64
+	if g8(wsurf_ptr(i), 16) == (0 as! u64): wsurf_fit(i)
+	if g8(wsurf_ptr(i), 16) == (0 as! u64): return 0 as! u64
+	wsurf_ptr(i)
+dc_st(hdc u64) u64:
+	i := if hdc >= (0x5100 as! u64) && hdc < (0x5120 as! u64) { (hdc - (0x5100 as! u64)) as! int } else { if hdc >= (0x17170000 as! u64) && hdc < (0x17170011 as! u64) { 32 + ((hdc - (0x17170000 as! u64)) as! int) } else { 49 } }
+	bptr(g_dcst[..]) + ((i * 32) as! u64)
+dc_reset(hdc u64):
+	s := dc_st(hdc); hzero(s, 32 as! u64)
+	pi(s, 16, 1); pi(s, 20, 0xFFFFFF); pi(s, 24, 2); pi(s, 28, 0xFFFFFF)
+dc_ctx(hdc u64, c u64) bool:
+	s := dc_surface(hdc, 1 as! i32)
+	if s == (0 as! u64) || g8(s, 16) == (0 as! u64): return false
+	hzero(c, 64 as! u64); p8(c, 8, g8(s, 16)); p4(c, 24, g4(s, 8)); p4(c, 28, g4(s, 12)); p4(c, 32, g4(s, 8))
+	true
+box(c u64, x int, y int, w int, h int, v int):
+	if w > 0 && h > 0: gfx_fill(c, x as! i32, y as! i32, w as! i32, h as! i32, v as! u32)
+edge(c u64, x int, y int, w int, h int, v int):
+	box(c, x, y, w, 1, v); box(c, x, y + h - 1, w, 1, v); box(c, x, y, 1, h, v); box(c, x + w - 1, y, 1, h, v)
+stroke(c u64, x0 int, y0 int, x1 int, y1 int, pw int, v int):
+	for k pw:
+		o := k - pw / 2
+		gfx_line(c, (x0 + o) as! i32, y0 as! i32, (x1 + o) as! i32, y1 as! i32, v as! u32)
+		gfx_line(c, x0 as! i32, (y0 + o) as! i32, x1 as! i32, (y1 + o) as! i32, v as! u32)
+txt_w(s u64) int: gfx_str_ui_w(s) as! int
+txt_put(c u64, x int, y int, s u64, v int): gfx_str_ui(c, x as! i32, (y - 4) as! i32, s, v as! u32)
+txt_copy(s u64, ln int, wide bool, out u64, cap int) int:
+	n ~= 0
+	while s != (0 as! u64) && (ln < 0 || n < ln) && n < cap - 1:
+		ch := if wide { ld2(s + ((n * 2) as! u64)) as! int } else { ld1(s + (n as! u64)) as! int }
+		if ch == 0: break
+		st1(out + (n as! u64), (if ch > 126 { 63 } else { ch }) as! u8); n = n + 1
+	st1(out + (n as! u64), 0 as! u8)
+	n
+amp_strip(s u64):
+	r ~= 0; w ~= 0
+	while ld1(s + (r as! u64)) != (0 as! u8):
+		if ld1(s + (r as! u64)) == (38 as! u8): r = r + 1
+		ch u8 := ld1(s + (r as! u64)); st1(s + (w as! u64), ch)
+		if ch == (0 as! u8): return
+		r = r + 1; w = w + 1
+	st1(s + (w as! u64), 0 as! u8)
+isq(v int) int:
+	r ~= 0; b ~= 1 << 30
+	while b > 0:
+		if (r + b) * (r + b) <= v: r = r + b
+		b = b / 2
+	r
+arc_in(row int, h int, rx int, ry int) int:
+	if rx <= 0 || ry <= 0: return 0
+	d := if row < ry { 2 * (ry - row) - 1 } else { if row >= h - ry { 2 * (row - h + ry) + 1 } else { 0 } }
+	if d == 0: return 0
+	rx - isq(rx * rx * (4 * ry * ry - d * d) / (4 * ry * ry))
+dc_shape(hdc u64, x0 int, y0 int, x1 int, y1 int, rx int, ry int) i32:
+	cb byte[64] ~= []; c := bptr(cb[..])
+	if !dc_ctx(hdc, c): return 1 as! i32
+	s := dc_st(hdc); l := lo(x0, x1); t := lo(y0, y1); r := x0 + x1 - l; h := y0 + y1 - t - t; pw := gi(s, 16); pen := gi(s, 12); br := gi(s, 20)
+	for row h:
+		o := arc_in(row, h, rx, ry)
+		if row < pw || row >= h - pw: box(c, l + o, t + row, r - l - 2 * o, 1, pen)
+		else:
+			n := pw + arc_in(row - pw, h - 2 * pw, rx - pw, ry - pw)
+			box(c, l + o, t + row, n - o, 1, pen); box(c, r - n, t + row, n - o, 1, pen)
+			if br >= 0: box(c, l + n, t + row, r - l - 2 * n, 1, br)
+	1 as! i32
 msg_post(hwnd u64, msg u32, wp u64, lp u64):
 	nxt i32 := (g_msgq_tail + (1 as! i32)) % (96 as! i32)
 	if nxt == g_msgq_head: return
 	mp u64 := wmsg_ptr(g_msgq_tail)
-	st8(mp, hwnd)
-	st4(mp + (8 as! u64), msg)
-	st4(mp + (12 as! u64), 0 as! u32)
-	st8(mp + (16 as! u64), wp)
-	st8(mp + (24 as! u64), lp)
+	p8(mp, 0, hwnd); p4(mp, 8, msg); p4(mp, 12, 0 as! u32); p8(mp, 16, wp); p8(mp, 24, lp)
 	g_msgq_tail = nxt
+msg_front(hwnd u64, msg u32, wp u64, lp u64):
+	prv i32 := (g_msgq_head + (95 as! i32)) % (96 as! i32)
+	if prv == g_msgq_tail: return
+	mp u64 := wmsg_ptr(prv)
+	p8(mp, 0, hwnd); p4(mp, 8, msg); p4(mp, 12, 0 as! u32); p8(mp, 16, wp); p8(mp, 24, lp)
+	g_msgq_head = prv
 msg_write(m u64, hwnd u64, msg u32, wp u64, lp u64):
 	if m == (0 as! u64): return
 	if g_win_is32 != (0 as! i32):
-		st4(m, hwnd as! u32)
-		st4(m + (4 as! u64), msg)
-		st4(m + (8 as! u64), wp as! u32)
-		st4(m + (12 as! u64), lp as! u32)
+		p4(m, 0, hwnd as! u32); p4(m, 4, msg); p4(m, 8, wp as! u32); p4(m, 12, lp as! u32)
 		return
-	st8(m, hwnd)
-	st4(m + (8 as! u64), msg)
-	st8(m + (16 as! u64), wp)
-	st8(m + (24 as! u64), lp)
+	p8(m, 0, hwnd); p4(m, 8, msg); p8(m, 16, wp); p8(m, 24, lp)
 win_callproc(proc u64, hwnd u64, msg u32, wp u64, lp u64) i64:
 	if proc == (0 as! u64): return 0 as! i64
+	if proc < (8 as! u64): return ctl_proc(proc as! int, hwnd, msg, wp, lp)
 	if g_win_is32 != (0 as! i32):
 		b byte[16] ~= []; a u64 := bptr(b[..])
 		p4(a, 0, hwnd as! u32); p4(a, 4, msg); p4(a, 8, wp as! u32); p4(a, 12, lp as! u32)
 		return l32_callback(proc as! u32, a, 4 as! i32)
 	c_call<i64>(proc, hwnd, msg, wp, lp)
-wclass_put(proc u64, nm u64) u64:
-	s i32 ~= -1 as! i32
-	i i32 ~= 0 as! i32
-	while i < (8 as! i32):
-		cp u64 := wcls_ptr(i)
-		if (ld4(cp + (72 as! u64)) as! i32) != (0 as! i32) && eq_cstr(nm, cp + (8 as! u64)):
-			s = i
-			break
-		i = i + (1 as! i32)
-	if s < (0 as! i32):
-		i = 0 as! i32
-		while i < (8 as! i32):
-			if (ld4(wcls_ptr(i) + (72 as! u64)) as! i32) == (0 as! i32):
-				s = i
-				break
-			i = i + (1 as! i32)
-	if s < (0 as! i32): return 0 as! u64
-	if s >= g_wclass_n: g_wclass_n = s + (1 as! i32)
-	cp u64 := wcls_ptr(s)
-	st8(cp, proc)
-	st4(cp + (72 as! u64), 1 as! u32)
-	j i32 ~= 0 as! i32
-	while j < (63 as! i32):
-		ch u8 := ld1(nm + (j as! u64))
-		if ch == (0 as! u8): break
-		st1(cp + (8 as! u64) + (j as! u64), ch)
-		j = j + (1 as! i32)
-	st1(cp + (8 as! u64) + (j as! u64), 0 as! u8)
-	(s + (1 as! i32)) as! u64
-w_reg_cls_a(wcp u64) u64:
+w_send_msg(h u64, m u32, wp u64, lp u64) i64:
+	hw := hwnd_get(h)
+	if hw == (0 as! u64): return 0 as! i64
+	win_callproc(g8(hw, 8), h, m, wp, lp)
+eq_ci(p u64, s str) bool:
+	sp u64 := fptr(s); n := len(s)
+	for i n:
+		a := ld1(p + (i as! u64)) as! int
+		if (if a > 64 && a < 91 { a + 32 } else { a }) != (ld1(sp + (i as! u64)) as! int): return false
+	ld1(p + (n as! u64)) == (0 as! u8)
+ctl_kind(nm u64) int: if eq_ci(nm, "button") { 1 } else { if eq_ci(nm, "static") { 2 } else { if eq_ci(nm, "edit") { 3 } else { if eq_ci(nm, "amni_box") { 4 } else { 0 } } } }
+wclass_put(wcp u64, wide bool) u64:
 	if wcp == (0 as! u64): return 0 as! u64
-	cls u64 ~= ld8(wcp + (64 as! u64))
-	proc u64 ~= ld8(wcp + (8 as! u64))
-	if g_win_is32 != (0 as! i32):
-		cls = ld4(wcp + (36 as! u64)) as! u64
-		proc = ld4(wcp + (4 as! u64)) as! u64
-	nm byte[64] ~= []
-	np u64 := bptr(nm[..])
-	i i32 ~= 0 as! i32
-	if cls >= (0x10000 as! u64):
-		while i < (63 as! i32):
-			c u8 := ld1(cls + (i as! u64))
-			if c == (0 as! u8): break
-			st1(np + (i as! u64), c)
-			i = i + (1 as! i32)
-	st1(np + (i as! u64), 0 as! u8)
-	wclass_put(proc, np)
-w_reg_cls_w(wcp u64) u64:
-	if wcp == (0 as! u64): return 0 as! u64
-	cls u64 ~= ld8(wcp + (64 as! u64))
-	proc u64 ~= ld8(wcp + (8 as! u64))
-	if g_win_is32 != (0 as! i32):
-		cls = ld4(wcp + (36 as! u64)) as! u64
-		proc = ld4(wcp + (4 as! u64)) as! u64
-	nm byte[64] ~= []
-	np u64 := bptr(nm[..])
-	i i32 ~= 0 as! i32
-	if cls >= (0x10000 as! u64):
-		while i < (63 as! i32):
-			wc u16 := ld2(cls + ((i as! u64) * (2 as! u64)))
-			if wc == (0 as! u16): break
-			st1(np + (i as! u64), (wc & (255 as! u16)) as! u8)
-			i = i + (1 as! i32)
-	st1(np + (i as! u64), 0 as! u8)
-	wclass_put(proc, np)
+	b32 := g_win_is32 != (0 as! i32); sh := if b32 && gi(wcp, 0) == 48 { 4 } else { 0 }
+	cls := if b32 { g4(wcp, 36 + sh) as! u64 } else { g8(wcp, 64) }
+	proc := if b32 { g4(wcp, 4 + sh) as! u64 } else { g8(wcp, 8) }
+	nb byte[64] ~= []; nm := bptr(nb[..])
+	txt_copy(if cls >= (0x10000 as! u64) { cls } else { 0 as! u64 }, -1, wide, nm, 64)
+	s ~= -1
+	for i 16:
+		if s < 0 && gi(wcls_ptr(i), 72) != 0 && eq_cstr(nm, wcls_ptr(i) + (8 as! u64)): s = i
+	for i 16:
+		if s < 0 && gi(wcls_ptr(i), 72) == 0: s = i
+	if s < 0: return 0 as! u64
+	cp := wcls_ptr(s); p8(cp, 0, proc); pi(cp, 72, 1); p4(cp, 76, if b32 { g4(wcp, 28 + sh) } else { g4(wcp, 48) })
+	hcopy(cp + (8 as! u64), nm, 64 as! u64)
+	(s + 1) as! u64
+w_reg_cls_a(wcp u64) u64: wclass_put(wcp, false)
+w_reg_cls_w(wcp u64) u64: wclass_put(wcp, true)
+win_present(i int):
+	hw := whwnd_ptr(i); c := g8(os_state(), 64)
+	if c == (0 as! u64) || win_child(hw) || gi(hw, 204) != 0: return
+	ix := gfx_win_open(c, hw + (16 as! u64), g4(hw, 128) as! i32, g4(hw, 132) as! i32, g4(hw, 120) as! i32, g4(hw, 124) as! i32, 32 as! u8, 0xFF1E3A78 as! u32) as! int
+	pi(hw, 204, ix + 1)
+win_unpresent(hw u64):
+	if gi(hw, 204) != 0: gfx_win_close(g8(os_state(), 64), (gi(hw, 204) - 1) as! i32)
+	pi(hw, 204, 0)
+win_invalid(i int): win_flag(whwnd_ptr(i), 3, 0)
+w_show_win(h u64, cmd i32) i32:
+	i := hwnd_ix(h)
+	if i < 0: return 0 as! i32
+	hw := whwnd_ptr(i); was := if win_has(hw, 8) { 1 as! i32 } else { 0 as! i32 }
+	if cmd == (0 as! i32):
+		win_flag(hw, 0, 8); win_unpresent(hw)
+		return was
+	win_flag(hw, 11, 0); wsurf_fit(i)
+	if !gui_live():
+		if !win_child(hw): msg_post(h, 0x000F as! u32, 0 as! u64, 0 as! u64); msg_post(h, 0x0002 as! u32, 0 as! u64, 0 as! u64)
+		return 1 as! i32
+	win_present(i)
+	if !win_has(hw, 16):
+		win_flag(hw, 16, 0); msg_post(h, 5 as! u32, 0 as! u64, ((win_ch(hw) << 16) | win_cw(hw)) as! u64)
+	was
 w_create_win_a(ex u32, cls u64, name u64, style u32, x_in i32, y_in i32, w_in i32, h_in i32, par u64, menu u64, inst u64, lp u64) u64:
-	si i32 ~= 0 as! i32
-	while si < g_whwnd_n && (ld4(whwnd_ptr(si) + (200 as! u64)) as! i32) != (0 as! i32):
-		si = si + (1 as! i32)
-	if si >= (8 as! i32): return 0 as! u64
-	if si == g_whwnd_n: g_whwnd_n = g_whwnd_n + (1 as! i32)
-	hw u64 := whwnd_ptr(si)
-	hzero(hw, 256 as! u64)
-	st4(hw + (200 as! u64), 1 as! u32)
-	w i32 ~= w_in; h i32 ~= h_in
-	if w <= (0 as! i32) || w > (4000 as! i32): w = 460 as! i32
-	if h <= (0 as! i32) || h > (3000 as! i32): h = 320 as! i32
-	st4(hw + (120 as! u64), w as! u32)
-	st4(hw + (124 as! u64), h as! u32)
-	st4(hw + (128 as! u64), x_in as! u32)
-	st4(hw + (132 as! u64), y_in as! u32)
-	st4(hw + (136 as! u64), style)
-	st8(hw + (168 as! u64), par); st4(hw + (180 as! u64), 1 as! u32)
-	ti i32 ~= 0 as! i32
-	if name != (0 as! u64):
-		while ti < (95 as! i32):
-			c u8 := ld1(name + (ti as! u64))
-			if c == (0 as! u8): break
-			st1(hw + (16 as! u64) + (ti as! u64), c)
-			ti = ti + (1 as! i32)
-	st1(hw + (16 as! u64) + (ti as! u64), 0 as! u8)
-	ci i32 ~= 0 as! i32
-	while ci < g_wclass_n:
-		cp u64 := wcls_ptr(ci)
-		if cls != (0 as! u64) && (ld4(cp + (72 as! u64)) as! i32) != (0 as! i32) && eq_cstr(cls, cp + (8 as! u64)):
-			st8(hw + (8 as! u64), ld8(cp))
-			break
-		ci = ci + (1 as! i32)
-	hwnd u64 := (0x4000 as! u64) + (si as! u64)
-	proc u64 := ld8(hw + (8 as! u64))
-	if proc != (0 as! u64):
-		cs byte[80] ~= []
-		csp u64 := bptr(cs[..])
-		hzero(csp, 80 as! u64)
-		st8(csp, lp); st8(csp + (8 as! u64), inst); st8(csp + (24 as! u64), par)
-		st4(csp + (32 as! u64), h as! u32); st4(csp + (36 as! u64), w as! u32)
-		st4(csp + (40 as! u64), y_in as! u32); st4(csp + (44 as! u64), x_in as! u32)
-		st4(csp + (48 as! u64), style)
+	si ~= 0
+	while si < 32 && gi(whwnd_ptr(si), 200) != 0: si = si + 1
+	if si >= 32: return 0 as! u64
+	if si >= (g_whwnd_n as! int): g_whwnd_n = (si + 1) as! i32
+	hw := whwnd_ptr(si); hzero(hw, 256 as! u64)
+	kid := (style & (0x40000000 as! u32)) != (0 as! u32) && par != (0 as! u64)
+	w ~= w_in as! int; h ~= h_in as! int; x ~= x_in as! int; y ~= y_in as! int
+	if (w <= 0 && !kid) || w > 4000: w = 460
+	if (h <= 0 && !kid) || h > 3000: h = 320
+	if x < -30000 || x > 30000: x = 90 + si * 28; y = 70 + si * 28
+	if g_gui_on != 0 && !kid && y < 36: y = 36
+	pi(hw, 200, 1); pi(hw, 120, w); pi(hw, 124, h); pi(hw, 128, x); pi(hw, 132, y); p4(hw, 136, style); p4(hw, 140, menu as! u32); p8(hw, 168, par); pi(hw, 180, 1); p4(hw, 184, ex)
+	txt_copy(name, -1, false, hw + (16 as! u64), 95)
+	if cls >= (0x10000 as! u64): p8(hw, 8, ctl_kind(cls) as! u64)
+	for ci 16:
+		cp := wcls_ptr(ci)
+		if gi(cp, 72) != 0 && (if cls >= (0x10000 as! u64) { eq_cstr(cls, cp + (8 as! u64)) } else { cls == ((ci + 1) as! u64) }): p8(hw, 8, g8(cp, 0)); p4(hw, 148, g4(cp, 76))
+	hwnd := hwnd_of(si); proc := g8(hw, 8)
+	if proc >= (8 as! u64):
+		cs byte[80] ~= []; csp := bptr(cs[..]); hzero(csp, 80 as! u64)
+		if g_win_is32 != (0 as! i32):
+			p4(csp, 0, lp as! u32); p4(csp, 4, inst as! u32); p4(csp, 8, menu as! u32); p4(csp, 12, par as! u32); pi(csp, 16, h); pi(csp, 20, w); pi(csp, 24, y); pi(csp, 28, x); p4(csp, 32, style); p4(csp, 44, ex)
+		else:
+			p8(csp, 0, lp); p8(csp, 8, inst); p8(csp, 16, menu); p8(csp, 24, par); pi(csp, 32, h); pi(csp, 36, w); pi(csp, 40, y); pi(csp, 44, x); p4(csp, 48, style); p4(csp, 72, ex)
 		win_callproc(proc, hwnd, 0x0081 as! u32, 0 as! u64, csp)
 		win_callproc(proc, hwnd, 0x0001 as! u32, 0 as! u64, csp)
+	if (style & (0x10000000 as! u32)) != (0 as! u32) && (kid || gui_live()): w_show_win(hwnd, 1 as! i32)
 	hwnd
 w_create_win_w(ex u32, clsw u64, namew u64, style u32, x i32, y i32, w i32, h i32, par u64, menu u64, inst u64, lp u64) u64:
-	cb byte[64] ~= []; nb byte[96] ~= []
-	cp u64 := bptr(cb[..]); np u64 := bptr(nb[..])
-	i i32 ~= 0 as! i32
-	if clsw >= (0x10000 as! u64):
-		while i < (63 as! i32):
-			wc u16 := ld2(clsw + ((i as! u64) * (2 as! u64)))
-			if wc == (0 as! u16): break
-			st1(cp + (i as! u64), (wc & (255 as! u16)) as! u8)
-			i = i + (1 as! i32)
-	st1(cp + (i as! u64), 0 as! u8)
-	j i32 ~= 0 as! i32
-	if namew >= (0x10000 as! u64):
-		while j < (95 as! i32):
-			wc u16 := ld2(namew + ((j as! u64) * (2 as! u64)))
-			if wc == (0 as! u16): break
-			st1(np + (j as! u64), (wc & (255 as! u16)) as! u8)
-			j = j + (1 as! i32)
-	st1(np + (j as! u64), 0 as! u8)
-	c_arg u64 ~= 0 as! u64
-	if i > (0 as! i32): c_arg = cp
-	n_arg u64 ~= 0 as! u64
-	if j > (0 as! i32): n_arg = np
-	w_create_win_a(ex, c_arg, n_arg, style, x, y, w, h, par, menu, inst, lp)
-w_show_win(h u64, cmd i32) i32:
-	if hwnd_get(h) != (0 as! u64):
-		msg_post(h, 0x000F as! u32, 0 as! u64, 0 as! u64)
-		if g_kth_cur1 == (0 as! i32): msg_post(h, 0x0002 as! u32, 0 as! u64, 0 as! u64)
-	1 as! i32
+	cb byte[64] ~= []; nb byte[96] ~= []; cp := bptr(cb[..]); np := bptr(nb[..])
+	if clsw >= (0x10000 as! u64): txt_copy(clsw, -1, true, cp, 64)
+	txt_copy(if namew >= (0x10000 as! u64) { namew } else { 0 as! u64 }, -1, true, np, 96)
+	w_create_win_a(ex, if clsw >= (0x10000 as! u64) { cp } else { clsw }, np, style, x, y, w, h, par, menu, inst, lp)
 w_ret1_1(a u64) i32:
 	1 as! i32
 w_ret1_2(a u64, b u64) i32:
 	1 as! i32
 w_ret1_3(a u64, b u64, c u64) i32:
 	1 as! i32
-w_ret0_4(a u64, b u32, c u64, d u64) i64:
-	0 as! i64
 w_load_dummy() u64:
 	1 as! u64
+rect_put(r u64, x int, y int, w int, h int):
+	pi(r, 0, x); pi(r, 4, y); pi(r, 8, x + w); pi(r, 12, y + h)
 w_get_client_rect(h u64, r u64) i32:
-	hw u64 := hwnd_get(h)
-	if hw != (0 as! u64) && r != (0 as! u64):
-		st4(r, 0 as! u32); st4(r + (4 as! u64), 0 as! u32)
-		st4(r + (8 as! u64), ld4(hw + (120 as! u64)))
-		ch i32 := (ld4(hw + (124 as! u64)) as! i32) - (26 as! i32)
-		if ch < (0 as! i32): ch = 0 as! i32
-		st4(r + (12 as! u64), ch as! u32)
+	hw := hwnd_get(h)
+	if hw != (0 as! u64) && r != (0 as! u64): rect_put(r, 0, 0, win_cw(hw), win_ch(hw))
 	1 as! i32
 w_get_win_rect(h u64, r u64) i32:
-	hw u64 := hwnd_get(h)
-	if r != (0 as! u64):
-		rx i32 ~= 0 as! i32; ry i32 ~= 0 as! i32; rw i32 ~= 0 as! i32; rh i32 ~= 0 as! i32
-		if hw != (0 as! u64):
-			rx = ld4(hw + (128 as! u64)) as! i32; ry = ld4(hw + (132 as! u64)) as! i32
-			rw = ld4(hw + (120 as! u64)) as! i32; rh = ld4(hw + (124 as! u64)) as! i32
-		st4(r, rx as! u32); st4(r + (4 as! u64), ry as! u32)
-		st4(r + (8 as! u64), (rx + rw) as! u32); st4(r + (12 as! u64), (ry + rh) as! u32)
+	hw := hwnd_get(h)
+	if r != (0 as! u64) && hw == (0 as! u64): rect_put(r, 0, 0, 0, 0)
+	if r != (0 as! u64) && hw != (0 as! u64):
+		o := win_origin(hwnd_ix(h)); fr := if win_child(hw) { 0 } else { 1 }
+		rect_put(r, (o >> 20) - 4096 - fr, (o & 0xFFFFF) - 4096 - fr * 30, gi(hw, 120), gi(hw, 124))
 	1 as! i32
+win_origin(i int) int:
+	x ~= 0; y ~= 0; k ~= i; n ~= 0
+	while k >= 0 && n < 32:
+		hw := whwnd_ptr(k); kid := win_child(hw)
+		x = x + gi(hw, 128) + (if kid { 0 } else { 1 }); y = y + gi(hw, 132) + (if kid { 0 } else { 30 })
+		k = if kid { hwnd_ix(g8(hw, 168)) } else { -1 }
+		n = n + 1
+	((x + 4096) << 20) | (y + 4096)
+w_adjust_rect(r u64, style u32, menu i32, ex u32) i32:
+	if r == (0 as! u64): return 0 as! i32
+	pi(r, 0, gi(r, 0) - 1); pi(r, 4, gi(r, 4) - 30); pi(r, 8, gi(r, 8) + 1); pi(r, 12, gi(r, 12) + 1)
+	1 as! i32
+win_drop(i int):
+	hw := whwnd_ptr(i); sp := wsurf_ptr(i)
+	win_unpresent(hw)
+	if g8(sp, 16) != (0 as! u64): pool_free(g8(sp, 16))
+	hzero(sp, 24 as! u64); pi(hw, 200, 0)
+	if g_wcap == hwnd_of(i): g_wcap = 0 as! u64
+	for k 16:
+		if g8(wtmr_ptr(k), 0) == hwnd_of(i): pi(wtmr_ptr(k), 24, 0)
 w_destroy_win(h u64) i32:
-	hw u64 := hwnd_get(h)
-	if hw != (0 as! u64): st4(hw + (200 as! u64), 0 as! u32)
+	i := hwnd_ix(h)
+	if i < 0 || gi(whwnd_ptr(i), 200) == 2: return 0 as! i32
+	hw := whwnd_ptr(i); pi(hw, 200, 2); win_unpresent(hw)
+	win_callproc(g8(hw, 8), h, 2 as! u32, 0 as! u64, 0 as! u64)
+	for k 32:
+		if gi(whwnd_ptr(k), 200) == 1 && g8(whwnd_ptr(k), 168) == h && win_child(whwnd_ptr(k)): w_destroy_win(hwnd_of(k))
+	win_drop(i)
 	1 as! i32
 w_post_quit(code i32):
 	g_win_quitcode = code as! u32
@@ -593,172 +712,427 @@ w_sys_metrics(idx i32) i32:
 		if idx == (1 as! i32): return ld4(gg + (28 as! u64)) as! i32
 	if idx == (0 as! i32): return 1280 as! i32
 	if idx == (1 as! i32): return 720 as! i32
+	if idx == (4 as! i32): return 30 as! i32
+	if idx >= (11 as! i32) && idx <= (14 as! i32): return 32 as! i32
 	0 as! i32
+w_erase(hdc u64, h u64) i64:
+	hw := hwnd_get(h); cb byte[64] ~= []; c := bptr(cb[..])
+	if hw == (0 as! u64): return 0 as! i64
+	bc := brush_col(g4(hw, 148) as! u64)
+	if bc < 0 || !dc_ctx(hdc, c): return 0 as! i64
+	box(c, 0, 0, win_cw(hw), win_ch(hw), bc)
+	1 as! i64
 w_begin_paint(h u64, ps u64) u64:
-	hw u64 := hwnd_get(h)
-	if hw == (0 as! u64): return 0 as! u64
-	si u64 := h - (0x4000 as! u64)
-	hdc u64 := (0x5100 as! u64) + si
+	i := hwnd_ix(h)
+	if i < 0: return 0 as! u64
+	hw := whwnd_ptr(i); hdc := (0x5100 as! u64) + (i as! u64); er := win_has(hw, 2)
+	dc_reset(hdc); win_flag(hw, 0, 3)
+	if er: win_callproc(g8(hw, 8), h, 0x0014 as! u32, hdc, 0 as! u64)
 	if ps != (0 as! u64):
-		if g_win_is32 != (0 as! i32):
-			st4(ps, hdc as! u32)
-			st4(ps + (8 as! u64), 0 as! u32); st4(ps + (12 as! u64), 0 as! u32)
-			st4(ps + (16 as! u64), ld4(hw + (120 as! u64))); st4(ps + (20 as! u64), ld4(hw + (124 as! u64)))
-		else:
-			st8(ps, hdc)
-			st4(ps + (16 as! u64), 0 as! u32); st4(ps + (20 as! u64), 0 as! u32)
-			st4(ps + (24 as! u64), ld4(hw + (120 as! u64))); st4(ps + (28 as! u64), ld4(hw + (124 as! u64)))
+		b32 := g_win_is32 != (0 as! i32)
+		if b32: p4(ps, 0, hdc as! u32); pi(ps, 4, 0)
+		else: p8(ps, 0, hdc); pi(ps, 8, 0)
+		rect_put(ps + ((if b32 { 8 } else { 12 }) as! u64), 0, 0, win_cw(hw), win_ch(hw))
 	hdc
 w_get_dc(h u64) u64:
-	hw u64 := hwnd_get(h)
-	if hw == (0 as! u64): return 0x5100 as! u64
-	(0x5100 as! u64) + (h - (0x4000 as! u64))
+	i := hwnd_ix(h)
+	if i < 0: return 0x5000 as! u64
+	hdc := (0x5100 as! u64) + (i as! u64); dc_reset(hdc)
+	hdc
+w_create_cdc(hdc u64) u64:
+	r := c_call<u64>(gui_res(fptr("CreateCompatibleDC")), hdc)
+	if r != (0 as! u64): dc_reset(r)
+	r
+w_invalidate(h u64, r u64, er i32) i32:
+	for i 32:
+		if gi(whwnd_ptr(i), 200) != 0 && (h == (0 as! u64) || h == hwnd_of(i)): win_flag(whwnd_ptr(i), if er != (0 as! i32) { 3 } else { 1 }, 0)
+	1 as! i32
+w_validate(h u64, r u64) i32:
+	if hwnd_get(h) != (0 as! u64): win_flag(hwnd_get(h), 0, 1)
+	1 as! i32
+w_update(h u64) i32:
+	hw := hwnd_get(h)
+	if hw != (0 as! u64) && gui_live() && win_has(hw, 1) && win_has(hw, 8):
+		win_flag(hw, 0, 1); win_callproc(g8(hw, 8), h, 0x000F as! u32, 0 as! u64, 0 as! u64)
+	1 as! i32
 w_set_text_col(hdc u64, col u32) u32:
-	hw u64 := hdc_hwnd(hdc)
-	if hw != (0 as! u64): st4(hw + (144 as! u64), col)
-	col
+	s := dc_st(hdc); old := g4(s, 0); p4(s, 0, col & (0xFFFFFF as! u32))
+	old
+w_set_bk_col(hdc u64, col u32) u32:
+	s := dc_st(hdc); old := g4(s, 28); p4(s, 28, col & (0xFFFFFF as! u32))
+	old
+w_set_bk_mode(hdc u64, mode i32) i32:
+	s := dc_st(hdc); old := gi(s, 24); pi(s, 24, mode as! int)
+	old as! i32
 w_get_stock(idx i32) u64:
 	(0x7B00 as! u64) + ((idx & (255 as! i32)) as! u64)
+w_get_syscol(idx i32) u32: sys_col(idx as! int) as! u32
+w_get_sysbrush(idx i32) u64: (0x7C000000 as! u64) | (sys_col(idx as! int) as! u64)
+w_font(a u64) u64: 0x7B0D as! u64
 w_create_brush(col u32) u64:
 	(0x7C000000 as! u64) | ((col & (0xFFFFFF as! u32)) as! u64)
 w_create_pen(st i32, w i32, col u32) u64:
-	(0x7D000000 as! u64) | ((col & (0xFFFFFF as! u32)) as! u64)
+	if st == (5 as! i32): return 0x7B08 as! u64
+	n := if w < (1 as! i32) { 1 } else { if w <= (8 as! i32) { w as! int } else { lo(7 + ((w as! int) + 4) / 8, 15) } }
+	(0x60000000 as! u64) | ((n << 24) as! u64) | ((col & (0xFFFFFF as! u32)) as! u64)
 w_select_obj(hdc u64, obj u64) u64:
-	hw u64 := hdc_hwnd(hdc)
-	if hw != (0 as! u64) && (obj & (0xFF000000 as! u64)) == (0x7D000000 as! u64):
-		st4(hw + (156 as! u64), (obj & (0xFFFFFF as! u64)) as! u32)
-	0x7D000000 as! u64
-w_text_out_a(hdc u64, x i32, y i32, s u64, ln i32) i32:
-	if s != (0 as! u64) && ln > (0 as! i32):
-		ser_puts(fptr("WIN-GUI TextOut: "))
-		i i32 ~= 0 as! i32
-		while i < ln && i < (64 as! i32):
-			c u8 := ld1(s + (i as! u64))
-			if c == (0 as! u8): break
-			ser_putc(c)
-			i = i + (1 as! i32)
-		ser_puts(fptr("\r\n"))
+	s := dc_st(hdc); k := (obj & (0xFFFFFFFF as! u64)) as! int; hi := k & 0xFF000000; pn := if (k >> 28) == 6 { (k >> 24) & 15 } else { 0 }
+	if hi == 0x7A000000: return c_call<u64>(gui_res(fptr("SelectObject")), hdc, obj)
+	if pn > 0 || (k >= 0x7B06 && k <= 0x7B08) || k == 0x7B13:
+		old := if gi(s, 16) == 0 { 0x7B08 as! u64 } else { w_create_pen(0 as! i32, gi(s, 16) as! i32, g4(s, 12)) }
+		pi(s, 12, if pn > 0 { k & 0xFFFFFF } else { if k == 0x7B06 { 0xFFFFFF } else { 0 } })
+		pi(s, 16, if k == 0x7B08 { 0 } else { if pn > 8 { (pn - 7) * 8 } else { if pn > 0 { pn } else { 1 } } })
+		return old
+	if hi == 0x7C000000 || (k >= 0x7B00 && k <= 0x7B05) || k == 0x7B12:
+		old := if gi(s, 20) < 0 { 0x7B05 as! u64 } else { (0x7C000000 as! u64) | (g4(s, 20) as! u64) }
+		pi(s, 20, brush_col(obj))
+		return old
+	0x7B0D as! u64
+w_fill_rect(hdc u64, r u64, b u64) i32:
+	cb byte[64] ~= []; c := bptr(cb[..]); bc := brush_col(b)
+	if r != (0 as! u64) && bc >= 0 && dc_ctx(hdc, c): box(c, gi(r, 0), gi(r, 4), gi(r, 8) - gi(r, 0), gi(r, 12) - gi(r, 4), bc)
 	1 as! i32
+w_frame_rect(hdc u64, r u64, b u64) i32:
+	cb byte[64] ~= []; c := bptr(cb[..]); bc := brush_col(b)
+	if r != (0 as! u64) && bc >= 0 && dc_ctx(hdc, c): edge(c, gi(r, 0), gi(r, 4), gi(r, 8) - gi(r, 0), gi(r, 12) - gi(r, 4), bc)
+	1 as! i32
+w_pat_blt(hdc u64, x i32, y i32, w i32, h i32, rop u32) i32:
+	cb byte[64] ~= []; c := bptr(cb[..])
+	v := if rop == (0x42 as! u32) { 0 } else { if rop == (0xFF0062 as! u32) { 0xFFFFFF } else { gi(dc_st(hdc), 20) } }
+	if v >= 0 && dc_ctx(hdc, c): box(c, x as! int, y as! int, w as! int, h as! int, v)
+	1 as! i32
+w_rectangle(hdc u64, l i32, t i32, r i32, b i32) i32: dc_shape(hdc, l as! int, t as! int, r as! int, b as! int, 0, 0)
+w_ellipse(hdc u64, l i32, t i32, r i32, b i32) i32: dc_shape(hdc, l as! int, t as! int, r as! int, b as! int, (r - l) as! int / 2, (b - t) as! int / 2)
+w_round_rect(hdc u64, l i32, t i32, r i32, b i32, ew i32, eh i32) i32: dc_shape(hdc, l as! int, t as! int, r as! int, b as! int, lo(ew as! int, (r - l) as! int) / 2, lo(eh as! int, (b - t) as! int) / 2)
 w_move_to_ex(hdc u64, x i32, y i32, old u64) i32:
-	hw u64 := hdc_hwnd(hdc)
-	if hw != (0 as! u64):
-		if old != (0 as! u64):
-			st4(old, ld4(hw + (148 as! u64)))
-			st4(old + (4 as! u64), ld4(hw + (152 as! u64)))
-		st4(hw + (148 as! u64), x as! u32)
-		st4(hw + (152 as! u64), y as! u32)
+	s := dc_st(hdc)
+	if old != (0 as! u64): pi(old, 0, gi(s, 4)); pi(old, 4, gi(s, 8))
+	pi(s, 4, x as! int); pi(s, 8, y as! int)
 	1 as! i32
-w_set_pixel(hdc u64, x i32, y i32, col u32) u32:
-	col
+w_line_to(hdc u64, x i32, y i32) i32:
+	cb byte[64] ~= []; c := bptr(cb[..]); s := dc_st(hdc)
+	if dc_ctx(hdc, c): stroke(c, gi(s, 4), gi(s, 8), x as! int, y as! int, gi(s, 16), gi(s, 12))
+	pi(s, 4, x as! int); pi(s, 8, y as! int)
+	1 as! i32
+w_polyline(hdc u64, pts u64, n i32) i32:
+	cb byte[64] ~= []; c := bptr(cb[..]); s := dc_st(hdc)
+	if pts == (0 as! u64) || !dc_ctx(hdc, c): return 1 as! i32
+	for i (n as! int) - 1: stroke(c, gi(pts, i * 8), gi(pts, i * 8 + 4), gi(pts, i * 8 + 8), gi(pts, i * 8 + 12), gi(s, 16), gi(s, 12))
+	1 as! i32
+w_polygon(hdc u64, pts u64, n32 i32) i32:
+	cb byte[64] ~= []; c := bptr(cb[..]); s := dc_st(hdc); n := n32 as! int; xb byte[256] ~= []; xs := bptr(xb[..])
+	if pts == (0 as! u64) || n < 2 || !dc_ctx(hdc, c): return 1 as! i32
+	br := gi(s, 20)
+	for y (if br < 0 { 0 } else { gi(c, 28) }):
+		k ~= 0
+		for i n:
+			j := (i + 1) % n; ax := gi(pts, i * 8); ay := gi(pts, i * 8 + 4); bx := gi(pts, j * 8); by := gi(pts, j * 8 + 4)
+			if (ay <= y) != (by <= y) && k < 64:
+				v := ax + (y - ay) * (bx - ax) / (by - ay); q ~= k
+				while q > 0 && gi(xs, (q - 1) * 4) > v: pi(xs, q * 4, gi(xs, (q - 1) * 4)); q = q - 1
+				pi(xs, q * 4, v); k = k + 1
+		for q k / 2: box(c, gi(xs, q * 8), y, gi(xs, q * 8 + 4) - gi(xs, q * 8), 1, br)
+	w_polyline(hdc, pts, n32)
+	stroke(c, gi(pts, n * 8 - 8), gi(pts, n * 8 - 4), gi(pts, 0), gi(pts, 4), gi(s, 16), gi(s, 12))
+	1 as! i32
+swap_rb(v u32) u32: ((v & (0xFF as! u32)) << (16 as! u32)) | (v & (0xFF00 as! u32)) | ((v >> (16 as! u32)) & (0xFF as! u32))
+dib_put(hdc u64, dx int, dy int, dw int, dh int, sx int, sy int, sw int, sh int, bits u64, bmi u64, base int, lines int) i32:
+	cb byte[64] ~= []; c := bptr(cb[..])
+	if bits == (0 as! u64) || bmi == (0 as! u64) || dw <= 0 || dh <= 0 || !dc_ctx(hdc, c): return 0 as! i32
+	bw := gi(bmi, 4); bh := gi(bmi, 8); hh := if bh < 0 { -bh } else { bh }; bpp := ld2(bmi + (14 as! u64)) as! int; stride := ((bw * bpp + 31) / 32) * 4; pal := bmi + (gi(bmi, 0) as! u64)
+	px := g8(c, 8); cw := gi(c, 24); chh := gi(c, 28)
+	for y dh:
+		ry := sy + y * sh / dh; line := (if bh > 0 { hh - 1 - ry } else { ry }) - base; ty := dy + y
+		if ty >= 0 && ty < chh && line >= 0 && line < lines:
+			row := bits + ((line * stride) as! u64); out := px + ((ty * cw * 4) as! u64)
+			for x dw:
+				rx := sx + x * sw / dw; tx := dx + x
+				if tx >= 0 && tx < cw && rx >= 0 && rx < bw:
+					v ~= 0 as! u32
+					if bpp == 32: v = g4(row, rx * 4)
+					else if bpp == 24: v = (ld2(row + ((rx * 3) as! u64)) as! u32) | ((ld1(row + ((rx * 3 + 2) as! u64)) as! u32) << (16 as! u32))
+					else if bpp == 8: v = g4(pal, (ld1(row + (rx as! u64)) as! int) * 4)
+					else if bpp == 16:
+						q := ld2(row + ((rx * 2) as! u64)) as! int
+						v = ((((q >> 10) & 31) << 19) | (((q >> 5) & 31) << 11) | ((q & 31) << 3)) as! u32
+					st4(out + ((tx * 4) as! u64), swap_rb(v))
+	dh as! i32
+w_set_dib(hdc u64, xd i32, yd i32, w u32, h u32, xs i32, ys i32, st u32, ln u32, bits u64, bmi u64, us u32) i32:
+	if bmi == (0 as! u64): return 0 as! i32
+	bh := gi(bmi, 8)
+	dib_put(hdc, xd as! int, yd as! int, w as! int, h as! int, xs as! int, if bh > 0 { bh - (ys as! int) - (h as! int) } else { ys as! int }, w as! int, h as! int, bits, bmi, st as! int, ln as! int)
+w_stretch_dib(hdc u64, xd i32, yd i32, dw i32, dh i32, xs i32, ys i32, sw i32, sh i32, bits u64, bmi u64, us u32, rop u32) i32:
+	if bmi == (0 as! u64): return 0 as! i32
+	bh := gi(bmi, 8); hh := if bh < 0 { -bh } else { bh }
+	dib_put(hdc, xd as! int, yd as! int, dw as! int, dh as! int, xs as! int, if bh > 0 { bh - (ys as! int) - (sh as! int) } else { ys as! int }, sw as! int, sh as! int, bits, bmi, 0, hh)
+w_stretch_blt(dst u64, dx i32, dy i32, dw i32, dh i32, src u64, sx i32, sy i32, sw i32, sh i32, rop u32) i32:
+	ab byte[64] ~= []; bb byte[64] ~= []; a := bptr(ab[..]); b := bptr(bb[..])
+	if dw <= (0 as! i32) || dh <= (0 as! i32) || !dc_ctx(dst, a) || !dc_ctx(src, b): return 0 as! i32
+	for y (dh as! int):
+		ty := (dy as! int) + y; ry := (sy as! int) + y * (sh as! int) / (dh as! int)
+		if ty >= 0 && ty < gi(a, 28) && ry >= 0 && ry < gi(b, 28):
+			for x (dw as! int):
+				tx := (dx as! int) + x; rx := (sx as! int) + x * (sw as! int) / (dw as! int)
+				if tx >= 0 && tx < gi(a, 24) && rx >= 0 && rx < gi(b, 24): p4(g8(a, 8), (ty * gi(a, 24) + tx) * 4, g4(g8(b, 8), (ry * gi(b, 24) + rx) * 4))
+	1 as! i32
+text_out(hdc u64, x i32, y i32, s u64, ln i32, wide bool) i32:
+	tb byte[512] ~= []; t := bptr(tb[..]); cb byte[64] ~= []; c := bptr(cb[..]); st := dc_st(hdc)
+	if s == (0 as! u64) || ln <= (0 as! i32): return 1 as! i32
+	n := txt_copy(s, ln as! int, wide, t, 512)
+	if g_gui_on == 0:
+		ser_puts(fptr("WIN-GUI TextOut: "))
+		for i lo(n, 64): ser_putc(ld1(t + (i as! u64)))
+		ser_puts(fptr("\r\n"))
+	if !dc_ctx(hdc, c): return 1 as! i32
+	if gi(st, 24) != 1: box(c, x as! int, y as! int, txt_w(t), 18, gi(st, 28))
+	txt_put(c, x as! int, y as! int, t, gi(st, 0))
+	1 as! i32
+w_text_out_a(hdc u64, x i32, y i32, s u64, ln i32) i32: text_out(hdc, x, y, s, ln, false)
+w_text_out_w(hdc u64, x i32, y i32, s u64, ln i32) i32: text_out(hdc, x, y, s, ln, true)
+w_ext_out_a(hdc u64, x i32, y i32, fl u32, r u64, s u64, ln u32, dx u64) i32:
+	if (fl & (2 as! u32)) != (0 as! u32): w_fill_rect(hdc, r, (0x7C000000 as! u64) | (g4(dc_st(hdc), 28) as! u64))
+	text_out(hdc, x, y, s, ln as! i32, false)
+w_ext_out_w(hdc u64, x i32, y i32, fl u32, r u64, s u64, ln u32, dx u64) i32:
+	if (fl & (2 as! u32)) != (0 as! u32): w_fill_rect(hdc, r, (0x7C000000 as! u64) | (g4(dc_st(hdc), 28) as! u64))
+	text_out(hdc, x, y, s, ln as! i32, true)
+draw_text(hdc u64, s u64, n i32, r u64, fl int, wide bool) i32:
+	tb byte[1024] ~= []; t := bptr(tb[..]); cb byte[64] ~= []; c := bptr(cb[..]); st := dc_st(hdc)
+	if s == (0 as! u64) || r == (0 as! u64): return 0 as! i32
+	ln := txt_copy(s, n as! int, wide, t, 1024)
+	if (fl & 0x800) == 0: amp_strip(t)
+	wd := gi(r, 8) - gi(r, 0); calc := (fl & 0x400) != 0; ok := !calc && dc_ctx(hdc, c); y0 := gi(r, 4) + (if (fl & 0x20) == 0 || calc { 0 } else { if (fl & 4) != 0 { (gi(r, 12) - gi(r, 4) - 18) / 2 } else { if (fl & 8) != 0 { gi(r, 12) - gi(r, 4) - 18 } else { 0 } } })
+	y ~= y0; p ~= 0; mw ~= 0; more ~= true
+	while more && p <= ln:
+		e ~= p; cut ~= -1; run ~= true
+		while run:
+			ch := ld1(t + (e as! u64)) as! int
+			if ch == 0 || (ch == 10 && (fl & 0x20) == 0): run = false
+			else:
+				if ch == 32: cut = e
+				e = e + 1; sv u8 := ld1(t + (e as! u64)); st1(t + (e as! u64), 0 as! u8); lw := txt_w(t + (p as! u64)); st1(t + (e as! u64), sv)
+				if (fl & 0x30) == 0x10 && lw > wd && e > p + 1: e = if cut > p { cut } else { e - 1 }; run = false
+		sv u8 := ld1(t + (e as! u64)); st1(t + (e as! u64), 0 as! u8); lw := txt_w(t + (p as! u64))
+		x := gi(r, 0) + (if (fl & 1) != 0 { (wd - lw) / 2 } else { if (fl & 2) != 0 { wd - lw } else { 0 } })
+		if ok:
+			if gi(st, 24) != 1: box(c, x, y, lw, 18, gi(st, 28))
+			txt_put(c, x, y, t + (p as! u64), gi(st, 0))
+		st1(t + (e as! u64), sv)
+		mw = if lw > mw { lw } else { mw }
+		y = y + 18; more = sv != (0 as! u8); p = if sv == (10 as! u8) || sv == (32 as! u8) { e + 1 } else { e }
+	if calc: pi(r, 8, gi(r, 0) + mw); pi(r, 12, y)
+	(y - y0) as! i32
+w_draw_text_a(hdc u64, s u64, n i32, r u64, fl u32) i32: draw_text(hdc, s, n, r, fl as! int, false)
+w_draw_text_w(hdc u64, s u64, n i32, r u64, fl u32) i32: draw_text(hdc, s, n, r, fl as! int, true)
+text_ext(s u64, n i32, sz u64, wide bool) i32:
+	tb byte[1024] ~= []; t := bptr(tb[..])
+	if sz == (0 as! u64): return 0 as! i32
+	txt_copy(s, n as! int, wide, t, 1024); pi(sz, 0, txt_w(t)); pi(sz, 4, 18)
+	1 as! i32
+w_text_ext_a(hdc u64, s u64, n i32, sz u64) i32: text_ext(s, n, sz, false)
+w_text_ext_w(hdc u64, s u64, n i32, sz u64) i32: text_ext(s, n, sz, true)
+text_metrics(nm u64, hdc u64, tm u64) i32:
+	r := c_call<i32>(gui_res(nm), hdc, tm)
+	if tm != (0 as! u64): pi(tm, 0, 18); pi(tm, 4, 14); pi(tm, 8, 4); pi(tm, 12, 0); pi(tm, 16, 0); pi(tm, 20, 8); pi(tm, 24, 16)
+	r
+w_text_met_a(hdc u64, tm u64) i32: text_metrics(fptr("GetTextMetricsA"), hdc, tm)
+w_text_met_w(hdc u64, tm u64) i32: text_metrics(fptr("GetTextMetricsW"), hdc, tm)
+paint_next(m u64, take bool) bool:
+	if !gui_live(): return false
+	for i (g_whwnd_n as! int):
+		hw := whwnd_ptr(i)
+		if gi(hw, 200) == 1 && win_has(hw, 1) && win_has(hw, 8):
+			if g8(hw, 8) == (0 as! u64): win_flag(hw, 0, 1); w_erase((0x5100 as! u64) + (i as! u64), hwnd_of(i))
+			else:
+				if take: win_flag(hw, 0, 1)
+				msg_write(m, hwnd_of(i), 0x000F as! u32, 0 as! u64, 0 as! u64)
+				return true
+	false
+win_any() bool:
+	for i 32:
+		if gi(whwnd_ptr(i), 200) != 0: return true
+	false
+msg_take(m u64, take bool) bool:
+	if g_msgq_head == g_msgq_tail: return false
+	mp u64 := wmsg_ptr(g_msgq_head); hw := hwnd_get(g8(mp, 0))
+	if g4(mp, 8) == (0x0010 as! u32) && hw != (0 as! u64): win_flag(hw, 0, 4)
+	msg_write(m, g8(mp, 0), g4(mp, 8), g8(mp, 16), g8(mp, 24))
+	if take: g_msgq_head = (g_msgq_head + (1 as! i32)) % (96 as! i32)
+	true
 w_get_msg(m u64, hwnd u64, mn u32, mx u32) i32:
-	if g_msgq_head == g_msgq_tail:
-		msg_write(m, 0 as! u64, 0x0012 as! u32, 0 as! u64, 0 as! u64)
-		return 0 as! i32
-	mp u64 := wmsg_ptr(g_msgq_head)
-	eh u64 := ld8(mp)
-	em u32 := ld4(mp + (8 as! u64))
-	ew u64 := ld8(mp + (16 as! u64))
-	el u64 := ld8(mp + (24 as! u64))
-	g_msgq_head = (g_msgq_head + (1 as! i32)) % (96 as! i32)
-	msg_write(m, eh, em, ew, el)
-	if em == (0x0012 as! u32): return 0 as! i32
-	1 as! i32
-w_peek_msg(m u64, hwnd u64, mn u32, mx u32, rm u32) i32:
-	if g_msgq_head == g_msgq_tail: return 0 as! i32
-	mp u64 := wmsg_ptr(g_msgq_head)
-	msg_write(m, ld8(mp), ld4(mp + (8 as! u64)), ld8(mp + (16 as! u64)), ld8(mp + (24 as! u64)))
-	if (rm & (1 as! u32)) != (0 as! u32): g_msgq_head = (g_msgq_head + (1 as! i32)) % (96 as! i32)
-	1 as! i32
-w_translate_msg(m u64) i32:
+	while true:
+		if msg_take(m, true): return if (if g_win_is32 != (0 as! i32) { g4(m, 4) } else { g4(m, 8) }) == (0x0012 as! u32) { 0 as! i32 } else { 1 as! i32 }
+		if paint_next(m, true): return 1 as! i32
+		if !gui_live() || !win_any(): break
+		gui_yield()
+	msg_write(m, 0 as! u64, 0x0012 as! u32, 0 as! u64, 0 as! u64)
 	0 as! i32
+w_peek_msg(m u64, hwnd u64, mn u32, mx u32, rm u32) i32:
+	take := (rm & (1 as! u32)) != (0 as! u32)
+	if msg_take(m, take) || paint_next(m, take): return 1 as! i32
+	if gui_live(): gui_yield()
+	0 as! i32
+w_wait_msg() i32:
+	while gui_live() && g_msgq_head == g_msgq_tail && win_any(): gui_yield()
+	1 as! i32
+w_sleep(ms u32):
+	if !gui_live(): return
+	till := mono_ns() + ((ms as! u64) * (1000000 as! u64))
+	gui_yield()
+	while mono_ns() < till: gui_yield()
+w_ticks() u64: mono_ns() / (1000000 as! u64)
+w_tick32() u32: w_ticks() as! u32
+w_translate_msg(m u64) i32:
+	b32 := g_win_is32 != (0 as! i32)
+	if m == (0 as! u64) || (if b32 { g4(m, 4) } else { g4(m, 8) }) != (0x0100 as! u32): return 0 as! i32
+	lp u64 := if b32 { g4(m, 12) as! u64 } else { g8(m, 24) }; ch := (lp >> (16 as! u64)) & (255 as! u64)
+	if ch == (0 as! u64): return 0 as! i32
+	msg_front(if b32 { g4(m, 0) as! u64 } else { g8(m, 0) }, 0x0102 as! u32, ch, lp)
+	1 as! i32
 w_dispatch_msg(m u64) i64:
 	if m == (0 as! u64): return 0 as! i64
-	hwnd u64 ~= ld8(m)
-	msg u32 ~= ld4(m + (8 as! u64))
-	wp u64 ~= ld8(m + (16 as! u64))
-	lp u64 ~= ld8(m + (24 as! u64))
-	if g_win_is32 != (0 as! i32):
-		hwnd = ld4(m) as! u64
-		msg = ld4(m + (4 as! u64))
-		wp = ld4(m + (8 as! u64)) as! u64
-		lp = ld4(m + (12 as! u64)) as! u64
-	hw u64 := hwnd_get(hwnd)
-	if hw != (0 as! u64):
-		proc u64 := ld8(hw + (8 as! u64))
-		if proc != (0 as! u64): return win_callproc(proc, hwnd, msg, wp, lp)
+	b32 := g_win_is32 != (0 as! i32)
+	hwnd u64 := if b32 { g4(m, 0) as! u64 } else { g8(m, 0) }; msg u32 := if b32 { g4(m, 4) } else { g4(m, 8) }; wp u64 := if b32 { g4(m, 8) as! u64 } else { g8(m, 16) }; lp u64 := if b32 { g4(m, 12) as! u64 } else { g8(m, 24) }
+	if msg == (0x0113 as! u32) && lp >= (8 as! u64): return win_callproc(lp, hwnd, msg, wp, w_ticks() & (0xFFFFFFFF as! u64))
+	w_send_msg(hwnd, msg, wp, lp)
+win_settext(hw u64, s u64, wide bool):
+	if hw == (0 as! u64): return
+	txt_copy(s, -1, wide, hw + (16 as! u64), 95)
+	if g8(hw, 8) < (8 as! u64): win_flag(hw, 3, 0)
+w_def_proc(h u64, m u32, wp u64, lp u64) i64:
+	hw := hwnd_get(h)
+	if hw == (0 as! u64): return 0 as! i64
+	if m == (0x0010 as! u32): w_destroy_win(h)
+	else if m == (0x0014 as! u32): return w_erase(wp, h)
+	else if m == (0x000F as! u32): w_begin_paint(h, 0 as! u64)
+	else if m == (0x0081 as! u32): return 1 as! i64
+	else if m == (0x000C as! u32): win_settext(hw, lp, false)
+	else if m == (0x000D as! u32): return w_get_wtext_a(h, lp, wp as! i32) as! i64
+	else if m == (0x000E as! u32): return w_get_wtext_len(h) as! i64
 	0 as! i64
-w_msgbox_a(owner u64, text u64, cap u64, mtype u32) i32:
-	ser_puts(fptr("WIN-GUI MessageBox ["))
-	if cap != (0 as! u64): ser_puts(cap)
-	ser_puts(fptr("]: "))
-	if text != (0 as! u64): ser_puts(text)
-	ser_puts(fptr("\r\n"))
-	1 as! i32
-w_msgbox_w(owner u64, text u64, cap u64, mtype u32) i32:
-	ser_puts(fptr("WIN-GUI MessageBoxW: "))
-	if text != (0 as! u64):
-		i i32 ~= 0 as! i32
-		while i < (64 as! i32):
-			wc u16 := ld2(text + ((i as! u64) * (2 as! u64)))
-			if wc == (0 as! u16): break
-			ser_putc((wc & (255 as! u16)) as! u8)
-			i = i + (1 as! i32)
-	ser_puts(fptr("\r\n"))
-	1 as! i32
+ctl_notify(hw u64, h u64, code int): w_send_msg(g8(hw, 168), 0x0111 as! u32, ((g4(hw, 140) & (0xFFFF as! u32)) | ((code << 16) as! u32)) as! u64, h)
+ctl_paint(kind int, hw u64, hdc u64):
+	cb byte[64] ~= []; c := bptr(cb[..]); rb byte[16] ~= []; r := bptr(rb[..]); w := win_cw(hw); h := win_ch(hw); ty := gi(hw, 136) & 15; dn := (gi(hw, 144) & 1) != 0; tx := hw + (16 as! u64)
+	dc_reset(hdc); pi(dc_st(hdc), 24, 1)
+	if !dc_ctx(hdc, c): return
+	par := hwnd_get(g8(hw, 168)); pb := if par == (0 as! u64) { -1 } else { brush_col(g4(par, 148) as! u64) }
+	box(c, 0, 0, w, h, if kind == 3 { 0xFFFFFF } else { if pb < 0 { 0xF0F0F0 } else { pb } })
+	rect_put(r, 0, 0, w, h)
+	if gi(hw, 176) != 0: pi(dc_st(hdc), 0, 0x8A8A8A)
+	if kind == 1 && ty == 7:
+		edge(c, 0, 9, w, h - 9, 0xC0C0C0); pi(dc_st(hdc), 24, 2); p4(dc_st(hdc), 28, (if pb < 0 { 0xF0F0F0 } else { pb }) as! u32); pi(r, 0, 9)
+		draw_text(hdc, tx, -1 as! i32, r, 0x20, false)
+	else if kind == 1 && ty >= 2 && ty <= 9 && ty != 8:
+		y := (h - 14) / 2; box(c, 1, y, 14, 14, 0xFFFFFF); edge(c, 1, y, 14, 14, 0x606060)
+		if (gi(hw, 144) & 2) != 0: box(c, 4, y + 3, 8, 8, 0xD77800)
+		pi(r, 0, 21); draw_text(hdc, tx, -1 as! i32, r, 0x24, false)
+	else if kind == 1:
+		box(c, 0, 0, w, h, if dn { 0xF7E4CC } else { 0xE1E1E1 }); edge(c, 0, 0, w, h, if dn || ty == 1 || g_wfocus == hwnd_of(((hdc - (0x5100 as! u64)) as! int)) { 0xD77800 } else { 0xADADAD })
+		draw_text(hdc, tx, -1 as! i32, r, 0x25, false)
+	else if kind == 2: draw_text(hdc, tx, -1 as! i32, r, if ty == 1 { 0x11 } else { if ty == 2 { 0x12 } else { 0x10 } }, false)
+	else if kind == 3:
+		foc := g_wfocus == hwnd_of((hdc - (0x5100 as! u64)) as! int); tw := txt_w(tx); x := if tw > w - 14 { w - 14 - tw } else { 7 }; y := if (gi(hw, 136) & 4) != 0 { 4 } else { (h - 18) / 2 }
+		txt_put(c, x, y, tx, gi(dc_st(hdc), 0))
+		if foc: box(c, x + tw + 1, y + 1, 1, 17, 0)
+		edge(c, 0, 0, w, h, if foc { 0xD77800 } else { 0x7A7A7A })
+	else if kind == 4: rect_put(r, 21, 21, w - 42, h - 80); draw_text(hdc, g_mbox_text, -1 as! i32, r, 0x810, false)
+ctl_proc(kind int, h u64, m32 u32, wp u64, lp u64) i64:
+	i := hwnd_ix(h); m := m32 as! int
+	if i < 0: return 0 as! i64
+	hw := whwnd_ptr(i); ty := gi(hw, 136) & 15; st := gi(hw, 144); lx := (lp & (0xFFFF as! u64)) as! int; ly := ((lp >> (16 as! u64)) & (0xFFFF as! u64)) as! int
+	if m == 0x000F:
+		win_flag(hw, 0, 3); ctl_paint(kind, hw, (0x5100 as! u64) + (i as! u64))
+		return 0 as! i64
+	if m == 0x0201 && kind != 2 && kind != 4: w_set_focus(h); win_invalid(i)
+	if kind == 1 && gi(hw, 176) == 0:
+		if m == 0x00F0: return ((st >> 1) & 1) as! i64
+		if m == 0x00F1: pi(hw, 144, (st & 1) | (if wp != (0 as! u64) { 2 } else { 0 })); win_invalid(i)
+		if m == 0x0201: pi(hw, 144, st | 1); g_wcap = h
+		hit := (m == 0x0202 && (st & 1) != 0 && lx < win_cw(hw) && ly < win_ch(hw)) || (m == 0x0102 && (wp == (13 as! u64) || wp == (32 as! u64)))
+		if m == 0x0202: g_wcap = 0 as! u64; pi(hw, 144, st & 2); win_invalid(i)
+		if hit:
+			if ty == 3: pi(hw, 144, (st & 2) ^ 2)
+			if ty == 9:
+				for k 32:
+					o := whwnd_ptr(k)
+					if gi(o, 200) == 1 && g8(o, 168) == g8(hw, 168) && g8(o, 8) == (1 as! u64) && (gi(o, 136) & 15) == 9: pi(o, 144, 0); win_invalid(k)
+				pi(hw, 144, 2)
+			ctl_notify(hw, h, 0)
+	if kind == 3 && m == 0x0102 && (gi(hw, 136) & 0x800) == 0:
+		n := w_get_wtext_len(h) as! int; tp := hw + (16 as! u64)
+		if wp == (8 as! u64) && n > 0: st1(tp + ((n - 1) as! u64), 0 as! u8)
+		if wp >= (32 as! u64) && wp < (127 as! u64) && n < 94: st1(tp + (n as! u64), wp as! u8); st1(tp + ((n + 1) as! u64), 0 as! u8)
+		win_invalid(i); ctl_notify(hw, h, 0x300)
+	if kind == 4 && m == 0x0111: g_mbox_res = (wp & (0xFFFF as! u64)) as! int
+	if kind == 4 && m == 0x0010: g_mbox_res = 2
+	if m == 0x000C || m == 0x000D || m == 0x000E: return w_def_proc(h, m32, wp, lp)
+	0 as! i64
+mbox_btn(par u64, slot int, n int, nm u64, id int, w int, h int): w_create_win_a(0 as! u32, fptr("button"), nm, (if slot == 0 { 0x50000001 } else { 0x50000000 }) as! u32, (w - 2 - (n - slot) * 98) as! i32, (h - 31 - 42) as! i32, 84 as! i32, 28 as! i32, par, id as! u64, 0 as! u64, 0 as! u64)
+msgbox(text u64, cap u64, mt int, wide bool) i32:
+	tb byte[1024] ~= []; t := bptr(tb[..]); cb byte[96] ~= []; cp := bptr(cb[..]); mb byte[64] ~= []; m := bptr(mb[..]); rb byte[16] ~= []; r := bptr(rb[..])
+	txt_copy(text, -1, wide, t, 1024); txt_copy(cap, -1, wide, cp, 96)
+	ser_puts(fptr(if wide { "WIN-GUI MessageBoxW: " } else { "WIN-GUI MessageBox [" }))
+	if !wide: ser_puts(cp); ser_puts(fptr("]: "))
+	ser_puts(t); ser_puts(fptr("\r\n"))
+	if !gui_live() || g_mbox_h != (0 as! u64): return 1 as! i32
+	rect_put(r, 0, 0, 420, 0); draw_text(0 as! u64, t, -1 as! i32, r, 0xC10, false)
+	k := mt & 15; n := if k == 0 { 1 } else { if k == 2 || k == 3 { 3 } else { 2 } }
+	tw := if gi(r, 8) > n * 98 { gi(r, 8) } else { n * 98 }; w := (if tw > 210 { tw } else { 210 }) + 44; h := gi(r, 12) + 31 + 21 + 70; sc := g8(os_state(), 64)
+	g_mbox_text = t; g_mbox_res = 0
+	bx := w_create_win_a(0 as! u32, fptr("amni_box"), cp, 0 as! u32, ((gi(sc, 24) - w) / 2) as! i32, ((gi(sc, 28) - h) / 2) as! i32, w as! i32, h as! i32, 0 as! u64, 0 as! u64, 0 as! u64, 0 as! u64)
+	if bx == (0 as! u64): return 1 as! i32
+	pi(hwnd_get(bx), 148, 16); g_mbox_h = bx
+	if k == 0 || k == 1: mbox_btn(bx, 0, n, fptr("OK"), 1, w, h)
+	if k == 2: mbox_btn(bx, 0, n, fptr("Abort"), 3, w, h); mbox_btn(bx, 1, n, fptr("Retry"), 4, w, h); mbox_btn(bx, 2, n, fptr("Ignore"), 5, w, h)
+	if k == 3 || k == 4: mbox_btn(bx, 0, n, fptr("Yes"), 6, w, h); mbox_btn(bx, 1, n, fptr("No"), 7, w, h)
+	if k == 5: mbox_btn(bx, 0, n, fptr("Retry"), 4, w, h)
+	if k == 1 || k == 3 || k == 5: mbox_btn(bx, n - 1, n, fptr("Cancel"), 2, w, h)
+	w_show_win(bx, 1 as! i32)
+	old := g_wfocus; quit ~= false
+	while g_mbox_res == 0 && !quit:
+		if w_get_msg(m, 0 as! u64, 0 as! u32, 0 as! u32) == (0 as! i32): quit = true
+		else: w_translate_msg(m); w_dispatch_msg(m)
+	g_mbox_h = 0 as! u64; w_destroy_win(bx); g_wfocus = old
+	if quit: w_post_quit(g_win_quitcode as! i32)
+	(if k == 0 { 1 } else { if k == 4 && g_mbox_res == 2 { 7 } else { if g_mbox_res == 0 { 2 } else { g_mbox_res } } }) as! i32
+w_msgbox_a(owner u64, text u64, cap u64, mt u32) i32: msgbox(text, cap, mt as! int, false)
+w_msgbox_w(owner u64, text u64, cap u64, mt u32) i32: msgbox(text, cap, mt as! int, true)
 w_get_wlong(h u64, idx i32) u64:
-	hw u64 := hwnd_get(h)
+	hw := hwnd_get(h)
 	if hw == (0 as! u64): return 0 as! u64
-	if idx == (-21 as! i32): return ld8(hw + (160 as! u64))
-	if idx == (-4 as! i32): return ld8(hw + (8 as! u64))
-	if idx == (-16 as! i32): return ld4(hw + (136 as! u64)) as! u64
+	if idx == (-21 as! i32): return g8(hw, 160)
+	if idx == (-4 as! i32): return g8(hw, 8)
+	if idx == (-16 as! i32): return g4(hw, 136) as! u64
+	if idx == (-20 as! i32): return g4(hw, 184) as! u64
+	if idx == (-12 as! i32): return g4(hw, 140) as! u64
+	if idx >= (0 as! i32) && idx <= (24 as! i32): return if g_win_is32 != (0 as! i32) { g4(hw, 224 + (idx as! int)) as! u64 } else { g8(hw, 224 + (idx as! int)) }
 	0 as! u64
 w_set_wlong(h u64, idx i32, v u64) u64:
-	hw u64 := hwnd_get(h)
+	hw := hwnd_get(h)
 	if hw == (0 as! u64): return 0 as! u64
 	old u64 := w_get_wlong(h, idx)
-	if idx == (-21 as! i32): st8(hw + (160 as! u64), v)
-	else if idx == (-4 as! i32): st8(hw + (8 as! u64), v)
-	else if idx == (-16 as! i32): st4(hw + (136 as! u64), v as! u32)
+	if idx == (-21 as! i32): p8(hw, 160, v)
+	else if idx == (-4 as! i32): p8(hw, 8, v)
+	else if idx == (-16 as! i32): p4(hw, 136, v as! u32)
+	else if idx == (-20 as! i32): p4(hw, 184, v as! u32)
+	else if idx == (-12 as! i32): p4(hw, 140, v as! u32)
+	else if idx >= (0 as! i32) && idx <= (28 as! i32) && g_win_is32 != (0 as! i32): p4(hw, 224 + (idx as! int), v as! u32)
+	else if idx >= (0 as! i32) && idx <= (24 as! i32): p8(hw, 224 + (idx as! int), v)
 	old
 w_is_win(h u64) i32:
-	hw u64 := hwnd_get(h)
-	if hw != (0 as! u64) && (ld4(hw + (200 as! u64)) as! i32) != (0 as! i32): return 1 as! i32
-	0 as! i32
+	if hwnd_ix(h) < 0: return 0 as! i32
+	1 as! i32
 w_set_wtext_a(h u64, s u64) i32:
-	hw u64 := hwnd_get(h)
-	if hw != (0 as! u64) && s != (0 as! u64):
-		i i32 ~= 0 as! i32
-		while i < (94 as! i32):
-			c u8 := ld1(s + (i as! u64))
-			if c == (0 as! u8): break
-			st1(hw + (16 as! u64) + (i as! u64), c)
-			i = i + (1 as! i32)
-		st1(hw + (16 as! u64) + (i as! u64), 0 as! u8)
+	win_settext(hwnd_get(h), s, false)
 	1 as! i32
 w_set_wtext_w(h u64, s u64) i32:
-	hw u64 := hwnd_get(h)
-	if hw != (0 as! u64) && s >= (0x10000 as! u64):
-		i i32 ~= 0 as! i32
-		while i < (94 as! i32):
-			wc u16 := ld2(s + ((i as! u64) * (2 as! u64)))
-			if wc == (0 as! u16): break
-			st1(hw + (16 as! u64) + (i as! u64), (wc & (255 as! u16)) as! u8)
-			i = i + (1 as! i32)
-		st1(hw + (16 as! u64) + (i as! u64), 0 as! u8)
+	win_settext(hwnd_get(h), if s >= (0x10000 as! u64) { s } else { 0 as! u64 }, true)
 	1 as! i32
 w_get_wtext_a(h u64, b u64, n i32) i32:
-	hw u64 := hwnd_get(h)
+	hw := hwnd_get(h)
 	if hw == (0 as! u64) || b == (0 as! u64) || n <= (0 as! i32): return 0 as! i32
-	i i32 ~= 0 as! i32
-	while i < (n - (1 as! i32)):
-		c u8 := ld1(hw + (16 as! u64) + (i as! u64))
-		if c == (0 as! u8): break
-		st1(b + (i as! u64), c)
-		i = i + (1 as! i32)
-	st1(b + (i as! u64), 0 as! u8)
-	i
+	txt_copy(hw + (16 as! u64), -1, false, b, n as! int) as! i32
 w_get_wtext_w(h u64, b u64, n i32) i32:
-	hw u64 := hwnd_get(h)
+	hw := hwnd_get(h)
 	if hw == (0 as! u64) || b == (0 as! u64) || n <= (0 as! i32): return 0 as! i32
 	i i32 ~= 0 as! i32
 	while i < (n - (1 as! i32)):
@@ -774,50 +1148,51 @@ w_get_wtext_len(h u64) i32:
 	i i32 ~= 0 as! i32
 	while ld1(hw + (16 as! u64) + (i as! u64)) != (0 as! u8): i = i + (1 as! i32)
 	i
-w_send_msg(h u64, m u32, wp u64, lp u64) i64:
-	hw u64 := hwnd_get(h)
-	if hw != (0 as! u64):
-		proc u64 := ld8(hw + (8 as! u64))
-		if proc != (0 as! u64): return win_callproc(proc, h, m, wp, lp)
-	0 as! i64
+w_dlg_item(h u64, id i32) u64:
+	for i 32:
+		hw := whwnd_ptr(i)
+		if gi(hw, 200) == 1 && g8(hw, 168) == h && gi(hw, 140) == (id as! int): return hwnd_of(i)
+	0 as! u64
+w_dlg_id(h u64) i32: w_get_wlong(h, -12 as! i32) as! i32
+w_dlg_stext_a(h u64, id i32, s u64) i32: w_set_wtext_a(w_dlg_item(h, id), s)
+w_dlg_stext_w(h u64, id i32, s u64) i32: w_set_wtext_w(w_dlg_item(h, id), s)
+w_dlg_gtext_a(h u64, id i32, b u64, n i32) i32: w_get_wtext_a(w_dlg_item(h, id), b, n)
+w_dlg_gtext_w(h u64, id i32, b u64, n i32) i32: w_get_wtext_w(w_dlg_item(h, id), b, n)
+w_check_btn(h u64, id i32, v u32) i32:
+	w_send_msg(w_dlg_item(h, id), 0x00F1 as! u32, v as! u64, 0 as! u64)
+	1 as! i32
+w_btn_checked(h u64, id i32) u32: w_send_msg(w_dlg_item(h, id), 0x00F0 as! u32, 0 as! u64, 0 as! u64) as! u32
 w_post_msg(h u64, m u32, wp u64, lp u64) i32:
 	if h != (0 as! u64) && w_is_win(h) == (0 as! i32): return 0 as! i32
 	msg_post(h, m, wp, lp)
 	1 as! i32
 w_set_wpos(h u64, after u64, x i32, y i32, cx i32, cy i32, fl u32) i32:
-	hw u64 := hwnd_get(h)
-	if hw == (0 as! u64) || w_is_win(h) == (0 as! i32): return 0 as! i32
-	if (fl & (1 as! u32)) == (0 as! u32) && cx > (0 as! i32) && cy > (0 as! i32):
-		st4(hw + (120 as! u64), cx as! u32); st4(hw + (124 as! u64), cy as! u32)
-	if (fl & (2 as! u32)) == (0 as! u32):
-		st4(hw + (128 as! u64), x as! u32); st4(hw + (132 as! u64), y as! u32)
+	i := hwnd_ix(h)
+	if i < 0: return 0 as! i32
+	hw := whwnd_ptr(i)
+	if (fl & (1 as! u32)) == (0 as! u32) && cx > (0 as! i32) && cy > (0 as! i32): p4(hw, 120, cx as! u32); p4(hw, 124, cy as! u32)
+	if (fl & (2 as! u32)) == (0 as! u32): p4(hw, 128, x as! u32); p4(hw, 132, y as! u32)
+	if gi(hw, 204) != 0: hcopy(g8(os_state(), 64) + ((56 + (gi(hw, 204) - 1) * 72 + 8) as! u64), hw + (128 as! u64), 8 as! u64); hcopy(g8(os_state(), 64) + ((56 + (gi(hw, 204) - 1) * 72 + 16) as! u64), hw + (120 as! u64), 8 as! u64)
+	if win_has(hw, 8) && wsurf_fit(i): win_invalid(i); w_send_msg(h, 5 as! u32, 0 as! u64, ((win_ch(hw) << 16) | win_cw(hw)) as! u64)
+	if (fl & (0xC0 as! u32)) != (0 as! u32): w_show_win(h, if (fl & (0x80 as! u32)) != (0 as! u32) { 0 as! i32 } else { 1 as! i32 })
 	1 as! i32
 w_move_win(h u64, x i32, y i32, w i32, hh i32, rp i32) i32:
 	w_set_wpos(h, 0 as! u64, x, y, w, hh, 0 as! u32)
 w_set_timer(h u64, id u64, ms u32, proc u64) u64:
-	rid u64 ~= id
-	if rid == (0 as! u64): rid = 1 as! u64
-	per u32 ~= ms / (16 as! u32)
-	if per < (1 as! u32): per = 1 as! u32
-	i i32 ~= 0 as! i32
-	while i < (8 as! i32):
-		tp u64 := wtmr_ptr(i)
-		if (ld4(tp + (24 as! u64)) as! i32) == (0 as! i32):
-			st8(tp, h); st8(tp + (8 as! u64), rid); st4(tp + (16 as! u64), per); st4(tp + (24 as! u64), 1 as! u32)
-			break
-		i = i + (1 as! i32)
+	rid u64 := if id == (0 as! u64) { 1 as! u64 } else { id }; s ~= -1
+	for i 16:
+		if gi(wtmr_ptr(i), 24) != 0 && g8(wtmr_ptr(i), 0) == h && g8(wtmr_ptr(i), 8) == rid: s = i
+	for i 16:
+		if s < 0 && gi(wtmr_ptr(i), 24) == 0: s = i
+	if s < 0: return 0 as! u64
+	tp := wtmr_ptr(s); p8(tp, 0, h); p8(tp, 8, rid); p4(tp, 28, if ms < (10 as! u32) { 10 as! u32 } else { ms }); p8(tp, 16, w_ticks() + (ms as! u64)); p8(tp, 32, proc); pi(tp, 24, 1)
 	rid
 w_kill_timer(h u64, id u64) i32:
-	rid u64 ~= id
-	if rid == (0 as! u64): rid = 1 as! u64
-	r i32 ~= 0 as! i32
-	i i32 ~= 0 as! i32
-	while i < (8 as! i32):
-		tp u64 := wtmr_ptr(i)
-		if (ld4(tp + (24 as! u64)) as! i32) != (0 as! i32) && ld8(tp) == h && ld8(tp + (8 as! u64)) == rid:
-			st4(tp + (24 as! u64), 0 as! u32); r = 1 as! i32
-		i = i + (1 as! i32)
-	r
+	rid u64 := if id == (0 as! u64) { 1 as! u64 } else { id }; r ~= 0
+	for i 16:
+		tp := wtmr_ptr(i)
+		if gi(tp, 24) != 0 && g8(tp, 0) == h && g8(tp, 8) == rid: pi(tp, 24, 0); r = 1
+	r as! i32
 w_call_wproc(proc u64, h u64, m u32, wp u64, lp u64) i64:
 	win_callproc(proc, h, m, wp, lp)
 w_create_menu() u64:
@@ -833,80 +1208,235 @@ w_dd43(a u64, b u64, c u64, d u64) u64:
 		g_dd_n = g_dd_n + (1 as! i32)
 	0 as! u64
 w_get_place(h u64, p u64) i32:
-	hw u64 := hwnd_get(h)
+	hw := hwnd_get(h)
 	if hw == (0 as! u64) || p == (0 as! u64): return 0 as! i32
-	st4(p + (4 as! u64), 0 as! u32); st4(p + (8 as! u64), ld4(hw + (180 as! u64)))
-	for i 4: st4(p + (12 as! u64) + ((i as! u64) * (4 as! u64)), 0xFFFFFFFF as! u32)
-	x u32 := ld4(hw + (128 as! u64)); y u32 := ld4(hw + (132 as! u64))
-	st4(p + (28 as! u64), x); st4(p + (32 as! u64), y)
-	st4(p + (36 as! u64), x + ld4(hw + (120 as! u64))); st4(p + (40 as! u64), y + ld4(hw + (124 as! u64)))
+	p4(p, 4, 0 as! u32); p4(p, 8, g4(hw, 180))
+	for i 4: p4(p, 12 + i * 4, 0xFFFFFFFF as! u32)
+	rect_put(p + (28 as! u64), gi(hw, 128), gi(hw, 132), gi(hw, 120), gi(hw, 124))
 	1 as! i32
 w_set_place(h u64, p u64) i32:
-	hw u64 := hwnd_get(h)
+	hw := hwnd_get(h)
 	if hw == (0 as! u64) || p == (0 as! u64): return 0 as! i32
-	x u32 := ld4(p + (28 as! u64)); y u32 := ld4(p + (32 as! u64))
-	st4(hw + (180 as! u64), ld4(p + (8 as! u64)))
-	w_move_win(h, x as! i32, y as! i32, (ld4(p + (36 as! u64)) - x) as! i32, (ld4(p + (40 as! u64)) - y) as! i32, 1 as! i32)
+	x := g4(p, 28); y := g4(p, 32)
+	p4(hw, 180, g4(p, 8))
+	w_move_win(h, x as! i32, y as! i32, (g4(p, 36) - x) as! i32, (g4(p, 40) - y) as! i32, 1 as! i32)
 w_enable_win(h u64, on i32) i32:
-	hw u64 := hwnd_get(h)
+	hw := hwnd_get(h)
 	if hw == (0 as! u64): return 0 as! i32
-	was i32 := ld4(hw + (176 as! u64)) as! i32
-	st4(hw + (176 as! u64), if on == (0 as! i32) { 1 as! u32 } else { 0 as! u32 })
-	was
+	was := gi(hw, 176)
+	pi(hw, 176, if on == (0 as! i32) { 1 } else { 0 })
+	if g8(hw, 8) < (8 as! u64): win_flag(hw, 3, 0)
+	was as! i32
 w_enabled(h u64) i32:
-	hw u64 := hwnd_get(h)
-	if hw != (0 as! u64) && ld4(hw + (176 as! u64)) == (0 as! u32): 1 as! i32 else: 0 as! i32
+	hw := hwnd_get(h)
+	if hw != (0 as! u64) && gi(hw, 176) == 0: 1 as! i32 else: 0 as! i32
 w_get_focus() u64:
 	if w_is_win(g_wfocus) != (0 as! i32): return g_wfocus
-	i i32 ~= g_whwnd_n - (1 as! i32)
-	while i >= (0 as! i32):
-		if ld4(whwnd_ptr(i) + (200 as! u64)) != (0 as! u32): return (0x4000 as! u64) + (i as! u64)
-		i = i - (1 as! i32)
+	i ~= (g_whwnd_n as! int) - 1
+	while i >= 0:
+		if gi(whwnd_ptr(i), 200) != 0 && !win_child(whwnd_ptr(i)): return hwnd_of(i)
+		i = i - 1
 	0 as! u64
 w_set_focus(h u64) u64:
-	old u64 := w_get_focus()
-	if w_is_win(h) != (0 as! i32): g_wfocus = h
+	old := w_get_focus()
+	if w_is_win(h) == (0 as! i32): return old
+	g_wfocus = h
+	if old != h && gui_live():
+		if hwnd_get(old) != (0 as! u64) && g8(hwnd_get(old), 8) < (8 as! u64): win_flag(hwnd_get(old), 3, 0)
+		w_send_msg(old, 8 as! u32, h, 0 as! u64); w_send_msg(h, 7 as! u32, old, 0 as! u64)
 	old
 w_set_fore(h u64) i32:
 	if w_is_win(h) != (0 as! i32): g_wfocus = h
 	w_is_win(h)
-w_get_parent(h u64) u64:
-	hw u64 := hwnd_get(h)
-	if hw == (0 as! u64): 0 as! u64 else: ld8(hw + (168 as! u64))
-w_set_parent(h u64, par u64) u64:
-	old u64 := w_get_parent(h); hw u64 := hwnd_get(h)
-	if hw != (0 as! u64): st8(hw + (168 as! u64), par)
+w_set_capture(h u64) u64:
+	old := g_wcap; g_wcap = h
 	old
-w_shift_pt(h u64, p u64, sgn i32) i32:
-	hw u64 := hwnd_get(h)
-	if hw == (0 as! u64) || p == (0 as! u64): return 0 as! i32
-	st4(p, ((ld4(p) as! i32) + (sgn * (ld4(hw + (128 as! u64)) as! i32))) as! u32)
-	st4(p + (4 as! u64), ((ld4(p + (4 as! u64)) as! i32) + (sgn * ((ld4(hw + (132 as! u64)) as! i32) + (26 as! i32)))) as! u32)
+w_free_capture() i32:
+	g_wcap = 0 as! u64
 	1 as! i32
-w_to_screen(h u64, p u64) i32: w_shift_pt(h, p, 1 as! i32)
-w_to_client(h u64, p u64) i32: w_shift_pt(h, p, -1 as! i32)
+w_cursor_pos(p u64) i32:
+	c := g8(os_state(), 64)
+	if p == (0 as! u64) || c == (0 as! u64): return 0 as! i32
+	pi(p, 0, gi(c, 40)); pi(p, 4, gi(c, 44))
+	1 as! i32
+w_key_state(vk i32) i16:
+	c := g8(os_state(), 64)
+	dn := if vk == (1 as! i32) { c != (0 as! u64) && ld1(c + (48 as! u64)) != (0 as! u8) } else { ld1(bptr(g_vkeys[..]) + ((vk & (255 as! i32)) as! u64)) != (0 as! u8) }
+	if dn { -32768 as! i16 } else { 0 as! i16 }
+w_get_parent(h u64) u64:
+	hw := hwnd_get(h)
+	if hw == (0 as! u64): 0 as! u64 else: g8(hw, 168)
+w_set_parent(h u64, par u64) u64:
+	old := w_get_parent(h); hw := hwnd_get(h)
+	if hw != (0 as! u64): p8(hw, 168, par)
+	old
+w_shift_pt(h u64, p u64, sgn int) i32:
+	i := hwnd_ix(h)
+	if i < 0 || p == (0 as! u64): return 0 as! i32
+	o := win_origin(i)
+	pi(p, 0, gi(p, 0) + sgn * ((o >> 20) - 4096)); pi(p, 4, gi(p, 4) + sgn * ((o & 0xFFFFF) - 4096))
+	1 as! i32
+w_to_screen(h u64, p u64) i32: w_shift_pt(h, p, 1)
+w_to_client(h u64, p u64) i32: w_shift_pt(h, p, -1)
+win_by_gfx(ix int) int:
+	for i 32:
+		if gi(whwnd_ptr(i), 200) == 1 && gi(whwnd_ptr(i), 204) == ix + 1: return i
+	-1
+win_pick(top int, sx int, sy int) int:
+	cur ~= top; go ~= true
+	while go:
+		go = false
+		for i 32:
+			hw := whwnd_ptr(i)
+			if !go && gi(hw, 200) == 1 && win_child(hw) && win_has(hw, 8) && g8(hw, 168) == hwnd_of(cur) && gi(hw, 176) == 0 && !(g8(hw, 8) == (2 as! u64)) && !(g8(hw, 8) == (1 as! u64) && (gi(hw, 136) & 15) == 7):
+				o := win_origin(i); x := sx - (o >> 20) + 4096; y := sy - (o & 0xFFFFF) + 4096
+				if x >= 0 && y >= 0 && x < win_cw(hw) && y < win_ch(hw): cur = i; go = true
+	cur
+win_mouse(i int, m int, wp int, sx int, sy int):
+	o := win_origin(i); x := sx - (o >> 20) + 4096; y := sy - (o & 0xFFFFF) + 4096
+	if g_mbox_h == (0 as! u64) || hwnd_of(win_top(i)) == g_mbox_h: msg_post(hwnd_of(i), m as! u32, wp as! u64, (((y & 0xFFFF) << 16) | (x & 0xFFFF)) as! u64)
+export "efi_exec_win_click" win_click(c u64, idx i32, mx i32, my i32):
+	t := win_by_gfx(idx as! int)
+	if t < 0: return
+	i := win_pick(t, mx as! int, my as! int); g_wdown = hwnd_of(i)
+	win_mouse(i, 0x0201, 1, mx as! int, my as! int)
+export "efi_exec_win_key" win_key(c u64, idx i32, sc u16, uc u16):
+	t := win_by_gfx(idx as! int)
+	if t < 0 || (g_mbox_h != (0 as! u64) && hwnd_of(t) != g_mbox_h): return
+	s := sc as! int; u := uc as! int
+	if g_mbox_h != (0 as! u64) && (u == 13 || u == 27 || s == 23):
+		g_mbox_res = if u != 13 { 2 } else { gi(hwnd_get(w_first_btn(g_mbox_h)), 140) }
+		return
+	f := hwnd_ix(g_wfocus); h := if f >= 0 && win_top(f) == t { g_wfocus } else { hwnd_of(t) }
+	vk := if s >= 1 && s <= 10 { ld1(fptr("&('%$#-.!\"") + ((s - 1) as! u64)) as! int } else { if s >= 11 && s <= 22 { 0x70 + s - 11 } else { if s == 23 || u == 27 { 27 } else { if u > 96 && u < 123 { u - 32 } else { u } } } }
+	if vk <= 0 || vk > 255: return
+	st1(bptr(g_vkeys[..]) + (vk as! u64), 7 as! u8)
+	msg_post(h, 0x0100 as! u32, vk as! u64, (1 | ((if u > 0 && u < 127 { u } else { 0 }) << 16)) as! u64); msg_post(h, 0x0101 as! u32, vk as! u64, 1 as! u64)
+w_first_btn(h u64) u64:
+	for i 32:
+		if gi(whwnd_ptr(i), 200) == 1 && g8(whwnd_ptr(i), 168) == h: return hwnd_of(i)
+	h
+export "efi_exec_win_close" win_close(c u64, idx i32):
+	t := win_by_gfx(idx as! int)
+	if t < 0: gfx_win_close(c, idx); return
+	if g_mbox_h != (0 as! u64):
+		if hwnd_of(t) == g_mbox_h: g_mbox_res = 2
+		return
+	if win_has(whwnd_ptr(t), 4):
+		kth_st_set(g_gui_slot, 0 as! i32); gui_end(-1 as! i32)
+		return
+	win_flag(whwnd_ptr(t), 4, 0); msg_post(hwnd_of(t), 0x0010 as! u32, 0 as! u64, 0 as! u64)
+win_blit(c u64, i int, x int, y int, x0 int, y0 int, x1 int, y1 int):
+	sp := wsurf_ptr(i); px := g8(sp, 16); w := gi(sp, 8); h := gi(sp, 12); bb := g8(c, 8); st := gi(c, 32)
+	l := if x < x0 { x0 } else { x }; t := if y < y0 { y0 } else { y }; r := lo(x + w, x1); b := lo(y + h, y1)
+	if px == (0 as! u64): return
+	v ~= t
+	while v < b:
+		d := bb + ((v * st * 4) as! u64); s := px + (((v - y) * w * 4) as! u64); u ~= l
+		while u < r: st4(d + ((u * 4) as! u64), swap_rb(ld4(s + (((u - x) * 4) as! u64))) | (0xFF000000 as! u32)); u = u + 1
+		v = v + 1
+	for k 32:
+		hw := whwnd_ptr(k)
+		if gi(hw, 200) == 1 && win_child(hw) && win_has(hw, 8) && g8(hw, 168) == hwnd_of(i): win_blit(c, k, x + gi(hw, 128), y + gi(hw, 132), l, t, r, b)
+export "efi_exec_win_render" win_render(c u64, idx i32):
+	i := win_by_gfx(idx as! int)
+	if i < 0: return
+	hw := whwnd_ptr(i); wp := c + ((56 + (idx as! int) * 72) as! u64); x := gi(wp, 8) + 1; y := gi(wp, 12) + 30
+	win_blit(c, i, x, y, if x < 0 { 0 } else { x }, if y < 0 { 0 } else { y }, lo(x + win_cw(hw), gi(c, 24)), lo(y + win_ch(hw), gi(c, 28)))
+export "efi_exec_win_tick" win_tick(c u64):
+	if g_gui_on == 0: return
+	mx := gi(c, 40); my := gi(c, 44); ml := ld1(c + (48 as! u64)) != (0 as! u8)
+	fw := gi(c, 1228); bw := hwnd_get(g_mbox_h); bi := if g_mbox_h != (0 as! u64) && bw != (0 as! u64) { gi(bw, 204) - 1 } else { -1 }
+	if bi >= 0 && fw != bi && win_by_gfx(fw) >= 0:
+		st1(c + ((57 + fw * 72) as! u64), 0 as! u8); st1(c + ((57 + bi * 72) as! u64), 1 as! u8); st1(c + ((59 + bi * 72) as! u64), 0 as! u8); pi(c, 1228, bi); gfx_bring_front(c, bi as! i32)
+	for i 256:
+		kp := bptr(g_vkeys[..]) + (i as! u64)
+		if ld1(kp) != (0 as! u8): st1(kp, ld1(kp) - (1 as! u8))
+	for i 32:
+		hw := whwnd_ptr(i)
+		if gi(hw, 200) == 1 && gi(hw, 204) != 0:
+			wp := c + ((56 + (gi(hw, 204) - 1) * 72) as! u64)
+			hcopy(hw + (128 as! u64), wp + (8 as! u64), 8 as! u64); hcopy(hw + (120 as! u64), wp + (16 as! u64), 8 as! u64)
+			if wsurf_fit(i): win_invalid(i); msg_post(hwnd_of(i), 5 as! u32, 0 as! u64, ((win_ch(hw) << 16) | win_cw(hw)) as! u64)
+	now := w_ticks()
+	for i 16:
+		tp := wtmr_ptr(i)
+		if gi(tp, 24) != 0 && now >= g8(tp, 16): p8(tp, 16, now + (g4(tp, 28) as! u64)); msg_post(g8(tp, 0), 0x0113 as! u32, g8(tp, 8), g8(tp, 32))
+	cap := hwnd_ix(g_wcap); hit := win_by_gfx(gfx_hit_test(c, mx as! i32, my as! i32) as! int); tgt := if cap >= 0 { cap } else { if hit >= 0 { win_pick(hit, mx, my) } else { -1 } }
+	if tgt >= 0 && (mx != g_win_mx || my != g_win_my):
+		o := win_origin(tgt)
+		if cap >= 0 || my >= (o & 0xFFFFF) - 4096: win_mouse(tgt, 0x0200, if ml { 1 } else { 0 }, mx, my)
+	g_win_mx = mx; g_win_my = my
+	if !ml && g_wdown != (0 as! u64):
+		up := if tgt >= 0 { tgt } else { hwnd_ix(g_wdown) }
+		if up >= 0: win_mouse(up, 0x0202, 0, mx, my)
+		g_wdown = 0 as! u64
+pe32_end():
+	st4(esys_sym(46 as! i32), g_low_prev); l32_set_hook(0 as! u64, 0 as! u32); w32_set_guest32(0 as! u64); g_win_is32 = 0 as! i32
+gui_end(rc i32):
+	t := g_gui_term; if g_win_is32 != (0 as! i32): pe32_end()
+	win_clear(); run_free(); file_free(g8(os_state(), 72), g_gui_data); g_gui_on = 0
+	say(t, fptr("\n[")); say(t, ld8(bptr(g_cmd_argv[..]))); say(t, fptr("] exit code ")); say_int(t, rc); say(t, fptr("\n")); term_prompt(t)
+gui_main():
+	hsti(); gui_end(if g_win_is32 != (0 as! i32) { run_pe32(bptr(g_img[..])) } else { run_pe(bptr(g_img[..]), bptr(g_nt_ctx[..])) }); amni_kth_exit()
+gui_start() bool:
+	if g_pe_gui == 0 || g_gui_wait != 0: return false
+	g_gui_slot = kth_create(c_callback(gui_main)); if g_gui_slot >= (0 as! i32): g_gui_on = 1
+	g_gui_slot >= (0 as! i32)
+export "efi_exec_gui_wait" gui_wait(on i32): g_gui_wait = on as! int
 export "amni_win32_iat" amni_win32_iat(f u64) u64:
 	if f == (0 as! u64) || ld1(f) == (0 as! u8): return 0 as! u64
+	if eq_lit(f, "CreateWindowExA") || eq_lit(f, "CreateWindowExW") || eq_lit(f, "MessageBoxA") || eq_lit(f, "MessageBoxW"): g_pe_gui = 1
 	if eq_lit(f, "RegisterClassA") || eq_lit(f, "RegisterClassExA"): return c_callback(w_reg_cls_a)
 	if eq_lit(f, "RegisterClassW") || eq_lit(f, "RegisterClassExW"): return c_callback(w_reg_cls_w)
 	if eq_lit(f, "CreateWindowExA") || eq_lit(f, "CreateWindowA"): return c_callback(w_create_win_a)
 	if eq_lit(f, "CreateWindowExW") || eq_lit(f, "CreateWindowW"): return c_callback(w_create_win_w)
 	if eq_lit(f, "ShowWindow"): return c_callback(w_show_win)
-	if eq_lit(f, "UpdateWindow") || eq_lit(f, "InvalidateRect") || eq_lit(f, "EndPaint") || eq_lit(f, "ReleaseDC") || eq_lit(f, "SetBkMode") || eq_lit(f, "DeleteObject"): return c_callback(w_ret1_2)
-	if eq_lit(f, "DefWindowProcA") || eq_lit(f, "DefWindowProcW"): return c_callback(w_ret0_4)
+	if eq_lit(f, "EndPaint") || eq_lit(f, "ReleaseDC"): return c_callback(w_ret1_2)
+	if eq_lit(f, "UpdateWindow"): return c_callback(w_update)
+	if eq_lit(f, "InvalidateRect") || eq_lit(f, "RedrawWindow"): return c_callback(w_invalidate)
+	if eq_lit(f, "ValidateRect"): return c_callback(w_validate)
+	if eq_lit(f, "DefWindowProcA") || eq_lit(f, "DefWindowProcW"): return c_callback(w_def_proc)
 	if eq_lit(f, "BeginPaint"): return c_callback(w_begin_paint)
-	if eq_lit(f, "GetDC"): return c_callback(w_get_dc)
+	if eq_lit(f, "GetDC") || eq_lit(f, "GetWindowDC"): return c_callback(w_get_dc)
+	if eq_lit(f, "CreateCompatibleDC"): return c_callback(w_create_cdc)
 	if eq_lit(f, "GetStockObject"): return c_callback(w_get_stock)
-	if eq_lit(f, "FillRect") || eq_lit(f, "Rectangle") || eq_lit(f, "LineTo") || eq_lit(f, "Ellipse") || eq_lit(f, "RoundRect") || eq_lit(f, "SetDIBitsToDevice") || eq_lit(f, "StretchDIBits"): return c_callback(w_ret1_3)
+	if eq_lit(f, "GetSysColor"): return c_callback(w_get_syscol)
+	if eq_lit(f, "GetSysColorBrush"): return c_callback(w_get_sysbrush)
+	if eq_lit(f, "CreateFontA") || eq_lit(f, "CreateFontW") || eq_lit(f, "CreateFontIndirectA") || eq_lit(f, "CreateFontIndirectW"): return c_callback(w_font)
+	if eq_lit(f, "FillRect"): return c_callback(w_fill_rect)
+	if eq_lit(f, "FrameRect"): return c_callback(w_frame_rect)
+	if eq_lit(f, "PatBlt"): return c_callback(w_pat_blt)
+	if eq_lit(f, "StretchBlt"): return c_callback(w_stretch_blt)
+	if eq_lit(f, "Rectangle"): return c_callback(w_rectangle)
+	if eq_lit(f, "Ellipse"): return c_callback(w_ellipse)
+	if eq_lit(f, "RoundRect"): return c_callback(w_round_rect)
+	if eq_lit(f, "LineTo"): return c_callback(w_line_to)
+	if eq_lit(f, "Polyline"): return c_callback(w_polyline)
+	if eq_lit(f, "Polygon"): return c_callback(w_polygon)
+	if eq_lit(f, "SetDIBitsToDevice"): return c_callback(w_set_dib)
+	if eq_lit(f, "StretchDIBits"): return c_callback(w_stretch_dib)
 	if eq_lit(f, "SetTextColor"): return c_callback(w_set_text_col)
-	if eq_lit(f, "TextOutA") || eq_lit(f, "TextOutW"): return c_callback(w_text_out_a)
+	if eq_lit(f, "SetBkColor"): return c_callback(w_set_bk_col)
+	if eq_lit(f, "SetBkMode"): return c_callback(w_set_bk_mode)
+	if eq_lit(f, "TextOutA"): return c_callback(w_text_out_a)
+	if eq_lit(f, "TextOutW"): return c_callback(w_text_out_w)
+	if eq_lit(f, "ExtTextOutA"): return c_callback(w_ext_out_a)
+	if eq_lit(f, "ExtTextOutW"): return c_callback(w_ext_out_w)
+	if eq_lit(f, "DrawTextA"): return c_callback(w_draw_text_a)
+	if eq_lit(f, "DrawTextW"): return c_callback(w_draw_text_w)
+	if eq_lit(f, "GetTextExtentPoint32A"): return c_callback(w_text_ext_a)
+	if eq_lit(f, "GetTextExtentPoint32W"): return c_callback(w_text_ext_w)
+	if eq_lit(f, "GetTextMetricsA"): return c_callback(w_text_met_a)
+	if eq_lit(f, "GetTextMetricsW"): return c_callback(w_text_met_w)
 	if eq_lit(f, "CreateSolidBrush"): return c_callback(w_create_brush)
 	if eq_lit(f, "CreatePen"): return c_callback(w_create_pen)
 	if eq_lit(f, "SelectObject"): return c_callback(w_select_obj)
 	if eq_lit(f, "MoveToEx"): return c_callback(w_move_to_ex)
-	if eq_lit(f, "SetPixel"): return c_callback(w_set_pixel)
+	if eq_lit(f, "SetPixelV"): return gui_res(fptr("SetPixel"))
 	if eq_lit(f, "GetMessageA") || eq_lit(f, "GetMessageW"): return c_callback(w_get_msg)
 	if eq_lit(f, "PeekMessageA") || eq_lit(f, "PeekMessageW"): return c_callback(w_peek_msg)
+	if eq_lit(f, "WaitMessage"): return c_callback(w_wait_msg)
 	if eq_lit(f, "TranslateMessage"): return c_callback(w_translate_msg)
 	if eq_lit(f, "DispatchMessageA") || eq_lit(f, "DispatchMessageW"): return c_callback(w_dispatch_msg)
 	if eq_lit(f, "PostQuitMessage"): return c_callback(w_post_quit)
@@ -915,6 +1445,7 @@ export "amni_win32_iat" amni_win32_iat(f u64) u64:
 	if eq_lit(f, "LoadCursorA") || eq_lit(f, "LoadIconA") || eq_lit(f, "LoadCursorW") || eq_lit(f, "LoadIconW"): return c_callback(w_load_dummy)
 	if eq_lit(f, "GetClientRect"): return c_callback(w_get_client_rect)
 	if eq_lit(f, "GetWindowRect"): return c_callback(w_get_win_rect)
+	if eq_lit(f, "AdjustWindowRect") || eq_lit(f, "AdjustWindowRectEx"): return c_callback(w_adjust_rect)
 	if eq_lit(f, "DestroyWindow"): return c_callback(w_destroy_win)
 	if eq_lit(f, "GetSystemMetrics"): return c_callback(w_sys_metrics)
 	if eq_lit(f, "GetWindowLongPtrW") || eq_lit(f, "GetWindowLongPtrA") || eq_lit(f, "GetWindowLongW") || eq_lit(f, "GetWindowLongA"): return c_callback(w_get_wlong)
@@ -925,12 +1456,23 @@ export "amni_win32_iat" amni_win32_iat(f u64) u64:
 	if eq_lit(f, "GetWindowTextA"): return c_callback(w_get_wtext_a)
 	if eq_lit(f, "GetWindowTextW"): return c_callback(w_get_wtext_w)
 	if eq_lit(f, "GetWindowTextLengthA") || eq_lit(f, "GetWindowTextLengthW"): return c_callback(w_get_wtext_len)
+	if eq_lit(f, "GetDlgItem"): return c_callback(w_dlg_item)
+	if eq_lit(f, "GetDlgCtrlID"): return c_callback(w_dlg_id)
+	if eq_lit(f, "SetDlgItemTextA"): return c_callback(w_dlg_stext_a)
+	if eq_lit(f, "SetDlgItemTextW"): return c_callback(w_dlg_stext_w)
+	if eq_lit(f, "GetDlgItemTextA"): return c_callback(w_dlg_gtext_a)
+	if eq_lit(f, "GetDlgItemTextW"): return c_callback(w_dlg_gtext_w)
+	if eq_lit(f, "CheckDlgButton"): return c_callback(w_check_btn)
+	if eq_lit(f, "IsDlgButtonChecked"): return c_callback(w_btn_checked)
 	if eq_lit(f, "SendMessageA") || eq_lit(f, "SendMessageW"): return c_callback(w_send_msg)
 	if eq_lit(f, "PostMessageA") || eq_lit(f, "PostMessageW"): return c_callback(w_post_msg)
 	if eq_lit(f, "SetWindowPos"): return c_callback(w_set_wpos)
 	if eq_lit(f, "MoveWindow"): return c_callback(w_move_win)
 	if eq_lit(f, "SetTimer"): return c_callback(w_set_timer)
 	if eq_lit(f, "KillTimer"): return c_callback(w_kill_timer)
+	if eq_lit(f, "Sleep"): return c_callback(w_sleep)
+	if eq_lit(f, "GetTickCount") || eq_lit(f, "timeGetTime"): return c_callback(w_tick32)
+	if eq_lit(f, "GetTickCount64"): return c_callback(w_ticks)
 	if eq_lit(f, "CallWindowProcW") || eq_lit(f, "CallWindowProcA"): return c_callback(w_call_wproc)
 	if eq_lit(f, "CreatePopupMenu") || eq_lit(f, "CreateMenu") || eq_lit(f, "LoadMenuW") || eq_lit(f, "LoadMenuA"): return c_callback(w_create_menu)
 	if eq_lit(f, "GetDialogBaseUnits"): return c_callback(w_dlg_base_units)
@@ -946,14 +1488,18 @@ export "amni_win32_iat" amni_win32_iat(f u64) u64:
 	if eq_lit(f, "SetForegroundWindow") || eq_lit(f, "BringWindowToTop"): return c_callback(w_set_fore)
 	if eq_lit(f, "GetParent"): return c_callback(w_get_parent)
 	if eq_lit(f, "SetParent"): return c_callback(w_set_parent)
-	if eq_lit(f, "ReleaseCapture") || eq_lit(f, "MapDialogRect"): return c_callback(w_ret1_1)
+	if eq_lit(f, "SetCapture"): return c_callback(w_set_capture)
+	if eq_lit(f, "ReleaseCapture"): return c_callback(w_free_capture)
+	if eq_lit(f, "GetCursorPos"): return c_callback(w_cursor_pos)
+	if eq_lit(f, "GetKeyState") || eq_lit(f, "GetAsyncKeyState"): return c_callback(w_key_state)
+	if eq_lit(f, "MapDialogRect"): return c_callback(w_ret1_1)
 	0 as! u64
 kth_seed_stack(stk u64, sz u32, entry u64) u64:
 	top u64 := ((stk + (sz as! u64)) & (~(15 as! u64))) - (8 as! u64)
 	sp u64 ~= top - (8 as! u64)
 	st8(sp, entry)
 	i i32 ~= 0 as! i32
-	while i < (8 as! i32):
+	while i < (28 as! i32):
 		sp = sp - (8 as! u64)
 		st8(sp, 0 as! u64)
 		i = i + (1 as! i32)
@@ -998,7 +1544,7 @@ export "amni_kth_yield" amni_kth_yield():
 export "amni_kth_exit" amni_kth_exit():
 	if g_kth_cur1 <= (0 as! i32): return
 	cur i32 := g_kth_cur1 - (1 as! i32)
-	kth_st_set(cur, 3 as! i32)
+	kth_st_set(cur, 0 as! i32)
 	g_kth_cur1 = 0 as! i32
 	dm byte[8] ~= []; dmp u64 := bptr(dm[..]); st8(dmp, 0 as! u64)
 	coro_switch(dmp, ld8(bptr(g_kth_main_rsp[..])), g_kth_cr3)
@@ -1449,14 +1995,24 @@ exit32(code i32): l32_exit(code)
 guest32(f u32, args u64, n i32) i64: l32_callback(f, args, n)
 lx_pump(): lx_pump_threads()
 win_clear():
-	hzero(bptr(g_wclasses[..]), 640 as! u64); hzero(bptr(g_whwnd[..]), 2048 as! u64); hzero(bptr(g_wtimers[..]), 256 as! u64)
-	g_wclass_n = 0 as! i32; g_whwnd_n = 0 as! i32; g_msgq_head = 0 as! i32; g_msgq_tail = 0 as! i32; g_win_quit = 0 as! u32; g_win_quitcode = 0 as! u32
+	for i 32:
+		if gi(whwnd_ptr(i), 200) != 0: win_drop(i)
+	hzero(bptr(g_wclasses[..]), 1280 as! u64); hzero(bptr(g_whwnd[..]), 8192 as! u64); hzero(bptr(g_wtimers[..]), 640 as! u64); hzero(bptr(g_vkeys[..]), 256 as! u64)
+	g_wfocus = 0 as! u64; g_wcap = 0 as! u64; g_wdown = 0 as! u64; g_mbox_h = 0 as! u64
+	g_whwnd_n = 0 as! i32; g_msgq_head = 0 as! i32; g_msgq_tail = 0 as! i32; g_win_quit = 0 as! u32; g_win_quitcode = 0 as! u32
 	g_dllc_n = 0
 win_begin(term u64, on_exit u64):
-	win_clear(); w32_proc_reset(); g_exec_term = term
+	win_clear(); w32_proc_reset(); set_dc_hook(c_callback(dc_hook)); g_exec_term = term
 	w32_set_pool(c_callback(pool_alloc), c_callback(pool_free)); w32_set_loader(c_callback(dll_load), c_callback(dll_sym)); w32_set_resolver(c_callback(efi_win_resolve))
 	w32_set_cmdline(bptr(g_cmd_raw[..])); w32_set_output(c_callback(api_sys_write)); w32_set_exit(on_exit)
 	w32_set_fwrite(c_callback(win_fwrite)); w32_set_fread(c_callback(win_fread))
+run_pe32(img u64) i32:
+	lb u64 := g8(img, 4232); lowp u64 := esys_sym(46 as! i32)
+	l32_set_log(c_callback(log_ch)); l32_set_low(c_callback(img_low)); l32_reset(); l32_set_hook(c_callback(pe32_hook), (g_pg32 + (4096 as! u64)) as! u32); w32_set_guest32(c_callback(guest32))
+	g_low_prev = ld4(lowp); st4(lowp, 1 as! u32)
+	rc i32 := l32_run(g8(img, 4240), lb, g8(img, 4224) as! u32, g8(img, 4248), g8(img, 4256) as! u32, g_pg32, g_pg32 as! u32, 0 as! i32, 0 as! u64, 0 as! u64)
+	pe32_end(); say_fault32(g_exec_term, rc, lb)
+	rc
 exec_pe32(term u64, img u64, data u64, sz u64) i32:
 	fixed := (ld2(data + (g4(data, 60) as! u64) + (22 as! u64)) & (1 as! u16)) != (0 as! u16)
 	lb u64 := g8(img, 4232); msz u64 := g8(img, 4224); stk u64 := g8(img, 4248); ssz u64 := g8(img, 4256); top u64 := 0x100000000 as! u64
@@ -1473,13 +2029,11 @@ exec_pe32(term u64, img u64, data u64, sz u64) i32:
 	p4(teb, 0, 0xFFFFFFFF as! u32); p4(teb, 4, (stk + ssz) as! u32); p4(teb, 8, stk as! u32); p4(teb, 24, teb as! u32); p4(teb, 32, 100 as! u32); p4(teb, 36, 101 as! u32); p4(teb, 48, peb as! u32)
 	p4(peb, 8, lb as! u32); p4(peb, 24, 1 as! u32)
 	g_tr_base = pg + (8192 as! u64); g_tr_next = 0 as! u32
-	win_begin(term, c_callback(exit32)); g_win_is32 = 1 as! i32
+	win_begin(term, c_callback(exit32)); g_win_is32 = 1 as! i32; g_pg32 = pg; g_pe_gui = if ld2(data + (g4(data, 60) as! u64) + (92 as! u64)) == (2 as! u16) { 1 } else { 0 }
 	_ := pe_imports(img, data, sz as! u32, c_callback(pe32_thunk))
-	l32_set_log(c_callback(log_ch)); l32_set_low(c_callback(img_low)); l32_reset(); l32_set_hook(c_callback(pe32_hook), teb as! u32); w32_set_guest32(c_callback(guest32))
-	lowp u64 := esys_sym(46 as! i32); low u32 := ld4(lowp); st4(lowp, 1 as! u32)
-	rc i32 := l32_run(g8(img, 4240), lb, msz as! u32, stk, ssz as! u32, pg, pg as! u32, 0 as! i32, 0 as! u64, 0 as! u64)
-	st4(lowp, low); l32_set_hook(0 as! u64, 0 as! u32); w32_set_guest32(0 as! u64); g_win_is32 = 0 as! i32
-	win_clear(); say_fault32(term, rc, lb)
+	if gui_start(): return 0 as! i32
+	rc i32 := run_pe32(img)
+	win_clear()
 	rc
 say_fault32(term u64, rc i32, lb u64):
 	if rc > (-100 as! i32): return
@@ -1501,7 +2055,9 @@ exec_pe_buf(term u64, data u64, sz u64) i32:
 	if is32: return exec_pe32(term, img, data, sz)
 	nt u64 := bptr(g_nt_ctx[..]); hzero(nt, 512 as! u64); nt_init(nt, 100 as! u32, g8(img, 4232))
 	win_begin(term, c_callback(exit64)); g_win_is32 = 0 as! i32
+	g_pe_gui = if ld2(data + pe + (92 as! u64)) == (2 as! u16) { 1 } else { 0 }
 	_ := pe_imports(img, data, sz as! u32, c_callback(efi_win_resolve))
+	if gui_start(): return 0 as! i32
 	rc i32 := run_pe(img, nt)
 	win_clear()
 	rc
@@ -1635,6 +2191,8 @@ cmd_parse(line u64, extra u64) i32:
 		st1(out + o, 0 as! u8); o = o + (1 as! u64)
 	argc as! i32
 exec_any(term u64, path u64, args u64, want i32) i32:
+	if g_gui_on != 0:
+		say(term, fptr("close the open Windows program first\n")); return -1 as! i32
 	g_cmd_argc = cmd_parse(path, args)
 	if g_cmd_argc == (0 as! i32):
 		say(term, fptr("usage: run <program> [arguments]\n")); return -1 as! i32
@@ -1648,7 +2206,7 @@ exec_any(term u64, path u64, args u64, want i32) i32:
 		file_free(files, data)
 		say(term, name); say(term, if want == (1 as! i32) { fptr(": not a Linux program\n") } else { fptr(": not a Windows program\n") })
 		return -2 as! i32
-	efi_exec_init(); g_exec_term = term; g_run_n = 0
+	efi_exec_init(); g_exec_term = term; g_run_n = 0; g_gui_term = term; g_gui_data = data
 	if term != (0 as! u64): p8(g8(os_state(), 80), 16, term)
 	lowp u64 := esys_sym(46 as! i32); low u32 := ld4(lowp)
 	rc i32 ~= 0 as! i32
@@ -1663,6 +2221,8 @@ exec_any(term u64, path u64, args u64, want i32) i32:
 		n i32 := he_run(data, sz as! i32, ob, 4096 as! i32)
 		if ld1(ob) != (0 as! u8): out_ps(term, ob)
 		rc = if n < (0 as! i32): n else: 0 as! i32
+	if g_gui_on != 0:
+		say(term, name); say(term, fptr(" is open in its own window\n")); return 0 as! i32
 	run_free(); file_free(files, data)
 	say(term, fptr("\n[")); say(term, name); say(term, fptr("] exit code ")); say_int(term, rc); say(term, fptr("\n"))
 	rc
@@ -1673,4 +2233,7 @@ export "efi_exec_trace_file" efi_exec_trace_file(term u64, path u64, args u64) i
 export "efi_exec_linux_file" efi_exec_linux_file(term u64, path u64, args u64) i32: exec_any(term, path, args, 1 as! i32)
 export "efi_exec_pe_file" efi_exec_pe_file(term u64, path u64, args u64) i32: exec_any(term, path, args, 2 as! i32)
 export "efi_exec_file" efi_exec_file(term u64, path u64, args u64) i32: exec_any(term, path, args, 0 as! i32)
+export "efi_exec_start_file" efi_exec_start_file(term u64, path u64, args u64) i32:
+	w := g_gui_wait; g_gui_wait = 0
+	rc i32 := exec_any(term, path, args, 0 as! i32); g_gui_wait = w; rc
 main(): return

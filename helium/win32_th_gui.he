@@ -42,6 +42,7 @@ g_cb_unitext byte[8192] ~= []
 g_cb_custom_name byte[64] ~= []
 g_timers byte[768] ~= []
 g_timer_seq u64 ~= 0 as! u64
+g_dc_hook u64 ~= 0 as! u64
 eq(p u64, s str) bool:
 	p != (0 as! u64) && w32_streq(p, fptr(s)) != (0 as! i32)
 gui_strlen(s u64) u64:
@@ -642,7 +643,11 @@ bmp_stock() i32:
 	st4(ld8(bp + (16 as! u64)), 0x00FFFFFF as! u32)
 	g_stock_bmp_p1 = s + (1 as! i32)
 	s
-dc_surface(hdc u64, touch_screen i32) u64:
+export "amni_win32_set_dc_hook" set_dc_hook(f u64): g_dc_hook = f
+export "amni_win32_dc_surface" dc_surface(hdc u64, touch_screen i32) u64:
+	if g_dc_hook != (0 as! u64):
+		ws := c_call<u64>(g_dc_hook, hdc)
+		if ws != (0 as! u64): return ws
 	if hdc == (0x5000 as! u64):
 		sp u64 := bptr(g_screen[..])
 		if (ld4(sp) as! i32) == (0 as! i32) && touch_screen != (0 as! i32):

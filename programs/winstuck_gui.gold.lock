@@ -1,0 +1,17 @@
+=== -18ff0be6fab871f0
+main():
+	return
+=== -1b52ef7a2da33533
+wproc(h u64, m u32, w u64, l u64) i64:
+	return DefWindowProcA(h, m, w, l)
+=== -38aecd6235d24769
+extern wptr(f fn(u64, u32, u64, u64) -> i64) u64 = "hr_ffi_ptr"
+export fn mainCRTStartup():
+	base := bptr(g_wc)
+	st8(base + pw(), wptr(wproc))
+	st8(base + 8 + 5 * pw(), 6)
+	st8(base + 8 + 7 * pw(), fptr("AmniStuckClass"))
+	RegisterClassA(base)
+	CreateWindowExA(0, fptr("AmniStuckClass"), fptr("Not listening"), 0x10CF0000, 140, 100, 420, 330, 0, 0, 0, 0)
+	while true:
+		Sleep(50)

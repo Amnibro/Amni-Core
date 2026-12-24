@@ -673,7 +673,7 @@ lx_clock_init():
 	g_lx_tsc0 = rdtsc()
 	e u64 := lx_rtc_epoch()
 	g_lx_epoch0 = if e != (0 as! u64): e else: 1749470000 as! u64
-lx_mono_ns() u64:
+export "amni_mono_ns" lx_mono_ns() u64:
 	lx_clock_init()
 	d u64 := rdtsc() - g_lx_tsc0
 	hz u64 := g_lx_tschz

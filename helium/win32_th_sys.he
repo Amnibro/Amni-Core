@@ -8,7 +8,8 @@ extern ld8(p u64) u64 = "hr_ld8"
 extern st8(p u64, v u64) = "hr_st8"
 extern hcopy(d u64, s u64, n u64) = "hr_copy"
 extern hzero(d u64, n u64) = "hr_zero"
-extern call1(f u64, a u64) u64 = "hr_call1_u64"
+extern call1_raw(f u64, a u64) u64 = "hr_call1_u64"
+extern w32_get_guest32() u64 = "w32_get_guest32"
 extern fptr(s str) u64 = "hr_ffi_ptr"
 extern bptr(b const byte[:]) u64 = "hr_ffi_ptr"
 extern xmalloc(sz u64) u64 = "w32_xmalloc"
@@ -925,6 +926,11 @@ thread_close(h u64) i32:
 	if idx < (0 as! i32): return 0 as! i32
 	st4(thr_ptr(idx), 0 as! u32)
 	1 as! i32
+call1(f u64, a u64) u64:
+	g u64 := w32_get_guest32()
+	if g == (0 as! u64): return call1_raw(f, a)
+	ab byte[4] ~= []; st4(bptr(ab), a as! u32)
+	c_call<i64>(g, f as! u32, bptr(ab), 1 as! i32) as! u64
 thread_run_cooperative(idx i32):
 	if idx < (0 as! i32) || idx >= (16 as! i32): return
 	t u64 := thr_ptr(idx)

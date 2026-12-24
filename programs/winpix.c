@@ -211,7 +211,8 @@ static int test_gdi(void) {
     if (SetPixel(dc, 1, 2, 0x000000FFu) != 0x0000FF00u) return fail(3, "SetPixel returns previous");
 
     HANDLE pen = CreatePen(0, 1, 0x000000FFu);
-    if (SelectObject(dc, pen) != pen) return fail(3, "SelectObject pen");
+    HANDLE old_pen = SelectObject(dc, pen);
+    if (!old_pen || SelectObject(dc, old_pen) != pen) return fail(3, "SelectObject pen");
     SelectObject(dc, bmp);
 
     HANDLE dc2 = CreateCompatibleDC(0);

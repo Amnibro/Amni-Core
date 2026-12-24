@@ -642,7 +642,7 @@ coro_b():
 export "amni_sub_seed_stack" seed_stack(stk u64, sz u32, entry u64) u64:
 	top u64 := ((stk + (sz as! u64)) & (~(15 as! u64))) - (8 as! u64)
 	sp u64 ~= top - (8 as! u64); st8(sp, entry)
-	for i 8:
+	for i 28:
 		sp = sp - (8 as! u64); st8(sp, 0 as! u64)
 	sp
 export "amni_sub_coro_probe" coro_probe(va u64, ppa u64, ppb u64, ga u64, gb u64, oout u64, olen u64) i32:

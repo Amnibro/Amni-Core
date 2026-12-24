@@ -1,0 +1,20 @@
+main():
+	return
+extern st8(p u64, v u64) = "hr_st8"
+extern bptr(b const byte[:]) u64 = "hr_ffi_ptr"
+extern fptr(s str) u64 = "hr_ffi_ptr"
+extern RegisterClassA(wc u64) u16 = "RegisterClassA"
+extern CreateWindowExA(ex u32, cls u64, nm u64, st u32, x i32, y i32, w i32, h i32, par u64, id u64, inst u64, prm u64) u64 = "CreateWindowExA"
+extern DefWindowProcA(h u64, m u32, w u64, l u64) i64 = "DefWindowProcA"
+extern Sleep(ms u32) = "Sleep"
+g_wc byte[128] ~= []
+pw() u64: 8 as! u64
+wproc(h u64, m u32, w u64, l u64) i64:
+	return DefWindowProcA(h, m, w, l)
+export "mainCRTStartup" start():
+	st8(bptr(g_wc[..]) + pw(), c_callback(wproc) as! u64)
+	st8(bptr(g_wc[..]) + (8 as! u64) + pw() * (5 as! u64), 6 as! u64)
+	st8(bptr(g_wc[..]) + (8 as! u64) + pw() * (7 as! u64), fptr("AmniStuckClass"))
+	_ := RegisterClassA(bptr(g_wc[..]))
+	_ := CreateWindowExA(0 as! u32, fptr("AmniStuckClass"), fptr("Not listening"), 0x10CF0000 as! u32, 140 as! i32, 100 as! i32, 420 as! i32, 330 as! i32, 0 as! u64, 0 as! u64, 0 as! u64, 0 as! u64)
+	while true: Sleep(50 as! u32)

@@ -47,7 +47,10 @@ extern gfx_init(c u64, gop u64, ptr u64, bs u64, inp u64, rt u64) = "gfx_init"
 extern gfx_set_theme(id i32) = "gfx_set_theme"
 extern gfx_desktop(c u64) = "gfx_desktop"
 extern gfx_taskbar(c u64, t u64) = "gfx_taskbar"
-extern gfx_win_draw_all(c u64) = "gfx_win_draw_all"
+extern gfx_win_draw(c u64, idx i32) = "gfx_win_draw"
+extern exec_win_tick(c u64) = "efi_exec_win_tick"
+extern exec_gui_wait(on i32) = "efi_exec_gui_wait"
+extern mono_ns() u64 = "amni_mono_ns"
 extern gfx_start_menu(c u64) = "gfx_start_menu"
 extern gfx_ctx_menu(c u64) = "gfx_ctx_menu"
 extern gfx_win_ctx_menu(c u64) = "gfx_win_ctx_menu"
@@ -576,6 +579,7 @@ autorun_boot():
 	apps_open(bptr(g_gfx), 0 as! i32)
 	term u64 := apps_get_term()
 	ser_puts(fptr("AUTORUN: start\r\n"))
+	exec_gui_wait(1 as! i32)
 	line byte[128] ~= []
 	i u64 := 0 as! u64
 	ran := 0
@@ -599,6 +603,7 @@ autorun_boot():
 			term_run_line(term, bptr(line))
 			ran = ran + 1
 	file_free(bptr(g_files), ad)
+	exec_gui_wait(0 as! i32)
 	ser_puts(fptr("AUTORUN: done\r\n"))
 pal_exec_sel(c u64, sel int):
 	if sel == 0:
@@ -657,7 +662,6 @@ export "efi_main_frame" main_frame():
 	gfx_desktop(c)
 	particles_render(bptr(g_parts), bb, w, h, stride)
 	gfx_taskbar(c, bptr(tm))
-	gfx_win_draw_all(c)
 	wc int := ld4(c + (1224 as! u64)) as! i32 as! int
 	zi := 0
 	while zi < wc:
@@ -665,7 +669,7 @@ export "efi_main_frame" main_frame():
 		if idx >= 0 && idx < wc:
 			wp u64 := win_ptr(c, idx)
 			if ld1(wp) != (0 as! u8) && ld1(wp + (3 as! u64)) == (0 as! u8):
-				apps_render(c, idx as! i32)
+				gfx_win_draw(c, idx as! i32); apps_render(c, idx as! i32)
 		zi = zi + 1
 	gfx_start_menu(c)
 	gfx_ctx_menu(c)
@@ -1132,6 +1136,7 @@ export "efi_main" amni_efi_main(img u64, sys u64) u64:
 					rtype u32 := if ld4(st + (268 as! u64)) != (0 as! u32): 0 as! u32 else: 2 as! u32
 					_ := c_call<u64>(fn_rs, rtype, 0 as! u64, 0 as! u64, 0 as! u64)
 			break
+		f0 u64 := mono_ns()
 		mouse_poll(c)
 		kb_poll()
 		st4(bptr(key_buf), 0 as! u32)
@@ -1150,11 +1155,13 @@ export "efi_main" amni_efi_main(img u64, sys u64) u64:
 		elif gest == (2 as! i32):
 			g_shade_open = if g_shade_open != 0: 0 else: 1
 		handle_mouse(c)
+		exec_win_tick(c)
 		conn_tick()
 		comms_tick()
 		apps_coop_tick()
 		kth_tick()
 		main_frame()
-		bs_stall(bs, 16000 as! u64)
+		used u64 := (mono_ns() - f0) / (1000 as! u64)
+		bs_stall(bs, if used < (15000 as! u64) { (16000 as! u64) - used } else { 1000 as! u64 })
 	return 0 as! u64
 main(): return

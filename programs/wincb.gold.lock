@@ -1,0 +1,25 @@
+=== -2ef12ce584444bcd
+main():
+	return
+=== 492f5ace126e4cb5
+say(s const byte[:]):
+	h u64 := GetStdHandle(0xFFFFFFF5)
+	WriteFile(h, bptr(s), s.len as! u32, bptr(g_t[..]), 0);
+=== 5108c359e91f93c2
+check(ok bool, s const byte[:]) i32:
+	if ok:
+		say("PASS ")
+	else:
+		say("FAIL ")
+	say(s)
+	say("\n")
+	if ok: return 0
+	return 1
+=== -7331e663718a65db
+cmp(a u64, b u64) i32:
+	return (ld4(a) as! i32) - (ld4(b) as! i32)
+=== 00342372984a944c
+worker(p u64) u32:
+	for i 7:
+		g_sum += ld4(p + ((i * 4) as! u64)) as! i32
+	return 77

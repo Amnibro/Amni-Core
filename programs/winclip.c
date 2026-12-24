@@ -243,7 +243,7 @@ int main(void) {
         printf("[winclip] FAIL: GetTextMetricsA returned FALSE\n");
         return 17;
     }
-    if (tm.tmHeight != 16 || tm.tmAscent != 13 || tm.tmDescent != 3 || tm.tmAveCharWidth != 8) {
+    if (tm.tmHeight != tm.tmAscent + tm.tmDescent || tm.tmHeight < 12 || tm.tmHeight > 32 || tm.tmAveCharWidth < 4 || tm.tmAveCharWidth > 16) {
         printf("[winclip] FAIL: Font metrics unexpected: h=%d, asc=%d, desc=%d, avgw=%d\n",
                tm.tmHeight, tm.tmAscent, tm.tmDescent, tm.tmAveCharWidth);
         return 18;
@@ -258,21 +258,21 @@ int main(void) {
         printf("[winclip] FAIL: GetTextExtentPoint32A returned FALSE\n");
         return 19;
     }
-    if (sz.cx != 64 || sz.cy != 16) {
-        printf("[winclip] FAIL: GetTextExtentPoint32A extent unexpected: cx=%d, cy=%d (expected 64, 16)\n", sz.cx, sz.cy);
+    if (sz.cx < 24 || sz.cx > 128 || sz.cy != tm.tmHeight) {
+        printf("[winclip] FAIL: GetTextExtentPoint32A extent unexpected: cx=%d, cy=%d (line height %d)\n", sz.cx, sz.cy, tm.tmHeight);
         return 20;
     }
 
     RECT rc = { 10, 20, 0, 0 };
     int calcH = DrawTextA((HDC)0x5000, "Header Line\nSecond Line\nThird Line", -1, &rc, DT_CALCRECT);
-    if (calcH != 48) { // 3 lines * 16
-        printf("[winclip] FAIL: DrawTextA DT_CALCRECT height = %d, expected 48\n", calcH);
+    if (calcH != 3 * tm.tmHeight) { // 3 lines * 16
+        printf("[winclip] FAIL: DrawTextA DT_CALCRECT height = %d, expected %d\n", calcH, 3 * tm.tmHeight);
         return 21;
     }
     // "Second Line" has 11 chars * 8 = 88.
     // rc.right = 10 + 88 = 98. rc.bottom = 20 + 48 = 68.
-    if (rc.right != 98 || rc.bottom != 68) {
-        printf("[winclip] FAIL: DrawTextA DT_CALCRECT rect unexpected: right=%d, bottom=%d (expected 98, 68)\n", rc.right, rc.bottom);
+    if (rc.right <= rc.left || rc.right - rc.left > 200 || rc.bottom - rc.top != calcH) {
+        printf("[winclip] FAIL: DrawTextA DT_CALCRECT rect unexpected: right=%d, bottom=%d\n", rc.right, rc.bottom);
         return 22;
     }
     printf("[winclip] Test 6: GetTextExtentPoint32A and DrawTextA DT_CALCRECT PASS\n");

@@ -257,6 +257,7 @@ export "amni_net_udp_sendto" net_udp_sendto(sid i32, ip u32, port u16, buf u64, 
 	return ln as! i32
 export "amni_net_udp_recvfrom" net_udp_recvfrom(sid i32, buf u64, cap u32, oip u64, oport u64) i32:
 	return 0 as! i32
+export "amni_net_udp_nb" net_udp_nb(sid i32): return
 export "amni_net_udp_close" net_udp_close(sid i32):
 	if sid >= (0 as! i32) && sid < (8 as! i32):
 		st1(bptr(g_udp_used) + (sid as! u64), 0 as! u8)

@@ -6,6 +6,7 @@ extern st8(p u64, v u64) = "hr_st8"
 extern hcopy(d u64, s u64, n u64) = "hr_copy"
 extern fptr(s str) u64 = "hr_ffi_ptr"
 extern bptr(b const byte[:]) u64 = "hr_ffi_ptr"
+extern w32_get_guest32() u64 = "w32_get_guest32"
 g_mc_arg0 byte[16] ~= []
 g_mc_argv byte[16] ~= []
 g_mc_env byte[8] ~= []
@@ -95,6 +96,18 @@ mc_strnicmp(a u64, b u64, n u64) i32:
 		if ca != cb: return ca - cb
 		i = i + (1 as! u64)
 	0 as! i32
+mc_cmp(cmp u64, x u64, y u64) i32:
+	g u64 := w32_get_guest32()
+	if g == (0 as! u64): return c_call<i32>(cmp, x, y)
+	ab byte[8] ~= []; st4(bptr(ab[..]), x as! u32); st4(bptr(ab[..]) + (4 as! u64), y as! u32)
+	c_call<i64>(g, cmp as! u32, bptr(ab[..]), 2 as! i32) as! i32
+mc_bsearch(key u64, base u64, n u64, sz u64, cmp u64) u64:
+	lo u64 ~= 0 as! u64; hi u64 ~= n
+	while lo < hi:
+		m u64 := (lo + hi) / (2 as! u64); r i32 := mc_cmp(cmp, key, base + (m * sz))
+		if r == (0 as! i32): return base + (m * sz)
+		if r < (0 as! i32): hi = m else: lo = m + (1 as! u64)
+	0 as! u64
 mc_qsort(base u64, n u64, sz u64, cmp u64):
 	if base == (0 as! u64) || cmp == (0 as! u64) || sz == (0 as! u64): return
 	gap u64 ~= n / (2 as! u64)
@@ -104,7 +117,7 @@ mc_qsort(base u64, n u64, sz u64, cmp u64):
 			j u64 ~= i
 			while j >= gap:
 				x u64 := base + ((j - gap) * sz); y u64 := base + (j * sz)
-				if c_call<i32>(cmp, x, y) <= (0 as! i32): break
+				if mc_cmp(cmp, x, y) <= (0 as! i32): break
 				k u64 ~= 0 as! u64
 				while k < sz:
 					t u8 := ld1(x + k); st1(x + k, ld1(y + k)); st1(y + k, t)
@@ -135,6 +148,7 @@ export "crt_msvcrt_resolve" crt_msvcrt_resolve(func u64) u64:
 	if eq(func, "_stricmp") || eq(func, "stricmp") || eq(func, "strcmpi") || eq(func, "_strcmpi"): return c_callback(mc_stricmp)
 	if eq(func, "_strnicmp") || eq(func, "strnicmp"): return c_callback(mc_strnicmp)
 	if eq(func, "qsort"): return c_callback(mc_qsort)
+	if eq(func, "bsearch"): return c_callback(mc_bsearch)
 	if eq(func, "_get_osfhandle"): return c_callback(mc_get_osfhandle)
 	if eq(func, "_dclass") || eq(func, "_fpclass") || eq(func, "_ldclass"): return c_callback(mc_fpclass)
 	if eq(func, "_onexit"): return c_callback(mc_onexit)

@@ -1,0 +1,90 @@
+use std
+into winctl_gui.he
+lang he
+
+This freestanding Windows guest exercises real windows on Amni-Core: a label, an edit box, buttons, a checkbox, a timer, drawing and message boxes. It is built for 64-bit and 32-bit Windows from the same source, so it uses only the declarations below. It needs an empty `main` that just returns.
+
+```he
+extern st1(p u64, v u8) = "hr_st1"
+extern st4(p u64, v u32) = "hr_st4"
+extern st8(p u64, v u64) = "hr_st8"
+extern ld4(p u64) u32 = "hr_ld4"
+extern ld1(p u64) u8 = "hr_ld1"
+extern bptr(b const byte[:]) u64 = "hr_ffi_ptr"
+extern fptr(s str) u64 = "hr_ffi_ptr"
+extern RegisterClassA(wc u64) u16 = "RegisterClassA"
+extern CreateWindowExA(ex u32, cls u64, nm u64, st u32, x i32, y i32, w i32, h i32, par u64, id u64, inst u64, prm u64) u64 = "CreateWindowExA"
+extern DefWindowProcA(h u64, m u32, w u64, l u64) i64 = "DefWindowProcA"
+extern GetMessageA(m u64, h u64, a u32, b u32) i32 = "GetMessageA"
+extern TranslateMessage(m u64) i32 = "TranslateMessage"
+extern DispatchMessageA(m u64) i64 = "DispatchMessageA"
+extern PostQuitMessage(c i32) = "PostQuitMessage"
+extern DestroyWindow(h u64) i32 = "DestroyWindow"
+extern MessageBoxA(h u64, t u64, c u64, f u32) i32 = "MessageBoxA"
+extern SetTimer(h u64, id u64, ms u32, cb u64) u64 = "SetTimer"
+extern InvalidateRect(h u64, r u64, e i32) i32 = "InvalidateRect"
+extern BeginPaint(h u64, ps u64) u64 = "BeginPaint"
+extern EndPaint(h u64, ps u64) i32 = "EndPaint"
+extern GetDC(h u64) u64 = "GetDC"
+extern ReleaseDC(h u64, d u64) i32 = "ReleaseDC"
+extern SetCapture(h u64) u64 = "SetCapture"
+extern ReleaseCapture() i32 = "ReleaseCapture"
+extern SetWindowTextA(h u64, t u64) i32 = "SetWindowTextA"
+extern GetWindowTextA(h u64, t u64, n i32) i32 = "GetWindowTextA"
+extern SendMessageA(h u64, m u32, w u64, l u64) i64 = "SendMessageA"
+extern TextOutA(d u64, x i32, y i32, s u64, n i32) i32 = "TextOutA"
+extern MoveToEx(d u64, x i32, y i32, p u64) i32 = "MoveToEx"
+extern LineTo(d u64, x i32, y i32) i32 = "LineTo"
+extern Ellipse(d u64, a i32, b i32, x i32, y i32) i32 = "Ellipse"
+extern CreatePen(s i32, w i32, c u32) u64 = "CreatePen"
+extern CreateSolidBrush(c u32) u64 = "CreateSolidBrush"
+extern SelectObject(d u64, o u64) u64 = "SelectObject"
+extern DeleteObject(o u64) i32 = "DeleteObject"
+extern ExitProcess(c u32) = "ExitProcess"
+g_ps byte[96] ~= []
+g_msg byte[64] ~= []
+g_wc byte[72] ~= []
+g_txt byte[128] ~= []
+g_edit u64 ~= 0 as! u64
+g_check u64 ~= 0 as! u64
+g_tick u64 ~= 0 as! u64
+g_ticks i32 ~= 0 as! i32
+g_dx i32 ~= 0 as! i32
+g_dy i32 ~= 0 as! i32
+g_down bool ~= false
+g_w i32 ~= 0 as! i32
+g_h i32 ~= 0 as! i32
+pw() u64: 8 as! u64
+pen(d u64, w int) u64: SelectObject(d, CreatePen(0 as! i32, w as! i32, if SendMessageA(g_check, 0x00F0 as! u32, 0 as! u64, 0 as! u64) != (0 as! i64) { 0x002020E0 as! u32 } else { 0x00A04010 as! u32 }))
+sx(v u64) i32: ((v & (0xFFFF as! u64)) as! u16) as! i16 as! i32
+```
+
+`put(at, s)` copies the string into g_txt starting at that position, ends it with a zero byte, and gives the position after the text.
+
+`num(at, v)` writes the i32 v in decimal into g_txt at that position, higher digits first by calling itself, ends it with a zero byte, and gives the position after the digits.
+
+`child(cls, nm, st, x, y, w, h, par, id)` creates a visible child control: CreateWindowExA with the class and text strings, the u32 style combined with 0x50000000, the four int measures, the parent, and the int id as the menu value.
+
+`wproc(h, m, w, l)` is the window procedure. Every drawing context, pen and brush it keeps goes into a local declared as u64, so the 32-bit build can narrow it. It returns the i64 0 for every message it handles and hands the rest to DefWindowProcA.
+Message 0x0001 (create) makes the children of h with `child`: a STATIC "Name:" at 12, 15 sized 50 by 20 with id 100; an EDIT with empty text and style 0x00800000 at 66, 10 sized 200 by 26 with id 101, kept in g_edit; a BUTTON "Say hello" at 280, 10 sized 110 by 26 with id 102; a BUTTON "Red pen" with style 3 at 12, 46 sized 100 by 24 with id 103, kept in g_check; a BUTTON "Clear" at 120, 46 sized 80 by 26 with id 104; and a STATIC "Ticks: 0" at 280, 50 sized 110 by 20 with id 105, kept in g_tick. The other styles are 0. Then it starts timer 7 every 500 milliseconds with no callback.
+Message 0x0113 (timer) adds one to g_ticks and sets the text of g_tick to "Ticks: " followed by the count.
+Message 0x0111 (command) looks at the low 16 bits of w. For 102 it writes "Hello, " into g_txt, reads up to 77 characters of the edit box right behind it, adds "!" after the characters it got, and shows g_txt in a message box titled "Greeting" with flags 0x40. For 104 it invalidates the whole window with erasing.
+Message 0x0201 (button down) keeps the mouse position in g_dx and g_dy (`sx` of l, and `sx` of l moved right by 16 bits), sets g_down and captures the mouse.
+Message 0x0200 (mouse move) while g_down is set draws on the window's GetDC context, kept in a local declared as u64, with a pen 3 wide: it moves to g_dx, g_dy, updates both from l the same way, draws a line to them, selects the old pen back and deletes the one that comes out, and releases the context. Without g_down it goes to DefWindowProcA.
+Message 0x0202 (button up) clears g_down and releases the capture.
+Message 0x0005 (size) keeps `sx` of l in g_w and `sx` of l moved right by 16 bits in g_h, and invalidates the whole window with erasing.
+Message 0x000F (paint) begins painting with g_ps, selects a solid brush of color 0x0080D0F0, draws an ellipse from g_w minus 110, g_h minus 90 to g_w minus 20, g_h minus 20, selects the old brush back and deletes the one that comes out, writes "Drag to draw. Size " then g_w then " x " then g_h into g_txt, draws that text at 12, 84 with its length, and ends painting.
+Message 0x0010 (close) asks "Close the test window?" in a message box titled "Controls" with flags 0x24 and destroys the window when the answer is 6.
+Message 0x0002 (destroy) posts the quit message with code 7.
+
+```he
+export "mainCRTStartup" start():
+	st8(bptr(g_wc[..]) + pw(), c_callback(wproc) as! u64)
+	st8(bptr(g_wc[..]) + (8 as! u64) + pw() * (5 as! u64), 6 as! u64)
+	st8(bptr(g_wc[..]) + (8 as! u64) + pw() * (7 as! u64), fptr("AmniCtlClass"))
+	_ := RegisterClassA(bptr(g_wc[..]))
+	_ := CreateWindowExA(0 as! u32, fptr("AmniCtlClass"), fptr("Controls on Amni-Core"), 0x10CF0000 as! u32, 140 as! i32, 100 as! i32, 420 as! i32, 330 as! i32, 0 as! u64, 0 as! u64, 0 as! u64, 0 as! u64)
+	while GetMessageA(bptr(g_msg[..]), 0 as! u64, 0 as! u32, 0 as! u32) > (0 as! i32):
+		_ := TranslateMessage(bptr(g_msg[..])); _ := DispatchMessageA(bptr(g_msg[..]))
+	ExitProcess(ld4(bptr(g_msg[..]) + pw() * (2 as! u64)))
+```

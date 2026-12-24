@@ -28,6 +28,7 @@ extern net_ping(ip4 u64) i32 = "efi_net_ping"
 extern net_dns(host u64, oip u64) i32 = "amni_net_dns_resolve"
 extern host_fetch(url u64, ulen i32, out u64, omax i32) i32 = "amni_host_fetch"
 extern exec_file(term u64, path u64, args u64) i32 = "efi_exec_file"
+extern exec_start(term u64, path u64, args u64) i32 = "efi_exec_start_file"
 extern exec_wasm(term u64, path u64) i32 = "efi_exec_wasm_file"
 extern exec_trace(term u64, path u64, args u64) i32 = "efi_exec_trace_file"
 extern exec_linux(term u64, path u64, args u64) i32 = "efi_exec_linux_file"
@@ -255,7 +256,7 @@ term_b17(t u64, v_in u64):
 	while n > 0:
 		n = n - 1
 		term_putc(t, ld1(bptr(tmp) + (n as! u64)))
-term_prompt(t u64):
+export "efi_term_prompt" term_prompt(t u64):
 	term_puts(t, fptr("amni:"))
 	term_puts(t, t + (4376 as! u64))
 	term_puts(t, fptr("> "))
@@ -844,6 +845,9 @@ export "efi_term_run_line" term_run_line(t u64, cmd u64):
 	if c_starts(p, fptr("run ")) != 0 || c_starts(p, fptr("exec ")) != 0:
 		arg u64 := if c_starts(p, fptr("run ")) != 0: p + (4 as! u64) else: p + (5 as! u64)
 		_ := exec_file(t, arg, fptr(""))
+		return
+	if c_starts(p, fptr("start ")) != 0:
+		_ := exec_start(t, p + (6 as! u64), fptr(""))
 		return
 	if c_starts(p, fptr("elf ")) != 0 || c_starts(p, fptr("linux ")) != 0:
 		arg u64 := if c_starts(p, fptr("elf ")) != 0: p + (4 as! u64) else: p + (6 as! u64)

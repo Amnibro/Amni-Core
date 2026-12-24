@@ -1,0 +1,100 @@
+=== 235f029dd6a28af1
+main():
+	return
+=== -4ec76faab0be3f15
+put(at int, s const byte[:]) int:
+	n ~= at
+	for c s:
+		g_txt[n] = c
+		n++
+	g_txt[n] = 0
+	n
+=== 15149e24952012c1
+recursive fn num(at int, v i32) int:
+	n ~= at
+	x ~= v as int
+	if x < 0:
+		g_txt[n] = '-'
+		n++
+		x = -x
+	if x >= 10:
+		n = num(n, (x / 10) as i32)
+	g_txt[n] = ('0' + x % 10) as u8
+	n++
+	g_txt[n] = 0
+	n
+=== -572198b1d24f041c
+child(cls const byte[:], nm const byte[:], st u32, x i32, y i32, w i32, h i32, par u64, id int) u64:
+	CreateWindowExA(0, fptr(cls), fptr(nm), st | (0x50000000 as! u32), x, y, w, h, par, id as! u64, 0, 0)
+=== -1f40feb2f0e0c74e
+wproc(h u64, m u32, w u64, l u64) i64:
+	if m == 0x0001:
+		_ := child("STATIC", "Name:", 0, 12, 15, 50, 20, h, 100)
+		g_edit = child("EDIT", "", 0x00800000, 66, 10, 200, 26, h, 101)
+		_ := child("BUTTON", "Say hello", 0, 280, 10, 110, 26, h, 102)
+		g_check = child("BUTTON", "Red pen", 3, 12, 46, 100, 24, h, 103)
+		_ := child("BUTTON", "Clear", 0, 120, 46, 80, 26, h, 104)
+		g_tick = child("STATIC", "Ticks: 0", 0, 280, 50, 110, 20, h, 105)
+		_ := SetTimer(h, 7, 500, 0)
+		return 0
+	if m == 0x0113:
+		g_ticks += 1
+		n := put(0, "Ticks: ")
+		_ := num(n, g_ticks)
+		_ := SetWindowTextA(g_tick, bptr(g_txt[..]))
+		return 0
+	if m == 0x0111:
+		id := w & (0xFFFF as! u64)
+		if id == (102 as! u64):
+			n := put(0, "Hello, ")
+			got := GetWindowTextA(g_edit, bptr(g_txt[..]) + (n as! u64), 78)
+			_ := put(n + (got as int), "!")
+			_ := MessageBoxA(h, bptr(g_txt[..]), fptr("Greeting"), 0x40)
+		if id == (104 as! u64):
+			_ := InvalidateRect(h, 0, 1)
+		return 0
+	if m == 0x0201:
+		g_dx = sx(l)
+		g_dy = sx(l >> (16 as! u64))
+		g_down = true
+		_ := SetCapture(h)
+		return 0
+	if m == 0x0200 and g_down:
+		d u64 ~= GetDC(h)
+		old u64 ~= pen(d, 3)
+		_ := MoveToEx(d, g_dx, g_dy, 0)
+		g_dx = sx(l)
+		g_dy = sx(l >> (16 as! u64))
+		_ := LineTo(d, g_dx, g_dy)
+		_ := DeleteObject(SelectObject(d, old))
+		_ := ReleaseDC(h, d)
+		return 0
+	if m == 0x0202:
+		g_down = false
+		_ := ReleaseCapture()
+		return 0
+	if m == 0x0005:
+		g_w = sx(l)
+		g_h = sx(l >> (16 as! u64))
+		_ := InvalidateRect(h, 0, 1)
+		return 0
+	if m == 0x000F:
+		d u64 ~= BeginPaint(h, bptr(g_ps[..]))
+		old u64 ~= SelectObject(d, CreateSolidBrush(0x0080D0F0))
+		_ := Ellipse(d, g_w - (110 as! i32), g_h - (90 as! i32), g_w - (20 as! i32), g_h - (20 as! i32))
+		_ := DeleteObject(SelectObject(d, old))
+		n ~= put(0, "Drag to draw. Size ")
+		n = num(n, g_w)
+		n = put(n, " x ")
+		n = num(n, g_h)
+		_ := TextOutA(d, 12, 84, bptr(g_txt[..]), n as! i32)
+		_ := EndPaint(h, bptr(g_ps[..]))
+		return 0
+	if m == 0x0010:
+		if MessageBoxA(h, fptr("Close the test window?"), fptr("Controls"), 0x24) == (6 as! i32):
+			_ := DestroyWindow(h)
+		return 0
+	if m == 0x0002:
+		PostQuitMessage(7)
+		return 0
+	DefWindowProcA(h, m, w, l)

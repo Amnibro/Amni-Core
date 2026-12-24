@@ -24,6 +24,7 @@ extern net_udp_new() i32 = "amni_net_udp_new"
 extern net_udp_sendto(sid i32, ip u32, port u16, buf u64, ln u32) i32 = "amni_net_udp_sendto"
 extern net_udp_recvfrom(sid i32, buf u64, cap u32, oip u64, oport u64) i32 = "amni_net_udp_recvfrom"
 extern net_udp_close(sid i32) = "amni_net_udp_close"
+extern net_udp_nb(sid i32) = "amni_net_udp_nb"
 extern net_sock_new(nb i32) i32 = "amni_net_sock_new"
 extern net_sock_connect(sid i32, ip u64, port u16) i32 = "amni_net_sock_connect"
 extern net_sock_send(sid i32, buf u64, ln u32) i32 = "amni_net_sock_send"
@@ -501,7 +502,7 @@ export "amni_share_beacon" share_beacon() i32:
 		if g_udp_open == (0 as! i32):
 			sid i32 := net_udp_new()
 			if sid >= (0 as! i32):
-				g_udp_sid = sid
+				g_udp_sid = sid; net_udp_nb(sid)
 				g_udp_open = 1 as! i32
 		if g_udp_open != (0 as! i32):
 			sent i32 := net_udp_sendto(g_udp_sid, 0xFFFFFFFF as! u32, 1716 as! u16, bptr(g_beacon_buf[..]), plen as! u32)

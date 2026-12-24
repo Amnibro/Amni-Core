@@ -66,6 +66,10 @@ extern steam_vk_init() = "amni_steam_vk_init"
 extern steam_draw(c u64, x i32, y i32, w i32, h i32, tick u32) = "amni_steam_draw"
 extern control_init() = "amni_control_init"
 extern control_draw(c u64, x i32, y i32, w i32, h i32, tick u32) = "amni_control_draw"
+extern exec_win_render(c u64, idx i32) = "efi_exec_win_render"
+extern exec_win_click(c u64, idx i32, mx i32, my i32) = "efi_exec_win_click"
+extern exec_win_key(c u64, idx i32, sc u16, uc u16) = "efi_exec_win_key"
+extern exec_win_close(c u64, idx i32) = "efi_exec_win_close"
 g_suite_tab i32 ~= 0 as! i32
 g_term byte[6720] ~= []
 g_np_buf byte[4096] ~= []
@@ -379,6 +383,8 @@ export "efi_apps_open" apps_open(c u64, app_id i32):
 export "efi_apps_close" apps_close(c u64, idx i32):
 	if c == (0 as! u64):
 		return
+	if ld1(win_ptr(c, idx as! int) + (64 as! u64)) == (32 as! u8):
+		exec_win_close(c, idx); return
 	gfx_win_close(c, idx)
 	evt_push(c, 2 as! u8, idx as! u8, 0 as! u64)
 export "efi_apps_render" apps_render(c u64, idx i32):
@@ -386,6 +392,8 @@ export "efi_apps_render" apps_render(c u64, idx i32):
 		return
 	wp u64 := win_ptr(c, idx as! int)
 	aid int := ld1(wp + (64 as! u64)) as! int
+	if aid == 32:
+		exec_win_render(c, idx); return
 	wx int := ld4(wp + (8 as! u64)) as! i32 as! int
 	wy int := ld4(wp + (12 as! u64)) as! i32 as! int
 	ww int := ld4(wp + (16 as! u64)) as! i32 as! int
@@ -704,6 +712,8 @@ export "efi_apps_click" apps_click(c u64, idx i32, mx i32, my i32):
 		return
 	wp u64 := win_ptr(c, idx as! int)
 	aid int := ld1(wp + (64 as! u64)) as! int
+	if aid == 32:
+		exec_win_click(c, idx, mx, my); return
 	wx int := ld4(wp + (8 as! u64)) as! i32 as! int
 	wy int := ld4(wp + (12 as! u64)) as! i32 as! int
 	bx := wx + 6
@@ -722,6 +732,8 @@ export "efi_apps_key" apps_key(c u64, focus_idx i32, sc u16, uc u16):
 	if ld1(wp) == (0 as! u8):
 		return
 	aid int := ld1(wp + (64 as! u64)) as! int
+	if aid == 32:
+		exec_win_key(c, focus_idx, sc, uc); return
 	if aid == 0:
 		term_key(bptr(g_term), sc, uc)
 		return

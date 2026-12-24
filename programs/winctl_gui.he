@@ -1,0 +1,156 @@
+main():
+	return
+extern st1(p u64, v u8) = "hr_st1"
+extern st4(p u64, v u32) = "hr_st4"
+extern st8(p u64, v u64) = "hr_st8"
+extern ld4(p u64) u32 = "hr_ld4"
+extern ld1(p u64) u8 = "hr_ld1"
+extern bptr(b const byte[:]) u64 = "hr_ffi_ptr"
+extern fptr(s str) u64 = "hr_ffi_ptr"
+extern RegisterClassA(wc u64) u16 = "RegisterClassA"
+extern CreateWindowExA(ex u32, cls u64, nm u64, st u32, x i32, y i32, w i32, h i32, par u64, id u64, inst u64, prm u64) u64 = "CreateWindowExA"
+extern DefWindowProcA(h u64, m u32, w u64, l u64) i64 = "DefWindowProcA"
+extern GetMessageA(m u64, h u64, a u32, b u32) i32 = "GetMessageA"
+extern TranslateMessage(m u64) i32 = "TranslateMessage"
+extern DispatchMessageA(m u64) i64 = "DispatchMessageA"
+extern PostQuitMessage(c i32) = "PostQuitMessage"
+extern DestroyWindow(h u64) i32 = "DestroyWindow"
+extern MessageBoxA(h u64, t u64, c u64, f u32) i32 = "MessageBoxA"
+extern SetTimer(h u64, id u64, ms u32, cb u64) u64 = "SetTimer"
+extern InvalidateRect(h u64, r u64, e i32) i32 = "InvalidateRect"
+extern BeginPaint(h u64, ps u64) u64 = "BeginPaint"
+extern EndPaint(h u64, ps u64) i32 = "EndPaint"
+extern GetDC(h u64) u64 = "GetDC"
+extern ReleaseDC(h u64, d u64) i32 = "ReleaseDC"
+extern SetCapture(h u64) u64 = "SetCapture"
+extern ReleaseCapture() i32 = "ReleaseCapture"
+extern SetWindowTextA(h u64, t u64) i32 = "SetWindowTextA"
+extern GetWindowTextA(h u64, t u64, n i32) i32 = "GetWindowTextA"
+extern SendMessageA(h u64, m u32, w u64, l u64) i64 = "SendMessageA"
+extern TextOutA(d u64, x i32, y i32, s u64, n i32) i32 = "TextOutA"
+extern MoveToEx(d u64, x i32, y i32, p u64) i32 = "MoveToEx"
+extern LineTo(d u64, x i32, y i32) i32 = "LineTo"
+extern Ellipse(d u64, a i32, b i32, x i32, y i32) i32 = "Ellipse"
+extern CreatePen(s i32, w i32, c u32) u64 = "CreatePen"
+extern CreateSolidBrush(c u32) u64 = "CreateSolidBrush"
+extern SelectObject(d u64, o u64) u64 = "SelectObject"
+extern DeleteObject(o u64) i32 = "DeleteObject"
+extern ExitProcess(c u32) = "ExitProcess"
+g_ps byte[96] ~= []
+g_msg byte[64] ~= []
+g_wc byte[72] ~= []
+g_txt byte[128] ~= []
+g_edit u64 ~= 0 as! u64
+g_check u64 ~= 0 as! u64
+g_tick u64 ~= 0 as! u64
+g_ticks i32 ~= 0 as! i32
+g_dx i32 ~= 0 as! i32
+g_dy i32 ~= 0 as! i32
+g_down bool ~= false
+g_w i32 ~= 0 as! i32
+g_h i32 ~= 0 as! i32
+pw() u64: 8 as! u64
+pen(d u64, w int) u64: SelectObject(d, CreatePen(0 as! i32, w as! i32, if SendMessageA(g_check, 0x00F0 as! u32, 0 as! u64, 0 as! u64) != (0 as! i64) { 0x002020E0 as! u32 } else { 0x00A04010 as! u32 }))
+sx(v u64) i32: ((v & (0xFFFF as! u64)) as! u16) as! i16 as! i32
+put(at int, s const byte[:]) int:
+	n ~= at
+	for c s:
+		g_txt[n] = c
+		n++
+	g_txt[n] = 0
+	n
+recursive fn num(at int, v i32) int:
+	n ~= at
+	x ~= v as int
+	if x < 0:
+		g_txt[n] = '-'
+		n++
+		x = -x
+	if x >= 10:
+		n = num(n, (x / 10) as i32)
+	g_txt[n] = ('0' + x % 10) as u8
+	n++
+	g_txt[n] = 0
+	n
+child(cls const byte[:], nm const byte[:], st u32, x i32, y i32, w i32, h i32, par u64, id int) u64:
+	CreateWindowExA(0, fptr(cls), fptr(nm), st | (0x50000000 as! u32), x, y, w, h, par, id as! u64, 0, 0)
+wproc(h u64, m u32, w u64, l u64) i64:
+	if m == 0x0001:
+		_ := child("STATIC", "Name:", 0, 12, 15, 50, 20, h, 100)
+		g_edit = child("EDIT", "", 0x00800000, 66, 10, 200, 26, h, 101)
+		_ := child("BUTTON", "Say hello", 0, 280, 10, 110, 26, h, 102)
+		g_check = child("BUTTON", "Red pen", 3, 12, 46, 100, 24, h, 103)
+		_ := child("BUTTON", "Clear", 0, 120, 46, 80, 26, h, 104)
+		g_tick = child("STATIC", "Ticks: 0", 0, 280, 50, 110, 20, h, 105)
+		_ := SetTimer(h, 7, 500, 0)
+		return 0
+	if m == 0x0113:
+		g_ticks += 1
+		n := put(0, "Ticks: ")
+		_ := num(n, g_ticks)
+		_ := SetWindowTextA(g_tick, bptr(g_txt[..]))
+		return 0
+	if m == 0x0111:
+		id := w & (0xFFFF as! u64)
+		if id == (102 as! u64):
+			n := put(0, "Hello, ")
+			got := GetWindowTextA(g_edit, bptr(g_txt[..]) + (n as! u64), 78)
+			_ := put(n + (got as int), "!")
+			_ := MessageBoxA(h, bptr(g_txt[..]), fptr("Greeting"), 0x40)
+		if id == (104 as! u64):
+			_ := InvalidateRect(h, 0, 1)
+		return 0
+	if m == 0x0201:
+		g_dx = sx(l)
+		g_dy = sx(l >> (16 as! u64))
+		g_down = true
+		_ := SetCapture(h)
+		return 0
+	if m == 0x0200 and g_down:
+		d u64 ~= GetDC(h)
+		old u64 ~= pen(d, 3)
+		_ := MoveToEx(d, g_dx, g_dy, 0)
+		g_dx = sx(l)
+		g_dy = sx(l >> (16 as! u64))
+		_ := LineTo(d, g_dx, g_dy)
+		_ := DeleteObject(SelectObject(d, old))
+		_ := ReleaseDC(h, d)
+		return 0
+	if m == 0x0202:
+		g_down = false
+		_ := ReleaseCapture()
+		return 0
+	if m == 0x0005:
+		g_w = sx(l)
+		g_h = sx(l >> (16 as! u64))
+		_ := InvalidateRect(h, 0, 1)
+		return 0
+	if m == 0x000F:
+		d u64 ~= BeginPaint(h, bptr(g_ps[..]))
+		old u64 ~= SelectObject(d, CreateSolidBrush(0x0080D0F0))
+		_ := Ellipse(d, g_w - (110 as! i32), g_h - (90 as! i32), g_w - (20 as! i32), g_h - (20 as! i32))
+		_ := DeleteObject(SelectObject(d, old))
+		n ~= put(0, "Drag to draw. Size ")
+		n = num(n, g_w)
+		n = put(n, " x ")
+		n = num(n, g_h)
+		_ := TextOutA(d, 12, 84, bptr(g_txt[..]), n as! i32)
+		_ := EndPaint(h, bptr(g_ps[..]))
+		return 0
+	if m == 0x0010:
+		if MessageBoxA(h, fptr("Close the test window?"), fptr("Controls"), 0x24) == (6 as! i32):
+			_ := DestroyWindow(h)
+		return 0
+	if m == 0x0002:
+		PostQuitMessage(7)
+		return 0
+	DefWindowProcA(h, m, w, l)
+export "mainCRTStartup" start():
+	st8(bptr(g_wc[..]) + pw(), c_callback(wproc) as! u64)
+	st8(bptr(g_wc[..]) + (8 as! u64) + pw() * (5 as! u64), 6 as! u64)
+	st8(bptr(g_wc[..]) + (8 as! u64) + pw() * (7 as! u64), fptr("AmniCtlClass"))
+	_ := RegisterClassA(bptr(g_wc[..]))
+	_ := CreateWindowExA(0 as! u32, fptr("AmniCtlClass"), fptr("Controls on Amni-Core"), 0x10CF0000 as! u32, 140 as! i32, 100 as! i32, 420 as! i32, 330 as! i32, 0 as! u64, 0 as! u64, 0 as! u64, 0 as! u64)
+	while GetMessageA(bptr(g_msg[..]), 0 as! u64, 0 as! u32, 0 as! u32) > (0 as! i32):
+		_ := TranslateMessage(bptr(g_msg[..])); _ := DispatchMessageA(bptr(g_msg[..]))
+	ExitProcess(ld4(bptr(g_msg[..]) + pw() * (2 as! u64)))

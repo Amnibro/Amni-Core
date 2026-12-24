@@ -51,7 +51,7 @@ g_up_main byte[256] ~= []
 g_up_ent byte[8960] ~= []
 g_up_w byte[1024] ~= []
 g_up_line byte[320] ~= []
-export "amni_version" version() u64: fptr("3.585")
+export "amni_version" version() u64: fptr("3.586")
 ctx() u64: ld8(os_state() + (72 as! u64))
 gx() u64: ld8(os_state() + (64 as! u64))
 at(p u64, i int) u64: p + (i as! u64)

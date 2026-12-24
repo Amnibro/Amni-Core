@@ -516,5 +516,4 @@ export "amni_home_begin" home_begin():
 export "amni_home_end" home_end():
 	if g_on == 0: return
 	g_on = 0; sweep(); home_save()
-export "amni_home_idle" home_idle(): home_save()
 main(): return

@@ -321,5 +321,5 @@ export "amni_exec_trace" exec_trace(on i32): return
 export "amni_install" install(t u64, what u64) i32:
 	term_puts(t, fptr("Linux programs need the 64-bit Intel and AMD version of Amni-Core.\n"))
 	0 as! i32
-export "amni_version" version() u64: fptr("3.585")
+export "amni_version" version() u64: fptr("3.586")
 main(): return

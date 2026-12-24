@@ -20,6 +20,7 @@ extern mono_ns() u64 = "amni_mono_ns"
 extern bs_ap(ty i32, mt i32, pg u64, out u64) u64 = "esys_bs_ap"
 extern on_stack(f u64, top u64) = "hr_on_stack"
 extern desk_step() = "efi_desk_step"
+extern home_save() = "amni_home_save"
 extern lx_signal(sig u64) = "amni_linux_signal"
 extern term_putc(t u64, ch u8) = "efi_term_putc"
 extern gfx_fill(c u64, x i32, y i32, w i32, h i32, col u32) = "gfx_fill"
@@ -34,6 +35,8 @@ g_stk u64 ~= 0 as! u64
 g_boot u64 ~= 0 as! u64
 g_next u64 ~= 0 as! u64
 g_die u64 ~= 0 as! u64
+g_sv u64 ~= 0 as! u64
+g_idl int ~= 0
 g_on int ~= 0
 g_ib int ~= 0
 g_ist u64 ~= 0 as! u64
@@ -189,7 +192,7 @@ csi(b int):
 		if k == 3: g_sbn = 0
 	elif b == 75: k := arg(0, 0); wipe(row(g_cy), if k == 0 { g_cx } else { 0 }, if k == 1 { g_cx + 1 } else { 256 })
 	elif b == 76 && g_cy >= g_top && g_cy <= g_bot: scroll(0 - n, g_cy, g_bot)
-	elif b == 77 && g_cy >= g_top && g_cy <= g_bot: h := g_buf; scroll(0, 0, 0); del_rows(n, h)
+	elif b == 77 && g_cy >= g_top && g_cy <= g_bot: del_rows(n)
 	elif b == 80 || b == 64:
 		k := low(n, g_cols - g_cx); r := row(g_cy); m := g_cols - g_cx - k
 		for i m:
@@ -214,7 +217,7 @@ csi(b int):
 	elif b == 113 && g_pv == 62: say(fptr("\x1bP>|Amni-Core\x1b\\"))
 	elif b == 112 && g_im == 36: say(fptr("\x1b[?")); num(par(0)); say(if par(0) == 2026 { fptr(";2$y") } else { fptr(";0$y") })
 	elif b == 116 && par(0) == 18: say(fptr("\x1b[8;")); num(g_rows); con_push(59 as! u8); num(g_cols); con_push(116 as! u8)
-del_rows(n int, h u64):
+del_rows(n int):
 	k := low(n, g_bot - g_cy + 1)
 	for i (g_bot - g_cy + 1 - k): hcopy(row(g_cy + i), row(g_cy + i + k), 4096 as! u64)
 	for i k: wipe(row(g_bot - i), 0, 256)
@@ -348,7 +351,9 @@ export "amni_con_draw" con_draw(c u64, x0 i32, y0 i32, w i32, h i32, foc i32):
 			elif cp > 160: con_cell(c, px as! i32, py as! i32, cp as! u32, f, b)
 			if (a & 16) != 0: fill(c, px, py + 16, cw, 1, f)
 			if (a & 512) != 0: fill(c, px, py + 10, cw, 1, f)
-step(): desk_step()
+step():
+	if g_on != 0 && g_idl != 0 && mono_ns() > g_sv: g_sv = mono_ns() + (30000000000 as! u64); home_save()
+	desk_step()
 export "amni_desk_idle" desk_idle():
 	if g_ib != 0 || mono_ns() < g_inx: return
 	if g_ist == (0 as! u64):
@@ -358,6 +363,7 @@ export "amni_desk_idle" desk_idle():
 	g_ib = 1; on_stack(c_callback(step), at(g_ist, 458752)); g_ib = 0; g_inx = mono_ns() + (14000000 as! u64)
 export "amni_con_tick" con_tick(idle i32):
 	if g_on == 0 || g_busy != 0 || mono_ns() < g_next: return
+	g_idl = idle as! int
 	g_busy = 1; cr := rdcr3(); fs := rdmsr(0xC0000100 as! u32); gs := rdmsr(0xC0000101 as! u32)
 	wrcr3(g_boot); hsti(); on_stack(c_callback(step), at(g_stk, 458752)); hcli(); wrcr3(cr); wrmsr(0xC0000100 as! u32, fs); wrmsr(0xC0000101 as! u32, gs)
 	g_busy = 0; g_next = mono_ns() + (if idle != (0 as! i32) { 14000000 as! u64 } else { 77000000 as! u64 })
@@ -366,6 +372,7 @@ export "amni_con_tick" con_tick(idle i32):
 export "amni_con_hangup" con_hangup(): if g_on != 0 && g_die == (0 as! u64): g_die = 1 as! u64
 export "amni_con_begin" con_begin() i32:
 	if g_on != 0: return 0 as! i32
+	g_sv = mono_ns() + (30000000000 as! u64)
 	if g_mem == (0 as! u64):
 		b byte[8] ~= []; p := bptr(b[..])
 		if bs_ap(0 as! i32, 2 as! i32, 1392 as! u64, p) != (0 as! u64): return 0 as! i32

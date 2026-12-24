@@ -10,6 +10,7 @@ Amni-Core boots through UEFI into its own desktop. Its loaders run supported Win
 - **Runs real unmodified binaries** across three ABIs:
   - **Windows (PE / .exe)** — PE loader + base relocation + a growing Win32/UCRT surface. Real apps like `notepad.exe`, `chrome.exe`, and `NordVPN.exe` load and resolve their imports; **NordVPN.exe reaches 0 unresolved imports and executes natively**.
   - **Linux (ELF)** and **macOS (Mach-O)** — native loaders plus syscall/ABI shims.
+- **AI assistant** — Claude, OpenAI, Gemini, Grok or a local model, streaming over HTTPS with tools that ask first. `install claude` adds Claude Code, which runs in the terminal window.
 - **Septidecimal (base-17)** computational encoding runs through the platform.
 - **Modern crypto** — ChaCha20-Poly1305 AEAD, large-key SPN ciphers, and an integrity-checked boot chain.
 
@@ -47,3 +48,5 @@ This repository is CC BY-NC 4.0. Free for personal, research, educational, and n
 ---
 
 *Screenshots are preliminary, captured from real QEMU/OVMF boots. Part of the [Amni-Scient](https://amni-scient.com/amni-core) project family.*
+
+The terminal symbols in `helium/glyphs.he` are drawn from DejaVu Sans Mono. Its license is in [docs/licenses/DejaVu-Fonts.txt](docs/licenses/DejaVu-Fonts.txt).

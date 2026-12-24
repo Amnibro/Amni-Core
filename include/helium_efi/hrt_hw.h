@@ -869,7 +869,6 @@ extern void amni_home_put(uint64_t path,uint64_t data,uint64_t n,int32_t md);
 extern void amni_home_begin(void);
 extern void amni_home_end(void);
 extern void amni_home_save(void);
-extern void amni_home_idle(void);
 extern uint64_t amni_linux_memtext(int32_t k,uint64_t out);
 extern void efi_desk_step(void);
 extern void amni_linux_signal(uint64_t sig);

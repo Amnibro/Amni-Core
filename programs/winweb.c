@@ -1,4 +1,4 @@
-// programs/winweb.c - Guest Windows PE test for Phase 8 WinINet, WinHTTP & Cooperative Threading
+// programs/winweb.c - Guest Windows PE test for Phase 8 WinINet, WinHTTP & Threading
 
 typedef unsigned int DWORD;
 typedef unsigned short WORD;
@@ -219,20 +219,20 @@ int main(void) {
     printf("[winweb] WinHTTP Subsystem tests PASS\n");
 
     // -------------------------------------------------------------
-    // Test 3: Cooperative Threading - Immediate Execution
+    // Test 3: Threading - Immediate Execution
     // -------------------------------------------------------------
     DWORD tid1 = 0;
     void* hThread1 = CreateThread(0, 0, (void*)worker_immediate, (void*)(ULONG_PTR)0x1717, 0, &tid1);
-    if (!hThread1 || tid1 != 0x1700) {
-        printf("[winweb] FAIL: CreateThread 1 h=%p tid=0x%04X (expected tid=0x1700)\n", hThread1, tid1);
+    if (!hThread1 || tid1 == 0) {
+        printf("[winweb] FAIL: CreateThread 1 h=%p tid=0x%04X\n", hThread1, tid1);
         return 22;
     }
+    DWORD w1 = WaitForSingleObject(hThread1, 7000);
     if (g_val1 != 0x1717) {
         printf("[winweb] FAIL: worker_immediate did not run (g_val1=0x%08X)\n", g_val1);
         return 23;
     }
 
-    DWORD w1 = WaitForSingleObject(hThread1, 0);
     if (w1 != WAIT_OBJECT_0) {
         printf("[winweb] FAIL: WaitForSingleObject thread 1 returned %u\n", w1);
         return 24;
@@ -244,15 +244,15 @@ int main(void) {
         return 25;
     }
     CloseHandle(hThread1);
-    printf("[winweb] Cooperative Threading (immediate) PASS\n");
+    printf("[winweb] Threading (immediate) PASS\n");
 
     // -------------------------------------------------------------
-    // Test 4: Cooperative Threading - Suspended Thread & Resume
+    // Test 4: Threading - Suspended Thread & Resume
     // -------------------------------------------------------------
     DWORD tid2 = 0;
     void* hThread2 = CreateThread(0, 0, (void*)worker_suspended, (void*)(ULONG_PTR)0x2020, CREATE_SUSPENDED, &tid2);
-    if (!hThread2 || tid2 != 0x1701) {
-        printf("[winweb] FAIL: CreateThread 2 h=%p tid=0x%04X (expected tid=0x1701)\n", hThread2, tid2);
+    if (!hThread2 || tid2 == 0 || tid2 == tid1) {
+        printf("[winweb] FAIL: CreateThread 2 h=%p tid=0x%04X\n", hThread2, tid2);
         return 26;
     }
     if (g_val2 != 0) {
@@ -272,6 +272,7 @@ int main(void) {
         return 29;
     }
 
+    WaitForSingleObject(hThread2, 7000);
     if (g_val2 != 0x2020) {
         printf("[winweb] FAIL: worker_suspended did not run after resume (g_val2=0x%08X)\n", g_val2);
         return 30;
@@ -283,9 +284,9 @@ int main(void) {
         return 31;
     }
     CloseHandle(hThread2);
-    printf("[winweb] Cooperative Threading (suspended/resume) PASS\n");
+    printf("[winweb] Threading (suspended/resume) PASS\n");
 
-    printf("WinINet, WinHTTP & Cooperative Threading PASS\n");
+    printf("WinINet, WinHTTP & Threading PASS\n");
     return 0;
 }
 

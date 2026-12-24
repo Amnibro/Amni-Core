@@ -167,6 +167,18 @@ export "amni_efi_wpath" wpath(dst u64, src u64, cap i32):
 		st2(dst + ((i * 2) as! u64), ld1(src + (i as! u64)) as! u16)
 		i = i + 1
 	st2(dst + ((i * 2) as! u64), 0 as! u16)
+export "amni_efi_file_rename" file_rename(ctx u64, path u64, name u64) i32:
+	if ctx == (0 as! u64) || (ld8(ctx + (16 as! u64)) & (255 as! u64)) == (0 as! u64) || path == (0 as! u64) || name == (0 as! u64): return 0 as! i32
+	fb byte[8] ~= []; fbp u64 := bptr(fb[..]); st8(fbp, 0 as! u64)
+	if fp_open(ld8(ctx), fbp, path, 3 as! u64, 0 as! u64) != (0 as! u64) || ld8(fbp) == (0 as! u64): return 0 as! i32
+	file u64 := ld8(fbp); fi_g byte[16] ~= []; fgp u64 := bptr(fi_g[..]); ibuf byte[1024] ~= []; ibp u64 := bptr(ibuf[..]); hzero(ibp, 1024 as! u64); isz_b byte[8] ~= []; iszp u64 := bptr(isz_b[..]); st8(iszp, 1024 as! u64)
+	set_guid(fgp, 0x09576e92 as! u32, 0x6d3f as! u16, 0x11d2 as! u16, 0x8e as! u8, 0x39 as! u8, 0x00 as! u8, 0xa0 as! u8, 0xc9 as! u8, 0x69 as! u8, 0x72 as! u8, 0x3b as! u8)
+	s u64 ~= fp_getinfo(file, fgp, iszp, ibp); n u64 ~= 0 as! u64
+	while s == (0 as! u64) && ld2(name + n) != (0 as! u16) && n < (440 as! u64): st2(ibp + (80 as! u64) + n, ld2(name + n)); n = n + (2 as! u64)
+	st2(ibp + (80 as! u64) + n, 0 as! u16); st8(ibp, n + (82 as! u64))
+	if s == (0 as! u64): s = c_call<u64>(ld8(file + (72 as! u64)), file, fgp, n + (82 as! u64), ibp)
+	cl u64 := fp_close(file)
+	if s == (0 as! u64): 1 as! i32 else: 0 as! i32
 export "amni_efi_file_create" file_create(ctx u64, path u64) i32:
 	if ctx == (0 as! u64) || (ld8(ctx + (16 as! u64)) & (255 as! u64)) == (0 as! u64) || path == (0 as! u64): return 0 as! i32
 	fb byte[8] ~= []; fbp u64 := bptr(fb[..]); st8(fbp, 0 as! u64)

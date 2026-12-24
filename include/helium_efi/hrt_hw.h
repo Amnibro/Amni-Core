@@ -22,6 +22,9 @@ static inline void hr_fxsave(uint64_t p){(void)p;}
 static inline void hr_fxrstor(uint64_t p){(void)p;}
 static inline int32_t hr_cpuid_1gib(void){return 1;}
 static inline uint64_t hr_frame_addr(void){return(uint64_t)(uintptr_t)__builtin_frame_address(0);}
+static inline uint64_t hr_irq_sym(int32_t k){(void)k;return 0;}
+static inline uint64_t hr_cr4_clear(uint64_t m){(void)m;return 0;}
+static inline uint32_t hr_xcr0(void){return 0;}
 static inline uint8_t hr_vld1(uint64_t p){return *(volatile uint8_t*)(uintptr_t)p;}
 static inline uint32_t hr_vld4(uint64_t p){return *(volatile uint32_t*)(uintptr_t)p;}
 static inline uint64_t hr_vld8(uint64_t p){return *(volatile uint64_t*)(uintptr_t)p;}
@@ -51,6 +54,10 @@ static inline void hr_fxsave(uint64_t p){__asm__ volatile("fxsave (%0)"::"r"(p):
 static inline void hr_fxrstor(uint64_t p){__asm__ volatile("fxrstor (%0)"::"r"(p):"memory");}
 static inline int32_t hr_cpuid_1gib(void){uint32_t a,b,c,d;__asm__ volatile("cpuid":"=a"(a),"=b"(b),"=c"(c),"=d"(d):"a"(0x80000001u),"c"(0u));return(int32_t)((d>>26)&1u);}
 static inline uint64_t hr_frame_addr(void){return(uint64_t)(uintptr_t)__builtin_frame_address(0);}
+extern uint8_t amni_irq64_tab[],amni_irq32_tab[],amni_flt64_tab[],g_irq_fwidt[],g_irq_kidt[],g_irq_xs[],g_wbnk_lo[],g_wbnk_hi[],__ImageBase[];
+static inline uint64_t hr_irq_sym(int32_t k){uint8_t*t[9]={amni_irq64_tab,amni_irq32_tab,g_irq_fwidt,g_irq_kidt,g_irq_xs,g_wbnk_lo,g_wbnk_hi,amni_flt64_tab,__ImageBase};return k>=0&&k<9?(uint64_t)(uintptr_t)t[k]:0;}
+static inline uint64_t hr_cr4_clear(uint64_t m){uint64_t v;__asm__ volatile("mov %%cr4,%0":"=r"(v));if(v&m)__asm__ volatile("mov %0,%%cr4"::"r"(v&~m):"memory");return v;}
+static inline uint32_t hr_xcr0(void){uint32_t a=1,b,c=0,d;__asm__ volatile("cpuid":"+a"(a),"=b"(b),"+c"(c),"=d"(d));if(!(c&(1u<<27)))return 0;c=0;__asm__ volatile(".byte 0x0f,0x01,0xd0":"=a"(a),"=d"(d):"c"(c));return a;}
 static inline uint8_t hr_vld1(uint64_t p){return *(volatile uint8_t*)(uintptr_t)p;}
 static inline uint32_t hr_vld4(uint64_t p){return *(volatile uint32_t*)(uintptr_t)p;}
 static inline uint64_t hr_vld8(uint64_t p){return *(volatile uint64_t*)(uintptr_t)p;}
@@ -96,6 +103,14 @@ extern void amni_sub_isr_pf(void);
 extern void amni_sub_isr_timer_preempt(void);
 extern void amni_sub_switch(uint64_t save_rsp,uint64_t load_rsp);
 extern void amni_sub_coro_switch(uint64_t save_rsp,uint64_t load_rsp,uint64_t load_cr3);
+extern void amni_wp_switch(uint64_t save_rsp,uint64_t load_rsp,uint64_t load_cr3);
+extern void amni_exec_ret(int32_t code);
+extern void amni_kth_exit(void);
+extern void amni_kth_yield(void);
+extern void efi_exec_sleep(uint32_t ms);
+extern void w32_cs_enter(uint64_t cs);
+extern void w32_cs_leave(uint64_t cs);
+extern int32_t w32_sys_poll(uint32_t n,uint64_t hs,int32_t all);
 extern void hr_sub_gdt_probe_asm(uint64_t csb);
 extern void hr_sub_idt_probe_asm(void);
 extern void hr_sub_takeover_asm(uint64_t cr3);
@@ -124,7 +139,7 @@ extern uint8_t g_l32_oldgdtr[],g_l32_oldidtr[],g_l32_newgdtr[],g_l32_newidtr[],g
 extern uint64_t g_l32_procr3,g_l32_fwcr3,g_l32_isrframe,g_l32_cr2,g_l32_frame[];
 extern uint32_t g_l32_arg6;
 extern int32_t g_l32_fault,g_l32_faultvec;
-extern uint16_t g_l32_sel32d,g_l32_sel32c,g_l32_tsssel,g_l32_loadgs;
+extern uint16_t g_l32_sel32d,g_l32_sel32c,g_l32_tsssel,g_l32_loadgs,g_l32_winfs;
 extern uint8_t g_l32_dogs;
 static inline uint64_t hr_ptr_l32_gdt(void){return(uint64_t)(uintptr_t)g_l32_gdt;}
 static inline uint64_t hr_ptr_l32_idt(void){return(uint64_t)(uintptr_t)g_l32_idt;}
@@ -149,6 +164,7 @@ static inline void hr_set_l32_sel32d(uint16_t v){g_l32_sel32d=v;}
 static inline void hr_set_l32_sel32c(uint16_t v){g_l32_sel32c=v;}
 static inline void hr_set_l32_tsssel(uint16_t v){g_l32_tsssel=v;}
 static inline void hr_set_l32_loadgs(uint16_t v){g_l32_loadgs=v;}
+static inline void hr_set_l32_winfs(uint16_t v){g_l32_winfs=v;}
 static inline void hr_set_l32_dogs(uint8_t v){g_l32_dogs=v;}
 extern int64_t amni_l32_cb_enter(uint32_t fn,uint32_t esp32,uint64_t spslot) __attribute__((sysv_abi));
 extern void amni_l32_cb_leave(uint64_t sp,uint64_t ret) __attribute__((sysv_abi));
@@ -790,6 +806,75 @@ extern void efi_exec_init(void);
 extern void efi_kth_start_live(void);
 extern void efi_kth_tick(void);
 extern void efi_kth_demo(uint64_t term);
+extern void efi_kth_idle(uint64_t till);
+extern uint64_t amni_rdrand(void);
+extern int32_t amni_x509_is_ca(uint64_t der,uint32_t len);
+extern int32_t amni_rsa_pss_sha256_verify(uint64_t n,uint32_t nl,uint64_t e,uint32_t el,uint64_t s,uint32_t sl,uint64_t h);
+extern int32_t amni_cert_proof(uint64_t leaf,uint32_t len,uint32_t alg,uint64_t sig,uint32_t sl,uint64_t th);
+extern int32_t amni_cert_verify_chain(uint64_t chain,int32_t cnt,uint64_t host,uint64_t now,uint64_t roots,int32_t n);
+extern uint64_t amni_efi_proto(uint64_t h,uint32_t a,uint16_t b,uint16_t c,uint64_t t);
+extern int32_t amni_efi_file_rename(uint64_t ctx,uint64_t path,uint64_t name);
+extern int32_t amni_net_ready(void);
+extern int32_t amni_kth_in_thread(void);
+extern void amni_wp_yield(int32_t mode,uint64_t till);
+extern void amni_wp_lock(void);
+extern void amni_wp_unlock(void);
+extern int32_t amni_wp_held(void);
+extern int32_t efi_net_dhcp(void);
+extern int32_t amni_wp_thread(int32_t p,uint64_t entry,int32_t arg,int32_t pages,int32_t wide);
+extern uint64_t amni_version(void);
+extern void amni_upd_chain(void);
+extern void amni_upd_start(void);
+extern void amni_upd_open(void);
+extern void amni_upd_draw(uint64_t c,int32_t idx,int32_t bx,int32_t by,int32_t bw,int32_t bh,uint32_t acc);
+extern uint64_t amni_wp_shared(int32_t k);
+extern int32_t amni_wp_proc(void);
+extern int32_t amni_wp_guest(void);
+extern void amni_wp_enter(int32_t p);
+extern void amni_wp_leave(void);
+extern int32_t amni_wp_state(int32_t p);
+extern int32_t amni_wp_code(int32_t p);
+extern uint64_t amni_wp_name(int32_t p);
+extern void amni_wp_hold(int32_t p,int32_t on);
+extern int32_t amni_wp_begin(uint64_t name);
+extern void amni_wp_drop(int32_t p);
+extern int32_t amni_wp_fixed(uint64_t va,uint64_t n);
+extern void amni_wp_guest_code(uint64_t a,uint64_t n);
+extern void amni_wp_own(int32_t ix,int32_t on);
+extern uint64_t amni_wp_title(int32_t ix,uint64_t s);
+extern int32_t amni_wp_owner(int32_t ix);
+extern int32_t amni_wp_thread(int32_t p,uint64_t entry,int32_t arg,int32_t pages,int32_t wide);
+extern void amni_wp_block(int32_t i,uint64_t pa,uint64_t n);
+extern int32_t amni_wp_arg(void);
+extern uint64_t amni_wp_mem(int32_t k);
+extern void amni_wp_suspend(int32_t i,int32_t n);
+extern void amni_wp_kill(int32_t i);
+extern void amni_wp_yield(int32_t mode,uint64_t till);
+extern void amni_wp_end(void);
+extern void amni_wp_poke(void);
+extern void amni_wp_finish(int32_t p,int32_t code);
+extern int32_t amni_wp_wait(int32_t p,uint64_t till);
+extern void efi_exec_park(int32_t mode,uint64_t till);
+extern void efi_exec_win_fault(int32_t vec,uint64_t rip,uint64_t cr2);
+extern void efi_exec_reap(int32_t code);
+extern int32_t efi_exec_spawn(int32_t idx,uint64_t ssz);
+extern void efi_exec_thread_gone(int32_t idx,int32_t last,int32_t code);
+extern void efi_exec_ps(uint64_t term);
+extern void efi_exec_kill(uint64_t term,uint64_t s);
+extern void amni_exec_thread(uint64_t teb,uint64_t lbase,uint64_t sbase,uint64_t stop,uint32_t tid);
+extern void amni_exec_tls_notify(uint32_t why);
+extern void amni_linux32_set_winend(uint64_t f);
+extern void amni_linux32_fault(void);
+extern void amni_linux32_ctx(uint64_t b,int32_t load);
+extern void amni_linux32_thread(uint64_t stub,uint32_t entry,uint32_t sp,uint32_t teb,uint64_t istlo,uint64_t isthi);
+extern int32_t w32_sys_cur(void);
+extern void w32_sys_set_cur(int32_t v);
+extern uint32_t w32_sys_tid(void);
+extern int32_t w32_sys_live(void);
+extern int32_t w32_sys_by_tid(uint32_t tid);
+extern uint64_t w32_sys_thread_proc(int32_t idx);
+extern uint64_t w32_sys_thread_param(int32_t idx);
+extern void w32_sys_thread_end(uint32_t code);
 extern void efi_term_init(uint64_t t);
 extern void efi_term_putc(uint64_t t,uint8_t ch);
 extern void efi_term_puts(uint64_t t,uint64_t s);

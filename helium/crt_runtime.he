@@ -9,6 +9,9 @@ extern rdtsc() u64 = "hr_rdtsc"
 extern hlt() = "hr_hlt"
 extern fptr(s str) u64 = "hr_ffi_ptr"
 extern bptr(b const byte[:]) u64 = "hr_ffi_ptr"
+extern sys_thread(sa u64, ss u64, start_p u64, param u64, fl u32, tid u64) u64 = "w32_sys_create_thread"
+extern sys_thread_end(code u32) = "w32_sys_thread_end"
+extern wp_guest() i32 = "amni_wp_guest"
 g_crt_exit u64 ~= 0 as! u64
 g_crt_fwrite u64 ~= 0 as! u64
 g_crt_frem u64 ~= 0 as! u64
@@ -160,11 +163,15 @@ crt_localtime64_fn(t u64) u64:
 	if t == (0 as! u64): return 0 as! u64
 	gmtime_into(ld8(t) as! i64, bptr(g_crt_tm[..]))
 crt_beginthreadex_fn(sec u64, stk u32, start u64, arg u64, fl u32, tid u64) u64:
-	if tid != (0 as! u64): st4(tid, 0 as! u32)
-	st4(bptr(g_crt_errno[..]), 11 as! u32)
-	0 as! u64
+	h := sys_thread(sec, stk as! u64, start, arg, fl, tid)
+	if h == (0 as! u64): st4(bptr(g_crt_errno[..]), 11 as! u32)
+	h
+crt_beginthread_fn(start u64, stk u32, arg u64) u64:
+	h := sys_thread(0 as! u64, stk as! u64, start, arg, 0 as! u32, 0 as! u64)
+	if h == (0 as! u64) { ~(0 as! u64) } else { h }
 crt_endthreadex_fn(code u32):
-	x := code
+	if wp_guest() != (0 as! i32): sys_thread_end(code)
+crt_endthread_fn(): crt_endthreadex_fn(0 as! u32)
 crt_remove_fn(path u64) i32:
 	if path == (0 as! u64) || ld1(path) == (0 as! u8):
 		st4(bptr(g_crt_errno[..]), 2 as! u32); return -1 as! i32
@@ -190,6 +197,8 @@ export "crt_runtime_resolve" crt_runtime_resolve(func u64) u64:
 	if eq(func, "_set_errno"): return c_callback(crt_set_errno_fn)
 	if eq(func, "_beginthreadex"): return c_callback(crt_beginthreadex_fn)
 	if eq(func, "_endthreadex"): return c_callback(crt_endthreadex_fn)
+	if eq(func, "_beginthread"): return c_callback(crt_beginthread_fn)
+	if eq(func, "_endthread"): return c_callback(crt_endthread_fn)
 	if eq(func, "abort") || eq(func, "terminate") || eq(func, "_purecall"): return c_callback(crt_abort_fn)
 	0 as! u64
 main(): return

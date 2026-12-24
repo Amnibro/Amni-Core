@@ -20,6 +20,7 @@ extern tls_ap(ms u64, th u64, c_ap u64, s_ap u64) = "amni_tls_app_traffic_secret
 extern tls_wrap(ctx u64, ct u8, plain u64, plen u32, out u64, cap u32, olen u64) i32 = "amni_tls_wrap"
 extern tls_unwrap(ctx u64, inp u64, ilen u32, out u64, cap u32, olen u64, oct u64) i32 = "amni_tls_unwrap"
 extern tls_hs(ctx u64, sni u64, io u64, sfn u64, rfn u64) i32 = "amni_tls_client_handshake"
+extern sha256(data u64, len u32, digest u64) = "amni_sha256"
 extern addr_snd() u64 = "hr_addr_tls_st_snd"
 extern addr_rcv() u64 = "hr_addr_tls_st_rcv"
 g_c2s byte[8192] ~= []
@@ -54,6 +55,28 @@ hsmsg(o u64, tp u8, body u64, blen u32) u32:
 	st1(o + (3 as! u64), (blen & (0xFF as! u32)) as! u8)
 	if blen > (0 as! u32): hcopy(o + (4 as! u64), body, blen as! u64)
 	(4 as! u32) + blen
+hexb(s str, o u64) u32:
+	n := s.len / 2
+	for i n:
+		a := s[i * 2] as! int; b := s[i * 2 + 1] as! int
+		st1(o + (i as! u64), (((if a > 57 { a - 87 } else { a - 48 }) * 16) + (if b > 57 { b - 87 } else { b - 48 })) as! u8)
+	n as! u32
+srv_sign(th u64, o u64) u32:
+	m byte[130] ~= []; z byte[32] ~= []; g byte[32] ~= []; q byte[32] ~= []; a byte[32] ~= []; b byte[32] ~= []; t := "TLS 1.3, server CertificateVerify"; c ~= 0; w ~= 0
+	for i 64: m[i] = 32 as! u8
+	for i 33: m[64 + i] = t[i]
+	m[97] = 0 as! u8
+	for i 32: m[98 + i] = ld1(th + (i as! u64))
+	sha256(fptr(m[..]), 130 as! u32, fptr(z[..]))
+	_ := hexb("6b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c296", fptr(g[..]))
+	_ := hexb("ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551", fptr(q[..]))
+	for k 32:
+		i := 31 - k; v := (z[i] as! int) + (g[i] as! int) + c; a[i] = (v & 255) as! u8; c = v / 256
+		d := (v & 255) - (q[i] as! int) - w; w = if d < 0 { 1 } else { 0 }; b[i] = (d + w * 256) as! u8
+	_ := hexb("04030047304502", o)
+	st1(o + (7 as! u64), 32 as! u8); hcopy(o + (8 as! u64), fptr(g[..]), 32 as! u64); st1(o + (40 as! u64), 2 as! u8); st1(o + (41 as! u64), 33 as! u8); st1(o + (42 as! u64), 0 as! u8)
+	hcopy(o + (43 as! u64), if c != 0 || w == 0 { fptr(b[..]) } else { fptr(a[..]) }, 32 as! u64)
+	75 as! u32
 srv_produce():
 	g_ch_len = g_c2s_len
 	cpub byte[32] ~= []; spub byte[32] ~= []; srnd byte[32] ~= []; sh byte[256] ~= []
@@ -95,16 +118,18 @@ srv_produce():
 	tls_tr_hash(srvp, fptr(hh[..]))
 	tls_ks(fptr(ecdhe[..]), fptr(hh[..]), fptr(early[..]), fptr(hs[..]), fptr(g_c_hs[..]), fptr(g_s_hs[..]))
 	tls_set_tk(srvp, fptr(g_s_hs[..]), fptr(g_c_hs[..]))
-	eeb byte[2] ~= []; certb byte[10] ~= []; cvb byte[8] ~= []; flight byte[64] ~= []
+	eeb byte[2] ~= []; certb byte[400] ~= []; cvb byte[80] ~= []; flight byte[600] ~= []; cvh byte[32] ~= []
 	eeb[0] = 0 as! u8; eeb[1] = 0 as! u8
-	for i 10: certb[i] = 0xC1 as! u8
-	for i 8: cvb[i] = 0x2F as! u8
+	cbl u32 := hexb("000001660001613082015d30820104a00302010202144084c899a1d4664d264a4bc5c1eb43b436d841ef300a06082a8648ce3d04030230143112301006035504030c09616d6e692e746573743020170d3236313232343038333234375a180f32313236313133303038333234375a30143112301006035504030c09616d6e692e746573743059301306072a8648ce3d020106082a8648ce3d030107034200046b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c2964fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5a3323030301d0603551d0e04160414b467a3999eb5efa671de0032f08a9c9e5efda0e1300f0603551d130101ff040530030101ff300a06082a8648ce3d040302034700304402201d56941bc7d74f4aacbdae167babf77bb65c4fa31570ea1c0c9e76b329dd5daf022021b713895c00376b60f45b0fac97beb6fe9c28dc99e944092a08b4cb155cb71e0000", fptr(certb[..]))
 	fp u64 := fptr(flight[..])
 	fl u32 ~= 0 as! u32
 	fl += hsmsg(fp + (fl as! u64), 8 as! u8, fptr(eeb[..]), 2 as! u32)
-	fl += hsmsg(fp + (fl as! u64), 11 as! u8, fptr(certb[..]), 10 as! u32)
-	fl += hsmsg(fp + (fl as! u64), 15 as! u8, fptr(cvb[..]), 8 as! u32)
+	fl += hsmsg(fp + (fl as! u64), 11 as! u8, fptr(certb[..]), cbl)
 	tls_tr_upd(srvp, fp, fl)
+	tls_tr_hash(srvp, fptr(cvh[..]))
+	cvs u32 := fl; cvl u32 := srv_sign(fptr(cvh[..]), fptr(cvb[..]))
+	fl += hsmsg(fp + (fl as! u64), 15 as! u8, fptr(cvb[..]), cvl)
+	tls_tr_upd(srvp, fp + (cvs as! u64), fl - cvs)
 	thb byte[32] ~= []; svd byte[32] ~= []; finmsg byte[36] ~= []
 	tls_tr_hash(srvp, fptr(thb[..]))
 	tls_fvd(fptr(g_s_hs[..]), fptr(thb[..]), fptr(svd[..]))
@@ -118,8 +143,8 @@ srv_produce():
 	ccs byte[6] ~= []
 	ccs[0] = 0x14 as! u8; ccs[1] = 0x03 as! u8; ccs[2] = 0x03 as! u8; ccs[3] = 0 as! u8; ccs[4] = 0x01 as! u8; ccs[5] = 0x01 as! u8
 	s2cw(fptr(ccs[..]), 6 as! u32)
-	recA byte[128] ~= []; ra_b byte[4] ~= []
-	tls_wrap(srvp, 22 as! u8, fp, fl, fptr(recA[..]), 128 as! u32, fptr(ra_b[..]))
+	recA byte[700] ~= []; ra_b byte[4] ~= []
+	tls_wrap(srvp, 22 as! u8, fp, fl, fptr(recA[..]), 700 as! u32, fptr(ra_b[..]))
 	s2cw(fptr(recA[..]), ld4(fptr(ra_b[..])))
 	recB byte[128] ~= []; rb_b byte[4] ~= []
 	tls_wrap(srvp, 22 as! u8, fptr(finmsg[..]), finl, fptr(recB[..]), 128 as! u32, fptr(rb_b[..]))

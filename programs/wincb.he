@@ -7,6 +7,7 @@ extern GetStdHandle(n u32) u64 = "GetStdHandle"
 extern WriteFile(h u64, b u64, n u32, w u64, o u64) i32 = "WriteFile"
 extern CreateThread(sa u64, ss u64, start u64, param u64, fl u32, tid u64) u64 = "CreateThread"
 extern GetExitCodeThread(h u64, c u64) i32 = "GetExitCodeThread"
+extern WaitForSingleObject(h u64, ms u32) u32 = "WaitForSingleObject"
 extern CloseHandle(h u64) i32 = "CloseHandle"
 extern ExitProcess(c u32) = "ExitProcess"
 extern qsort(b u64, n u64, s u64, c u64) = "qsort"
@@ -43,7 +44,7 @@ export "mainCRTStartup" start():
 	r u64 := bsearch(bptr(g_t[..]), at(0), 7 as! u64, 4 as! u64, c_callback(cmp) as! u64)
 	bad ~= check(ok, "qsort calls back into the program") + check(r == at(5), "bsearch finds the entry")
 	h u64 := CreateThread(0 as! u64, 0 as! u64, c_callback(worker) as! u64, at(0), 0 as! u32, 0 as! u64)
-	_ := GetExitCodeThread(h, bptr(g_t[..]))
+	_ := WaitForSingleObject(h, 7000 as! u32); _ := GetExitCodeThread(h, bptr(g_t[..]))
 	code u32 := ld4(bptr(g_t[..]))
 	bad = bad + check(h != (0 as! u64) && g_sum == (21 as! i32), "CreateThread runs the worker") + check(code == (77 as! u32), "thread exit code arrives")
 	_ := CloseHandle(h); ExitProcess(bad as! u32)

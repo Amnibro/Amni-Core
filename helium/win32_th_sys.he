@@ -17,17 +17,27 @@ extern xfree(p u64) = "w32_xfree"
 extern set_lerr(e u32) = "w32_set_last_error"
 extern wf_get(h u64) u64 = "w32_wf_get"
 extern c_streq(a u64, b u64) i32 = "w32_streq"
-g_reg_keys byte[8448] ~= []
-g_reg_vals byte[43008] ~= []
-g_reg_inited i32 ~= 0 as! i32
-g_threads byte[768] ~= []
+extern wp_shared(k i32) u64 = "amni_wp_shared"
+extern wp_poke() = "amni_wp_poke"
+extern wp_guest() i32 = "amni_wp_guest"
+extern wp_suspend(i i32, n i32) = "amni_wp_suspend"
+extern wp_kill(i i32) = "amni_wp_kill"
+extern win_park(mode i32, till u64) = "efi_exec_park"
+extern win_spawn(idx i32, ssz u64) i32 = "efi_exec_spawn"
+extern win_thread_gone(idx i32, last i32, code i32) = "efi_exec_thread_gone"
+extern tls_notify(why u32) = "amni_exec_tls_notify"
+extern mono_ns() u64 = "amni_mono_ns"
+extern cs_enter(cs u64) = "w32_cs_enter"
+extern cs_leave(cs u64) = "w32_cs_leave"
+g_threads byte[44800] ~= []
+g_main_done i32 ~= 0 as! i32
 g_current_thread_idx i32 ~= -1 as! i32
 g_thread_seq u32 ~= 0 as! u32
 g_tls_used byte[340] ~= []
-g_tls_val byte[11560] ~= []
+g_tls_val byte[43520] ~= []
 g_fls_used byte[340] ~= []
 g_fls_cb byte[680] ~= []
-g_fls_val byte[11560] ~= []
+g_fls_val byte[43520] ~= []
 g_sync_objs byte[1536] ~= []
 g_sync_inited i32 ~= 0 as! i32
 g_hstrings byte[33280] ~= []
@@ -77,9 +87,9 @@ c_strchr(s u64, c u8) u64:
 	if c == (0 as! u8): return p
 	0 as! u64
 reg_key_ptr(idx u32) u64:
-	bptr(g_reg_keys[..]) + ((idx as! u64) * (132 as! u64))
+	wp_shared(0 as! i32) + ((idx as! u64) * (132 as! u64))
 reg_val_ptr(idx u32) u64:
-	bptr(g_reg_vals[..]) + ((idx as! u64) * (336 as! u64))
+	(wp_shared(0 as! i32) + (8448 as! u64)) + ((idx as! u64) * (336 as! u64))
 reg_stricmp(a u64, b u64) i32:
 	if a == (0 as! u64) || b == (0 as! u64):
 		if a == b: return 0 as! i32
@@ -261,10 +271,10 @@ reg_create_key_internal(path u64) u32:
 		i = i + (1 as! u32)
 	0 as! u32
 reg_init_if_needed():
-	if g_reg_inited != (0 as! i32): return
-	g_reg_inited = 1 as! i32
-	hzero(bptr(g_reg_keys[..]), 8448 as! u64)
-	hzero(bptr(g_reg_vals[..]), 43008 as! u64)
+	if ld4(wp_shared(0 as! i32) + (51456 as! u64)) != (0 as! u32): return
+	st4(wp_shared(0 as! i32) + (51456 as! u64), 1 as! u32)
+	hzero(wp_shared(0 as! i32), 8448 as! u64)
+	hzero((wp_shared(0 as! i32) + (8448 as! u64)), 43008 as! u64)
 	k0 u64 := reg_key_ptr(0 as! u32); st4(k0 + (128 as! u64), 1 as! u32); c_strncpy(k0, fptr("HKLM"), 128 as! u64)
 	k1 u64 := reg_key_ptr(1 as! u32); st4(k1 + (128 as! u64), 1 as! u32); c_strncpy(k1, fptr("HKCU"), 128 as! u64)
 	k2 u64 := reg_key_ptr(2 as! u32); st4(k2 + (128 as! u64), 1 as! u32); c_strncpy(k2, fptr("HKCR"), 128 as! u64)
@@ -776,7 +786,7 @@ win_LocalFileTimeToFileTime(loc u64, utc u64) i32:
 	st8(utc, ld8(loc))
 	1 as! i32
 win_DuplicateHandle(sproc u64, hsrc u64, tproc u64, lptgt u64, acc u32, inh i32, opts u32) i32:
-	if lptgt != (0 as! u64): st8(lptgt, hsrc)
+	if lptgt != (0 as! u64): ptr_set(lptgt, if (opts & (1 as! u32)) != (0 as! u32) { hsrc } else { sys_dup(hsrc) })
 	1 as! i32
 win_GetFileType(hfile u64) u32:
 	if (hfile & (0xFF00 as! u64)) == (0x1000 as! u64): return 2 as! u32
@@ -793,25 +803,58 @@ win_GetExitCodeProcess(hproc u64, lpcode u64) i32:
 	if lpcode != (0 as! u64): st4(lpcode, 0 as! u32)
 	1 as! i32
 thr_ptr(idx i32) u64:
-	bptr(g_threads[..]) + ((idx as! u64) * (48 as! u64))
+	bptr(g_threads[..]) + ((idx as! u64) * (64 as! u64))
 thread_index(h u64) i32:
+	if (h as! u32) == (0xFFFFFFFE as! u32): return g_current_thread_idx
 	if h < (0x57001 as! u64): return -1 as! i32
 	off u64 := h - (0x57001 as! u64)
 	if (off % (17 as! u64)) != (0 as! u64): return -1 as! i32
 	idx u32 := (off / (17 as! u64)) as! u32
-	if idx >= (16 as! u32): return -1 as! i32
+	if idx >= (700 as! u32): return -1 as! i32
 	tp u64 := thr_ptr(idx as! i32)
-	if ld4(tp) == (0 as! u32): return -1 as! i32
+	if ld4(tp) == (0 as! u32) || ld4(tp + (44 as! u64)) == (0 as! u32): return -1 as! i32
 	idx as! i32
+thr_get(idx i32, o u64) u32: ld4(thr_ptr(idx) + o)
+thr_set(idx i32, o u64, v u32): st4(thr_ptr(idx) + o, v)
+due(ms u32) u64: if ms == (0xFFFFFFFF as! u32) { 0 as! u64 } else { mono_ns() + ((ms as! u64) * (1000000 as! u64)) }
+ptr_set(p u64, v u64):
+	if w32_get_guest32() != (0 as! u64): st4(p, v as! u32)
+	else: st8(p, v)
+export "w32_sys_cur" sys_cur() i32: g_current_thread_idx
+export "w32_sys_set_cur" sys_set_cur(v i32): g_current_thread_idx = v
+export "w32_sys_tid" sys_tid() u32: if g_current_thread_idx < (0 as! i32) { 0x17 as! u32 } else { thr_get(g_current_thread_idx, 4 as! u64) }
+export "w32_sys_live" sys_live() i32:
+	n i32 ~= 0 as! i32
+	for i 700:
+		if thr_get(i as! i32, 0 as! u64) != (0 as! u32) && thr_get(i as! i32, 36 as! u64) == (0 as! u32): n = n + (1 as! i32)
+	n
+export "w32_sys_by_tid" sys_by_tid(tid u32) i32:
+	if tid == (0x17 as! u32): return if g_main_done == (0 as! i32) { -1 as! i32 } else { -2 as! i32 }
+	for i 700:
+		if thr_get(i as! i32, 0 as! u64) != (0 as! u32) && thr_get(i as! i32, 36 as! u64) == (0 as! u32) && thr_get(i as! i32, 4 as! u64) == tid: return i as! i32
+	-2 as! i32
+export "w32_sys_thread_proc" sys_thread_proc(idx i32) u64: ld8(thr_ptr(idx) + (8 as! u64))
+export "w32_sys_thread_param" sys_thread_param(idx i32) u64: ld8(thr_ptr(idx) + (16 as! u64))
+export "w32_sys_thread_end" sys_thread_end(code u32):
+	idx i32 := g_current_thread_idx; me u32 := sys_tid()
+	if w32_get_guest32() == (0 as! u64): tls_notify(3 as! u32)
+	fls_on_thread_exit()
+	for i 64:
+		sp u64 := sync_ptr(i as! u32)
+		if ld4(sp) != (0 as! u32) && ld4(sp + (4 as! u64)) == (2 as! u32) && ld4(sp + (8 as! u64)) == (0 as! u32) && ld4(sp + (16 as! u64)) == me: st4(sp + (8 as! u64), 1 as! u32); st4(sp + (12 as! u64), 1 as! u32); st8(sp + (16 as! u64), 0 as! u64)
+	if idx >= (0 as! i32): thread_over(idx, code)
+	else: g_main_done = 1 as! i32
+	wp_poke(); win_thread_gone(idx, if g_main_done != (0 as! i32) && sys_live() == (0 as! i32) { 1 as! i32 } else { 0 as! i32 }, code as! i32)
+thread_over(idx i32, code u32):
+	thr_set(idx, 28 as! u64, code); thr_set(idx, 36 as! u64, 1 as! u32)
+	if thr_get(idx, 44 as! u64) == (0 as! u32): thr_set(idx, 0 as! u64, 0 as! u32)
 thread_get(h u64) u64:
 	idx i32 := thread_index(h)
 	if idx < (0 as! i32): return 0 as! u64
 	thr_ptr(idx)
 thread_handle(idx i32) u64:
 	(0x57000 as! u64) + ((idx as! u64) * (17 as! u64)) + (1 as! u64)
-tls_row() i32:
-	if g_current_thread_idx < (0 as! i32) || g_current_thread_idx >= (16 as! i32): return 0 as! i32
-	g_current_thread_idx + (1 as! i32)
+tls_row() i32: if g_current_thread_idx < (0 as! i32) { 0 as! i32 } else { thr_get(g_current_thread_idx, 48 as! u64) as! i32 }
 tls_val_addr(row i32, idx u32) u64:
 	bptr(g_tls_val[..]) + ((((row as! u64) * (85 as! u64)) + (idx as! u64)) * (8 as! u64))
 fls_val_addr(row i32, idx u32) u64:
@@ -823,7 +866,7 @@ win_TlsAlloc() u32:
 		if ld4(tu + ((i as! u64) * (4 as! u64))) == (0 as! u32):
 			st4(tu + ((i as! u64) * (4 as! u64)), 1 as! u32)
 			r i32 ~= 0 as! i32
-			while r < (17 as! i32):
+			while r < (64 as! i32):
 				st8(tls_val_addr(r, i), 0 as! u64)
 				r = r + (1 as! i32)
 			set_lerr(0 as! u32)
@@ -838,7 +881,7 @@ win_TlsFree(idx u32) i32:
 		return 0 as! i32
 	st4(tu + ((idx as! u64) * (4 as! u64)), 0 as! u32)
 	r i32 ~= 0 as! i32
-	while r < (17 as! i32):
+	while r < (64 as! i32):
 		st8(tls_val_addr(r, idx), 0 as! u64)
 		r = r + (1 as! i32)
 	set_lerr(0 as! u32)
@@ -861,7 +904,7 @@ win_TlsSetValue(idx u32, val u64) i32:
 fls_clear_slot(idx u32, fire i32):
 	cb u64 := ld8(bptr(g_fls_cb[..]) + ((idx as! u64) * (8 as! u64)))
 	r i32 ~= 0 as! i32
-	while r < (17 as! i32):
+	while r < (64 as! i32):
 		va u64 := fls_val_addr(r, idx)
 		v u64 := ld8(va)
 		st8(va, 0 as! u64)
@@ -875,7 +918,7 @@ win_FlsAlloc(cb u64) u32:
 			st4(fu + ((i as! u64) * (4 as! u64)), 1 as! u32)
 			st8(bptr(g_fls_cb[..]) + ((i as! u64) * (8 as! u64)), cb)
 			r i32 ~= 0 as! i32
-			while r < (17 as! i32):
+			while r < (64 as! i32):
 				st8(fls_val_addr(r, i), 0 as! u64)
 				r = r + (1 as! i32)
 			set_lerr(0 as! u32)
@@ -923,57 +966,52 @@ fls_on_thread_exit():
 		i = i + (1 as! u32)
 thread_close(h u64) i32:
 	idx i32 := thread_index(h)
-	if idx < (0 as! i32): return 0 as! i32
-	st4(thr_ptr(idx), 0 as! u32)
+	if idx < (0 as! i32) || (h as! u32) == (0xFFFFFFFE as! u32): return 0 as! i32
+	thr_set(idx, 44 as! u64, thr_get(idx, 44 as! u64) - (1 as! u32))
+	if thr_get(idx, 44 as! u64) == (0 as! u32) && thr_get(idx, 36 as! u64) != (0 as! u32): thr_set(idx, 0 as! u64, 0 as! u32)
 	1 as! i32
+export "w32_sys_dup" sys_dup(h u64) u64:
+	idx i32 := if (h as! u32) == (0xFFFFFFFE as! u32) { g_current_thread_idx } else { thread_index(h) }; sp u64 := sync_get(h)
+	if idx >= (0 as! i32): thr_set(idx, 44 as! u64, thr_get(idx, 44 as! u64) + (1 as! u32)); return thread_handle(idx)
+	if sp != (0 as! u64): st4(sp, ld4(sp) + (1 as! u32))
+	h
 call1(f u64, a u64) u64:
 	g u64 := w32_get_guest32()
 	if g == (0 as! u64): return call1_raw(f, a)
 	ab byte[4] ~= []; st4(bptr(ab), a as! u32)
 	c_call<i64>(g, f as! u32, bptr(ab), 1 as! i32) as! u64
-thread_run_cooperative(idx i32):
-	if idx < (0 as! i32) || idx >= (16 as! i32): return
-	t u64 := thr_ptr(idx)
-	proc u64 := ld8(t + (8 as! u64))
-	if ld4(t + (36 as! u64)) != (0 as! u32) || proc == (0 as! u64): return
-	prev i32 := g_current_thread_idx
-	g_current_thread_idx = idx
-	ret u32 := call1(proc, ld8(t + (16 as! u64))) as! u32
-	if ld4(t + (28 as! u64)) == (259 as! u32): st4(t + (28 as! u64), ret)
-	st4(t + (36 as! u64), 1 as! u32)
-	fls_on_thread_exit()
-	g_current_thread_idx = prev
 win_CreateThread(sa u64, ss u64, start_p u64, param u64, fl u32, lptid u64) u64:
-	slot i32 ~= -1 as! i32
-	i i32 ~= 0 as! i32
-	while i < (16 as! i32):
-		if ld4(thr_ptr(i)) == (0 as! u32):
-			slot = i
-			break
-		i = i + (1 as! i32)
-	if slot < (0 as! i32): return 0 as! u64
-	t u64 := thr_ptr(slot)
-	hzero(t, 48 as! u64)
-	st4(t, 1 as! u32)
-	tid u32 := (0x1700 as! u32) + g_thread_seq
-	g_thread_seq = g_thread_seq + (1 as! u32)
-	st4(t + (4 as! u64), tid)
-	st8(t + (8 as! u64), start_p)
-	st8(t + (16 as! u64), param)
-	st4(t + (24 as! u64), fl)
-	st4(t + (28 as! u64), 259 as! u32)
-	susp u32 ~= 0 as! u32
-	if (fl & (4 as! u32)) != (0 as! u32): susp = 1 as! u32
-	st4(t + (32 as! u64), susp)
-	st4(t + (36 as! u64), 0 as! u32)
+	slot i32 ~= -1 as! i32; old i32 ~= -1 as! i32; row i32 ~= 0 as! i32; rows byte[64] ~= []
+	for i 700:
+		k i32 := i as! i32
+		if thr_get(k, 0 as! u64) == (0 as! u32): slot = if slot < (0 as! i32) { k } else { slot }
+		else if thr_get(k, 36 as! u64) == (0 as! u32): st1(bptr(rows[..]) + (thr_get(k, 48 as! u64) as! u64), 1 as! u8)
+		else if old < (0 as! i32) || thr_get(k, 4 as! u64) < thr_get(old, 4 as! u64): old = k
+	slot = if slot < (0 as! i32) { old } else { slot }
+	for i 63:
+		if row == (0 as! i32) && ld1(bptr(rows[..]) + ((i + 1) as! u64)) == (0 as! u8): row = (i + 1) as! i32
+	if slot < (0 as! i32) || row == (0 as! i32): set_lerr(8 as! u32); return 0 as! u64
+	hzero(tls_val_addr(row, 0 as! u32), 680 as! u64); hzero(fls_val_addr(row, 0 as! u32), 680 as! u64)
+	t u64 := thr_ptr(slot); tid u32 := (0x1718 as! u32) + g_thread_seq; susp u32 := (fl & (4 as! u32)) >> (2 as! u32)
+	g_thread_seq = g_thread_seq + (1 as! u32); hzero(t, 64 as! u64); st4(t, 1 as! u32); st4(t + (4 as! u64), tid); st8(t + (8 as! u64), start_p); st8(t + (16 as! u64), param); st4(t + (24 as! u64), fl); st4(t + (28 as! u64), 259 as! u32); st4(t + (32 as! u64), susp); st4(t + (44 as! u64), 1 as! u32); st4(t + (48 as! u64), row as! u32)
+	w i32 := win_spawn(slot, ss)
+	if w < (0 as! i32): st4(t, 0 as! u32); set_lerr(8 as! u32); return 0 as! u64
+	st4(t + (40 as! u64), w as! u32); wp_suspend(w, susp as! i32)
 	if lptid != (0 as! u64): st4(lptid, tid)
-	if susp == (0 as! u32): thread_run_cooperative(slot)
 	thread_handle(slot)
+win_QueueUserWorkItem(f u64, ctx u64, fl u32) i32:
+	h u64 ~= win_CreateThread(0 as! u64, 0 as! u64, f, ctx, 0 as! u32, 0 as! u64); till u64 := due(7000 as! u32)
+	while h == (0 as! u64) && wp_guest() != (0 as! i32) && mono_ns() < till: win_park(1 as! i32, till); h = win_CreateThread(0 as! u64, 0 as! u64, f, ctx, 0 as! u32, 0 as! u64)
+	thread_close(h)
+win_GetThreadId(h u64) u32:
+	idx i32 := thread_index(h)
+	if (h as! u32) == (0xFFFFFFFE as! u32): sys_tid() else if idx < (0 as! i32): 0 as! u32 else: thr_get(idx, 4 as! u64)
+win_OpenThread(acc u32, inh i32, tid u32) u64:
+	idx i32 := sys_by_tid(tid)
+	if idx < (0 as! i32): set_lerr(87 as! u32); return 0 as! u64
+	thr_set(idx, 44 as! u64, thr_get(idx, 44 as! u64) + (1 as! u32)); thread_handle(idx)
 win_ExitThread(code u32):
-	if g_current_thread_idx >= (0 as! i32) && g_current_thread_idx < (16 as! i32):
-		t u64 := thr_ptr(g_current_thread_idx)
-		st4(t + (28 as! u64), code)
-		st4(t + (36 as! u64), 1 as! u32)
+	if wp_guest() != (0 as! i32): sys_thread_end(code)
 win_GetExitCodeThread(hthr u64, lpcode u64) i32:
 	t u64 := thread_get(hthr)
 	if t != (0 as! u64):
@@ -982,27 +1020,23 @@ win_GetExitCodeThread(hthr u64, lpcode u64) i32:
 	if lpcode != (0 as! u64): st4(lpcode, 0 as! u32)
 	1 as! i32
 win_ResumeThread(hthr u64) u32:
-	t u64 := thread_get(hthr)
-	if t == (0 as! u64): return 0xFFFFFFFF as! u32
-	prev i32 := ld4(t + (32 as! u64)) as! i32
-	if prev > (0 as! i32):
-		ns i32 := prev - (1 as! i32)
-		st4(t + (32 as! u64), ns as! u32)
-		if ns == (0 as! i32) && ld4(t + (36 as! u64)) == (0 as! u32):
-			idx i32 := thread_index(hthr)
-			thread_run_cooperative(idx)
-	prev as! u32
+	idx i32 := thread_index(hthr)
+	if idx < (0 as! i32): return 0xFFFFFFFF as! u32
+	prev u32 := thr_get(idx, 32 as! u64)
+	if prev > (0 as! u32) && thr_get(idx, 36 as! u64) == (0 as! u32): thr_set(idx, 32 as! u64, prev - (1 as! u32)); wp_suspend(thr_get(idx, 40 as! u64) as! i32, (prev as! i32) - (1 as! i32))
+	prev
 win_SuspendThread(hthr u64) u32:
-	t u64 := thread_get(hthr)
-	if t == (0 as! u64): return 0xFFFFFFFF as! u32
-	prev i32 := ld4(t + (32 as! u64)) as! i32
-	st4(t + (32 as! u64), (prev + (1 as! i32)) as! u32)
-	prev as! u32
+	idx i32 := thread_index(hthr)
+	if idx < (0 as! i32): return 0xFFFFFFFF as! u32
+	prev u32 := thr_get(idx, 32 as! u64)
+	if thr_get(idx, 36 as! u64) == (0 as! u32): thr_set(idx, 32 as! u64, prev + (1 as! u32)); wp_suspend(thr_get(idx, 40 as! u64) as! i32, (prev as! i32) + (1 as! i32))
+	if idx == g_current_thread_idx: win_park(0 as! i32, 0 as! u64)
+	prev
 win_TerminateThread(hthr u64, code u32) i32:
-	t u64 := thread_get(hthr)
-	if t == (0 as! u64): return 0 as! i32
-	st4(t + (28 as! u64), code)
-	st4(t + (36 as! u64), 1 as! u32)
+	idx i32 := thread_index(hthr)
+	if (hthr as! u32) == (0xFFFFFFFE as! u32) || (idx >= (0 as! i32) && idx == g_current_thread_idx): win_ExitThread(code)
+	if idx < (0 as! i32): return 0 as! i32
+	if thr_get(idx, 36 as! u64) == (0 as! u32): wp_kill(thr_get(idx, 40 as! u64) as! i32); thread_over(idx, code); wp_poke()
 	1 as! i32
 win_GetConsoleMode(hcon u64, lpmode u64) i32:
 	if lpmode != (0 as! u64): st4(lpmode, 7 as! u32)
@@ -1050,7 +1084,7 @@ sync_close(h u64) i32:
 		if idx < (64 as! u32):
 			sp u64 := sync_ptr(idx)
 			if ld4(sp) != (0 as! u32):
-				st4(sp, 0 as! u32)
+				st4(sp, ld4(sp) - (1 as! u32))
 				return 1 as! i32
 	0 as! i32
 win_CreateEventA(sa u64, mr i32, init i32, nm u64) u64:
@@ -1071,7 +1105,7 @@ win_CreateEventExW(sa u64, nm u64, fl u32, acc u32) u64:
 	win_CreateEventExA(sa, nm, fl, acc)
 win_SetEvent(hev u64) i32:
 	obj u64 := sync_get(hev)
-	if obj != (0 as! u64): st4(obj + (8 as! u64), 1 as! u32)
+	if obj != (0 as! u64): st4(obj + (8 as! u64), 1 as! u32); wp_poke()
 	1 as! i32
 win_ResetEvent(hev u64) i32:
 	obj u64 := sync_get(hev)
@@ -1079,23 +1113,24 @@ win_ResetEvent(hev u64) i32:
 	1 as! i32
 win_PulseEvent(hev u64) i32:
 	obj u64 := sync_get(hev)
-	if obj != (0 as! u64): st4(obj + (8 as! u64), 0 as! u32)
+	if obj != (0 as! u64): st4(obj + (8 as! u64), 1 as! u32); wp_poke(); win_park(0 as! i32, 0 as! u64); st4(obj + (8 as! u64), 0 as! u32)
 	1 as! i32
-win_CreateMutexA(sa u64, own i32, nm u64) u64:
-	sig i32 ~= 1 as! i32
-	if own != (0 as! i32): sig = 0 as! i32
-	sync_alloc(2 as! i32, sig, 0 as! i32, 0 as! i32, 0 as! i32)
+mutex_new(own bool) u64:
+	h u64 := sync_alloc(2 as! i32, 1 as! i32, 0 as! i32, 0 as! i32, 0 as! i32)
+	if own: _ := sync_take(h)
+	h
+win_CreateMutexA(sa u64, own i32, nm u64) u64: mutex_new(own != (0 as! i32))
 win_CreateMutexW(sa u64, own i32, nm u64) u64:
 	win_CreateMutexA(sa, own, nm)
-win_CreateMutexExA(sa u64, nm u64, fl u32, acc u32) u64:
-	sig i32 ~= 1 as! i32
-	if (fl & (1 as! u32)) != (0 as! u32): sig = 0 as! i32
-	sync_alloc(2 as! i32, sig, 0 as! i32, 0 as! i32, 0 as! i32)
+win_CreateMutexExA(sa u64, nm u64, fl u32, acc u32) u64: mutex_new((fl & (1 as! u32)) != (0 as! u32))
 win_CreateMutexExW(sa u64, nm u64, fl u32, acc u32) u64:
 	win_CreateMutexExA(sa, nm, fl, acc)
 win_ReleaseMutex(hmtx u64) i32:
 	obj u64 := sync_get(hmtx)
-	if obj != (0 as! u64): st4(obj + (8 as! u64), 1 as! u32)
+	if obj == (0 as! u64): return 1 as! i32
+	if ld4(obj + (8 as! u64)) != (0 as! u32) || ld4(obj + (16 as! u64)) != sys_tid(): set_lerr(288 as! u32); return 0 as! i32
+	st4(obj + (20 as! u64), ld4(obj + (20 as! u64)) - (1 as! u32))
+	if ld4(obj + (20 as! u64)) == (0 as! u32): st4(obj + (16 as! u64), 0 as! u32); st4(obj + (8 as! u64), 1 as! u32); wp_poke()
 	1 as! i32
 win_CreateSemaphoreA(sa u64, icnt i32, mxcnt i32, nm u64) u64:
 	sig i32 ~= 0 as! i32
@@ -1108,70 +1143,47 @@ win_CreateSemaphoreExA(sa u64, icnt i32, mxcnt i32, nm u64, fl u32, acc u32) u64
 win_CreateSemaphoreExW(sa u64, icnt i32, mxcnt i32, nm u64, fl u32, acc u32) u64:
 	win_CreateSemaphoreA(sa, icnt, mxcnt, nm)
 win_ReleaseSemaphore(hsem u64, rcnt i32, lpprev u64) i32:
-	obj u64 := sync_get(hsem)
-	if obj != (0 as! u64):
-		sc i32 := ld4(obj + (16 as! u64)) as! i32
-		if lpprev != (0 as! u64): st4(lpprev, sc as! u32)
-		nsc i32 := sc + rcnt
-		st4(obj + (16 as! u64), nsc as! u32)
-		if nsc > (0 as! i32): st4(obj + (8 as! u64), 1 as! u32)
-		return 1 as! i32
-	if lpprev != (0 as! u64): st4(lpprev, 1 as! u32)
+	obj u64 := sync_get(hsem); sc i32 := if obj == (0 as! u64) { 1 as! i32 } else { ld4(obj + (16 as! u64)) as! i32 }
+	if obj != (0 as! u64) && (rcnt <= (0 as! i32) || sc + rcnt > (ld4(obj + (20 as! u64)) as! i32)): set_lerr(if rcnt <= (0 as! i32) { 87 as! u32 } else { 298 as! u32 }); return 0 as! i32
+	if lpprev != (0 as! u64): st4(lpprev, sc as! u32)
+	if obj != (0 as! u64): st4(obj + (16 as! u64), (sc + rcnt) as! u32); st4(obj + (8 as! u64), 1 as! u32); wp_poke()
 	1 as! i32
-sync_consume(obj u64):
-	tp u32 := ld4(obj + (4 as! u64))
-	if tp == (1 as! u32) && ld4(obj + (12 as! u64)) == (0 as! u32):
-		st4(obj + (8 as! u64), 0 as! u32)
-	else:
-		if tp == (3 as! u32):
-			sc i32 := (ld4(obj + (16 as! u64)) as! i32) - (1 as! i32)
-			st4(obj + (16 as! u64), sc as! u32)
-			if sc <= (0 as! i32): st4(obj + (8 as! u64), 0 as! u32)
-win_WaitForSingleObject(h u64, ms u32) u32:
-	thr u64 := thread_get(h)
-	if thr != (0 as! u64):
-		if ld4(thr + (36 as! u64)) != (0 as! u32): return 0 as! u32
-		return 258 as! u32
+sync_ready(h u64) bool:
+	idx i32 := thread_index(h); obj u64 := sync_get(h)
+	if idx >= (0 as! i32): return thr_get(idx, 36 as! u64) != (0 as! u32)
+	if (h as! u32) >= (0xFFFFFFF0 as! u32): return false
+	obj == (0 as! u64) || ld4(obj + (8 as! u64)) != (0 as! u32) || (ld4(obj + (4 as! u64)) == (2 as! u32) && ld4(obj + (16 as! u64)) == sys_tid())
+sync_take(h u64) u32:
 	obj u64 := sync_get(h)
-	if obj == (0 as! u64): return 0 as! u32
-	if ld4(obj + (8 as! u64)) != (0 as! u32):
-		sync_consume(obj)
-		return 0 as! u32
-	258 as! u32
+	if obj == (0 as! u64) || thread_index(h) >= (0 as! i32): return 0 as! u32
+	tp u32 := ld4(obj + (4 as! u64)); left u32 := ld4(obj + (12 as! u64))
+	if tp == (1 as! u32) && left == (0 as! u32): st4(obj + (8 as! u64), 0 as! u32)
+	if tp == (3 as! u32): st4(obj + (16 as! u64), ld4(obj + (16 as! u64)) - (1 as! u32)); st4(obj + (8 as! u64), if ld4(obj + (16 as! u64)) == (0 as! u32) { 0 as! u32 } else { 1 as! u32 })
+	if tp == (2 as! u32): st4(obj + (8 as! u64), 0 as! u32); st4(obj + (12 as! u64), 0 as! u32); st4(obj + (16 as! u64), sys_tid()); st4(obj + (20 as! u64), ld4(obj + (20 as! u64)) + (1 as! u32)); return left
+	0 as! u32
+hand_at(hs u64, i u32) u64: if w32_get_guest32() != (0 as! u64) { ld4(hs + ((i as! u64) * (4 as! u64))) as! u64 } else { ld8(hs + ((i as! u64) * (8 as! u64))) }
+export "w32_sys_poll" sys_poll(n u32, hs u64, all i32) i32:
+	left u32 ~= 0 as! u32; i u32 ~= 0 as! u32; good u32 ~= 0 as! u32
+	while i < n:
+		if sync_ready(hand_at(hs, i)):
+			if all == (0 as! i32): return (if sync_take(hand_at(hs, i)) != (0 as! u32) { i + (128 as! u32) } else { i }) as! i32
+			good = good + (1 as! u32)
+		i = i + (1 as! u32)
+	if all == (0 as! i32) || good < n || n == (0 as! u32): return -1 as! i32
+	i = 0 as! u32
+	while i < n: left = left | sync_take(hand_at(hs, i)); i = i + (1 as! u32)
+	if left != (0 as! u32) { 128 as! i32 } else { 0 as! i32 }
+win_WaitForSingleObject(h u64, ms u32) u32:
+	hb byte[8] ~= []; st8(bptr(hb[..]), h)
+	win_WaitForMultipleObjects(1 as! u32, bptr(hb[..]), 0 as! i32, ms)
 win_WaitForSingleObjectEx(h u64, ms u32, alert i32) u32:
 	win_WaitForSingleObject(h, ms)
 win_WaitForMultipleObjects(cnt u32, hs u64, wall i32, ms u32) u32:
-	if cnt == (0 as! u32) || hs == (0 as! u64): return 0 as! u32
-	if wall != (0 as! i32):
-		i u32 ~= 0 as! u32
-		while i < cnt:
-			hi u64 := ld8(hs + ((i as! u64) * (8 as! u64)))
-			thr u64 := thread_get(hi)
-			if thr != (0 as! u64):
-				if ld4(thr + (36 as! u64)) == (0 as! u32): return 258 as! u32
-			else:
-				obj u64 := sync_get(hi)
-				if obj == (0 as! u64) || ld4(obj + (8 as! u64)) == (0 as! u32): return 258 as! u32
-			i = i + (1 as! u32)
-		i = 0 as! u32
-		while i < cnt:
-			hi u64 := ld8(hs + ((i as! u64) * (8 as! u64)))
-			if thread_get(hi) == (0 as! u64):
-				obj u64 := sync_get(hi)
-				if obj != (0 as! u64): sync_consume(obj)
-			i = i + (1 as! u32)
-		return 0 as! u32
-	i u32 ~= 0 as! u32
-	while i < cnt:
-		hi u64 := ld8(hs + ((i as! u64) * (8 as! u64)))
-		thr u64 := thread_get(hi)
-		if thr != (0 as! u64) && ld4(thr + (36 as! u64)) != (0 as! u32): return i
-		obj u64 := sync_get(hi)
-		if obj != (0 as! u64) && ld4(obj + (8 as! u64)) != (0 as! u32):
-			sync_consume(obj)
-			return i
-		i = i + (1 as! u32)
-	258 as! u32
+	if cnt == (0 as! u32) || cnt > (64 as! u32) || hs == (0 as! u64): set_lerr(87 as! u32); return 0xFFFFFFFF as! u32
+	till u64 := due(ms); r i32 ~= sys_poll(cnt, hs, wall)
+	while r < (0 as! i32) && wp_guest() != (0 as! i32) && (ms == (0xFFFFFFFF as! u32) || mono_ns() < till): win_park(1 as! i32, till); r = sys_poll(cnt, hs, wall)
+	if r < (0 as! i32) && ms == (0 as! u32): win_park(0 as! i32, 0 as! u64)
+	if r < (0 as! i32) { 258 as! u32 } else { r as! u32 }
 win_WaitForMultipleObjectsEx(cnt u32, hs u64, wall i32, ms u32, alert i32) u32:
 	win_WaitForMultipleObjects(cnt, hs, wall, ms)
 win_SignalObjectAndWait(hsig u64, hwait u64, ms u32, alert i32) u32:
@@ -1289,37 +1301,46 @@ win_PropVariantClear(pvar u64) i32:
 	if pvar != (0 as! u64): hzero(pvar, 24 as! u64)
 	0 as! i32
 win_InitializeSRWLock(lk u64):
-	if lk != (0 as! u64): st8(lk, 0 as! u64)
-win_AcquireSRWLockExclusive(lk u64):
-	if lk != (0 as! u64): st8(lk, 1 as! u64)
-win_ReleaseSRWLockExclusive(lk u64):
-	if lk != (0 as! u64): st8(lk, 0 as! u64)
-win_AcquireSRWLockShared(lk u64):
-	if lk != (0 as! u64): st8(lk, ld8(lk) + (1 as! u64))
-win_ReleaseSRWLockShared(lk u64):
-	if lk != (0 as! u64):
-		v u64 := ld8(lk)
-		if v > (0 as! u64): st8(lk, v - (1 as! u64))
-win_TryAcquireSRWLockExclusive(lk u64) u8:
-	if lk != (0 as! u64) && ld8(lk) == (0 as! u64):
-		st8(lk, 1 as! u64)
-		return 1 as! u8
-	0 as! u8
-win_TryAcquireSRWLockShared(lk u64) u8:
-	if lk != (0 as! u64):
-		st8(lk, ld8(lk) + (1 as! u64))
-		return 1 as! u8
-	0 as! u8
-win_InitializeConditionVariable(cv u64):
-	if cv != (0 as! u64): st8(cv, 0 as! u64)
+	if lk != (0 as! u64): ptr_set(lk, 0 as! u64)
+srw_try(lk u64, ex bool) bool:
+	v u32 := ld4(lk); busy := (v & (if ex { 0xBFFFFFFF as! u32 } else { 0x80000000 as! u32 })) != (0 as! u32)
+	if !busy: st4(lk, if ex { v | (0x80000000 as! u32) } else { v + (1 as! u32) })
+	!busy
+srw_take(lk u64, ex bool):
+	while lk != (0 as! u64) && !srw_try(lk, ex) && wp_guest() != (0 as! i32): st4(lk, ld4(lk) | (0x40000000 as! u32)); win_park(1 as! i32, 0 as! u64)
+srw_drop(lk u64, ex bool):
+	if lk == (0 as! u64): return
+	v u32 := ld4(lk); c u32 := v & (0x3FFFFFFF as! u32); n u32 := if ex || c == (0 as! u32) { 0 as! u32 } else { c - (1 as! u32) }; w u32 := v & (0x40000000 as! u32)
+	st4(lk, if n == (0 as! u32) { 0 as! u32 } else { n | w })
+	if n == (0 as! u32) && w != (0 as! u32): wp_poke()
+win_AcquireSRWLockExclusive(lk u64): srw_take(lk, true)
+win_ReleaseSRWLockExclusive(lk u64): srw_drop(lk, true)
+win_AcquireSRWLockShared(lk u64): srw_take(lk, false)
+win_ReleaseSRWLockShared(lk u64): srw_drop(lk, false)
+win_TryAcquireSRWLockExclusive(lk u64) u8: if lk != (0 as! u64) && srw_try(lk, true) { 1 as! u8 } else { 0 as! u8 }
+win_TryAcquireSRWLockShared(lk u64) u8: if lk != (0 as! u64) && srw_try(lk, false) { 1 as! u8 } else { 0 as! u8 }
+win_InitializeConditionVariable(cv u64): win_InitializeSRWLock(cv)
 win_WakeConditionVariable(cv u64):
-	return
-win_WakeAllConditionVariable(cv u64):
-	return
+	if cv != (0 as! u64): st4(cv, ld4(cv) + (1 as! u32)); wp_poke()
+win_WakeAllConditionVariable(cv u64): win_WakeConditionVariable(cv)
+cv_wait(cv u64, ms u32, seq u32) i32:
+	till u64 := due(ms)
+	while ld4(cv) == seq && wp_guest() != (0 as! i32) && (ms == (0xFFFFFFFF as! u32) || mono_ns() < till): win_park(1 as! i32, till)
+	if ld4(cv) == seq: set_lerr(1460 as! u32); return 0 as! i32
+	1 as! i32
 win_SleepConditionVariableCS(cv u64, cs u64, ms u32) i32:
-	1 as! i32
+	seq u32 := ld4(cv); cs_leave(cs); r i32 := cv_wait(cv, ms, seq); cs_enter(cs); r
 win_SleepConditionVariableSRW(cv u64, srw u64, ms u32, fl u32) i32:
+	ex := (fl & (1 as! u32)) == (0 as! u32); seq u32 := ld4(cv); srw_drop(srw, ex); r i32 := cv_wait(cv, ms, seq); srw_take(srw, ex); r
+win_WaitOnAddress(a u64, c u64, n u64, ms u32) i32:
+	till u64 := due(ms); same ~= true; i u64 ~= 0 as! u64
+	while i < n: same = same && ld1(a + i) == ld1(c + i); i = i + (1 as! u64)
+	if !same || wp_guest() == (0 as! i32): return 1 as! i32
+	win_park(1 as! i32, till); i = 0 as! u64
+	while i < n: same = same && ld1(a + i) == ld1(c + i); i = i + (1 as! u64)
+	if same && ms != (0xFFFFFFFF as! u32) && mono_ns() >= till: set_lerr(1460 as! u32); return 0 as! i32
 	1 as! i32
+win_WakeByAddress(a u64): wp_poke()
 win_lstrcmpiW(s1 u64, s2 u64) i32:
 	if s1 == (0 as! u64) && s2 == (0 as! u64): return 0 as! i32
 	if s1 == (0 as! u64): return -1 as! i32
@@ -1750,14 +1771,15 @@ win_GetLogicalProcessorInformation(buf u64, retlen u64) i32:
 	st4(retlen, 32 as! u32)
 	1 as! i32
 export "w32_sys_reset" w32_sys_reset():
-	hzero(bptr(g_threads[..]), 768 as! u64)
+	hzero(bptr(g_threads[..]), 44800 as! u64)
+	g_main_done = 0 as! i32
 	g_current_thread_idx = -1 as! i32
 	g_thread_seq = 0 as! u32
 	hzero(bptr(g_tls_used[..]), 340 as! u64)
-	hzero(bptr(g_tls_val[..]), 11560 as! u64)
+	hzero(bptr(g_tls_val[..]), 43520 as! u64)
 	hzero(bptr(g_fls_used[..]), 340 as! u64)
 	hzero(bptr(g_fls_cb[..]), 680 as! u64)
-	hzero(bptr(g_fls_val[..]), 11560 as! u64)
+	hzero(bptr(g_fls_val[..]), 43520 as! u64)
 export "w32_sys_close" w32_sys_close(h u64) i32:
 	if sync_close(h) != (0 as! i32): return 1 as! i32
 	if map_close(h) != (0 as! i32): return 1 as! i32
@@ -1779,6 +1801,11 @@ export "w32_sys_get_ver_w" w32_sys_get_ver_w(vi u64) i32:
 	win_GetVersionExW(vi)
 export "w32_sys_resolve" w32_sys_resolve(func u64) u64:
 	if func == (0 as! u64): return 0 as! u64
+	if eq(func, "WaitOnAddress"): return c_callback(win_WaitOnAddress)
+	if eq(func, "WakeByAddressSingle") || eq(func, "WakeByAddressAll"): return c_callback(win_WakeByAddress)
+	if eq(func, "QueueUserWorkItem"): return c_callback(win_QueueUserWorkItem)
+	if eq(func, "GetThreadId"): return c_callback(win_GetThreadId)
+	if eq(func, "OpenThread"): return c_callback(win_OpenThread)
 	c0 u8 := ld1(func)
 	if c0 == (65 as! u8):
 		if eq(func, "AcquireSRWLockExclusive"): return c_callback(win_AcquireSRWLockExclusive)

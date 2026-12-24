@@ -34,6 +34,10 @@ extern exec_trace(term u64, path u64, args u64) i32 = "efi_exec_trace_file"
 extern exec_linux(term u64, path u64, args u64) i32 = "efi_exec_linux_file"
 extern exec_pe(term u64, path u64, args u64) i32 = "efi_exec_pe_file"
 extern kth_demo(term u64) = "efi_kth_demo"
+extern upd_open() = "amni_upd_open"
+extern version() u64 = "amni_version"
+extern exec_ps(t u64) = "efi_exec_ps"
+extern exec_kill(t u64, s u64) = "efi_exec_kill"
 extern apply_res(idx i32) = "efi_apply_resolution"
 extern res_mode(i i32) u32 = "efi_res_mode"
 extern kb_find(s u64) i32 = "efi_kb_find"
@@ -279,7 +283,7 @@ export "efi_term_run_line" term_run_line(t u64, cmd u64):
 	if ld1(p) == (0 as! u8):
 		return
 	if c_eq(p, fptr("help")) != 0:
-		term_puts(t, fptr("System:  help clear uname sysinfo mem kth theme <0-2> glass <40-160> res [n] settings reboot shutdown\n"))
+		term_puts(t, fptr("System:  help clear uname sysinfo mem kth theme <0-2> glass <40-160> res [n] settings version update reboot shutdown\n"))
 		term_puts(t, fptr("Input:   kbd [us|azerty|qwertz|dvorak|colemak]  pointer [1-20]  hid\n"))
 		term_puts(t, fptr("Boot:    bootentry [add|first]   Skin: skin [default|amni-os|next]\n"))
 		term_puts(t, fptr("Files:   pwd cd <dir> ls [dir] cat <file> mkdir <dir> rm <file> write <file> <text>\n"))
@@ -789,7 +793,7 @@ export "efi_term_run_line" term_run_line(t u64, cmd u64):
 		return
 	if c_eq(p, fptr("dhcp")) != 0:
 		rc i32 := net_dhcp()
-		m5 u64 := if rc != (0 as! i32): fptr("DHCP: lease acquired\n") else: fptr("DHCP: timeout\n")
+		m5 u64 := if rc > (0 as! i32): fptr("DHCP: lease acquired\n") else: fptr("DHCP: timeout\n")
 		term_puts(t, m5)
 		return
 	if c_starts(p, fptr("ping ")) != 0:
@@ -860,6 +864,12 @@ export "efi_term_run_line" term_run_line(t u64, cmd u64):
 	if c_starts(p, fptr("wasm ")) != 0:
 		_ := exec_wasm(t, p + (5 as! u64))
 		return
+	if c_eq(p, fptr("ps")) != 0:
+		exec_ps(t)
+		return
+	if c_starts(p, fptr("kill ")) != 0:
+		exec_kill(t, p + (5 as! u64))
+		return
 	if c_eq(p, fptr("kth")) != 0:
 		kth_demo(t)
 		return
@@ -922,6 +932,14 @@ export "efi_term_run_line" term_run_line(t u64, cmd u64):
 	if c_eq(p, fptr("diag clear")) != 0:
 		diag_clear()
 		term_puts(t, fptr("Diagnostic log ring cleared.\n"))
+		return
+	if c_eq(p, fptr("update")) != 0:
+		upd_open()
+		return
+	if c_eq(p, fptr("version")) != 0:
+		term_puts(t, fptr("Amni-Core "))
+		term_puts(t, version())
+		term_puts(t, fptr("\n"))
 		return
 	if c_eq(p, fptr("reboot")) != 0:
 		st4(os_state() + (268 as! u64), 1 as! u32)

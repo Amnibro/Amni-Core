@@ -67,6 +67,7 @@ extern steam_draw(c u64, x i32, y i32, w i32, h i32, tick u32) = "amni_steam_dra
 extern control_init() = "amni_control_init"
 extern control_draw(c u64, x i32, y i32, w i32, h i32, tick u32) = "amni_control_draw"
 extern exec_win_render(c u64, idx i32) = "efi_exec_win_render"
+extern upd_draw(c u64, idx i32, bx i32, by i32, bw i32, bh i32, acc u32) = "amni_upd_draw"
 extern exec_win_click(c u64, idx i32, mx i32, my i32) = "efi_exec_win_click"
 extern exec_win_key(c u64, idx i32, sc u16, uc u16) = "efi_exec_win_key"
 extern exec_win_close(c u64, idx i32) = "efi_exec_win_close"
@@ -377,6 +378,10 @@ export "efi_apps_open" apps_open(c u64, app_id i32):
 		title = fptr("Amni Control")
 		ww = 740
 		wh = 520
+	elif aid == 17:
+		title = fptr("Amni-Core update")
+		ww = 490
+		wh = 214
 	off := (wc % 5) * 28
 	_ := gfx_win_open(c, title, (110 + off) as! i32, (60 + off) as! i32, ww as! i32, wh as! i32, aid as! u8, 0xFF1E3A78 as! u32)
 	evt_push(c, 1 as! u8, aid as! u8, 0 as! u64)
@@ -701,6 +706,10 @@ export "efi_apps_render" apps_render(c u64, idx i32):
 		return
 	if aid == 15:
 		steam_draw(c, bx as! i32, by as! i32, bw as! i32, bh as! i32, tick)
+		return
+	if aid == 17:
+		heui_card(c, bx as! i32, by as! i32, bw as! i32, bh as! i32, 0 as! u64, acc)
+		upd_draw(c, idx, bx as! i32, by as! i32, bw as! i32, bh as! i32, acc)
 		return
 	if aid == 16:
 		control_draw(c, bx as! i32, by as! i32, bw as! i32, bh as! i32, tick)

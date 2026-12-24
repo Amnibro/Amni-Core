@@ -23,6 +23,16 @@ g_seg32_oldg: .skip 10
 .globl g_seg32_newg
 g_seg32_newg: .skip 10
 .balign 16
+.section .wbnk$a,"bw"
+.p2align 12
+.globl g_wbnk_lo
+g_wbnk_lo: .skip 64
+.section .wbnk$z,"bw"
+.p2align 12
+.globl g_wbnk_hi
+g_wbnk_hi: .skip 64
+.section .wbnk$m,"bw"
+.p2align 6
 .globl g_l32_gdt
 g_l32_gdt: .skip 4096
 .balign 16
@@ -75,10 +85,13 @@ g_l32_sel32d: .skip 2
 g_l32_sel32c: .skip 2
 .globl g_l32_tsssel
 g_l32_tsssel: .skip 2
+.globl g_l32_winfs
+g_l32_winfs: .skip 2
 .globl g_l32_loadgs
 g_l32_loadgs: .skip 2
 .globl g_l32_dogs
 g_l32_dogs: .skip 1
+.bss
 .globl gTH_id
 gTH_id: .skip 1
 .balign 4
@@ -99,11 +112,21 @@ g_flip_force_full: .skip 4
 .balign 8
 .globl gTaskGlassCache
 gTaskGlassCache: .skip 8
+.section .wbnk$m,"bw"
+.p2align 3
 .globl g_acmdln_var
 g_acmdln_var: .skip 8
 .globl g_wcmdln_var
 g_wcmdln_var: .skip 8
 .balign 4
+.bss
+.globl g_irq_fwidt
+g_irq_fwidt: .skip 16
+.globl g_irq_kidt
+.p2align 4
+g_irq_kidt: .skip 4096
+.globl g_irq_xs
+g_irq_xs: .skip 8
 .globl g_unimpl_trace
 g_unimpl_trace: .skip 4
 .globl g_cow_mark_parent
@@ -354,8 +377,12 @@ hr_jump_pe:
 	movq %rcx, %rsp
 	movq %rdx, %rcx
 	xorq %rbp, %rbp
-	subq $40, %rsp
-	jmpq *%r8
+	andq $-16, %rsp
+	subq $32, %rsp
+	callq *%r8
+	movl %eax, %ecx
+	callq amni_exec_ret
+	ud2
 
 .globl amni_exec_tramp_write
 amni_exec_tramp_write:
@@ -651,6 +678,18 @@ amni_sub_coro_switch:
 	pop %rbx
 	ret
 
+.globl amni_wp_switch
+amni_wp_switch:
+	sub $24, %rsp
+	stmxcsr 0(%rsp)
+	fnstcw 8(%rsp)
+	call amni_sub_coro_switch
+	ldmxcsr 0(%rsp)
+	fnclex
+	fldcw 8(%rsp)
+	add $24, %rsp
+	ret
+
 .globl hr_sub_gdt_probe_asm
 hr_sub_gdt_probe_asm:
 	cli
@@ -703,6 +742,13 @@ amni_sub_forkkid_pic:
 	movl %eax, (%rcx)
 	ret
 
+.macro WINFS
+	movw g_l32_winfs(%rip), %ax
+	test %ax, %ax
+	jz 9f
+	mov %ax, %fs
+9:
+.endm
 .globl amni_l32_cb_enter
 amni_l32_cb_enter:
 	push %rbx
@@ -712,16 +758,18 @@ amni_l32_cb_enter:
 	push %r14
 	push %r15
 	mov %rsp, (%rdx)
+	cli
 	lgdt g_l32_newgdtr(%rip)
 	lidt g_l32_newidtr(%rip)
 	movw g_l32_sel32d(%rip), %ax
 	mov %ax, %ds
 	mov %ax, %es
+	WINFS
 	movzwl g_l32_sel32d(%rip), %eax
 	push %rax
 	mov %esi, %eax
 	push %rax
-	push $2
+	push $0x202
 	movzwl g_l32_sel32c(%rip), %eax
 	push %rax
 	mov %edi, %eax
@@ -771,6 +819,7 @@ amni_l32_isr_int80:
 	mov 40(%rbx), %eax
 	mov %eax, 40(%rsp)
 	call l32_dispatch
+	cli
 	mov %rbx, %rsp
 	mov %rax, 0(%rsp)
 	lgdt g_l32_newgdtr(%rip)
@@ -779,6 +828,7 @@ amni_l32_isr_int80:
 	mov %ax, %ds
 	mov %ax, %es
 	mov %ax, %ss
+	WINFS
 	cmpb $0, g_l32_dogs(%rip)
 	jz 7f
 	movw g_l32_loadgs(%rip), %ax
@@ -807,10 +857,9 @@ amni_l32_isr_common:
 	mov 16(%rsp), %rax
 	mov %rax, g_l32_frame+16(%rip)
 	movl $1, g_l32_fault(%rip)
-	lea g_l32_jmp(%rip), %rdi
-	mov $2, %esi
 	and $-16, %rsp
-	call amni_longjmp
+	sub $32, %rsp
+	call amni_linux32_fault
 	ud2
 
 .globl amni_l32_isr_ud
@@ -1286,3 +1335,248 @@ hr_lx_restore_segs:
 	movw %r8w, %ss
 	sti
 	retq
+.globl amni_l32_fs
+amni_l32_fs:
+	lgdt g_l32_newgdtr(%rip)
+	mov %ecx, %fs
+	lgdt g_l32_oldgdtr(%rip)
+	ret
+.macro IRQ_SAVE
+	push %rax
+	push %rcx
+	push %rdx
+	push %rbx
+	push %rbp
+	push %rsi
+	push %rdi
+	push %r8
+	push %r9
+	push %r10
+	push %r11
+	push %r12
+	push %r13
+	push %r14
+	push %r15
+	cld
+	mov %rsp, %rbx
+	sub $2816, %rsp
+	and $-64, %rsp
+	mov %rsp, %r12
+	mov g_irq_xs(%rip), %eax
+	test %eax, %eax
+	jz 1f
+	xor %edx, %edx
+	mov %rdx, 512(%rsp)
+	mov %rdx, 520(%rsp)
+	mov %rdx, 528(%rsp)
+	mov %rdx, 536(%rsp)
+	mov %rdx, 544(%rsp)
+	mov %rdx, 552(%rsp)
+	mov %rdx, 560(%rsp)
+	mov %rdx, 568(%rsp)
+	xsave64 (%rsp)
+	jmp 2f
+1:	fxsave64 (%rsp)
+2:
+.endm
+.macro IRQ_REST
+	mov %r12, %rsp
+	mov g_irq_xs(%rip), %eax
+	test %eax, %eax
+	jz 1f
+	xor %edx, %edx
+	xrstor64 (%rsp)
+	jmp 2f
+1:	fxrstor64 (%rsp)
+2:	mov %rbx, %rsp
+.endm
+.macro IRQ_POP
+	pop %r15
+	pop %r14
+	pop %r13
+	pop %r12
+	pop %r11
+	pop %r10
+	pop %r9
+	pop %r8
+	pop %rdi
+	pop %rsi
+	pop %rbp
+	pop %rbx
+	pop %rdx
+	pop %rcx
+	pop %rax
+	add $8, %rsp
+	iretq
+.endm
+amni_irq_chain:
+	pop %r13
+	mov 120(%rbx), %rax
+	shl $4, %rax
+	add g_irq_fwidt+2(%rip), %rax
+	movzwl 0(%rax), %ecx
+	movzwl 6(%rax), %edx
+	shl $16, %edx
+	or %edx, %ecx
+	mov 8(%rax), %edx
+	shl $32, %rdx
+	or %rdx, %rcx
+	mov %ss, %eax
+	push %rax
+	push %r12
+	pushfq
+	mov %cs, %eax
+	push %rax
+	lea 1f(%rip), %rax
+	push %rax
+	jmp *%rcx
+1:	jmp *%r13
+.macro IRQ_REGS
+	pop %r15
+	pop %r14
+	pop %r13
+	pop %r12
+	pop %r11
+	pop %r10
+	pop %r9
+	pop %r8
+	pop %rdi
+	pop %rsi
+	pop %rbp
+	pop %rbx
+	pop %rdx
+	pop %rcx
+	pop %rax
+.endm
+amni_irq_fw:
+	mov 120(%rbx), %rax
+	shl $4, %rax
+	add g_irq_fwidt+2(%rip), %rax
+	movzwl 0(%rax), %ecx
+	movzwl 6(%rax), %edx
+	shl $16, %edx
+	or %edx, %ecx
+	mov 8(%rax), %edx
+	shl $32, %rdx
+	or %rdx, %rcx
+	ret
+amni_irq64_common:
+	IRQ_SAVE
+	mov 128(%rbx), %rcx
+	sub $32, %rsp
+	call amni_irq_guest
+	add $32, %rsp
+	test %eax, %eax
+	jz 3f
+	call amni_irq_chain
+	mov 128(%rbx), %rcx
+	mov 120(%rbx), %rdx
+	sub $32, %rsp
+	call amni_irq_preempt
+	IRQ_REST
+	IRQ_POP
+3:
+	call amni_irq_fw
+	mov %rcx, 120(%rbx)
+	IRQ_REST
+	IRQ_REGS
+	ret
+amni_flt64_common:
+	IRQ_SAVE
+	mov 136(%rbx), %rcx
+	mov 120(%rbx), %rdx
+	mov 128(%rbx), %r8
+	mov %cr2, %r9
+	sub $32, %rsp
+	call amni_flt_guest
+	add $32, %rsp
+	call amni_irq_fw
+	mov 120(%rbx), %eax
+	mov $0x60227d00, %edx
+	bt %eax, %edx
+	jc 4f
+	mov %rcx, 128(%rbx)
+	IRQ_REST
+	IRQ_REGS
+	add $8, %rsp
+	ret
+4:
+	mov %rcx, 120(%rbx)
+	IRQ_REST
+	IRQ_REGS
+	ret
+amni_irq32_common:
+	IRQ_SAVE
+	lgdt g_l32_oldgdtr(%rip)
+	lidt g_l32_oldidtr(%rip)
+	movw g_l32_savds(%rip), %ax
+	mov %ax, %ds
+	mov %ax, %es
+	movw g_l32_savss(%rip), %ax
+	mov %ax, %ss
+	call amni_irq_chain
+	xor %ecx, %ecx
+	mov 120(%rbx), %rdx
+	sub $32, %rsp
+	call amni_irq_preempt
+	IRQ_REST
+	lgdt g_l32_newgdtr(%rip)
+	lidt g_l32_newidtr(%rip)
+	movw g_l32_sel32d(%rip), %ax
+	mov %ax, %ds
+	mov %ax, %es
+	mov %ax, %ss
+	WINFS
+	IRQ_POP
+.p2align 4
+.globl amni_flt64_tab
+amni_flt64_tab:
+.set irqv, 0
+.rept 32
+.p2align 4
+.if ((0x60227d00 >> irqv) & 1) == 0
+	pushq $0
+.endif
+	pushq $irqv
+	jmp amni_flt64_common
+.set irqv, irqv+1
+.endr
+.p2align 4
+.globl amni_irq64_tab
+amni_irq64_tab:
+.set irqv, 32
+.rept 224
+	.p2align 4
+	pushq $irqv
+	jmp amni_irq64_common
+	.set irqv, irqv+1
+.endr
+.p2align 4
+.globl amni_irq32_tab
+amni_irq32_tab:
+.set irqv, 32
+.rept 224
+	.p2align 4
+	pushq $irqv
+	jmp amni_irq32_common
+	.set irqv, irqv+1
+.endr
+.text
+.globl amni_rdrand
+amni_rdrand:
+	pushq %rbx
+	movl $1, %eax
+	xorl %ecx, %ecx
+	cpuid
+	movl $14, %r8d
+	btl $30, %ecx
+	jnc 2f
+1:	rdrand %rax
+	jc 3f
+	decl %r8d
+	jnz 1b
+2:	rdtsc
+	shlq $32, %rdx
+	orq %rdx, %rax
+3:	popq %rbx
+	ret

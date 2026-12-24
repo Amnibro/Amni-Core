@@ -269,6 +269,15 @@ export "amni_x509_sigalg" x509_sigalg(der u64, len u32) i32:
 	if oib == (8 as! u32) && oid_eq(oid, ec2, 8) != 0: return 2 as! i32
 	if oib == (8 as! u32) && oid_eq(oid, ec3, 8) != 0: return 3 as! i32
 	0 as! i32
+export "amni_x509_is_ca" x509_is_ca(der u64, len u32) i32:
+	i u32 ~= 0 as! u32
+	while i + (14 as! u32) < len:
+		p u64 := der + (i as! u64)
+		if ld4(p) == (0x1D550306 as! u32) && ld1(p + (4 as! u64)) == (0x13 as! u8):
+			k u64 := if ld1(p + (5 as! u64)) == (1 as! u8) { 8 as! u64 } else { 5 as! u64 }
+			return if ld1(p + k) == (4 as! u8) && ld1(p + k + (2 as! u64)) == (0x30 as! u8) && ld1(p + k + (3 as! u64)) >= (3 as! u8) && ld1(p + k + (4 as! u64)) == (1 as! u8) && ld1(p + k + (5 as! u64)) == (1 as! u8) && ld1(p + k + (6 as! u64)) != (0 as! u8) { 1 as! i32 } else { 0 as! i32 }
+		i += 1 as! u32
+	0 as! i32
 export "amni_x509_ctx_init" x509_ctx_init(ctx u64):
 	if ctx != (0 as! u64): hzero(ctx, 40 as! u64)
 inc8(p u64):

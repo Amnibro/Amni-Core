@@ -27,6 +27,13 @@ extern steam_vk_resolve(func u64) u64 = "amni_steam_vk_resolve"
 extern w32_gui_reset() = "w32_gui_reset"
 extern w32_sys_resolve(func u64) u64 = "w32_sys_resolve"
 extern w32_sys_reset() = "w32_sys_reset"
+extern sys_tid() u32 = "w32_sys_tid"
+extern wp_shared(k i32) u64 = "amni_wp_shared"
+extern wp_poke() = "amni_wp_poke"
+extern wp_guest() i32 = "amni_wp_guest"
+extern win_park(mode i32, till u64) = "efi_exec_park"
+extern win_nap(ms u32) = "efi_exec_sleep"
+extern mono_ns() u64 = "amni_mono_ns"
 extern w32_sys_close(h u64) i32 = "w32_sys_close"
 extern w32_net_resolve(func u64) u64 = "w32_net_resolve"
 extern w32_net_close(h u64) i32 = "w32_net_close"
@@ -43,7 +50,6 @@ g_full_resolve u64 ~= 0 as! u64
 g_last_error u32 ~= 0 as! u32
 g_unimpl_n i32 ~= 0 as! i32
 g_wf byte[131968] ~= []
-g_ramfs byte[263808] ~= []
 g_heap byte[8388608] ~= []
 g_last_ptr u64 ~= 0 as! u64
 g_last_size u64 ~= 0 as! u64
@@ -202,13 +208,11 @@ export "w32_set_last_error" w32_set_last_error(e u32):
 	g_last_error = e
 export "w32_get_last_error" w32_get_last_error() u32:
 	g_last_error
-export "w32_get_tick" w32_get_tick() u32:
-	g_tick = g_tick + (16 as! u32)
-	g_tick
+export "w32_get_tick" w32_get_tick() u32: win_GetTickCount()
 wf_slot(i int) u64:
 	bptr(g_wf[..]) + ((i as! u64) * (16496 as! u64))
 ramfs_slot(i int) u64:
-	bptr(g_ramfs[..]) + ((i as! u64) * (16488 as! u64))
+	wp_shared(1 as! i32) + ((i as! u64) * (16488 as! u64))
 export "w32_wf_get" w32_wf_get(h u64) u64:
 	if h >= (0x3000 as! u64) && h < (0x3008 as! u64):
 		f u64 := wf_slot((h - (0x3000 as! u64)) as! int)
@@ -1092,17 +1096,11 @@ win_mod_absent(n u64) bool:
 win_GetModuleHandleA(n u64) u64:
 	if win_mod_absent(n): return 0 as! u64
 	0x140000000 as! u64
-win_Sleep(ms u32):
-	return
-win_GetTickCount() u32:
-	g_tick = g_tick + (16 as! u32)
-	g_tick
-win_GetTickCount64() u64:
-	g_tick = g_tick + (16 as! u32)
-	g_tick as! u64
+win_Sleep(ms u32): win_nap(ms)
+win_GetTickCount() u32: win_GetTickCount64() as! u32
+win_GetTickCount64() u64: mono_ns() / (1000000 as! u64)
 win_QueryPerformanceCounter(p u64) i32:
-	v u64 := rdtsc()
-	if p != (0 as! u64): st8(p, v)
+	if p != (0 as! u64): st8(p, mono_ns())
 	1 as! i32
 win_QueryPerformanceFrequency(p u64) i32:
 	if p != (0 as! u64): st8(p, 1000000000 as! u64)
@@ -1128,8 +1126,7 @@ win_GetCurrentThread() u64:
 	(~(0 as! u64)) - (1 as! u64)
 win_GetCurrentProcessId() u32:
 	0x1717 as! u32
-win_GetCurrentThreadId() u32:
-	0x17 as! u32
+win_GetCurrentThreadId() u32: sys_tid()
 win_GetModuleFileNameA(h u64, buf u64, sz u32) u32:
 	ensure_cmdline()
 	p u64 := bptr(g_cmdline[..])
@@ -1142,64 +1139,32 @@ win_GetModuleFileNameA(h u64, buf u64, sz u32) u32:
 			i = i + (1 as! u32)
 	if buf != (0 as! u64) && sz != (0 as! u32): st1(buf + (i as! u64), 0 as! u8)
 	i
+cs_at(cs u64) u64: cs + (if g_guest32 != (0 as! u64) { 4 as! u64 } else { 8 as! u64 })
+cs_sem(cs u64) u64: cs + (if g_guest32 != (0 as! u64) { 16 as! u64 } else { 24 as! u64 })
 win_InitializeCriticalSection(cs u64):
 	if cs == (0 as! u64): return
-	st8(cs, 0 as! u64)
-	st4(cs + (8 as! u64), (-1 as! i32) as! u32)
-	st4(cs + (12 as! u64), 0 as! u32)
-	st8(cs + (16 as! u64), 0 as! u64)
-	st8(cs + (24 as! u64), 0 as! u64)
-	st8(cs + (32 as! u64), 0 as! u64)
+	hzero(cs, if g_guest32 != (0 as! u64) { 24 as! u64 } else { 40 as! u64 }); st4(cs_at(cs), 0xFFFFFFFF as! u32)
 win_InitializeCriticalSectionAndSpinCount(cs u64, spin u32) i32:
 	if cs == (0 as! u64): return 0 as! i32
-	win_InitializeCriticalSection(cs)
-	st8(cs + (32 as! u64), spin as! u64)
+	win_InitializeCriticalSection(cs); st4(cs_sem(cs) + (if g_guest32 != (0 as! u64) { 4 as! u64 } else { 8 as! u64 }), spin)
 	1 as! i32
-win_DeleteCriticalSection(cs u64):
-	if cs == (0 as! u64): return
-	st4(cs + (8 as! u64), (-1 as! i32) as! u32)
-	st4(cs + (12 as! u64), 0 as! u32)
-	st8(cs + (16 as! u64), 0 as! u64)
-	st8(cs + (32 as! u64), 0 as! u64)
-win_EnterCriticalSection(cs u64):
-	if cs == (0 as! u64): return
-	tid u64 := win_GetCurrentThreadId() as! u64
-	if ld8(cs + (16 as! u64)) == tid:
-		rc i32 := (ld4(cs + (12 as! u64)) as! i32) + (1 as! i32)
-		lc i32 := (ld4(cs + (8 as! u64)) as! i32) + (1 as! i32)
-		st4(cs + (12 as! u64), rc as! u32)
-		st4(cs + (8 as! u64), lc as! u32)
-		return
-	while (xchg8(cs + (16 as! u64), tid as! i64) as! u64) != (0 as! u64):
-		hpause()
-	st4(cs + (8 as! u64), 0 as! u32)
-	st4(cs + (12 as! u64), 1 as! u32)
-win_LeaveCriticalSection(cs u64):
-	if cs == (0 as! u64): return
-	tid u64 := win_GetCurrentThreadId() as! u64
-	if ld8(cs + (16 as! u64)) == tid:
-		rc i32 := (ld4(cs + (12 as! u64)) as! i32) - (1 as! i32)
-		lc i32 := (ld4(cs + (8 as! u64)) as! i32) - (1 as! i32)
-		st4(cs + (12 as! u64), rc as! u32)
-		st4(cs + (8 as! u64), lc as! u32)
-		if rc <= (0 as! i32):
-			st4(cs + (12 as! u64), 0 as! u32)
-			st4(cs + (8 as! u64), (-1 as! i32) as! u32)
-			_ := xchg8(cs + (16 as! u64), 0 as! i64)
+win_DeleteCriticalSection(cs u64): win_InitializeCriticalSection(cs)
+export "w32_cs_enter" win_EnterCriticalSection(cs u64):
+	while cs != (0 as! u64) && win_TryEnterCriticalSection(cs) == (0 as! i32) && wp_guest() != (0 as! i32): st4(cs_sem(cs), 1 as! u32); win_park(1 as! i32, 0 as! u64)
+export "w32_cs_leave" win_LeaveCriticalSection(cs u64):
+	b u64 := cs_at(cs)
+	if cs == (0 as! u64) || ld4(b + (8 as! u64)) != sys_tid(): return
+	rc u32 := ld4(b + (4 as! u64)) - (1 as! u32); st4(b + (4 as! u64), rc); st4(b, ld4(b) - (1 as! u32))
+	if rc == (0 as! u32):
+		st4(b + (8 as! u64), 0 as! u32); st4(b, 0xFFFFFFFF as! u32)
+		if ld4(cs_sem(cs)) != (0 as! u32): st4(cs_sem(cs), 0 as! u32); wp_poke()
 win_TryEnterCriticalSection(cs u64) i32:
 	if cs == (0 as! u64): return 0 as! i32
-	tid u64 := win_GetCurrentThreadId() as! u64
-	if ld8(cs + (16 as! u64)) == tid:
-		rc i32 := (ld4(cs + (12 as! u64)) as! i32) + (1 as! i32)
-		lc i32 := (ld4(cs + (8 as! u64)) as! i32) + (1 as! i32)
-		st4(cs + (12 as! u64), rc as! u32)
-		st4(cs + (8 as! u64), lc as! u32)
-		return 1 as! i32
-	if cmpxchg8(cs + (16 as! u64), tid as! i64, 0 as! i64) == (0 as! i64):
-		st4(cs + (8 as! u64), 0 as! u32)
-		st4(cs + (12 as! u64), 1 as! u32)
-		return 1 as! i32
-	0 as! i32
+	b u64 := cs_at(cs); own u32 := ld4(b + (8 as! u64)); me u32 := sys_tid()
+	if own != (0 as! u32) && own != me: return 0 as! i32
+	rc u32 := if own == me { ld4(b + (4 as! u64)) + (1 as! u32) } else { 1 as! u32 }
+	st4(b + (8 as! u64), me); st4(b + (4 as! u64), rc); st4(b, rc - (1 as! u32))
+	1 as! i32
 win_InterlockedIncrement(p u64) i32:
 	xadd4(p, 1 as! i32) + (1 as! i32)
 win_InterlockedDecrement(p u64) i32:
@@ -2325,16 +2290,30 @@ export "w32_process_prng" w32_process_prng(buf u64, ln u64) i32:
 	1 as! i32
 win_ProcessPrng(buf u64, ln u64) i32:
 	w32_process_prng(buf, ln)
+once_done(once u64, ctx u64):
+	if g_guest32 != (0 as! u64): st4(once, (ctx as! u32) | (2 as! u32))
+	else: st8(once, ctx | (2 as! u64))
+once_ctx(once u64, ctx u64):
+	if ctx != (0 as! u64) && g_guest32 != (0 as! u64): st4(ctx, ld4(once) & (0xFFFFFFFC as! u32)) else if ctx != (0 as! u64): st8(ctx, ld8(once) & (~(3 as! u64)))
 win_InitOnceBeginInitialize(once u64, flags u32, pending u64, ctx u64) i32:
-	if ctx != (0 as! u64): st8(ctx, 0 as! u64)
-	if once != (0 as! u64) && ld8(once) == (2 as! u64):
-		if pending != (0 as! u64): st4(pending, 0 as! u32)
-	else:
-		if once != (0 as! u64): st8(once, 1 as! u64)
-		if pending != (0 as! u64): st4(pending, 1 as! u32)
+	if once == (0 as! u64): return 0 as! i32
+	if (flags & (1 as! u32)) != (0 as! u32) && (ld4(once) & (3 as! u32)) != (2 as! u32): g_last_error = 31 as! u32; return 0 as! i32
+	while (flags & (2 as! u32)) == (0 as! u32) && (ld4(once) & (3 as! u32)) == (1 as! u32) && wp_guest() != (0 as! i32): win_park(1 as! i32, 0 as! u64)
+	fin := (ld4(once) & (3 as! u32)) == (2 as! u32)
+	if pending != (0 as! u64): st4(pending, if fin { 0 as! u32 } else { 1 as! u32 })
+	if fin: once_ctx(once, ctx) else: st4(once, 1 as! u32)
 	1 as! i32
+win_InitOnceExecuteOnce(once u64, f u64, par u64, ctx u64) i32:
+	pb byte[8] ~= []; pp u64 := bptr(pb[..]); st4(pp, 0 as! u32)
+	if win_InitOnceBeginInitialize(once, 0 as! u32, pp, ctx) == (0 as! i32) || ld4(pp) == (0 as! u32): return 1 as! i32
+	cb byte[8] ~= []; cp u64 := bptr(cb[..]); st8(cp, 0 as! u64); ab byte[12] ~= []; ap u64 := bptr(ab[..]); st4(ap, once as! u32); st4(ap + (4 as! u64), par as! u32); st4(ap + (8 as! u64), if ctx != (0 as! u64) { ctx as! u32 } else { 0 as! u32 })
+	r i32 := if g_guest32 != (0 as! u64) { c_call<i64>(g_guest32, f as! u32, ap, 3 as! i32) as! i32 } else { c_call<i32>(f, once, par, if ctx != (0 as! u64) { ctx } else { cp }) }
+	v u64 := if ctx == (0 as! u64) { ld8(cp) } else { if g_guest32 != (0 as! u64) { ld4(ctx) as! u64 } else { ld8(ctx) } }
+	_ := win_InitOnceComplete(once, if r != (0 as! i32) { 0 as! u32 } else { 4 as! u32 }, v)
+	if r != (0 as! i32) { 1 as! i32 } else { 0 as! i32 }
 win_InitOnceComplete(once u64, flags u32, ctx u64) i32:
-	if once != (0 as! u64): st8(once, 2 as! u64)
+	if once != (0 as! u64) && (flags & (4 as! u32)) != (0 as! u32): st4(once, 0 as! u32) else if once != (0 as! u64): once_done(once, ctx)
+	wp_poke()
 	1 as! i32
 win_GetSystemTimeAdjustment(adj u64, incr u64, dis u64) i32:
 	if adj != (0 as! u64): st4(adj, 156250 as! u32)
@@ -2464,6 +2443,7 @@ resolve_fast(f u64, h u32) u64:
 	if h == (0x0442FB01 as! u32) && eq(f, "ExpandEnvironmentStringsW"): return c_callback(win_ExpandEnvironmentStringsW)
 	if h == (0x0E80FD3A as! u32) && eq(f, "ExitProcess"): return c_callback(win_ExitProcess)
 	if h == (0x2FA62CA8 as! u32) && eq(f, "Sleep"): return c_callback(win_Sleep)
+	if eq(f, "InitOnceExecuteOnce"): return c_callback(win_InitOnceExecuteOnce)
 	if h == (0x9053F9C2 as! u32) && eq(f, "MultiByteToWideChar"): return c_callback(win_MultiByteToWideChar)
 	if h == (0xE682DD7E as! u32) && eq(f, "WideCharToMultiByte"): return c_callback(win_WideCharToMultiByte)
 	if h == (0xE463DA3C as! u32) && eq(f, "GetModuleHandleA"): return c_callback(win_GetModuleHandleA)
@@ -2675,7 +2655,7 @@ resolve_fallback(f u64) u64:
 	if eq(f, "OpenSemaphoreW") || eq(f, "CreateThreadpoolTimer") || eq(f, "CreateDCW") || eq(f, "CreateCompatibleDC") || eq(f, "CreateFontIndirectW") || eq(f, "CreateStatusWindowW") || eq(f, "SetWinEventHook") || eq(f, "CreateNamedPipeW") || eq(f, "CreateIoCompletionPort") || eq(f, "CreateJobObjectW") || eq(f, "CreateRemoteThread") || eq(f, "OpenProcess") || eq(f, "RegisterWaitForSingleObject") || eq(f, "VirtualAllocEx") || eq(f, "CreateMutexA") || eq(f, "CreateMutexW") || eq(f, "CreateWaitableTimerExW") || eq(f, "CreateWaitableTimerW"): return c_callback(k_handle3)
 	if eq(f, "CreateDirectoryW") || eq(f, "CreateDirectoryA") || eq(f, "RemoveDirectoryW") || eq(f, "RemoveDirectoryA") || eq(f, "SetCurrentDirectoryW") || eq(f, "SetCurrentDirectoryA") || eq(f, "SetEndOfFile") || eq(f, "GetFileInformationByHandle") || eq(f, "GlobalUnlock") || eq(f, "LocalUnlock") || eq(f, "HeapSetInformation") || eq(f, "GetStringTypeW") || eq(f, "___mb_cur_max_func") || eq(f, "GetProcessMitigationPolicy") || eq(f, "ActivateActCtx") || eq(f, "DeactivateActCtx") || eq(f, "IsProcessorFeaturePresent"): return c_callback(k_ret1)
 	if eq(f, "IsWindow") || eq(f, "RedrawWindow") || eq(f, "MessageBeep") || eq(f, "SetWindowTextW") || eq(f, "SetDlgItemTextW") || eq(f, "DeleteDC") || eq(f, "EnumFontsW") || eq(f, "TrackMouseEvent") || eq(f, "DestroyIcon") || eq(f, "UnhookWinEvent") || eq(f, "EnableWindow") || eq(f, "CheckRadioButton") || eq(f, "SetMapMode") || eq(f, "SetViewportExtExt") || eq(f, "SetWindowExtEx") || eq(f, "LPtoDP") || eq(f, "SetAbortProc") || eq(f, "StartPage") || eq(f, "EndPage") || eq(f, "EndDoc") || eq(f, "AbortDoc") || eq(f, "StartDocW") || eq(f, "GetDeviceCaps") || eq(f, "DrawTextExW") || eq(f, "DrawFocusRect") || eq(f, "EndDialog") || eq(f, "SetPropW"): return c_callback(k_ret1)
-	if eq(f, "FlushFileBuffers") || eq(f, "FlushViewOfFile") || eq(f, "LockFileEx") || eq(f, "GetFileTime") || eq(f, "GetFileInformationByHandleEx") || eq(f, "GetProcessTimes") || eq(f, "GetProcessId") || eq(f, "GetProcessHandleCount") || eq(f, "GetProductInfo") || eq(f, "ConnectNamedPipe") || eq(f, "DisconnectNamedPipe") || eq(f, "K32GetModuleInformation") || eq(f, "K32GetProcessMemoryInfo") || eq(f, "K32QueryWorkingSetEx") || eq(f, "K32GetPerformanceInfo") || eq(f, "InitOnceExecuteOnce") || eq(f, "GetThreadPriorityBoost") || eq(f, "IsValidLocale") || eq(f, "IsValidCodePage") || eq(f, "GetQueuedCompletionStatus") || eq(f, "InitializeProcThreadAttributeList") || eq(f, "GetThreadContext") || eq(f, "SetThreadPriority") || eq(f, "GetThreadId") || eq(f, "GetCurrentProcessorNumber") || eq(f, "GetUserDefaultLCID") || eq(f, "GetSystemDefaultLCID") || eq(f, "GetThreadLocale") || eq(f, "GetUserDefaultLocaleName") || eq(f, "CompareStringW") || eq(f, "GetNumaHighestNodeNumber"): return c_callback(k_ret1)
+	if eq(f, "FlushFileBuffers") || eq(f, "FlushViewOfFile") || eq(f, "LockFileEx") || eq(f, "GetFileTime") || eq(f, "GetFileInformationByHandleEx") || eq(f, "GetProcessTimes") || eq(f, "GetProcessId") || eq(f, "GetProcessHandleCount") || eq(f, "GetProductInfo") || eq(f, "ConnectNamedPipe") || eq(f, "DisconnectNamedPipe") || eq(f, "K32GetModuleInformation") || eq(f, "K32GetProcessMemoryInfo") || eq(f, "K32QueryWorkingSetEx") || eq(f, "K32GetPerformanceInfo") || eq(f, "InitOnceExecuteOnce") || eq(f, "GetThreadPriorityBoost") || eq(f, "IsValidLocale") || eq(f, "IsValidCodePage") || eq(f, "GetQueuedCompletionStatus") || eq(f, "InitializeProcThreadAttributeList") || eq(f, "GetThreadContext") || eq(f, "SetThreadPriority") || eq(f, "GetCurrentProcessorNumber") || eq(f, "GetUserDefaultLCID") || eq(f, "GetSystemDefaultLCID") || eq(f, "GetThreadLocale") || eq(f, "GetUserDefaultLocaleName") || eq(f, "CompareStringW") || eq(f, "GetNumaHighestNodeNumber"): return c_callback(k_ret1)
 	if eq(f, "PeekNamedPipe") || eq(f, "PostQueuedCompletionStatus") || eq(f, "QueryInformationJobObject") || eq(f, "QueryThreadCycleTime") || eq(f, "ReadConsoleW") || eq(f, "ReadDirectoryChangesW") || eq(f, "ReadProcessMemory") || eq(f, "ReplaceFileW") || eq(f, "SetConsoleCtrlHandler") || eq(f, "SetDefaultDllDirectories") || eq(f, "SetEnvironmentVariableW") || eq(f, "SetFileAttributesW") || eq(f, "SetFileInformationByHandle") || eq(f, "SetHandleInformation") || eq(f, "SetInformationJobObject") || eq(f, "SetNamedPipeHandleState") || eq(f, "SetProcessMitigationPolicy") || eq(f, "SetProcessShutdownParameters") || eq(f, "SetStdHandle") || eq(f, "SetThreadAffinityMask") || eq(f, "SetThreadInformation") || eq(f, "SetThreadPriorityBoost") || eq(f, "SystemTimeToTzSpecificLocalTime") || eq(f, "TerminateJobObject") || eq(f, "TransactNamedPipe") || eq(f, "UnlockFileEx") || eq(f, "UnregisterWaitEx") || eq(f, "UpdateProcThreadAttribute") || eq(f, "VerifyVersionInfoW") || eq(f, "VerSetConditionMask") || eq(f, "VirtualFreeEx") || eq(f, "WaitNamedPipeW") || eq(f, "WriteProcessMemory") || eq(f, "Wow64GetThreadContext") || eq(f, "PrefetchVirtualMemory"): return c_callback(k_ret1)
 	if eq(f, "FindResourceW") || eq(f, "FindResourceExW") || eq(f, "LoadResource") || eq(f, "LockResource") || eq(f, "DelayLoadFailureHook") || eq(f, "ResolveDelayLoadedAPI") || eq(f, "WaitForThreadpoolTimerCallbacks") || eq(f, "SwitchToThread") || eq(f, "GlobalFree") || eq(f, "LocalFree") || eq(f, "LocalSize") || eq(f, "LCMapStringEx") || eq(f, "GetLocaleInfoW") || eq(f, "setlocale") || eq(f, "___lc_locale_name_func") || eq(f, "__pctype_func") || eq(f, "IsTextUnicode") || eq(f, "FoldStringW") || eq(f, "GetDateFormatW") || eq(f, "GetTimeFormatW") || eq(f, "wcsftime") || eq(f, "_time64") || eq(f, "_gmtime64_s") || eq(f, "fflush") || eq(f, "setvbuf") || eq(f, "fputwc") || eq(f, "fputws") || eq(f, "strcpy_s") || eq(f, "_wcsdup") || eq(f, "wcstoul") || eq(f, "_wfsopen") || eq(f, "__stdio_common_vfwprintf") || eq(f, "__stdio_common_vsnwprintf_s") || eq(f, "_beginthreadex") || eq(f, "CreateProcessW") || eq(f, "GetTokenInformation") || eq(f, "RegisterApplicationRestart") || eq(f, "RegisterEventSourceW"): return c_callback(ucrt_ret0)
 	if eq(f, "GetDpiForMonitor") || eq(f, "SetThreadDpiAwarenessContext") || eq(f, "SystemParametersInfoForDpi") || eq(f, "CoCreateInstance") || eq(f, "CoCreateFreeThreadedMarshaler") || eq(f, "CoWaitForMultipleHandles") || eq(f, "RoGetActivationFactory") || eq(f, "RoGetMatchingRestrictedErrorInfo") || eq(f, "SetRestrictedErrorInfo") || eq(f, "GetMenu") || eq(f, "GetSubMenu") || eq(f, "GetSystemMenu") || eq(f, "GetDlgItem") || eq(f, "GetFocus") || eq(f, "GetForegroundWindow") || eq(f, "GetKeyboardLayout") || eq(f, "GetWindowLongW") || eq(f, "SetWindowLongW") || eq(f, "GetWindowTextLengthW") || eq(f, "GetWindowTextW") || eq(f, "GetDlgItemTextW") || eq(f, "GetDlgCtrlID") || eq(f, "LoadStringW") || eq(f, "LoadImageW") || eq(f, "LoadAcceleratorsW") || eq(f, "DialogBoxParamW") || eq(f, "CreateDialogParamW") || eq(f, "CreateDialogIndirectParamW") || eq(f, "SendDlgItemMessageW") || eq(f, "SendMessageW") || eq(f, "PostMessageW") || eq(f, "GetTextFaceW") || eq(f, "GetPropW") || eq(f, "RemovePropW") || eq(f, "IsDlgButtonChecked") || eq(f, "IsDialogMessageW") || eq(f, "TranslateAcceleratorW") || eq(f, "IsIconic") || eq(f, "SetScrollPos") || eq(f, "SetActiveWindow") || eq(f, "SetFocus") || eq(f, "SetCursor") || eq(f, "SetBkColor") || eq(f, "EnableMenuItem") || eq(f, "CheckMenuItem") || eq(f, "CheckDlgButton") || eq(f, "RegisterWindowMessageW") || eq(f, "MonitorFromWindow"): return c_callback(ucrt_ret0)

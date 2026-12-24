@@ -1,0 +1,333 @@
+extern ld1(p u64) u8 = "hr_ld1"
+extern st1(p u64, v u8) = "hr_st1"
+extern ld2(p u64) u16 = "hr_ld2"
+extern st2(p u64, v u16) = "hr_st2"
+extern ld4(p u64) u32 = "hr_ld4"
+extern st4(p u64, v u32) = "hr_st4"
+extern ld8(p u64) u64 = "hr_ld8"
+extern st8(p u64, v u64) = "hr_st8"
+extern hcopy(d u64, s u64, n u64) = "hr_copy"
+extern hzero(d u64, n u64) = "hr_zero"
+extern bptr(b const byte[:]) u64 = "hr_ffi_ptr"
+extern fptr(s str) u64 = "hr_ffi_ptr"
+extern os_state() u64 = "hr_os_state"
+extern mono_ns() u64 = "amni_mono_ns"
+extern ser_puts(s u64) = "efi_ser_puts"
+extern proto(h u64, a u32, b u16, c u16, t u64) u64 = "amni_efi_proto"
+extern file_read(ctx u64, path u64, out_data u64, out_size u64) i32 = "amni_efi_file_read"
+extern file_free(ctx u64, data u64) = "amni_efi_file_free"
+extern file_write(ctx u64, path u64, data u64, sz u64) i32 = "amni_efi_file_write"
+extern file_delete(ctx u64, path u64) i32 = "amni_efi_file_delete"
+extern file_rename(ctx u64, path u64, name u64) i32 = "amni_efi_file_rename"
+extern wpath(dst u64, src u64, cap i32) = "amni_efi_wpath"
+extern s_init(ctx u64) = "amni_sha256_init"
+extern s_upd(ctx u64, data u64, len u32) = "amni_sha256_update"
+extern s_fin(ctx u64, digest u64) = "amni_sha256_final"
+extern dns(host u64, out_ip u64) i32 = "amni_net_dns_resolve"
+extern https(ip u64, port u16, host u64, path u64, meth u64, body u64, blen u32, xhdr u64, trust i32, out u64, ocap u32) i32 = "amni_net_https_req"
+extern net_on() i32 = "amni_net_ready"
+extern wp_thread(p i32, entry u64, arg i32, pages i32, wide i32) i32 = "amni_wp_thread"
+extern wp_yield(mode i32, till u64) = "amni_wp_yield"
+extern in_thread() i32 = "amni_kth_in_thread"
+extern apps_open(c u64, app_id i32) = "efi_apps_open"
+extern apps_close(c u64, idx i32) = "efi_apps_close"
+extern str_ui(c u64, x i32, y i32, s u64, fg u32) = "gfx_str_ui"
+extern str_w(s u64) i32 = "gfx_str_ui_w"
+extern pill(c u64, x i32, y i32, w i32, h i32, label u64, accent u32, active i32) i32 = "amni_heui_pill"
+extern bar(c u64, x i32, y i32, w i32, h i32, pct i32, accent u32) = "amni_heui_progress"
+extern toast(msg u64, kind i32, ttl i32) = "amni_heui_toast_push"
+g_up_state i32 ~= 0 as! i32
+g_up_act i32 ~= 0 as! i32
+g_up_pct i32 ~= 0 as! i32
+g_up_trial i32 ~= 0 as! i32
+g_up_fail i32 ~= 0 as! i32
+g_up_n i32 ~= 0 as! i32
+g_up_tid i32 ~= 0 as! i32
+g_up_ver byte[32] ~= []
+g_up_note byte[256] ~= []
+g_up_msg byte[128] ~= []
+g_up_self byte[256] ~= []
+g_up_main byte[256] ~= []
+g_up_ent byte[8960] ~= []
+g_up_w byte[1024] ~= []
+g_up_line byte[320] ~= []
+export "amni_version" version() u64: fptr("3.585")
+ctx() u64: ld8(os_state() + (72 as! u64))
+gx() u64: ld8(os_state() + (64 as! u64))
+at(p u64, i int) u64: p + (i as! u64)
+len0(s u64) int:
+	n ~= 0
+	while ld1(at(s, n)) != (0 as! u8): n = n + 1
+	n
+cat(d u64, s u64, cap int):
+	o ~= len0(d); i ~= 0
+	while ld1(at(s, i)) != (0 as! u8) && o < cap - 1: st1(at(d, o), ld1(at(s, i))); o = o + 1; i = i + 1
+	st1(at(d, o), 0 as! u8)
+put(d u64, s u64, cap int): st1(d, 0 as! u8); cat(d, s, cap)
+cat_n(d u64, v int, cap int):
+	b byte[24] ~= []; p := bptr(b[..]); i ~= 22; x ~= v; st1(at(p, 23), 0 as! u8)
+	while x > 9: st1(at(p, i), (48 + x % 10) as! u8); x = x / 10; i = i - 1
+	st1(at(p, i), (48 + x) as! u8); cat(d, at(p, i), cap)
+nap(ms int): if in_thread() != (0 as! i32): wp_yield(1 as! i32, mono_ns() + ((ms * 1000000) as! u64))
+alloc(n int) u64:
+	o byte[8] ~= []; p := bptr(o[..]); st8(p, 0 as! u64)
+	if c_call<u64>(ld8(ld8(os_state() + (32 as! u64)) + (64 as! u64)), 2 as! u32, n as! u64, p) != (0 as! u64): return 0 as! u64
+	ld8(p)
+wide(k int, s u64) u64:
+	d := at(bptr(g_up_w[..]), k * 512); wpath(d, s, 255 as! i32); d
+rd(path u64, np u64) u64:
+	o byte[8] ~= []; p := bptr(o[..]); st8(p, 0 as! u64); st8(np, 0 as! u64)
+	if file_read(ctx(), wide(0, path), p, np) == (0 as! i32): return 0 as! u64
+	ld8(p)
+same(a u64, an u64, b u64, bn u64) bool:
+	if a == (0 as! u64) || b == (0 as! u64) || an != bn: return false
+	i u64 ~= 0 as! u64
+	while i < an:
+		if ld1(a + i) != ld1(b + i): return false
+		i = i + (1 as! u64)
+	true
+wr(path u64, d u64, n u64) bool:
+	if file_write(ctx(), wide(0, path), d, n) == (0 as! i32): return false
+	nb byte[8] ~= []; np := bptr(nb[..]); r := rd(path, np); ok := same(r, ld8(np), d, n)
+	if r != (0 as! u64): file_free(ctx(), r)
+	ok
+rm(path u64): _ := file_delete(ctx(), wide(0, path))
+sha_ok(d u64, n int, hex u64) bool:
+	cb byte[256] ~= []; c := bptr(cb[..]); hzero(c, 256 as! u64); s_init(c); o ~= 0
+	while o < n:
+		k := if n - o > 65536 { 65536 } else { n - o }
+		s_upd(c, at(d, o), k as! u32); o = o + k; nap(0)
+	gb byte[32] ~= []; g := bptr(gb[..]); s_fin(c, g)
+	for i 64:
+		b := ld1(at(g, i / 2)) as! int; v := if i % 2 == 0 { b / 16 } else { b % 16 }
+		if (ld1(at(hex, i)) as! int) != (if v < 10 { 48 + v } else { 87 + v }): return false
+	ld1(at(hex, 64)) == (0 as! u8)
+find(p u64, pat u64) u64:
+	q ~= p; n := len0(pat)
+	while ld1(q) != (0 as! u8):
+		i ~= 0
+		while i < n && ld1(at(q, i)) == ld1(at(pat, i)): i = i + 1
+		if i == n: return at(q, n)
+		q = at(q, 1)
+	0 as! u64
+jstr(p u64, key u64, d u64, cap int) u64:
+	st1(d, 0 as! u8); q ~= if p == (0 as! u64) { 0 as! u64 } else { find(p, key) }
+	if q == (0 as! u64): return q
+	q = find(q, fptr("\""))
+	if q == (0 as! u64): return q
+	o ~= 0
+	while ld1(q) != (0 as! u8) && ld1(q) != (34 as! u8):
+		if ld1(q) == (92 as! u8) && ld1(at(q, 1)) != (0 as! u8): q = at(q, 1)
+		if o < cap - 1: st1(at(d, o), ld1(q)); o = o + 1
+		q = at(q, 1)
+	st1(at(d, o), 0 as! u8); if ld1(q) == (0 as! u8) { q } else { at(q, 1) }
+num(p u64) int:
+	q ~= p; v ~= 0
+	while ld1(q) == (32 as! u8) || ld1(q) == (58 as! u8): q = at(q, 1)
+	while ld1(q) >= (48 as! u8) && ld1(q) <= (57 as! u8) && v < 100000000: v = v * 10 + (ld1(q) as! int) - 48; q = at(q, 1)
+	v
+ver_num(s u64) int:
+	p ~= s; v ~= 0
+	for k 3:
+		v = v * 100000 + num(p)
+		while ld1(p) >= (48 as! u8) && ld1(p) <= (57 as! u8): p = at(p, 1)
+		if ld1(p) == (46 as! u8): p = at(p, 1)
+	v
+get(url u64, off int, n int, out u64, cap int, body u64) int:
+	host byte[80] ~= []; path byte[160] ~= []; hp := bptr(host[..]); pp := bptr(path[..]); st8(body, 0 as! u64)
+	p ~= find(url, fptr("https://")); i ~= 0
+	if p == (0 as! u64) || p != at(url, 8): return -1
+	while ld1(p) != (0 as! u8) && ld1(p) != (47 as! u8) && i < 78: st1(at(hp, i), ld1(p)); i = i + 1; p = at(p, 1)
+	st1(at(hp, i), 0 as! u8); put(pp, p, 159)
+	ipb byte[8] ~= []; ip := bptr(ipb[..]); hb byte[96] ~= []; h := bptr(hb[..]); st1(h, 0 as! u8)
+	dr := dns(hp, ip)
+	if dr != (0 as! i32): return (dr as! int) * 10 - 2
+	if n > 0: cat(h, fptr("Range: bytes="), 96); cat_n(h, off, 96); cat(h, fptr("-"), 96); cat_n(h, off + n - 1, 96)
+	r := https(ip, 443 as! u16, hp, pp, fptr("GET"), 0 as! u64, 0 as! u32, h, 1 as! i32, out, (cap - 1) as! u32) as! int
+	if r < 12: return r - 1000
+	st1(at(out, r), 0 as! u8); code := num(at(out, 9)); b := find(out, fptr("\r\n\r\n"))
+	if b == (0 as! u64) || code != (if n > 0 { 206 } else { 200 }): return -code
+	st8(body, b); r - ((b - out) as! int)
+fetch(url u64, n int, hex u64) u64:
+	d := alloc(n + 8); t := alloc(270336); bb byte[8] ~= []; bp := bptr(bb[..]); off ~= 0; bad ~= 0
+	while d != (0 as! u64) && t != (0 as! u64) && off < n && bad < 7:
+		want := if n - off > 262144 { 262144 } else { n - off }
+		if get(url, off, want, t, 270336, bp) == want: hcopy(at(d, off), ld8(bp), want as! u64); off = off + want; bad = 0; g_up_pct = (off * 100 / n) as! i32
+		else: bad = bad + 1; nap(700 * bad)
+	if t != (0 as! u64): file_free(ctx(), t)
+	if d != (0 as! u64) && (off < n || !sha_ok(d, n, hex)): file_free(ctx(), d); return 0 as! u64
+	d
+ent(i int) u64: at(bptr(g_up_ent[..]), i * 256)
+drop_all():
+	for i (g_up_n as! int): file_free(ctx(), ld8(at(ent(i), 176)))
+	g_up_n = 0 as! i32
+say(st int, s u64): put(bptr(g_up_msg[..]), s, 128); g_up_state = st as! i32
+native(d u64, s u64):
+	put(d, fptr("\\"), 176); cat(d, s, 176)
+	for i len0(d): if ld1(at(d, i)) == (47 as! u8): st1(at(d, i), 92 as! u8)
+kernel(p u64) bool: find(p, fptr("\\EFI\\amni\\amnicore.efi")) != (0 as! u64)
+pull(text u64) bool:
+	q ~= find(text, fptr("\"files\"")); got ~= false
+	pb byte[176] ~= []; ub byte[240] ~= []; sb byte[80] ~= []; nb byte[8] ~= []; p := bptr(pb[..]); u := bptr(ub[..]); s := bptr(sb[..]); np := bptr(nb[..])
+	while q != (0 as! u64) && g_up_n < (35 as! i32):
+		q = jstr(q, fptr("\"path\""), p, 170)
+		if q != (0 as! u64):
+			z := find(q, fptr("\"size\"")); _ := jstr(q, fptr("\"url\""), u, 240); q = jstr(q, fptr("\"sha256\""), s, 80)
+			n := if z == (0 as! u64) { 0 } else { num(z) }; e := ent(g_up_n as! int)
+			if q == (0 as! u64) || n < 1 || n > 70000000 || find(p, fptr("EFI/amni/")) != at(p, 9) || find(p, fptr("..")) != (0 as! u64): return false
+			native(e, p); k := kernel(e); old := if k { 0 as! u64 } else { rd(e, np) }
+			fresh := old != (0 as! u64) && ld8(np) == (n as! u64) && sha_ok(old, n, s)
+			if old != (0 as! u64): file_free(ctx(), old)
+			if !fresh:
+				d := fetch(u, n, s)
+				if d == (0 as! u64): return false
+				st8(at(e, 176), d); st8(at(e, 184), n as! u64); g_up_n = g_up_n + (1 as! i32); got = got || k
+	got
+feed(d u64):
+	nb byte[8] ~= []; np := bptr(nb[..]); r := rd(fptr("\\EFI\\amni\\update.cfg"), np); put(d, fptr("https://amni-scient.com/downloads/amni-core/latest.json"), 240)
+	if r != (0 as! u64):
+		n ~= 0
+		while (n as! u64) < ld8(np) && n < 239 && ld1(at(r, n)) > (32 as! u8): st1(at(d, n), ld1(at(r, n))); n = n + 1
+		if n > 8: st1(at(d, n), 0 as! u8)
+		file_free(ctx(), r)
+skipped(v u64) bool:
+	nb byte[8] ~= []; np := bptr(nb[..]); r := rd(fptr("\\EFI\\amni\\update.skip"), np)
+	y := same(r, ld8(np), v, len0(v) as! u64)
+	if r != (0 as! u64): file_free(ctx(), r)
+	y
+check(asked bool):
+	g_up_pct = 0 as! i32; say(1, fptr("")); t := alloc(24576); fb byte[240] ~= []; f := bptr(fb[..]); bb byte[8] ~= []; bp := bptr(bb[..]); feed(f); n ~= -1; bad ~= 0
+	while t != (0 as! u64) && n < 0 && bad < 3:
+		n = get(f, 0, 0, t, 24576, bp); bad = bad + 1
+		if n < 0: nap(700 * bad)
+	ver := bptr(g_up_ver[..])
+	if n < 0: say(6, fptr("The update server did not answer."))
+	else:
+		x := ld8(bp); _ := jstr(x, fptr("\"version\""), ver, 32); _ := jstr(x, fptr("\"notes\""), bptr(g_up_note[..]), 256)
+		if ver_num(ver) <= ver_num(version()) || (!asked && skipped(ver)): say(5, fptr(""))
+		else if pull(x): say(2, fptr("")); apps_open(gx(), 17 as! i32)
+		else: drop_all(); say(6, fptr("The download did not finish, so nothing was changed."))
+	if t != (0 as! u64): file_free(ctx(), t)
+	ser_puts(fptr("[update] ")); ser_puts(version()); ser_puts(fptr(" -> ")); ser_puts(if n < 0 { fptr("no answer ") } else { ver }); why(n); ser_puts(if g_up_state == (2 as! i32) { fptr(" ready\r\n") } else { fptr("\r\n") })
+why(n int):
+	b byte[24] ~= []; p := bptr(b[..]); st1(p, 0 as! u8)
+	if n < 0: cat_n(p, -n, 24); ser_puts(p)
+mark(k int) bool:
+	l := bptr(g_up_line[..]); st1(l, (48 + k) as! u8); st1(at(l, 1), 0 as! u8); cat(l, fptr(" "), 320); cat(l, bptr(g_up_ver[..]), 320); cat(l, fptr("\n"), 320); cat(l, bptr(g_up_main[..]), 320); cat(l, fptr("\n"), 320)
+	wr(fptr("\\EFI\\amni\\update.txt"), l, len0(l) as! u64)
+clear(): rm(fptr("\\EFI\\amni\\update.txt")); rm(fptr("\\EFI\\amni\\update.efi"))
+install():
+	say(3, fptr("")); nap(140); ok ~= false
+	for i (g_up_n as! int):
+		e := ent(i)
+		if kernel(e): ok = wr(fptr("\\EFI\\amni\\update.efi"), ld8(at(e, 176)), ld8(at(e, 184))) && mark(2)
+	if !ok: clear(); say(6, fptr("The boot drive has no room for the update.")); return
+	for i (g_up_n as! int):
+		e := ent(i)
+		if !kernel(e) && !wr(e, ld8(at(e, 176)), ld8(at(e, 184))): ser_puts(fptr("[update] could not write a file\r\n"))
+	ser_puts(fptr("[update] installed, restarting\r\n")); say(4, fptr("")); nap(700); st4(os_state() + (268 as! u64), 1 as! u32)
+swap(t u64, d u64, n u64, od u64, on u64) bool:
+	ab byte[256] ~= []; bb byte[256] ~= []; a := bptr(ab[..]); b := bptr(bb[..]); put(a, t, 256); put(b, t, 256); e := len0(t) - 3; st1(at(a, e), 0 as! u8); st1(at(b, e), 0 as! u8); cat(a, fptr("new"), 256); cat(b, fptr("old"), 256); s ~= e
+	while s > 0 && ld1(at(t, s - 1)) != (92 as! u8): s = s - 1
+	if !wr(a, d, n): rm(a); return false
+	rm(b)
+	if file_rename(ctx(), wide(0, t), wide(1, at(b, s))) != (0 as! i32):
+		if file_rename(ctx(), wide(0, a), wide(1, at(t, s))) != (0 as! i32): rm(b); return true
+		_ := file_rename(ctx(), wide(0, b), wide(1, at(t, s)))
+	rm(a)
+	if wr(t, d, n): return true
+	_ := wr(t, od, on); false
+promote():
+	nb byte[8] ~= []; ob byte[8] ~= []; tb byte[8] ~= []; np := bptr(nb[..]); op := bptr(ob[..]); tp := bptr(tb[..])
+	m := bptr(g_up_main[..]); d := rd(fptr("\\EFI\\amni\\update.efi"), np); o := rd(m, op); ok ~= d != (0 as! u64) && o != (0 as! u64)
+	if ok: _ := wr(fptr("\\EFI\\amni\\previous.efi"), o, ld8(op)); ok = swap(m, d, ld8(np), o, ld8(op))
+	for i 2:
+		p := if i == 0 { fptr("\\EFI\\amni\\amnicore.efi") } else { fptr("\\EFI\\BOOT\\BOOTX64.EFI") }; r := if ok { rd(p, tp) } else { 0 as! u64 }
+		if same(r, ld8(tp), o, ld8(op)): _ := swap(p, d, ld8(np), o, ld8(op))
+		if r != (0 as! u64): file_free(ctx(), r)
+	l := bptr(g_up_line[..]); put(l, fptr("Updated to Amni-Core "), 320); cat(l, version(), 320); toast(l, 1 as! i32, 260 as! i32)
+	if ok: clear()
+	else: put(bptr(g_up_ver[..]), version(), 32); _ := mark(2)
+	ser_puts(if ok { fptr("[update] new version kept\r\n") } else { fptr("[update] running from the update file\r\n") }); g_up_trial = 0 as! i32
+export "amni_upd_chain" upd_chain():
+	img := ld8(os_state() + (8 as! u64)); bs := ld8(os_state() + (32 as! u64)); me := bptr(g_up_self[..]); mn := bptr(g_up_main[..]); ver := bptr(g_up_ver[..])
+	li := proto(img, 0x5B1B31A1 as! u32, 0x9562 as! u16, 0x11D2 as! u16, 0x3B7269C9A0003F8E as! u64); st1(me, 0 as! u8)
+	if li == (0 as! u64): return
+	n u64 ~= ld8(li + (32 as! u64)); o ~= 0
+	while n != (0 as! u64) && ld1(n) != (0x7F as! u8) && ld2(n + (2 as! u64)) > (3 as! u16):
+		if ld1(n) == (4 as! u8) && ld1(n + (1 as! u64)) == (4 as! u8):
+			if o > 0 && ld1(at(me, o - 1)) == (92 as! u8): o = o - 1
+			if ld2(n + (4 as! u64)) != (92 as! u16): st1(at(me, o), 92 as! u8); o = o + 1
+			for i ((ld2(n + (2 as! u64)) as! int) - 4) / 2:
+				w := ld2(at(n, 4 + i * 2))
+				if w != (0 as! u16) && o < 254: st1(at(me, o), w as! u8); o = o + 1
+			st1(at(me, o), 0 as! u8)
+		n = n + (ld2(n + (2 as! u64)) as! u64)
+	put(mn, if o > 0 { me } else { fptr("\\EFI\\BOOT\\BOOTX64.EFI") }, 256)
+	nb byte[8] ~= []; np := bptr(nb[..]); r := rd(fptr("\\EFI\\amni\\update.txt"), np)
+	if r == (0 as! u64): return
+	left := (ld1(r) as! int) - 48; k ~= 2; v ~= 0; m := ld8(np) as! int
+	while k < m && ld1(at(r, k)) > (32 as! u8) && v < 31: st1(at(ver, v), ld1(at(r, k))); v = v + 1; k = k + 1
+	st1(at(ver, v), 0 as! u8); k = k + 1; v = 0
+	hb byte[256] ~= []; h := bptr(hb[..])
+	while k < m && ld1(at(r, k)) >= (32 as! u8) && v < 255: st1(at(h, v), ld1(at(r, k))); v = v + 1; k = k + 1
+	st1(at(h, v), 0 as! u8); file_free(ctx(), r)
+	if find(me, fptr("update.efi")) != (0 as! u64) || find(me, fptr("UPDATE.EFI")) != (0 as! u64): put(mn, h, 256); g_up_trial = 1 as! i32; return
+	if left < 1 || left > 2 || ver_num(ver) <= ver_num(version()):
+		if left < 1: g_up_fail = 1 as! i32; _ := wr(fptr("\\EFI\\amni\\update.skip"), ver, len0(ver) as! u64)
+		clear(); return
+	dev := ld8(li + (24 as! u64)); dp := proto(dev, 0x09576E91 as! u32, 0x6D3F as! u16, 0x11D2 as! u16, 0x3B7269C9A000398E as! u64); q := alloc(1024)
+	if dp == (0 as! u64) || q == (0 as! u64) || !mark(left - 1): return
+	n = dp; o = 0
+	while ld1(n) != (0x7F as! u8) && ld2(n + (2 as! u64)) > (3 as! u16) && o < 900: hcopy(at(q, o), n, ld2(n + (2 as! u64)) as! u64); o = o + (ld2(n + (2 as! u64)) as! int); n = n + (ld2(n + (2 as! u64)) as! u64)
+	st1(at(q, o), 4 as! u8); st1(at(q, o + 1), 4 as! u8); st2(at(q, o + 2), 46 as! u16); wpath(at(q, o + 4), fptr("\\EFI\\amni\\update.efi"), 21 as! i32); st4(at(q, o + 46), 0x0004FF7F as! u32)
+	hh byte[8] ~= []; hp := bptr(hh[..]); st8(hp, 0 as! u64); ser_puts(fptr("[update] trying ")); ser_puts(ver); ser_puts(fptr("\r\n"))
+	if c_call<u64>(ld8(bs + (200 as! u64)), 0 as! u64, img, q, 0 as! u64, 0 as! u64, hp) == (0 as! u64): _ := c_call<u64>(ld8(bs + (208 as! u64)), ld8(hp), 0 as! u64, 0 as! u64)
+	ser_puts(fptr("[update] the new version did not start\r\n"))
+upd_main():
+	f0 := ld4(gx() + (1384 as! u64)); t0 := mono_ns()
+	while ld4(gx() + (1384 as! u64)) - f0 < (70 as! u32) || mono_ns() - t0 < (1400000000 as! u64): nap(70)
+	if g_up_trial != (0 as! i32): promote()
+	if g_up_fail != (0 as! i32): l := bptr(g_up_line[..]); put(l, fptr("Amni-Core "), 320); cat(l, bptr(g_up_ver[..]), 320); cat(l, fptr(" did not start, so "), 320); cat(l, version(), 320); cat(l, fptr(" is back."), 320); toast(l, 2 as! i32, 700 as! i32); ser_puts(l); ser_puts(fptr("\r\n"))
+	next ~= mono_ns() + (7000000000 as! u64)
+	while true:
+		a := g_up_act; g_up_act = 0 as! i32
+		if a == (1 as! i32) && g_up_state == (2 as! i32): install()
+		if a == (2 as! i32) && g_up_state != (2 as! i32): check(true)
+		if mono_ns() >= next && net_on() != (0 as! i32):
+			if g_up_state == (2 as! i32): apps_open(gx(), 17 as! i32)
+			else if g_up_state != (4 as! i32): check(false)
+			next = mono_ns() + (if g_up_state == (6 as! i32) { 2100000000000 as! u64 } else { 25200000000000 as! u64 })
+		nap(70)
+export "amni_upd_start" upd_start(): g_up_tid = wp_thread(-1 as! i32, c_callback(upd_main), 0 as! i32, 70 as! i32, 0 as! i32)
+export "amni_upd_open" upd_open():
+	if g_up_state == (0 as! i32) || g_up_state > (4 as! i32): g_up_state = 1 as! i32; g_up_act = 2 as! i32
+	apps_open(gx(), 17 as! i32)
+lines(c u64, x int, y int, w int, s u64, col u32) int:
+	lb byte[200] ~= []; l := bptr(lb[..]); i ~= 0; cy ~= y
+	while ld1(at(s, i)) != (0 as! u8) && cy < y + 90:
+		n ~= 0; cut ~= 0
+		while ld1(at(s, i + n)) != (0 as! u8) && n < 198 && (n == 0 || (str_w(l) as! int) < w):
+			st1(at(l, n), ld1(at(s, i + n))); st1(at(l, n + 1), 0 as! u8); n = n + 1
+			if ld1(at(s, i + n)) == (32 as! u8) || ld1(at(s, i + n)) == (0 as! u8): cut = if (str_w(l) as! int) <= w { n } else { cut }
+		n = if cut > 0 { cut } else { n }
+		st1(at(l, n), 0 as! u8); str_ui(c, x as! i32, cy as! i32, l, col); i = i + n; cy = cy + 21
+		while ld1(at(s, i)) == (32 as! u8): i = i + 1
+	cy
+export "amni_upd_draw" upd_draw(c u64, idx i32, bx i32, by i32, bw i32, bh i32, acc u32):
+	x := (bx as! int) + 21; y ~= (by as! int) + 17; w := (bw as! int) - 42; s := g_up_state as! int; ink := 0xFFF0F4FF as! u32; soft := 0xFFAAB8D4 as! u32; tb byte[160] ~= []; t := bptr(tb[..]); b := ((by as! int) + (bh as! int) - 44) as! i32
+	put(t, if s == 5 { fptr("You have the newest Amni-Core, ") } else { fptr("Amni-Core ") }, 160); cat(t, if s == 5 { version() } else { bptr(g_up_ver[..]) }, 160); cat(t, if s == 2 { fptr(" is ready to install") } else if s == 5 { fptr(".") } else { fptr("") }, 160)
+	if s < 2: put(t, if g_up_pct > (0 as! i32) { fptr("Downloading the update") } else { fptr("Checking for updates") }, 160)
+	if s == 3: put(t, fptr("Installing the update"), 160)
+	if s == 4: put(t, fptr("Restarting"), 160)
+	if s == 6: put(t, fptr("The update did not go through"), 160)
+	str_ui(c, x as! i32, y as! i32, t, ink); str_ui(c, (x + 1) as! i32, y as! i32, t, ink); y = y + 28
+	if s == 1 && g_up_pct > (0 as! i32): bar(c, x as! i32, y as! i32, w as! i32, 10 as! i32, g_up_pct, acc)
+	if s == 2:
+		y = lines(c, x, y, w, bptr(g_up_note[..]), ink); put(t, fptr("You have "), 160); cat(t, version(), 160); cat(t, fptr(". Your files and settings stay."), 160); _ := lines(c, x, y + 7, w, t, soft)
+		if pill(c, x as! i32, b, 170 as! i32, 28 as! i32, fptr("Install and restart"), acc, 1 as! i32) != (0 as! i32): g_up_act = 1 as! i32
+		if pill(c, (x + 184) as! i32, b, 84 as! i32, 28 as! i32, fptr("Later"), acc, 0 as! i32) != (0 as! i32): apps_close(c, idx)
+	if s == 6: _ := lines(c, x, y, w, bptr(g_up_msg[..]), soft)
+	if s == 5 || s == 6:
+		if pill(c, x as! i32, b, 140 as! i32, 28 as! i32, fptr("Check again"), acc, 0 as! i32) != (0 as! i32): g_up_act = 2 as! i32
+main(): return

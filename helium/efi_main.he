@@ -32,7 +32,10 @@ extern hw_preempt_tests() = "efi_hw_preempt_tests"
 extern exec_init() = "efi_exec_init"
 extern exec_file(term u64, path u64, args u64) i32 = "efi_exec_file"
 extern kth_start_live() = "efi_kth_start_live"
+extern upd_chain() = "amni_upd_chain"
+extern upd_start() = "amni_upd_start"
 extern kth_tick() = "efi_kth_tick"
+extern kth_idle(till u64) = "efi_kth_idle"
 extern apps_init() = "efi_apps_init"
 extern apps_render(c u64, idx i32) = "efi_apps_render"
 extern apps_key(c u64, focus_idx i32, sc u16, uc u16) = "efi_apps_key"
@@ -363,7 +366,7 @@ bo_hex4(d u64, n int, wide int):
 bo_name(d u64, n int):
 	wpath(d, fptr("Boot0000"), 16 as! i32)
 	bo_hex4(d + (8 as! u64), n, 1)
-bo_proto(h u64, a u32, b u16, c u16, t u64) u64:
+export "amni_efi_proto" bo_proto(h u64, a u32, b u16, c u16, t u64) u64:
 	bs u64 := ld8(os_state() + (32 as! u64))
 	gb byte[16] ~= []
 	st4(bptr(gb), a)
@@ -1043,6 +1046,8 @@ export "efi_main" amni_efi_main(img u64, sys u64) u64:
 	st8(lxsym(13), rdcr3())
 	ser_init()
 	ser_puts(fptr("AMNI-CORE PURE HELIUM OS BOOT\r\n"))
+	_ := file_init(bptr(g_files), bs, img)
+	upd_chain()
 	uefi_clear(con_out)
 	uefi_set_attr(con_out, 0x0B as! u64)
 	uefi_out_str(con_out, fptr("\r\n  AMNI-CORE OS  --  100% Pure Freestanding Helium + GF(17) + GPU-Assisted\r\n"))
@@ -1101,7 +1106,9 @@ export "efi_main" amni_efi_main(img u64, sys u64) u64:
 	acfg_sz byte[8] ~= []
 	st8(bptr(acfg_p), 0 as! u64)
 	st8(bptr(acfg_sz), 0 as! u64)
-	if file_read(bptr(g_files), fptr("\\EFI\\amni\\agent.cfg"), bptr(acfg_p), bptr(acfg_sz)) == (0 as! i32):
+	acfg_w byte[64] ~= []
+	wpath(bptr(acfg_w), fptr("\\EFI\\amni\\agent.cfg"), 32 as! i32)
+	if file_read(bptr(g_files), bptr(acfg_w), bptr(acfg_p), bptr(acfg_sz)) == (0 as! i32):
 		ap u64 := ld8(bptr(acfg_p))
 		asz u64 := ld8(bptr(acfg_sz))
 		if ap != (0 as! u64) && asz > (0 as! u64):
@@ -1113,6 +1120,7 @@ export "efi_main" amni_efi_main(img u64, sys u64) u64:
 	exec_init()
 	apps_init()
 	kth_start_live()
+	upd_start()
 	hw_install_faults()
 	hw_preempt_tests()
 	diag_log(0 as! i32, fptr("BOOT"), fptr("All subsystems online (GPU, Conn, Touch, Comms)"))
@@ -1162,6 +1170,7 @@ export "efi_main" amni_efi_main(img u64, sys u64) u64:
 		kth_tick()
 		main_frame()
 		used u64 := (mono_ns() - f0) / (1000 as! u64)
-		bs_stall(bs, if used < (15000 as! u64) { (16000 as! u64) - used } else { 1000 as! u64 })
+		till u64 := mono_ns() + ((if used < (15000 as! u64) { (16000 as! u64) - used } else { 1000 as! u64 }) * (1000 as! u64)); kth_idle(till); now u64 := mono_ns()
+		if now < till: bs_stall(bs, (till - now) / (1000 as! u64))
 	return 0 as! u64
 main(): return

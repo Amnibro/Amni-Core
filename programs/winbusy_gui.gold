@@ -1,0 +1,56 @@
+use std
+into winbusy_gui.he
+lang he
+
+This freestanding Windows guest opens a window whose worker thread never rests, to check that a busy program leaves the desktop and the other programs smooth. The window shows how far the worker got and how many timer ticks arrived. It is built for 64-bit and 32-bit Windows from the same source. It needs an empty `main` that just returns.
+
+```he
+extern st1(p u64, v u8) = "hr_st1"
+extern st4(p u64, v u32) = "hr_st4"
+extern st8(p u64, v u64) = "hr_st8"
+extern ld4(p u64) u32 = "hr_ld4"
+extern bptr(b const byte[:]) u64 = "hr_ffi_ptr"
+extern fptr(s str) u64 = "hr_ffi_ptr"
+extern RegisterClassA(wc u64) u16 = "RegisterClassA"
+extern CreateWindowExA(ex u32, cls u64, nm u64, st u32, x i32, y i32, w i32, h i32, par u64, id u64, inst u64, prm u64) u64 = "CreateWindowExA"
+extern DefWindowProcA(h u64, m u32, w u64, l u64) i64 = "DefWindowProcA"
+extern GetMessageA(m u64, h u64, a u32, b u32) i32 = "GetMessageA"
+extern TranslateMessage(m u64) i32 = "TranslateMessage"
+extern DispatchMessageA(m u64) i64 = "DispatchMessageA"
+extern PostQuitMessage(c i32) = "PostQuitMessage"
+extern SetTimer(h u64, id u64, ms u32, cb u64) u64 = "SetTimer"
+extern SetWindowTextA(h u64, t u64) i32 = "SetWindowTextA"
+extern CreateThread(sa u64, ss u64, start u64, param u64, fl u32, tid u64) u64 = "CreateThread"
+extern InterlockedIncrement(p u64) i32 = "InterlockedIncrement"
+extern ExitProcess(c u32) = "ExitProcess"
+g_msg byte[64] ~= []
+g_wc byte[80] ~= []
+g_txt byte[64] ~= []
+g_n byte[8] ~= []
+g_lab u64 ~= 0 as! u64
+g_tk i32 ~= 0 as! i32
+pw() u64: 8 as! u64
+put(at int, c int) int:
+	st1(bptr(g_txt[..]) + (at as! u64), c as! u8); at + 1
+num(at int, v i32) int:
+	k := if v > (9 as! i32) { num(at, v / (10 as! i32)) } else { at }
+	put(k, 48 + ((v % (10 as! i32)) as! int))
+busy(p u64) u32:
+	x ~= 1 as! u32
+	while true:
+		for i 7000000: x = x * (1664525 as! u32) + (1013904223 as! u32)
+		if x != (7 as! u32): _ := InterlockedIncrement(bptr(g_n[..]))
+	x
+wproc(h u64, m u32, w u64, l u64) i64:
+	if m == (1 as! u32):
+		g_lab = CreateWindowExA(0 as! u32, fptr("STATIC"), fptr("starting"), 0x50000000 as! u32, 20 as! i32, 20 as! i32, 240 as! i32, 24 as! i32, h, 100 as! u64, 0 as! u64, 0 as! u64); _ := SetTimer(h, 7 as! u64, 100 as! u32, 0 as! u64); _ := CreateThread(0 as! u64, 0 as! u64, c_callback(busy) as! u64, 0 as! u64, 0 as! u32, 0 as! u64); return 0 as! i64
+	if m == (0x0113 as! u32):
+		g_tk = g_tk + (1 as! i32); a := put(put(put(num(put(put(0, 87), 32), ld4(bptr(g_n[..])) as! i32), 32), 84), 32); _ := put(num(a, g_tk), 0); _ := SetWindowTextA(g_lab, bptr(g_txt[..])); return 0 as! i64
+	if m == (2 as! u32): PostQuitMessage(7 as! i32); return 0 as! i64
+	DefWindowProcA(h, m, w, l)
+export "mainCRTStartup" start():
+	st8(bptr(g_wc[..]) + pw(), c_callback(wproc) as! u64); st8(bptr(g_wc[..]) + (8 as! u64) + pw() * (5 as! u64), 16 as! u64); st8(bptr(g_wc[..]) + (8 as! u64) + pw() * (7 as! u64), fptr("AmniBusyClass")); _ := RegisterClassA(bptr(g_wc[..]))
+	h u64 := CreateWindowExA(0 as! u32, fptr("AmniBusyClass"), fptr("Busy worker"), 0x10CF0000 as! u32, 0x80000000 as! i32, 0x80000000 as! i32, 300 as! i32, 120 as! i32, 0 as! u64, 0 as! u64, 0 as! u64, 0 as! u64)
+	while GetMessageA(bptr(g_msg[..]), 0 as! u64, 0 as! u32, 0 as! u32) > (0 as! i32): _ := TranslateMessage(bptr(g_msg[..])); _ := DispatchMessageA(bptr(g_msg[..]))
+	ExitProcess(if h != (0 as! u64) { ld4(bptr(g_msg[..]) + pw() * (2 as! u64)) } else { 1 as! u32 })
+```

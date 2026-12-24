@@ -1,0 +1,311 @@
+use std
+into winproc.he
+lang he
+
+```he
+extern ld1(p u64) u8 = "hr_ld1"
+extern st1(p u64, v u8) = "hr_st1"
+extern ld2(p u64) u16 = "hr_ld2"
+extern st2(p u64, v u16) = "hr_st2"
+extern ld4(p u64) u32 = "hr_ld4"
+extern st4(p u64, v u32) = "hr_st4"
+extern ld8(p u64) u64 = "hr_ld8"
+extern st8(p u64, v u64) = "hr_st8"
+extern hcopy(d u64, s u64, n u64) = "hr_copy"
+extern hzero(d u64, n u64) = "hr_zero"
+extern bptr(b const byte[:]) u64 = "hr_ffi_ptr"
+extern rdcr3() u64 = "hr_rdcr3"
+extern wrcr3(v u64) = "hr_wrcr3"
+extern hcli() = "hr_cli"
+extern hsti() = "hr_sti"
+extern hpause() = "hr_pause"
+extern rdmsr(m u32) u64 = "hr_rdmsr"
+extern wrmsr(m u32, v u64) = "hr_wrmsr"
+extern sidt(p u64) = "hr_sidt"
+extern lidt(p u64) = "hr_lidt"
+extern irq_sym(k i32) u64 = "hr_irq_sym"
+extern cr4_clear(m u64) u64 = "hr_cr4_clear"
+extern xcr0() u32 = "hr_xcr0"
+extern os_state() u64 = "hr_os_state"
+extern coro_switch(save_rsp u64, load_rsp u64, load_cr3 u64) = "amni_wp_switch"
+extern bs_ap(ty i32, mt i32, pg u64, out u64) u64 = "esys_bs_ap"
+extern bs_fp(addr u64, pg u64) u64 = "esys_bs_fp"
+extern mono_ns() u64 = "amni_mono_ns"
+extern win_park(mode i32, till u64) = "efi_exec_park"
+extern win_fault(vec i32, rip u64, cr2 u64) = "efi_exec_win_fault"
+extern win_reap(code i32) = "efi_exec_reap"
+g_wp_thr byte[12800] ~= []
+g_wp_prc byte[1536] ~= []
+g_wp_blk byte[5760] ~= []
+g_wp_code byte[7680] ~= []
+g_wp_rng byte[1536] ~= []
+g_wp_own byte[256] ~= []
+g_wp_ttl byte[6144] ~= []
+g_wp_reg byte[51464] ~= []
+g_wp_ram byte[263808] ~= []
+g_wp_clip byte[12800] ~= []
+g_wp_main byte[8] ~= []
+g_wp_kidtr byte[16] ~= []
+g_wp_cr3 u64 ~= 0 as! u64
+g_wp_cur int ~= 0
+g_wp_ps int ~= 0
+g_wp_rr int ~= 0
+g_wp_slice u64 ~= 0 as! u64
+g_wp_tmr u64 ~= 0 as! u64
+g_wp_period u64 ~= 0 as! u64
+at(p u64, o int) u64: p + (o as! u64)
+thr(i int) u64: at(bptr(g_wp_thr[..]), i * 128)
+prc(p int) u64: at(bptr(g_wp_prc[..]), p * 128)
+g4(p u64, o int) int: ld4(at(p, o)) as! int
+p4(p u64, o int, v int): st4(at(p, o), v as! u32)
+g8(p u64, o int) u64: ld8(at(p, o))
+p8(p u64, o int, v u64): st8(at(p, o), v)
+pages_any(n u64) u64:
+	pb byte[8] ~= []; pp := bptr(pb[..]); st8(pp, 0 as! u64)
+	if bs_ap(0 as! i32, 2 as! i32, n, pp) == (0 as! u64): ld8(pp) else: 0 as! u64
+export "amni_wp_shared" wp_shared(k i32) u64: if k == (0 as! i32) { bptr(g_wp_reg[..]) } else { if k == (1 as! i32) { bptr(g_wp_ram[..]) } else { bptr(g_wp_clip[..]) } }
+wp_init():
+	if g_wp_cr3 == (0 as! u64): g_wp_cr3 = rdcr3()
+wp_gates():
+	f := irq_sym(2 as! i32); k := irq_sym(3 as! i32)
+	if f == (0 as! u64): return
+	_ := cr4_clear(128 as! u64)
+	sidt(f); n := (ld2(f) as! u64) + (1 as! u64); hzero(k, 4096 as! u64); hcopy(k, ld8(at(f, 2)), if n < (4096 as! u64) { n } else { 4096 as! u64 })
+	for v 256:
+		e := at(k, v * 16); h := if v < 32 { at(irq_sym(7 as! i32), v * 16) } else { at(irq_sym(0 as! i32), (v - 32) * 16) }
+		if (ld1(at(e, 5)) & (0x80 as! u8)) != (0 as! u8): st2(e, h as! u16); st1(at(e, 4), 0 as! u8); st1(at(e, 5), 0x8E as! u8); st2(at(e, 6), (h >> (16 as! u64)) as! u16); st4(at(e, 8), (h >> (32 as! u64)) as! u32)
+	st2(bptr(g_wp_kidtr[..]), 4095 as! u16); st8(at(bptr(g_wp_kidtr[..]), 2), k); st4(irq_sym(4 as! i32), xcr0() & (0xE7 as! u32))
+wp_timer(on bool):
+	bs := g8(os_state(), 32); gb byte[16] ~= []; gp := bptr(gb[..]); ob byte[8] ~= []; op := bptr(ob[..])
+	if bs == (0 as! u64) || irq_sym(2 as! i32) == (0 as! u64): return
+	if g_wp_tmr == (0 as! u64):
+		st4(gp, 0x26BACCB3 as! u32); st4(at(gp, 4), 0x11D46F42 as! u32); st4(at(gp, 8), 0x8000E7BC as! u32); st4(at(gp, 12), 0x81883CC7 as! u32); st8(op, 0 as! u64)
+		if c_call<u64>(g8(bs, 320), gp, 0 as! u64, op) == (0 as! u64): g_wp_tmr = ld8(op)
+	if g_wp_tmr == (0 as! u64): return
+	st8(op, 0 as! u64)
+	if on && c_call<u64>(g8(g_wp_tmr, 16), g_wp_tmr, op) == (0 as! u64) && ld8(op) > (20000 as! u64): g_wp_period = ld8(op); _ := c_call<u64>(g8(g_wp_tmr, 8), g_wp_tmr, 20000 as! u64)
+	if !on && g_wp_period != (0 as! u64): _ := c_call<u64>(g8(g_wp_tmr, 8), g_wp_tmr, g_wp_period); g_wp_period = 0 as! u64
+wp_page(p int) u64:
+	r := prc(p); u := g8(r, 48)
+	if u >= g8(r, 40): return 0 as! u64
+	p8(r, 48, u + (1 as! u64)); g8(r, 32) + u * (4096 as! u64)
+wp_split(t u64, v u64, sh int):
+	big := sh == 30; base := v & (0x000FFFFFFFFFF000 as! u64) & (~(((1 as! u64) << (sh as! u64)) - (1 as! u64)))
+	fl := (v & (0x800000000000007F as! u64)) | (if big { (v & (0x1000 as! u64)) | (0x80 as! u64) } else { if (v & (0x1000 as! u64)) != (0 as! u64) { 0x80 as! u64 } else { 0 as! u64 } })
+	for i 512: st8(at(t, i * 8), base + ((i as! u64) << ((sh - 9) as! u64)) | fl)
+wp_pte(p int, va u64) u64:
+	r := prc(p); lo := g8(r, 32); hi := lo + g8(r, 40) * (4096 as! u64); tab ~= g8(r, 8); sh ~= if (cr4_clear(0 as! u64) & (0x1000 as! u64)) != (0 as! u64) { 48 } else { 39 }
+	while sh > 12:
+		e := tab + ((va >> (sh as! u64)) & (511 as! u64)) * (8 as! u64); v := ld8(e); a := v & (0x000FFFFFFFFFF000 as! u64); live := (v & (1 as! u64)) != (0 as! u64); leaf := (v & (0x80 as! u64)) != (0 as! u64)
+		if live && !leaf && a >= lo && a < hi: tab = a
+		else:
+			t := wp_page(p)
+			if t == (0 as! u64): return 0 as! u64
+			if !live: hzero(t, 4096 as! u64)
+			else if leaf: wp_split(t, v, sh)
+			else: hcopy(t, a, 4096 as! u64)
+			st8(e, t | (7 as! u64)); tab = t
+		sh = sh - 9
+	tab + ((va >> (12 as! u64)) & (511 as! u64)) * (8 as! u64)
+wp_map(p int, va u64, pa u64, n u64) bool:
+	i ~= 0 as! u64
+	while i < n:
+		e := wp_pte(p, va + i * (4096 as! u64))
+		if e == (0 as! u64): return false
+		st8(e, (pa + i * (4096 as! u64)) | (3 as! u64)); i = i + (1 as! u64)
+	if (wp_proc() as! int) == p: wrcr3(g8(prc(p), 8))
+	true
+wp_keep(p int, pa u64, n u64) bool:
+	r := prc(p); k := g4(r, 60)
+	if k >= 30: return false
+	b := at(bptr(g_wp_blk[..]), (p * 30 + k) * 16); st8(b, pa); p8(b, 8, n); p4(r, 60, k + 1); true
+export "amni_wp_proc" wp_proc() i32: (if g_wp_cur > 0 { g4(thr(g_wp_cur - 1), 4) - 1 } else { g_wp_ps - 1 }) as! i32
+export "amni_wp_guest" wp_guest() i32: if g_wp_cur > 0 && g4(thr(g_wp_cur - 1), 4) > 0 { 1 as! i32 } else { 0 as! i32 }
+export "amni_wp_enter" wp_enter(p i32): g_wp_ps = (p as! int) + 1; wrcr3(g8(prc(p as! int), 8))
+export "amni_wp_leave" wp_leave(): g_wp_ps = 0; wrcr3(g_wp_cr3)
+export "amni_wp_state" wp_state(p i32) i32: if p < (0 as! i32) || p >= (12 as! i32) { 0 as! i32 } else { g4(prc(p as! int), 0) as! i32 }
+export "amni_wp_code" wp_code(p i32) i32: g4(prc(p as! int), 4) as! i32
+export "amni_wp_name" wp_name(p i32) u64: at(prc(p as! int), 80)
+export "amni_wp_hold" wp_hold(p i32, on i32): p4(prc(p as! int), 56, on as! int)
+export "amni_wp_begin" wp_begin(name u64) i32:
+	wp_init(); p ~= -1; live ~= 0; lo := irq_sym(5 as! i32); n := (irq_sym(6 as! i32) - lo) / (4096 as! u64)
+	for i 12:
+		if g4(prc(i), 0) != 0: live = live + 1
+		else if p < 0: p = i
+	if p < 0 || lo == (0 as! u64): return -1 as! i32
+	r := prc(p); hzero(r, 128 as! u64); bank := pages_any(n); ar := pages_any(140 as! u64)
+	if bank == (0 as! u64) || ar == (0 as! u64):
+		if bank != (0 as! u64): _ := bs_fp(bank, n)
+		if ar != (0 as! u64): _ := bs_fp(ar, 140 as! u64)
+		return -2 as! i32
+	if live == 0: wp_gates(); wp_timer(true)
+	hcopy(bank, lo, n * (4096 as! u64)); p4(r, 0, 1); p8(r, 16, bank); p8(r, 24, n); p8(r, 32, ar); p8(r, 40, 140 as! u64)
+	root := wp_page(p); hcopy(root, g_wp_cr3 & (0x000FFFFFFFFFF000 as! u64), 4096 as! u64); p8(r, 8, root); p8(r, 72, mono_ns()); p4(r, 56, 1)
+	k ~= 0
+	while name != (0 as! u64) && k < 46 && ld1(at(name, k)) != (0 as! u8): st1(at(r, 80 + k), ld1(at(name, k))); k = k + 1
+	z := wp_pte(p, 0 as! u64)
+	if z == (0 as! u64) || !wp_map(p, lo, bank, n): wp_drop(p as! i32); return -2 as! i32
+	st8(z, 0 as! u64)
+	p as! i32
+export "amni_wp_drop" wp_drop(pi i32):
+	p := pi as! int; r := prc(p); live ~= 0
+	for i 100:
+		if g4(thr(i), 0) != 0 && g4(thr(i), 4) == p + 1: thr_free(i)
+	for k (g4(r, 60)): b := at(bptr(g_wp_blk[..]), (p * 30 + k) * 16); _ := bs_fp(ld8(b), g8(b, 8))
+	for k 64:
+		b := at(bptr(g_wp_rng[..]), k * 24); m := g4(b, 16)
+		if g8(b, 8) != (0 as! u64) && (m & (1 << p)) != 0:
+			p4(b, 16, m & (~(1 << p)))
+			if g4(b, 16) == 0: _ := bs_fp(ld8(b), g8(b, 8)); p8(b, 8, 0 as! u64)
+	for k 64:
+		if g4(bptr(g_wp_own[..]), k * 4) == p + 1: p4(bptr(g_wp_own[..]), k * 4, 0)
+	_ := bs_fp(g8(r, 16), g8(r, 24)); _ := bs_fp(g8(r, 32), g8(r, 40)); hzero(r, 128 as! u64)
+	for i 12: live = live + g4(prc(i), 0)
+	if live == 0: wp_timer(false)
+rng_find(a u64) int:
+	for k 64:
+		b := at(bptr(g_wp_rng[..]), k * 24)
+		if g8(b, 8) != (0 as! u64) && a >= ld8(b) && a < ld8(b) + g8(b, 8) * (4096 as! u64): return k
+	-1
+export "amni_wp_fixed" wp_fixed(va u64, n u64) i32:
+	p := wp_proc() as! int; i ~= 0 as! u64
+	if p < 0: return 0 as! i32
+	while i < n:
+		a := va + i * (4096 as! u64); k := rng_find(a); m ~= 1 as! u64
+		if k >= 0:
+			b := at(bptr(g_wp_rng[..]), k * 24); left := g8(b, 8) - (a - ld8(b)) / (4096 as! u64); m = if left < n - i { left } else { n - i }
+			pa := pages_any(m)
+			if pa == (0 as! u64): return 0 as! i32
+			if !wp_keep(p, pa, m): _ := bs_fp(pa, m); return 0 as! i32
+			if !wp_map(p, a, pa, m): return 0 as! i32
+			p4(b, 16, g4(b, 16) | (1 << p))
+		else:
+			while i + m < n && rng_find(a + m * (4096 as! u64)) < 0: m = m + (1 as! u64)
+			s ~= -1; pb byte[8] ~= []; pp := bptr(pb[..]); st8(pp, a)
+			for j 64:
+				if s < 0 && g8(at(bptr(g_wp_rng[..]), j * 24), 8) == (0 as! u64): s = j
+			if s < 0 || bs_ap(2 as! i32, 2 as! i32, m, pp) != (0 as! u64): return 0 as! i32
+			b := at(bptr(g_wp_rng[..]), s * 24); st8(b, a); p8(b, 8, m); p4(b, 16, 1 << p)
+		i = i + m
+	1 as! i32
+export "amni_wp_guest_code" wp_guest_code(a u64, n u64):
+	p := wp_proc() as! int
+	if p < 0: return
+	r := prc(p); k := g4(r, 64)
+	if k < 40: b := at(bptr(g_wp_code[..]), (p * 40 + k) * 16); st8(b, a); p8(b, 8, a + n * (4096 as! u64)); p4(r, 64, k + 1)
+in_code(p int, a u64) bool:
+	for k (g4(prc(p), 64)):
+		b := at(bptr(g_wp_code[..]), (p * 40 + k) * 16)
+		if a >= ld8(b) && a < g8(b, 8): return true
+	false
+export "amni_wp_own" wp_own(ix i32, on i32):
+	if ix >= (0 as! i32) && ix < (64 as! i32): p4(bptr(g_wp_own[..]), (ix as! int) * 4, if on != (0 as! i32) { (wp_proc() as! int) + 1 } else { 0 })
+export "amni_wp_title" wp_title(ix i32, s u64) u64:
+	if ix < (0 as! i32) || ix >= (64 as! i32): return s
+	t := at(bptr(g_wp_ttl[..]), (ix as! int) * 96); hcopy(t, s, 95 as! u64); t
+export "amni_wp_owner" wp_owner(ix i32) i32: if ix >= (0 as! i32) && ix < (64 as! i32) { (g4(bptr(g_wp_own[..]), (ix as! int) * 4) - 1) as! i32 } else { -1 as! i32 }
+seed(stk u64, sz u64, entry u64) u64:
+	top := ((stk + sz) & (~(15 as! u64))) - (16 as! u64); st8(top, entry); hzero(top - (224 as! u64), 224 as! u64); top - (224 as! u64)
+export "amni_wp_thread" wp_thread(p i32, entry u64, arg i32, pages i32, wide i32) i32:
+	wp_init()
+	for i 100:
+		if g4(thr(i), 0) == 0:
+			t := thr(i); k := pages_any(pages as! u64)
+			if k == (0 as! u64): return -1 as! i32
+			hzero(t, 128 as! u64); p4(t, 4, (p as! int) + 1); p8(t, 8, seed(k, (pages as! u64) * (4096 as! u64), entry)); p8(t, 16, if p >= (0 as! i32) { g8(prc(p as! int), 8) } else { g_wp_cr3 })
+			p8(t, 48, k); p8(t, 56, pages as! u64); p4(t, 72, arg as! int); p4(t, 80, wide as! int); p4(t, 0, 1); return i as! i32
+	-1 as! i32
+export "amni_wp_block" wp_block(i i32, pa u64, n u64): p8(thr(i as! int), 88, pa); p8(thr(i as! int), 96, n)
+export "amni_wp_arg" wp_arg() i32: if g_wp_cur > 0 { g4(thr(g_wp_cur - 1), 72) as! i32 } else { -1 as! i32 }
+export "amni_wp_mem" wp_mem(k i32) u64: if g_wp_cur > 0 { g8(thr(g_wp_cur - 1), if k == (0 as! i32) { 48 } else { 88 }) } else { 0 as! u64 }
+export "amni_wp_suspend" wp_suspend(i i32, n i32): p4(thr(i as! int), 84, n as! int)
+export "amni_wp_kill" wp_kill(i i32): p4(thr(i as! int), 0, 2)
+thr_free(i int):
+	t := thr(i)
+	if g8(t, 48) != (0 as! u64): _ := bs_fp(g8(t, 48), g8(t, 56))
+	if g8(t, 88) != (0 as! u64): _ := bs_fp(g8(t, 88), g8(t, 96))
+	hzero(t, 128 as! u64)
+out(st int, till u64):
+	t := thr(g_wp_cur - 1); p4(t, 0, st); p8(t, 64, till); hcli()
+	if g4(t, 4) > 0: p8(t, 24, rdmsr(0xC0000101 as! u32)); p8(t, 32, rdmsr(0xC0000100 as! u32))
+	if g4(t, 80) != 0: lidt(irq_sym(2 as! i32))
+	g_wp_cur = 0; coro_switch(at(t, 8), ld8(bptr(g_wp_main[..])), g_wp_cr3)
+run(i int):
+	t := thr(i); p4(t, 0, 1); hcli(); g_wp_cur = i + 1; g_wp_slice = mono_ns() + (2000000 as! u64)
+	if g4(t, 4) > 0: wrmsr(0xC0000101 as! u32, g8(t, 24)); wrmsr(0xC0000100 as! u32, g8(t, 32))
+	if g4(t, 80) != 0: lidt(bptr(g_wp_kidtr[..]))
+	coro_switch(bptr(g_wp_main[..]), g8(t, 8), g8(t, 16)); hsti()
+export "amni_wp_yield" wp_yield(mode i32, till u64):
+	if g_wp_cur > 0: out(if mode == (0 as! i32) { 1 } else { 4 }, till); hsti()
+export "amni_wp_end" wp_end():
+	if g_wp_cur > 0: out(2, 0 as! u64)
+export "amni_wp_poke" wp_poke():
+	p := (wp_proc() as! int) + 1
+	for i 100:
+		if g4(thr(i), 0) == 4 && g4(thr(i), 4) == p: p4(thr(i), 0, 1)
+export "amni_wp_finish" wp_finish(pi i32, code i32):
+	r := prc(pi as! int); me := g_wp_cur > 0 && g4(thr(g_wp_cur - 1), 4) == (pi as! int) + 1
+	if g4(r, 0) == 1: p4(r, 0, 2); p4(r, 4, code as! int)
+	for i 100:
+		if g4(thr(i), 4) == (pi as! int) + 1 && g4(thr(i), 0) != 0 && i != g_wp_cur - 1: p4(thr(i), 0, 2)
+	if me: wp_end()
+pass(till u64, wake bool) int:
+	wp_init(); n ~= 0; go ~= true; now ~= mono_ns()
+	for i 100:
+		s := g4(thr(i), 0)
+		if s == 2: thr_free(i)
+		else if s == 4 && wake: p4(thr(i), 0, 1)
+	while go:
+		go = false
+		for k 100:
+			if n == 0 || now < till:
+				g_wp_rr = (g_wp_rr + 1) % 100; t := thr(g_wp_rr); s := g4(t, 0)
+				if (s == 1 || (s == 4 && g8(t, 64) != (0 as! u64) && now >= g8(t, 64))) && g4(t, 84) == 0: run(g_wp_rr); n = n + 1; go = true; now = mono_ns()
+		if now >= till: go = false
+	for p 12:
+		if g4(prc(p), 0) == 2 && g4(prc(p), 56) == 0: wp_enter(p as! i32); win_reap(g4(prc(p), 4) as! i32); wp_leave(); wp_drop(p as! i32)
+	n
+export "efi_kth_tick" efi_kth_tick(): _ := pass(mono_ns() + (7000000 as! u64), true)
+export "efi_kth_idle" efi_kth_idle(till u64):
+	for i 100:
+		if g4(thr(i), 4) > 0:
+			while mono_ns() < till && pass(till, false) > 0: hpause()
+			return
+idle_all(p int) bool:
+	for i 100:
+		t := thr(i)
+		if g4(t, 4) == p + 1 && g4(t, 0) != 0 && (g4(t, 0) != 4 || g8(t, 64) != (0 as! u64)): return false
+	true
+export "amni_wp_wait" wp_wait(p i32, till u64) i32:
+	quiet ~= mono_ns()
+	while wp_state(p) == (1 as! i32) && (till == (0 as! u64) || mono_ns() < till):
+		_ := pass(mono_ns() + (1000000 as! u64), true)
+		if !idle_all(p as! int): quiet = mono_ns()
+		if till == (0 as! u64) && mono_ns() - quiet > (7000000000 as! u64): wp_finish(p, 258 as! i32)
+		nap := mono_ns() + (200000 as! u64)
+		while idle_all(p as! int) && mono_ns() < nap: hpause()
+	if wp_state(p) == (2 as! i32) { 1 as! i32 } else { 0 as! i32 }
+export "amni_irq_guest" irq_guest(rip u64) i32: if g_wp_cur > 0 && g4(thr(g_wp_cur - 1), 4) > 0 && in_code(g4(thr(g_wp_cur - 1), 4) - 1, rip) { 1 as! i32 } else { 0 as! i32 }
+export "amni_irq_preempt" irq_preempt(rip u64, vec u64):
+	if g_wp_cur > 0 && mono_ns() >= g_wp_slice: win_park(0 as! i32, 0 as! u64); hcli()
+export "amni_flt_guest" flt_guest(rip u64, vec u64, err u64, cr2 u64):
+	b := irq_sym(8 as! i32); e := b + (ld4(b + (ld4(at(b, 60)) as! u64) + (80 as! u64)) as! u64)
+	if vec == (2 as! u64) || vec == (18 as! u64) || wp_guest() == (0 as! i32) || (irq_guest(rip) == (0 as! i32) && (rip < b || rip >= e)): return
+	win_fault(vec as! i32, rip, cr2)
+export "amni_kth_yield" amni_kth_yield(): wp_yield(1 as! i32, 0 as! u64)
+held() bool:
+	for i 100:
+		t := thr(i)
+		if i != g_wp_cur - 1 && g4(t, 104) != 0 && g4(t, 0) != 2 && g4(t, 0) != 0 && g4(t, 84) == 0: return true
+	false
+export "amni_wp_lock" wp_lock():
+	while held():
+		if g_wp_cur > 0: wp_yield(1 as! i32, mono_ns() + (2000000 as! u64))
+		else: efi_kth_tick()
+	if g_wp_cur > 0: p4(thr(g_wp_cur - 1), 104, 1)
+export "amni_wp_held" wp_held() i32: if held(): 1 as! i32 else: 0 as! i32
+export "amni_wp_unlock" wp_unlock(): if g_wp_cur > 0: p4(thr(g_wp_cur - 1), 104, 0)
+export "amni_kth_exit" amni_kth_exit(): wp_end()
+export "amni_kth_in_thread" amni_kth_in_thread() i32: if g_wp_cur > 0 { 1 as! i32 } else { 0 as! i32 }
+main(): return
+```

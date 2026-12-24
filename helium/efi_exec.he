@@ -20,7 +20,50 @@ extern os_state() u64 = "hr_os_state"
 extern main_sym(k i32) u64 = "hr_main_sym"
 extern esys_sym(k i32) u64 = "hr_esys_sym"
 extern main_isr(k i32) u64 = "hr_main_isr"
-extern coro_switch(save_rsp u64, load_rsp u64, load_cr3 u64) = "amni_sub_coro_switch"
+extern efi_kth_tick() = "efi_kth_tick"
+extern amni_kth_yield() = "amni_kth_yield"
+extern amni_kth_exit() = "amni_kth_exit"
+extern wp_begin(name u64) i32 = "amni_wp_begin"
+extern wp_enter(p i32) = "amni_wp_enter"
+extern wp_leave() = "amni_wp_leave"
+extern wp_drop(p i32) = "amni_wp_drop"
+extern wp_hold(p i32, on i32) = "amni_wp_hold"
+extern wp_state(p i32) i32 = "amni_wp_state"
+extern wp_code(p i32) i32 = "amni_wp_code"
+extern wp_name(p i32) u64 = "amni_wp_name"
+extern wp_proc() i32 = "amni_wp_proc"
+extern wp_guest() i32 = "amni_wp_guest"
+extern wp_fixed(va u64, n u64) i32 = "amni_wp_fixed"
+extern wp_guest_code(a u64, n u64) = "amni_wp_guest_code"
+extern wp_own(ix i32, on i32) = "amni_wp_own"
+extern wp_title(ix i32, s u64) u64 = "amni_wp_title"
+extern wp_owner(ix i32) i32 = "amni_wp_owner"
+extern wp_thread(p i32, entry u64, arg i32, pages i32, wide i32) i32 = "amni_wp_thread"
+extern wp_block(i i32, pa u64, n u64) = "amni_wp_block"
+extern wp_arg() i32 = "amni_wp_arg"
+extern wp_mem(k i32) u64 = "amni_wp_mem"
+extern wp_kill(i i32) = "amni_wp_kill"
+extern wp_yield(mode i32, till u64) = "amni_wp_yield"
+extern wp_end() = "amni_wp_end"
+extern wp_poke() = "amni_wp_poke"
+extern wp_finish(p i32, code i32) = "amni_wp_finish"
+extern wp_wait(p i32, till u64) i32 = "amni_wp_wait"
+extern exec_thread(teb u64, lbase u64, sbase u64, stop u64, tid u32) = "amni_exec_thread"
+extern tls_notify(why u32) = "amni_exec_tls_notify"
+extern l32_set_winend(f u64) = "amni_linux32_set_winend"
+extern l32_ctx(b u64, load i32) = "amni_linux32_ctx"
+extern l32_thread(stub u64, entry u32, sp u32, teb u32, istlo u64, isthi u64) = "amni_linux32_thread"
+extern sys_cur() i32 = "w32_sys_cur"
+extern sys_set_cur(v i32) = "w32_sys_set_cur"
+extern sys_tid() u32 = "w32_sys_tid"
+extern sys_live() i32 = "w32_sys_live"
+extern sys_by_tid(tid u32) i32 = "w32_sys_by_tid"
+extern sys_thread_proc(idx i32) u64 = "w32_sys_thread_proc"
+extern sys_thread_param(idx i32) u64 = "w32_sys_thread_param"
+extern sys_thread_end(code u32) = "w32_sys_thread_end"
+extern sys_poll(n u32, hs u64, all i32) i32 = "w32_sys_poll"
+extern w32_last() u32 = "w32_get_last_error"
+extern w32_set_last(e u32) = "w32_set_last_error"
 extern bs_ap(ty i32, mt i32, pg u64, out u64) u64 = "esys_bs_ap"
 extern bs_fp(addr u64, pg u64) u64 = "esys_bs_fp"
 extern file_read(ctx u64, wp u64, odata u64, osz u64) i32 = "amni_efi_file_read"
@@ -63,7 +106,6 @@ extern pe_imports(img u64, data u64, sz u32, res u64) i32 = "amni_pe_resolve_imp
 extern pe_export(img u64, nm u64) u64 = "amni_pe_get_export"
 extern run_elf(img u64, api u64) i32 = "amni_exec_elf"
 extern run_pe(img u64, ctx u64) i32 = "amni_exec_pe"
-extern exec_exit(code i32) = "amni_exec_exit"
 extern nt_init(ctx u64, pid u32, base u64) = "amni_nt_init"
 extern w32_resolve(dll u64, f u64) u64 = "amni_win32_resolve"
 extern w32_unimpl() u64 = "amni_win32_unimpl_addr"
@@ -91,7 +133,6 @@ extern w32_set_guest32(g u64) = "amni_win32_set_guest32"
 extern l32_run(entry u64, ib u64, isz u32, sb u64, ssz u32, stub u64, stub32 u32, argc i32, argv u64, aux u64) i32 = "amni_linux32_run"
 extern l32_set_hook(h u64, teb u32) = "amni_linux32_set_winhook"
 extern l32_callback(f u32, args u64, n i32) i64 = "amni_linux32_callback"
-extern l32_exit(code i32) = "amni_linux32_exit"
 extern l32_set_log(s u64) = "amni_linux32_set_log"
 extern lx_set_trace(p u64, on i32) = "amni_linux_set_trace"
 extern l32_set_trace(on i32) = "amni_linux32_set_trace"
@@ -165,7 +206,6 @@ g_pe_handler byte[16384] ~= []
 g_pe_argbytes byte[1024] ~= []
 g_pe_isexit byte[256] ~= []
 g_win_is32 i32 ~= 0 as! i32
-g_low_prev u32 ~= 0 as! u32
 g_pg32 u64 ~= 0 as! u64
 g_wclasses byte[1280] ~= []
 g_whwnd byte[8192] ~= []
@@ -188,22 +228,17 @@ g_mbox_res int ~= 0
 g_pe_gui int ~= 0
 g_gui_on int ~= 0
 g_gui_wait int ~= 0
-g_gui_slot i32 ~= 0 as! i32
 g_gui_term u64 ~= 0 as! u64
 g_gui_data u64 ~= 0 as! u64
 g_win_quit u32 ~= 0 as! u32
 g_win_quitcode u32 ~= 0 as! u32
 g_menu_ctr u32 ~= 0 as! u32
 g_dd_n i32 ~= 0 as! i32
-g_kth_rsp byte[48] ~= []
-g_kth_state byte[24] ~= []
-g_kth_stk byte[98320] ~= []
-g_kth_main_rsp byte[8] ~= []
-g_kth_cr3 u64 ~= 0 as! u64
-g_kth_cur1 i32 ~= 0 as! i32
-g_kth_rr i32 ~= 0 as! i32
+g_wsend byte[448] ~= []
+g_wstk int ~= 0
 g_kth_order byte[64] ~= []
 g_kth_order_n i32 ~= 0 as! i32
+g_kth_left int ~= 0
 g_exec_term u64 ~= 0 as! u64
 g_wasm_arena byte[4194304] ~= []
 g_wasm_atop u64 ~= 0 as! u64
@@ -414,13 +449,23 @@ hwnd_get(h u64) u64:
 	i := hwnd_ix(h)
 	if i < 0: return 0 as! u64
 	whwnd_ptr(i)
-gui_live() bool: g_gui_on != 0 && g_kth_cur1 > (0 as! i32)
-gui_yield():
-	if g_win_is32 == (0 as! i32):
-		amni_kth_yield(); hsti()
-		return
-	cr u64 := rdcr3(); lowp u64 := esys_sym(46 as! i32)
-	st4(lowp, g_low_prev); hsti(); amni_kth_yield(); hcli(); wrcr3(cr); st4(lowp, 1 as! u32)
+gui_live() bool: g_gui_on != 0 && wp_guest() != (0 as! i32)
+export "efi_exec_park" win_park(mode i32, till u64):
+	if wp_guest() == (0 as! i32): amni_kth_yield(); return
+	cb byte[128] ~= []; c u64 := bptr(cb[..]); lowp u64 := esys_sym(46 as! i32); low u32 := ld4(lowp); cur i32 := sys_cur(); err u32 := w32_last(); b32 := g_win_is32 != (0 as! i32)
+	if b32: l32_ctx(c, 0 as! i32)
+	st4(lowp, 0 as! u32); wp_yield(mode, till); st4(lowp, low); sys_set_cur(cur); w32_set_last(err)
+	if b32: l32_ctx(c, 1 as! i32)
+send_ptr(i int) u64: bptr(g_wsend[..]) + ((i * 64) as! u64)
+send_serve():
+	me u32 := sys_tid()
+	for i 7:
+		s u64 := send_ptr(i)
+		if gi(s, 0) == 1 && g4(s, 4) == me:
+			pi(s, 0, 3); h u64 := g8(s, 8); hw u64 := hwnd_get(h)
+			p8(s, 40, if hw == (0 as! u64) { 0 as! u64 } else { win_callproc(g8(hw, 8), h, g4(s, 48), g8(s, 16), g8(s, 24)) as! u64 }); pi(s, 0, 2); wp_poke()
+win_pause(till u64): send_serve(); win_park(1 as! i32, till); send_serve()
+due(ms u32) u64: if ms == (0xFFFFFFFF as! u32) { 0 as! u64 } else { mono_ns() + ((ms as! u64) * (1000000 as! u64)) }
 win_child(hw u64) bool: (g4(hw, 136) & (0x40000000 as! u32)) != (0 as! u32) && g8(hw, 168) != (0 as! u64)
 win_has(hw u64, f int) bool: (g4(hw, 208) & (f as! u32)) != (0 as! u32)
 win_flag(hw u64, on int, off int): p4(hw, 208, (g4(hw, 208) & (~(off as! u32))) | (on as! u32))
@@ -538,17 +583,21 @@ dc_shape(hdc u64, x0 int, y0 int, x1 int, y1 int, rx int, ry int) i32:
 			box(c, l + o, t + row, n - o, 1, pen); box(c, r - n, t + row, n - o, 1, pen)
 			if br >= 0: box(c, l + n, t + row, r - l - 2 * n, 1, br)
 	1 as! i32
-msg_post(hwnd u64, msg u32, wp u64, lp u64):
+msg_put(tid u32, hwnd u64, msg u32, wp u64, lp u64):
 	nxt i32 := (g_msgq_tail + (1 as! i32)) % (96 as! i32)
 	if nxt == g_msgq_head: return
 	mp u64 := wmsg_ptr(g_msgq_tail)
-	p8(mp, 0, hwnd); p4(mp, 8, msg); p4(mp, 12, 0 as! u32); p8(mp, 16, wp); p8(mp, 24, lp)
-	g_msgq_tail = nxt
+	p8(mp, 0, hwnd); p4(mp, 8, msg); p4(mp, 12, tid); p8(mp, 16, wp); p8(mp, 24, lp)
+	g_msgq_tail = nxt; wp_poke()
+win_tid(hwnd u64) u32:
+	hw u64 := hwnd_get(hwnd)
+	if hw != (0 as! u64): g4(hw, 188) else: sys_tid()
+msg_post(hwnd u64, msg u32, wp u64, lp u64): msg_put(win_tid(hwnd), hwnd, msg, wp, lp)
 msg_front(hwnd u64, msg u32, wp u64, lp u64):
 	prv i32 := (g_msgq_head + (95 as! i32)) % (96 as! i32)
 	if prv == g_msgq_tail: return
 	mp u64 := wmsg_ptr(prv)
-	p8(mp, 0, hwnd); p4(mp, 8, msg); p4(mp, 12, 0 as! u32); p8(mp, 16, wp); p8(mp, 24, lp)
+	p8(mp, 0, hwnd); p4(mp, 8, msg); p4(mp, 12, sys_tid()); p8(mp, 16, wp); p8(mp, 24, lp)
 	g_msgq_head = prv
 msg_write(m u64, hwnd u64, msg u32, wp u64, lp u64):
 	if m == (0 as! u64): return
@@ -567,7 +616,34 @@ win_callproc(proc u64, hwnd u64, msg u32, wp u64, lp u64) i64:
 w_send_msg(h u64, m u32, wp u64, lp u64) i64:
 	hw := hwnd_get(h)
 	if hw == (0 as! u64): return 0 as! i64
-	win_callproc(g8(hw, 8), h, m, wp, lp)
+	own u32 := g4(hw, 188); s u64 ~= 0 as! u64
+	if own == sys_tid() || sys_by_tid(own) < (-1 as! i32): return win_callproc(g8(hw, 8), h, m, wp, lp)
+	while s == (0 as! u64):
+		for i 7:
+			if s == (0 as! u64) && gi(send_ptr(i), 0) == 0: s = send_ptr(i)
+		if s == (0 as! u64): win_pause(0 as! u64)
+	p4(s, 4, own); p8(s, 8, h); p8(s, 16, wp); p8(s, 24, lp); p8(s, 40, 0 as! u64); p4(s, 48, m); pi(s, 0, 1); wp_poke()
+	while gi(s, 0) != 2 && sys_by_tid(own) >= (-1 as! i32): win_pause(0 as! u64)
+	r := g8(s, 40) as! i64; pi(s, 0, 0); r
+w_send_note(h u64, m u32, wp u64, lp u64) i32:
+	if hwnd_get(h) == (0 as! u64): return 0 as! i32
+	if win_tid(h) == sys_tid(): _ := w_send_msg(h, m, wp, lp)
+	else: msg_post(h, m, wp, lp)
+	1 as! i32
+w_send_timeout(h u64, m u32, wp u64, lp u64, fl u32, ms u32, out u64) u64:
+	if hwnd_get(h) == (0 as! u64): return 0 as! u64
+	r u64 := w_send_msg(h, m, wp, lp) as! u64
+	if out != (0 as! u64) && g_win_is32 != (0 as! i32): p4(out, 0, r as! u32)
+	else if out != (0 as! u64): st8(out, r)
+	1 as! u64
+w_post_tmsg(tid u32, m u32, wp u64, lp u64) i32:
+	if sys_by_tid(tid) < (-1 as! i32): return 0 as! i32
+	msg_put(tid, 0 as! u64, m, wp, lp)
+	1 as! i32
+w_win_thread(h u64, pid u64) u32:
+	if hwnd_get(h) == (0 as! u64): return 0 as! u32
+	if pid != (0 as! u64): st4(pid, 0x1717 as! u32)
+	win_tid(h)
 eq_ci(p u64, s str) bool:
 	sp u64 := fptr(s); n := len(s)
 	for i n:
@@ -598,8 +674,9 @@ win_present(i int):
 	if c == (0 as! u64) || win_child(hw) || gi(hw, 204) != 0: return
 	ix := gfx_win_open(c, hw + (16 as! u64), g4(hw, 128) as! i32, g4(hw, 132) as! i32, g4(hw, 120) as! i32, g4(hw, 124) as! i32, 32 as! u8, 0xFF1E3A78 as! u32) as! int
 	pi(hw, 204, ix + 1)
+	if ix >= 0: wp_own(ix as! i32, 1 as! i32); p8(c + ((56 + ix * 72) as! u64), 56, wp_title(ix as! i32, hw + (16 as! u64)))
 win_unpresent(hw u64):
-	if gi(hw, 204) != 0: gfx_win_close(g8(os_state(), 64), (gi(hw, 204) - 1) as! i32)
+	if gi(hw, 204) != 0: gfx_win_close(g8(os_state(), 64), (gi(hw, 204) - 1) as! i32); wp_own((gi(hw, 204) - 1) as! i32, 0 as! i32)
 	pi(hw, 204, 0)
 win_invalid(i int): win_flag(whwnd_ptr(i), 3, 0)
 w_show_win(h u64, cmd i32) i32:
@@ -627,9 +704,9 @@ w_create_win_a(ex u32, cls u64, name u64, style u32, x_in i32, y_in i32, w_in i3
 	w ~= w_in as! int; h ~= h_in as! int; x ~= x_in as! int; y ~= y_in as! int
 	if (w <= 0 && !kid) || w > 4000: w = 460
 	if (h <= 0 && !kid) || h > 3000: h = 320
-	if x < -30000 || x > 30000: x = 90 + si * 28; y = 70 + si * 28
+	if x < -30000 || x > 30000: k := (si + (wp_proc() as! int)) % 14; x = 90 + k * 35; y = 70 + k * 28
 	if g_gui_on != 0 && !kid && y < 36: y = 36
-	pi(hw, 200, 1); pi(hw, 120, w); pi(hw, 124, h); pi(hw, 128, x); pi(hw, 132, y); p4(hw, 136, style); p4(hw, 140, menu as! u32); p8(hw, 168, par); pi(hw, 180, 1); p4(hw, 184, ex)
+	pi(hw, 200, 1); pi(hw, 120, w); pi(hw, 124, h); pi(hw, 128, x); pi(hw, 132, y); p4(hw, 136, style); p4(hw, 140, menu as! u32); p8(hw, 168, par); pi(hw, 180, 1); p4(hw, 184, ex); p4(hw, 188, sys_tid())
 	txt_copy(name, -1, false, hw + (16 as! u64), 95)
 	if cls >= (0x10000 as! u64): p8(hw, 8, ctl_kind(cls) as! u64)
 	for ci 16:
@@ -940,7 +1017,7 @@ paint_next(m u64, take bool) bool:
 	if !gui_live(): return false
 	for i (g_whwnd_n as! int):
 		hw := whwnd_ptr(i)
-		if gi(hw, 200) == 1 && win_has(hw, 1) && win_has(hw, 8):
+		if gi(hw, 200) == 1 && win_has(hw, 1) && win_has(hw, 8) && g4(hw, 188) == sys_tid():
 			if g8(hw, 8) == (0 as! u64): win_flag(hw, 0, 1); w_erase((0x5100 as! u64) + (i as! u64), hwnd_of(i))
 			else:
 				if take: win_flag(hw, 0, 1)
@@ -951,34 +1028,60 @@ win_any() bool:
 	for i 32:
 		if gi(whwnd_ptr(i), 200) != 0: return true
 	false
-msg_take(m u64, take bool) bool:
-	if g_msgq_head == g_msgq_tail: return false
-	mp u64 := wmsg_ptr(g_msgq_head); hw := hwnd_get(g8(mp, 0))
-	if g4(mp, 8) == (0x0010 as! u32) && hw != (0 as! u64): win_flag(hw, 0, 4)
-	msg_write(m, g8(mp, 0), g4(mp, 8), g8(mp, 16), g8(mp, 24))
-	if take: g_msgq_head = (g_msgq_head + (1 as! i32)) % (96 as! i32)
-	true
+msg_take(m u64, take bool, hwnd u64, mn u32, mx u32) bool:
+	k i32 ~= g_msgq_head; me u32 := sys_tid()
+	while k != g_msgq_tail:
+		mp u64 := wmsg_ptr(k); hw u64 := hwnd_get(g8(mp, 0)); id u32 := g4(mp, 8)
+		if g4(mp, 12) == me && (id == (0x0012 as! u32) || ((hwnd == (0 as! u64) || hwnd == g8(mp, 0)) && ((mn | mx) == (0 as! u32) || (id >= mn && id <= mx)))):
+			if id == (0x0010 as! u32) && hw != (0 as! u64): win_flag(hw, 0, 4)
+			msg_write(m, g8(mp, 0), id, g8(mp, 16), g8(mp, 24))
+			while take && k != g_msgq_head:
+				p i32 := (k + (95 as! i32)) % (96 as! i32); hcopy(wmsg_ptr(k), wmsg_ptr(p), 32 as! u64); k = p
+			if take: g_msgq_head = (g_msgq_head + (1 as! i32)) % (96 as! i32)
+			return true
+		k = (k + (1 as! i32)) % (96 as! i32)
+	false
+msg_ready(hwnd u64, mn u32, mx u32) bool: msg_take(0 as! u64, false, hwnd, mn, mx) || ((mn | mx) == (0 as! u32) && paint_next(0 as! u64, false))
+timers_on() bool:
+	for i 16:
+		if gi(wtmr_ptr(i), 24) != 0: return true
+	false
 w_get_msg(m u64, hwnd u64, mn u32, mx u32) i32:
 	while true:
-		if msg_take(m, true): return if (if g_win_is32 != (0 as! i32) { g4(m, 4) } else { g4(m, 8) }) == (0x0012 as! u32) { 0 as! i32 } else { 1 as! i32 }
-		if paint_next(m, true): return 1 as! i32
-		if !gui_live() || !win_any(): break
-		gui_yield()
+		send_serve()
+		if msg_take(m, true, hwnd, mn, mx): return if (if g_win_is32 != (0 as! i32) { g4(m, 4) } else { g4(m, 8) }) == (0x0012 as! u32) { 0 as! i32 } else { 1 as! i32 }
+		if (mn | mx) == (0 as! u32) && paint_next(m, true): return 1 as! i32
+		if sys_live() == (0 as! i32) && (!gui_live() || (!win_any() && !timers_on())): break
+		win_pause(0 as! u64)
 	msg_write(m, 0 as! u64, 0x0012 as! u32, 0 as! u64, 0 as! u64)
 	0 as! i32
 w_peek_msg(m u64, hwnd u64, mn u32, mx u32, rm u32) i32:
-	take := (rm & (1 as! u32)) != (0 as! u32)
-	if msg_take(m, take) || paint_next(m, take): return 1 as! i32
-	if gui_live(): gui_yield()
+	take := (rm & (1 as! u32)) != (0 as! u32); send_serve()
+	if msg_take(m, take, hwnd, mn, mx) || ((mn | mx) == (0 as! u32) && paint_next(m, take)): return 1 as! i32
+	win_park(0 as! i32, 0 as! u64)
 	0 as! i32
 w_wait_msg() i32:
-	while gui_live() && g_msgq_head == g_msgq_tail && win_any(): gui_yield()
+	while !msg_ready(0 as! u64, 0 as! u32, 0 as! u32) && (sys_live() != (0 as! i32) || (gui_live() && (win_any() || timers_on()))): win_pause(0 as! u64)
 	1 as! i32
-w_sleep(ms u32):
-	if !gui_live(): return
-	till := mono_ns() + ((ms as! u64) * (1000000 as! u64))
-	gui_yield()
-	while mono_ns() < till: gui_yield()
+w_msg_wait(n u32, hs u64, all i32, ms u32, mask u32) u32:
+	till u64 := due(ms)
+	while true:
+		r i32 := sys_poll(n, hs, all); send_serve()
+		if r >= (0 as! i32): return r as! u32
+		if msg_ready(0 as! u64, 0 as! u32, 0 as! u32): return n
+		if ms != (0xFFFFFFFF as! u32) && mono_ns() >= till: return 258 as! u32
+		win_pause(till)
+	0 as! u32
+w_msg_wait_ex(n u32, hs u64, ms u32, mask u32, fl u32) u32: w_msg_wait(n, hs, (fl & (1 as! u32)) as! i32, ms, mask)
+export "efi_exec_sleep" w_sleep(ms u32):
+	till u64 := due(ms); win_park(if ms == (0 as! u32) { 0 as! i32 } else { 1 as! i32 }, till)
+	while ms == (0xFFFFFFFF as! u32) || mono_ns() < till: win_park(1 as! i32, till)
+w_sleep_ex(ms u32, al i32) u32:
+	w_sleep(ms)
+	0 as! u32
+w_switch_thread() i32:
+	win_park(0 as! i32, 0 as! u64)
+	1 as! i32
 w_ticks() u64: mono_ns() / (1000000 as! u64)
 w_tick32() u32: w_ticks() as! u32
 w_translate_msg(m u64) i32:
@@ -997,6 +1100,7 @@ w_dispatch_msg(m u64) i64:
 win_settext(hw u64, s u64, wide bool):
 	if hw == (0 as! u64): return
 	txt_copy(s, -1, wide, hw + (16 as! u64), 95)
+	if gi(hw, 204) != 0: _ := wp_title((gi(hw, 204) - 1) as! i32, hw + (16 as! u64))
 	if g8(hw, 8) < (8 as! u64): win_flag(hw, 3, 0)
 w_def_proc(h u64, m u32, wp u64, lp u64) i64:
 	hw := hwnd_get(h)
@@ -1185,7 +1289,7 @@ w_set_timer(h u64, id u64, ms u32, proc u64) u64:
 	for i 16:
 		if s < 0 && gi(wtmr_ptr(i), 24) == 0: s = i
 	if s < 0: return 0 as! u64
-	tp := wtmr_ptr(s); p8(tp, 0, h); p8(tp, 8, rid); p4(tp, 28, if ms < (10 as! u32) { 10 as! u32 } else { ms }); p8(tp, 16, w_ticks() + (ms as! u64)); p8(tp, 32, proc); pi(tp, 24, 1)
+	tp u64 := wtmr_ptr(s); p8(tp, 0, h); p8(tp, 8, rid); p4(tp, 28, if ms < (10 as! u32) { 10 as! u32 } else { ms }); p8(tp, 16, w_ticks() + (ms as! u64)); p8(tp, 32, proc); p4(tp, 24, win_tid(h))
 	rid
 w_kill_timer(h u64, id u64) i32:
 	rid u64 := if id == (0 as! u64) { 1 as! u64 } else { id }; r ~= 0
@@ -1295,12 +1399,12 @@ win_pick(top int, sx int, sy int) int:
 win_mouse(i int, m int, wp int, sx int, sy int):
 	o := win_origin(i); x := sx - (o >> 20) + 4096; y := sy - (o & 0xFFFFF) + 4096
 	if g_mbox_h == (0 as! u64) || hwnd_of(win_top(i)) == g_mbox_h: msg_post(hwnd_of(i), m as! u32, wp as! u64, (((y & 0xFFFF) << 16) | (x & 0xFFFF)) as! u64)
-export "efi_exec_win_click" win_click(c u64, idx i32, mx i32, my i32):
+click_in(c u64, idx i32, mx i32, my i32):
 	t := win_by_gfx(idx as! int)
 	if t < 0: return
 	i := win_pick(t, mx as! int, my as! int); g_wdown = hwnd_of(i)
 	win_mouse(i, 0x0201, 1, mx as! int, my as! int)
-export "efi_exec_win_key" win_key(c u64, idx i32, sc u16, uc u16):
+key_in(c u64, idx i32, sc u16, uc u16):
 	t := win_by_gfx(idx as! int)
 	if t < 0 || (g_mbox_h != (0 as! u64) && hwnd_of(t) != g_mbox_h): return
 	s := sc as! int; u := uc as! int
@@ -1316,14 +1420,14 @@ w_first_btn(h u64) u64:
 	for i 32:
 		if gi(whwnd_ptr(i), 200) == 1 && g8(whwnd_ptr(i), 168) == h: return hwnd_of(i)
 	h
-export "efi_exec_win_close" win_close(c u64, idx i32):
+close_in(c u64, idx i32):
 	t := win_by_gfx(idx as! int)
-	if t < 0: gfx_win_close(c, idx); return
+	if t < 0: return
 	if g_mbox_h != (0 as! u64):
 		if hwnd_of(t) == g_mbox_h: g_mbox_res = 2
 		return
 	if win_has(whwnd_ptr(t), 4):
-		kth_st_set(g_gui_slot, 0 as! i32); gui_end(-1 as! i32)
+		wp_finish(wp_proc(), -1 as! i32)
 		return
 	win_flag(whwnd_ptr(t), 4, 0); msg_post(hwnd_of(t), 0x0010 as! u32, 0 as! u64, 0 as! u64)
 win_blit(c u64, i int, x int, y int, x0 int, y0 int, x1 int, y1 int):
@@ -1338,12 +1442,12 @@ win_blit(c u64, i int, x int, y int, x0 int, y0 int, x1 int, y1 int):
 	for k 32:
 		hw := whwnd_ptr(k)
 		if gi(hw, 200) == 1 && win_child(hw) && win_has(hw, 8) && g8(hw, 168) == hwnd_of(i): win_blit(c, k, x + gi(hw, 128), y + gi(hw, 132), l, t, r, b)
-export "efi_exec_win_render" win_render(c u64, idx i32):
+render_in(c u64, idx i32):
 	i := win_by_gfx(idx as! int)
 	if i < 0: return
 	hw := whwnd_ptr(i); wp := c + ((56 + (idx as! int) * 72) as! u64); x := gi(wp, 8) + 1; y := gi(wp, 12) + 30
 	win_blit(c, i, x, y, if x < 0 { 0 } else { x }, if y < 0 { 0 } else { y }, lo(x + win_cw(hw), gi(c, 24)), lo(y + win_ch(hw), gi(c, 28)))
-export "efi_exec_win_tick" win_tick(c u64):
+tick_in(c u64):
 	if g_gui_on == 0: return
 	mx := gi(c, 40); my := gi(c, 44); ml := ld1(c + (48 as! u64)) != (0 as! u8)
 	fw := gi(c, 1228); bw := hwnd_get(g_mbox_h); bi := if g_mbox_h != (0 as! u64) && bw != (0 as! u64) { gi(bw, 204) - 1 } else { -1 }
@@ -1361,7 +1465,7 @@ export "efi_exec_win_tick" win_tick(c u64):
 	now := w_ticks()
 	for i 16:
 		tp := wtmr_ptr(i)
-		if gi(tp, 24) != 0 && now >= g8(tp, 16): p8(tp, 16, now + (g4(tp, 28) as! u64)); msg_post(g8(tp, 0), 0x0113 as! u32, g8(tp, 8), g8(tp, 32))
+		if gi(tp, 24) != 0 && now >= g8(tp, 16): p8(tp, 16, now + (g4(tp, 28) as! u64)); msg_put(g4(tp, 24), g8(tp, 0), 0x0113 as! u32, g8(tp, 8), g8(tp, 32))
 	cap := hwnd_ix(g_wcap); hit := win_by_gfx(gfx_hit_test(c, mx as! i32, my as! i32) as! int); tgt := if cap >= 0 { cap } else { if hit >= 0 { win_pick(hit, mx, my) } else { -1 } }
 	if tgt >= 0 && (mx != g_win_mx || my != g_win_my):
 		o := win_origin(tgt)
@@ -1371,18 +1475,71 @@ export "efi_exec_win_tick" win_tick(c u64):
 		up := if tgt >= 0 { tgt } else { hwnd_ix(g_wdown) }
 		if up >= 0: win_mouse(up, 0x0202, 0, mx, my)
 		g_wdown = 0 as! u64
-pe32_end():
-	st4(esys_sym(46 as! i32), g_low_prev); l32_set_hook(0 as! u64, 0 as! u32); w32_set_guest32(0 as! u64); g_win_is32 = 0 as! i32
-gui_end(rc i32):
-	t := g_gui_term; if g_win_is32 != (0 as! i32): pe32_end()
-	win_clear(); run_free(); file_free(g8(os_state(), 72), g_gui_data); g_gui_on = 0
-	say(t, fptr("\n[")); say(t, ld8(bptr(g_cmd_argv[..]))); say(t, fptr("] exit code ")); say_int(t, rc); say(t, fptr("\n")); term_prompt(t)
-gui_main():
-	hsti(); gui_end(if g_win_is32 != (0 as! i32) { run_pe32(bptr(g_img[..])) } else { run_pe(bptr(g_img[..]), bptr(g_nt_ctx[..])) }); amni_kth_exit()
-gui_start() bool:
-	if g_pe_gui == 0 || g_gui_wait != 0: return false
-	g_gui_slot = kth_create(c_callback(gui_main)); if g_gui_slot >= (0 as! i32): g_gui_on = 1
-	g_gui_slot >= (0 as! i32)
+gate(idx i32) bool:
+	p i32 := wp_owner(idx)
+	if p < (0 as! i32) || wp_state(p) != (1 as! i32): return false
+	wp_enter(p); true
+export "efi_exec_win_click" win_click(c u64, idx i32, mx i32, my i32):
+	if gate(idx): click_in(c, idx, mx, my); wp_leave()
+export "efi_exec_win_key" win_key(c u64, idx i32, sc u16, uc u16):
+	if gate(idx): key_in(c, idx, sc, uc); wp_leave()
+export "efi_exec_win_close" win_close(c u64, idx i32):
+	if gate(idx): close_in(c, idx); wp_leave()
+	else if wp_owner(idx) < (0 as! i32): gfx_win_close(c, idx)
+export "efi_exec_win_render" win_render(c u64, idx i32):
+	if gate(idx): render_in(c, idx); wp_leave()
+export "efi_exec_win_tick" win_tick(c u64):
+	for p 12:
+		if wp_state(p as! i32) == (1 as! i32): wp_enter(p as! i32); tick_in(c); wp_leave()
+say_exit(t u64, nm u64, rc i32): say(t, fptr("\n[")); say(t, nm); say(t, fptr("] exit code ")); say_int(t, rc); say(t, fptr("\n"))
+proc_close():
+	win_clear(); w32_proc_reset(); run_free(); file_free(g8(os_state(), 72), g_gui_data); g_gui_on = 0
+export "efi_exec_reap" proc_reap(rc i32):
+	t u64 := g_gui_term; proc_close(); say_exit(t, ld8(bptr(g_cmd_argv[..])), rc); term_prompt(t)
+proc_exit(rc i32): st4(esys_sym(46 as! i32), 0 as! u32); wp_finish(wp_proc(), rc)
+export "efi_exec_thread_gone" thread_gone(idx i32, last i32, rc i32):
+	me u32 := sys_tid()
+	for i 32:
+		if gi(whwnd_ptr(i), 200) == 1 && g4(whwnd_ptr(i), 188) == me: w_destroy_win(hwnd_of(i))
+	if last != (0 as! i32): proc_exit(rc)
+	st4(esys_sym(46 as! i32), 0 as! u32); wp_end()
+export "efi_exec_win_fault" win_fault(vec i32, rip u64, cr2 u64):
+	t u64 := g_exec_term; say(t, fptr("\nProgram crashed (vector ")); say_int(t, vec); say(t, fptr(") and was stopped\n"))
+	ser_puts(fptr("FAULT64 vec=")); ser_hex32(vec as! u32); ser_puts(fptr(" rip=")); ser_hex32((rip >> (32 as! u64)) as! u32); ser_hex32(rip as! u32); ser_puts(fptr(" cr2=")); ser_hex32((cr2 >> (32 as! u64)) as! u32); ser_hex32(cr2 as! u32); ser_puts(fptr(" base=")); ser_hex32((g8(bptr(g_img[..]), 4232) >> (32 as! u64)) as! u32); ser_hex32(g8(bptr(g_img[..]), 4232) as! u32); ser_puts(fptr("\r\n"))
+	proc_exit((if vec == (0 as! i32) { 0xC0000094 as! u32 } else { if vec == (6 as! i32) { 0xC000001D as! u32 } else { 0xC0000005 as! u32 } }) as! i32)
+win_end32(kind i32, rc i32):
+	if kind == (1 as! i32): sys_thread_end(rc as! u32)
+	if kind == (2 as! i32): say_fault32(g_exec_term, rc, g8(bptr(g_img[..]), 4232)); proc_exit(0xC0000005 as! u32 as! i32)
+	proc_exit(rc)
+teb32(teb u64, stk u64, top u64, tid u32):
+	peb u64 := g_pg32 + (7168 as! u64)
+	p4(teb, 0, 0xFFFFFFFF as! u32); p4(teb, 4, top as! u32); p4(teb, 8, stk as! u32); p4(teb, 24, teb as! u32); p4(teb, 32, 0x1717 as! u32); p4(teb, 36, tid); p4(teb, 48, peb as! u32)
+tls32(teb u64, blk u64, cap u64):
+	lb u64 := g8(bptr(g_img[..]), 4232); pe u64 := lb + (g4(lb, 60) as! u64); va u32 := g4(pe, 192)
+	if va == (0 as! u32): return
+	td u64 := lb + (va as! u64); n u32 := g4(td, 4) - g4(td, 0); m u64 := if (n as! u64) < cap - (64 as! u64) { n as! u64 } else { cap - (64 as! u64) }
+	p4(blk, 0, (blk as! u32) + (64 as! u32)); hcopy(blk + (64 as! u64), g4(td, 0) as! u64, m); p4(teb, 44, blk as! u32)
+	if g4(td, 8) != (0 as! u32): st4(g4(td, 8) as! u64, 0 as! u32)
+win_worker():
+	idx i32 := wp_arg(); hsti(); sys_set_cur(idx); img u64 := bptr(g_img[..]); blk u64 := wp_mem(1 as! i32); tid u32 := sys_tid(); stk u64 := if g_win_is32 != (0 as! i32) { blk + (151552 as! u64) } else { wp_mem(0 as! i32) }; top u64 := stk + (g_wstk as! u64)
+	if g_win_is32 != (0 as! i32):
+		st4(esys_sym(46 as! i32), 1 as! u32); teb32(blk, stk, top, tid); tls32(blk, blk + (4096 as! u64), 16384 as! u64); sp u64 := ((top - (256 as! u64)) & (~(15 as! u64))) - (4 as! u64)
+		st4(sp, (g_pg32 as! u32) + (96 as! u32)); st4(sp + (4 as! u64), sys_thread_param(idx) as! u32)
+		l32_thread(g_pg32 + (256 as! u64) + ((idx as! u64) * (64 as! u64)), sys_thread_proc(idx) as! u32, sp as! u32, blk as! u32, blk + (20480 as! u64), stk)
+	exec_thread(blk, g8(img, 4232), stk, top, tid); tls_notify(2 as! u32)
+	sys_thread_end(c_call<u32>(sys_thread_proc(idx), sys_thread_param(idx)))
+export "efi_exec_spawn" win_spawn(idx i32, ssz u64) i32:
+	b32 := g_win_is32 != (0 as! i32); n u64 := if b32 { (151552 + g_wstk) as! u64 } else { 45056 as! u64 }
+	i i32 := wp_thread(wp_proc(), c_callback(win_worker), idx, (if b32 { 7 } else { g_wstk / 4096 }) as! i32, 1 as! i32)
+	if i < (0 as! i32): return -1 as! i32
+	pa u64 := if b32 { alloc_pages_under(n, 0xFFFFFFFF as! u64) } else { alloc_pages_zero(n) }
+	if pa == (0 as! u64): wp_kill(i); return -1 as! i32
+	hzero(pa, n); wp_block(i, pa, n / (4096 as! u64)); i
+win_main():
+	hsti(); proc_exit(if g_win_is32 != (0 as! i32) { run_pe32(bptr(g_img[..])) } else { run_pe(bptr(g_img[..]), bptr(g_nt_ctx[..])) })
+win_start(img u64) i32:
+	g_wstk = 524288; wp_guest_code(g8(img, 4232), (g8(img, 4224) + (4095 as! u64)) / (4096 as! u64))
+	if wp_thread(wp_proc(), c_callback(win_main), -1 as! i32, 24 as! i32, 1 as! i32) >= (0 as! i32) { 0 as! i32 } else { -1 as! i32 }
 export "efi_exec_gui_wait" gui_wait(on i32): g_gui_wait = on as! int
 export "amni_win32_iat" amni_win32_iat(f u64) u64:
 	if f == (0 as! u64) || ld1(f) == (0 as! u8): return 0 as! u64
@@ -1471,6 +1628,14 @@ export "amni_win32_iat" amni_win32_iat(f u64) u64:
 	if eq_lit(f, "SetTimer"): return c_callback(w_set_timer)
 	if eq_lit(f, "KillTimer"): return c_callback(w_kill_timer)
 	if eq_lit(f, "Sleep"): return c_callback(w_sleep)
+	if eq_lit(f, "SleepEx"): return c_callback(w_sleep_ex)
+	if eq_lit(f, "SwitchToThread") || eq_lit(f, "NtYieldExecution"): return c_callback(w_switch_thread)
+	if eq_lit(f, "SendNotifyMessageA") || eq_lit(f, "SendNotifyMessageW"): return c_callback(w_send_note)
+	if eq_lit(f, "SendMessageTimeoutA") || eq_lit(f, "SendMessageTimeoutW"): return c_callback(w_send_timeout)
+	if eq_lit(f, "PostThreadMessageA") || eq_lit(f, "PostThreadMessageW"): return c_callback(w_post_tmsg)
+	if eq_lit(f, "GetWindowThreadProcessId"): return c_callback(w_win_thread)
+	if eq_lit(f, "MsgWaitForMultipleObjects"): return c_callback(w_msg_wait)
+	if eq_lit(f, "MsgWaitForMultipleObjectsEx"): return c_callback(w_msg_wait_ex)
 	if eq_lit(f, "GetTickCount") || eq_lit(f, "timeGetTime"): return c_callback(w_tick32)
 	if eq_lit(f, "GetTickCount64"): return c_callback(w_ticks)
 	if eq_lit(f, "CallWindowProcW") || eq_lit(f, "CallWindowProcA"): return c_callback(w_call_wproc)
@@ -1494,73 +1659,6 @@ export "amni_win32_iat" amni_win32_iat(f u64) u64:
 	if eq_lit(f, "GetKeyState") || eq_lit(f, "GetAsyncKeyState"): return c_callback(w_key_state)
 	if eq_lit(f, "MapDialogRect"): return c_callback(w_ret1_1)
 	0 as! u64
-kth_seed_stack(stk u64, sz u32, entry u64) u64:
-	top u64 := ((stk + (sz as! u64)) & (~(15 as! u64))) - (8 as! u64)
-	sp u64 ~= top - (8 as! u64)
-	st8(sp, entry)
-	i i32 ~= 0 as! i32
-	while i < (28 as! i32):
-		sp = sp - (8 as! u64)
-		st8(sp, 0 as! u64)
-		i = i + (1 as! i32)
-	sp
-kth_stk_ptr(idx i32) u64:
-	base u64 := (bptr(g_kth_stk[..]) + (15 as! u64)) & (~(15 as! u64))
-	base + ((idx as! u64) * (16384 as! u64))
-kth_rsp_slot(idx i32) u64:
-	bptr(g_kth_rsp[..]) + ((idx as! u64) * (8 as! u64))
-kth_st_get(idx i32) i32:
-	ld4(bptr(g_kth_state[..]) + ((idx as! u64) * (4 as! u64))) as! i32
-kth_st_set(idx i32, st i32):
-	st4(bptr(g_kth_state[..]) + ((idx as! u64) * (4 as! u64)), st as! u32)
-kth_next() i32:
-	k i32 ~= 1 as! i32
-	while k <= (6 as! i32):
-		i i32 := (g_kth_rr + k) % (6 as! i32)
-		if kth_st_get(i) == (1 as! i32): return i
-		k = k + (1 as! i32)
-	-1 as! i32
-kth_ready() i32:
-	n i32 ~= 0 as! i32
-	i i32 ~= 0 as! i32
-	while i < (6 as! i32):
-		if kth_st_get(i) == (1 as! i32): n = n + (1 as! i32)
-		i = i + (1 as! i32)
-	n
-kth_create(entry u64) i32:
-	i i32 ~= 0 as! i32
-	while i < (6 as! i32):
-		if kth_st_get(i) == (0 as! i32):
-			st8(kth_rsp_slot(i), kth_seed_stack(kth_stk_ptr(i), 16384 as! u32, entry))
-			kth_st_set(i, 1 as! i32)
-			return i
-		i = i + (1 as! i32)
-	-1 as! i32
-export "amni_kth_yield" amni_kth_yield():
-	if g_kth_cur1 <= (0 as! i32): return
-	cur i32 := g_kth_cur1 - (1 as! i32)
-	g_kth_cur1 = 0 as! i32
-	coro_switch(kth_rsp_slot(cur), ld8(bptr(g_kth_main_rsp[..])), g_kth_cr3)
-export "amni_kth_exit" amni_kth_exit():
-	if g_kth_cur1 <= (0 as! i32): return
-	cur i32 := g_kth_cur1 - (1 as! i32)
-	kth_st_set(cur, 0 as! i32)
-	g_kth_cur1 = 0 as! i32
-	dm byte[8] ~= []; dmp u64 := bptr(dm[..]); st8(dmp, 0 as! u64)
-	coro_switch(dmp, ld8(bptr(g_kth_main_rsp[..])), g_kth_cr3)
-export "amni_kth_in_thread" amni_kth_in_thread() i32:
-	if g_kth_cur1 > (0 as! i32): return 1 as! i32
-	0 as! i32
-export "efi_kth_tick" efi_kth_tick():
-	if g_kth_cr3 == (0 as! u64): g_kth_cr3 = rdcr3()
-	nx i32 := kth_next()
-	if nx < (0 as! i32): return
-	g_kth_rr = nx
-	g_kth_cur1 = nx + (1 as! i32)
-	hcli()
-	coro_switch(bptr(g_kth_main_rsp[..]), ld8(kth_rsp_slot(nx)), g_kth_cr3)
-	hsti()
-	g_kth_cur1 = 0 as! i32
 kth_log_ch(c u8):
 	if g_kth_order_n < (62 as! i32):
 		op u64 := bptr(g_kth_order[..])
@@ -1570,50 +1668,27 @@ kth_log_ch(c u8):
 kth_demo_a():
 	i i32 ~= 0 as! i32
 	while i < (4 as! i32): kth_log_ch(65 as! u8); amni_kth_yield(); i = i + (1 as! i32)
-	amni_kth_exit()
+	g_kth_left = g_kth_left - 1; amni_kth_exit()
 kth_demo_b():
 	i i32 ~= 0 as! i32
 	while i < (4 as! i32): kth_log_ch(66 as! u8); amni_kth_yield(); i = i + (1 as! i32)
-	amni_kth_exit()
+	g_kth_left = g_kth_left - 1; amni_kth_exit()
 kth_demo_c():
 	i i32 ~= 0 as! i32
 	while i < (4 as! i32): kth_log_ch(67 as! u8); amni_kth_yield(); i = i + (1 as! i32)
-	amni_kth_exit()
+	g_kth_left = g_kth_left - 1; amni_kth_exit()
 kth_heartbeat():
 	while true:
 		hbp u64 := main_sym(8 as! i32)
 		st8(hbp, ld8(hbp) + (1 as! u64))
 		amni_kth_yield()
-export "efi_kth_start_live" efi_kth_start_live():
-	i i32 ~= 0 as! i32
-	while i < (6 as! i32): kth_st_set(i, 0 as! i32); i = i + (1 as! i32)
-	g_kth_rr = 5 as! i32
-	g_kth_cr3 = 0 as! u64
-	g_kth_cur1 = 0 as! i32
-	kth_create(c_callback(kth_heartbeat))
-	return
+export "efi_kth_start_live" efi_kth_start_live(): _ := wp_thread(-1 as! i32, c_callback(kth_heartbeat), 0 as! i32, 7 as! i32, 0 as! i32)
 export "efi_kth_demo" efi_kth_demo(term u64):
-	i i32 ~= 0 as! i32
-	while i < (6 as! i32): kth_st_set(i, 0 as! i32); i = i + (1 as! i32)
-	g_kth_order_n = 0 as! i32
-	st1(bptr(g_kth_order[..]), 0 as! u8)
-	g_kth_rr = 5 as! i32
-	g_kth_cr3 = 0 as! u64
-	g_kth_cur1 = 0 as! i32
-	kth_create(c_callback(kth_demo_a))
-	kth_create(c_callback(kth_demo_b))
-	kth_create(c_callback(kth_demo_c))
-	lim i32 ~= 0 as! i32
-	while kth_ready() > (0 as! i32) && lim < (2000 as! i32):
-		efi_kth_tick()
-		lim = lim + (1 as! i32)
-	out_lit(term, "KTHREADS: 3 threads x4 yields, interleave order=")
-	out_ps(term, bptr(g_kth_order[..]))
-	out_lit(term, "\n")
-	if term != (0 as! u64):
-		ser_puts(fptr("KTHREADS: interleave order="))
-		ser_puts(bptr(g_kth_order[..]))
-		ser_puts(fptr("\r\n"))
+	lim ~= 0; g_kth_order_n = 0 as! i32; g_kth_left = 3; st1(bptr(g_kth_order[..]), 0 as! u8)
+	_ := wp_thread(-1 as! i32, c_callback(kth_demo_a), 0 as! i32, 7 as! i32, 0 as! i32); _ := wp_thread(-1 as! i32, c_callback(kth_demo_b), 0 as! i32, 7 as! i32, 0 as! i32); _ := wp_thread(-1 as! i32, c_callback(kth_demo_c), 0 as! i32, 7 as! i32, 0 as! i32)
+	while g_kth_left > 0 && lim < 2000: efi_kth_tick(); lim = lim + 1
+	out_lit(term, "KTHREADS: 3 threads x4 yields, interleave order="); out_ps(term, bptr(g_kth_order[..])); out_lit(term, "\n")
+	if term != (0 as! u64): ser_puts(fptr("KTHREADS: interleave order=")); ser_puts(bptr(g_kth_order[..])); ser_puts(fptr("\r\n"))
 cb_term_putc(t u64, c u8):
 	out_ch(t, c)
 	if t != (0 as! u64): ser_putc(c)
@@ -1850,19 +1925,15 @@ run_free():
 		r u64 := bptr(g_run_mem[..]) + ((g_run_n as! u64) * (16 as! u64))
 		_ := bs_fp(ld8(r), g8(r, 8))
 alloc_wanted(n u64) u64:
-	w u64 := g_want_base; g_want_base = 0 as! u64
-	if w == (0 as! u64) || (w & (4095 as! u64)) != (0 as! u64): return 0 as! u64
-	pb byte[8] ~= []; pp u64 := bptr(pb[..]); st8(pp, w)
-	pages u64 := (n + (4095 as! u64)) / (4096 as! u64)
-	if bs_ap(2 as! i32, 2 as! i32, pages, pp) != (0 as! u64): return 0 as! u64
-	hzero(w, pages * (4096 as! u64))
-	w
+	w u64 := g_want_base; g_want_base = 0 as! u64; pages u64 := (n + (4095 as! u64)) / (4096 as! u64)
+	if w == (0 as! u64) || (w & (4095 as! u64)) != (0 as! u64) || wp_fixed(w, pages) == (0 as! i32): return 0 as! u64
+	hzero(w, pages * (4096 as! u64)); w
 img_alloc(n u64) u64:
 	w u64 := alloc_wanted(n)
-	run_keep(if w != (0 as! u64) { w } else { alloc_pages_zero(n) }, n)
+	if w != (0 as! u64): w else: run_keep(alloc_pages_zero(n), n)
 img_low(n u64) u64:
 	w u64 := alloc_wanted(n)
-	run_keep(if w != (0 as! u64) { w } else { alloc_pages_under(n, 0xFFFFFFFF as! u64) }, n)
+	if w != (0 as! u64): w else: run_keep(alloc_pages_under(n, 0xFFFFFFFF as! u64), n)
 img_window(vstart u64, span u64) u64:
 	raw u64 := img_alloc(span + (0x200000 as! u64))
 	if raw == (0 as! u64): return 0 as! u64
@@ -1878,7 +1949,12 @@ pool_alloc(n u64) u64:
 pool_free(p u64):
 	if p != (0 as! u64): _ := c_call<u64>(g8(g8(os_state(), 32), 72), p)
 win_fwrite(name u64, data u64, n u64) i32:
-	file_write(g8(os_state(), 72), prog_wpath(win_path(name)), data, n)
+	b u64 := if n == (0 as! u64) { data } else { pool_alloc(n) }
+	if b == (0 as! u64): return 0 as! i32
+	if n != (0 as! u64): hcopy(b, data, n)
+	r i32 := file_write(g8(os_state(), 72), prog_wpath(win_path(name)), b, n)
+	if n != (0 as! u64): pool_free(b)
+	r
 win_fread(name u64, buf u64, cap u32) i32:
 	db byte[16] ~= []; dp u64 := bptr(db[..]); hzero(dp, 16 as! u64)
 	if read_prog_file(win_path(name), dp, dp + (8 as! u64)) == (0 as! i32) || ld8(dp) == (0 as! u64): return -1 as! i32
@@ -1920,6 +1996,7 @@ dll_get(dll u64) u64:
 	data u64 := ld8(dp); sz u32 := g8(dp, 8) as! u32
 	ok := pe_load(data, sz, c_callback(img_low), img) != (0 as! i32)
 	if ok:
+		wp_guest_code(g8(img, 4232), (g8(img, 4224) + (4095 as! u64)) / (4096 as! u64))
 		_ := pe_imports(img, data, sz, if g_win_is32 != (0 as! i32) { c_callback(pe32_thunk) } else { c_callback(efi_win_resolve) })
 		ser_puts(fptr("DLL: loaded ")); ser_puts(dll); ser_puts(fptr("\r\n"))
 	p4(s, 80, if ok { 2 as! u32 } else { 3 as! u32 })
@@ -1990,8 +2067,8 @@ pe32_hook(idx u32, esp u64) i64:
 	h u64 := if idx < g_tr_next: ld8(bptr(g_pe_handler[..]) + ((idx as! u64) * (8 as! u64))) else: 0 as! u64
 	pe32_call12(h, esp + (4 as! u64), 12 as! i32) as! i64
 log_ch(c u8): ser_putc(c)
-exit64(code i32): exec_exit(code)
-exit32(code i32): l32_exit(code)
+exit64(code i32): proc_exit(code)
+exit32(code i32): proc_exit(code)
 guest32(f u32, args u64, n i32) i64: l32_callback(f, args, n)
 lx_pump(): lx_pump_threads()
 win_clear():
@@ -2007,12 +2084,12 @@ win_begin(term u64, on_exit u64):
 	w32_set_cmdline(bptr(g_cmd_raw[..])); w32_set_output(c_callback(api_sys_write)); w32_set_exit(on_exit)
 	w32_set_fwrite(c_callback(win_fwrite)); w32_set_fread(c_callback(win_fread))
 run_pe32(img u64) i32:
-	lb u64 := g8(img, 4232); lowp u64 := esys_sym(46 as! i32)
-	l32_set_log(c_callback(log_ch)); l32_set_low(c_callback(img_low)); l32_reset(); l32_set_hook(c_callback(pe32_hook), (g_pg32 + (4096 as! u64)) as! u32); w32_set_guest32(c_callback(guest32))
-	g_low_prev = ld4(lowp); st4(lowp, 1 as! u32)
-	rc i32 := l32_run(g8(img, 4240), lb, g8(img, 4224) as! u32, g8(img, 4248), g8(img, 4256) as! u32, g_pg32, g_pg32 as! u32, 0 as! i32, 0 as! u64, 0 as! u64)
-	pe32_end(); say_fault32(g_exec_term, rc, lb)
-	rc
+	lb u64 := g8(img, 4232); teb u64 := g_pg32 + (4096 as! u64); stk u64 := g8(img, 4248)
+	l32_set_log(c_callback(log_ch)); l32_set_low(c_callback(img_low)); l32_reset(); l32_set_hook(c_callback(pe32_hook), teb as! u32); w32_set_guest32(c_callback(guest32)); l32_set_winend(c_callback(win_end32))
+	st4(esys_sym(46 as! i32), 1 as! u32); teb32(teb, stk, stk + g8(img, 4256), 0x17 as! u32); p4(g_pg32 + (7168 as! u64), 8, lb as! u32); p4(g_pg32 + (7168 as! u64), 24, 1 as! u32)
+	if g4(lb + (g4(lb, 60) as! u64), 192) != (0 as! u32): tls32(teb, img_low(16384 as! u64), 16384 as! u64)
+	rc i32 := l32_run(g8(img, 4240), lb, g8(img, 4224) as! u32, stk, g8(img, 4256) as! u32, g_pg32, g_pg32 as! u32, 0 as! i32, 0 as! u64, 0 as! u64)
+	say_fault32(g_exec_term, rc, lb); rc
 exec_pe32(term u64, img u64, data u64, sz u64) i32:
 	fixed := (ld2(data + (g4(data, 60) as! u64) + (22 as! u64)) & (1 as! u16)) != (0 as! u16)
 	lb u64 := g8(img, 4232); msz u64 := g8(img, 4224); stk u64 := g8(img, 4248); ssz u64 := g8(img, 4256); top u64 := 0x100000000 as! u64
@@ -2025,16 +2102,9 @@ exec_pe32(term u64, img u64, data u64, sz u64) i32:
 	if why != (0 as! u64):
 		say(term, fptr("32-bit program not run: ")); say(term, why); say(term, fptr("\n"))
 		return -1 as! i32
-	teb u64 := pg + (4096 as! u64); peb u64 := pg + (7168 as! u64)
-	p4(teb, 0, 0xFFFFFFFF as! u32); p4(teb, 4, (stk + ssz) as! u32); p4(teb, 8, stk as! u32); p4(teb, 24, teb as! u32); p4(teb, 32, 100 as! u32); p4(teb, 36, 101 as! u32); p4(teb, 48, peb as! u32)
-	p4(peb, 8, lb as! u32); p4(peb, 24, 1 as! u32)
 	g_tr_base = pg + (8192 as! u64); g_tr_next = 0 as! u32
 	win_begin(term, c_callback(exit32)); g_win_is32 = 1 as! i32; g_pg32 = pg; g_pe_gui = if ld2(data + (g4(data, 60) as! u64) + (92 as! u64)) == (2 as! u16) { 1 } else { 0 }
-	_ := pe_imports(img, data, sz as! u32, c_callback(pe32_thunk))
-	if gui_start(): return 0 as! i32
-	rc i32 := run_pe32(img)
-	win_clear()
-	rc
+	_ := pe_imports(img, data, sz as! u32, c_callback(pe32_thunk)); win_start(img)
 say_fault32(term u64, rc i32, lb u64):
 	if rc > (-100 as! i32): return
 	say(term, fptr("32-bit program faulted (vector ")); say_int(term, l32_vec()); say(term, fptr(") and was stopped\n"))
@@ -2053,14 +2123,10 @@ exec_pe_buf(term u64, data u64, sz u64) i32:
 	if !ok:
 		say(term, fptr("pe: load failed\n")); return -1 as! i32
 	if is32: return exec_pe32(term, img, data, sz)
-	nt u64 := bptr(g_nt_ctx[..]); hzero(nt, 512 as! u64); nt_init(nt, 100 as! u32, g8(img, 4232))
+	nt u64 := bptr(g_nt_ctx[..]); hzero(nt, 512 as! u64); nt_init(nt, 0x1717 as! u32, g8(img, 4232))
 	win_begin(term, c_callback(exit64)); g_win_is32 = 0 as! i32
 	g_pe_gui = if ld2(data + pe + (92 as! u64)) == (2 as! u16) { 1 } else { 0 }
-	_ := pe_imports(img, data, sz as! u32, c_callback(efi_win_resolve))
-	if gui_start(): return 0 as! i32
-	rc i32 := run_pe(img, nt)
-	win_clear()
-	rc
+	_ := pe_imports(img, data, sz as! u32, c_callback(efi_win_resolve)); win_start(img)
 lx_read(path u64, dp u64) i32:
 	hzero(dp, 16 as! u64)
 	m u64 := mfs_get(path, dp + (8 as! u64))
@@ -2190,9 +2256,28 @@ cmd_parse(line u64, extra u64) i32:
 			r = r + (1 as! u64)
 		st1(out + o, 0 as! u8); o = o + (1 as! u64)
 	argc as! i32
+exec_win(term u64, name u64, data u64, sz u64) i32:
+	p i32 := wp_begin(name)
+	if p < (0 as! i32):
+		say(term, if p == (-1 as! i32) { fptr("too many Windows programs are open, close one first\n") } else { fptr("not enough memory for another Windows program\n") }); file_free(g8(os_state(), 72), data); return -1 as! i32
+	wp_enter(p); g_gui_on = if g_gui_wait == 0 { 1 } else { 0 }; rc i32 ~= exec_pe_buf(term, data, sz); gui := g_pe_gui != 0 && g_gui_on != 0
+	if rc < (0 as! i32): proc_close()
+	wp_leave()
+	if rc < (0 as! i32): wp_drop(p); say_exit(term, name, rc); return rc
+	if gui: wp_hold(p, 0 as! i32); say(term, name); say(term, fptr(" is open in its own window\n")); return 0 as! i32
+	if wp_wait(p, if g_gui_wait != 0 { 0 as! u64 } else { mono_ns() + (700000000 as! u64) }) == (0 as! i32): wp_hold(p, 0 as! i32); say(term, name); say(term, fptr(" keeps running in the background\n")); return 0 as! i32
+	rc = wp_code(p); wp_enter(p); proc_close(); wp_leave(); wp_drop(p); say_exit(term, name, rc); rc
+export "efi_exec_ps" efi_exec_ps(term u64):
+	n ~= 0
+	for p 12:
+		if wp_state(p as! i32) == (1 as! i32): n = n + 1; say_int(term, (p + 1) as! i32); say(term, fptr("  ")); say(term, wp_name(p as! i32)); say(term, fptr("\n"))
+	say(term, if n == 0 { fptr("no Windows programs are running\n") } else { fptr("kill <number> stops one\n") })
+export "efi_exec_kill" efi_exec_kill(term u64, s u64):
+	v ~= 0; i ~= 0
+	while ld1(s + (i as! u64)) >= (48 as! u8) && ld1(s + (i as! u64)) <= (57 as! u8) && v < 100: v = v * 10 + ((ld1(s + (i as! u64)) - (48 as! u8)) as! int); i = i + 1
+	if v < 1 || v > 12 || wp_state((v - 1) as! i32) != (1 as! i32): say(term, fptr("no Windows program has that number, type ps for the list\n")); return
+	say(term, wp_name((v - 1) as! i32)); say(term, fptr(" stopped\n")); wp_finish((v - 1) as! i32, -1 as! i32)
 exec_any(term u64, path u64, args u64, want i32) i32:
-	if g_gui_on != 0:
-		say(term, fptr("close the open Windows program first\n")); return -1 as! i32
 	g_cmd_argc = cmd_parse(path, args)
 	if g_cmd_argc == (0 as! i32):
 		say(term, fptr("usage: run <program> [arguments]\n")); return -1 as! i32
@@ -2213,7 +2298,7 @@ exec_any(term u64, path u64, args u64, want i32) i32:
 	if elf && (want == (1 as! i32) || is_linux_elf(data, sz)):
 		st4(lowp, 1 as! u32); rc = exec_linux_buf(term, data, sz); st4(lowp, low)
 	else if elf: rc = exec_native_buf(term, data, sz, false)
-	else if pe: rc = exec_pe_buf(term, data, sz)
+	else if pe: return exec_win(term, name, data, sz)
 	else if m == (0x6D736100 as! u32): rc = exec_wasm_buf(term, data, sz)
 	else if m == (0xFEEDFACF as! u32): rc = exec_native_buf(term, data, sz, true)
 	else:
@@ -2221,11 +2306,7 @@ exec_any(term u64, path u64, args u64, want i32) i32:
 		n i32 := he_run(data, sz as! i32, ob, 4096 as! i32)
 		if ld1(ob) != (0 as! u8): out_ps(term, ob)
 		rc = if n < (0 as! i32): n else: 0 as! i32
-	if g_gui_on != 0:
-		say(term, name); say(term, fptr(" is open in its own window\n")); return 0 as! i32
-	run_free(); file_free(files, data)
-	say(term, fptr("\n[")); say(term, name); say(term, fptr("] exit code ")); say_int(term, rc); say(term, fptr("\n"))
-	rc
+	run_free(); file_free(files, data); say_exit(term, name, rc); rc
 export "efi_exec_trace_file" efi_exec_trace_file(term u64, path u64, args u64) i32:
 	lx_set_trace(c_callback(log_ch), 1 as! i32); l32_set_trace(1 as! i32)
 	rc i32 := exec_any(term, path, args, 1 as! i32)

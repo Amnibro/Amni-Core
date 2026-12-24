@@ -1,0 +1,151 @@
+main():
+	return
+extern st4(p u64, v u32) = "hr_st4"
+extern ld4(p u64) u32 = "hr_ld4"
+extern bptr(b const byte[:]) u64 = "hr_ffi_ptr"
+extern fptr(s str) u64 = "hr_ffi_ptr"
+extern GetStdHandle(n u32) u64 = "GetStdHandle"
+extern WriteFile(h u64, b u64, n u32, w u64, o u64) i32 = "WriteFile"
+extern CreateThread(sa u64, ss u64, start u64, param u64, fl u32, tid u64) u64 = "CreateThread"
+extern GetExitCodeThread(h u64, c u64) i32 = "GetExitCodeThread"
+extern ExitThread(c u32) = "ExitThread"
+extern TerminateThread(h u64, c u32) i32 = "TerminateThread"
+extern SuspendThread(h u64) u32 = "SuspendThread"
+extern ResumeThread(h u64) u32 = "ResumeThread"
+extern CloseHandle(h u64) i32 = "CloseHandle"
+extern ExitProcess(c u32) = "ExitProcess"
+extern Sleep(ms u32) = "Sleep"
+extern GetTickCount() u32 = "GetTickCount"
+extern GetCurrentThreadId() u32 = "GetCurrentThreadId"
+extern GetLastError() u32 = "GetLastError"
+extern SetLastError(e u32) = "SetLastError"
+extern WaitForSingleObject(h u64, ms u32) u32 = "WaitForSingleObject"
+extern WaitForMultipleObjects(n u32, h u64, all i32, ms u32) u32 = "WaitForMultipleObjects"
+extern CreateEventA(sa u64, man i32, on i32, nm u64) u64 = "CreateEventA"
+extern SetEvent(h u64) i32 = "SetEvent"
+extern CreateSemaphoreA(sa u64, n i32, mx i32, nm u64) u64 = "CreateSemaphoreA"
+extern ReleaseSemaphore(h u64, n i32, old u64) i32 = "ReleaseSemaphore"
+extern CreateMutexA(sa u64, own i32, nm u64) u64 = "CreateMutexA"
+extern ReleaseMutex(h u64) i32 = "ReleaseMutex"
+extern InitializeCriticalSection(p u64) = "InitializeCriticalSection"
+extern EnterCriticalSection(p u64) = "EnterCriticalSection"
+extern LeaveCriticalSection(p u64) = "LeaveCriticalSection"
+extern AcquireSRWLockExclusive(p u64) = "AcquireSRWLockExclusive"
+extern ReleaseSRWLockExclusive(p u64) = "ReleaseSRWLockExclusive"
+extern SleepConditionVariableSRW(cv u64, l u64, ms u32, fl u32) i32 = "SleepConditionVariableSRW"
+extern WakeConditionVariable(cv u64) = "WakeConditionVariable"
+extern WakeAllConditionVariable(cv u64) = "WakeAllConditionVariable"
+extern TlsAlloc() u32 = "TlsAlloc"
+extern TlsSetValue(i u32, v u64) i32 = "TlsSetValue"
+extern TlsGetValue(i u32) u64 = "TlsGetValue"
+extern InterlockedIncrement(p u64) i32 = "InterlockedIncrement"
+extern InterlockedCompareExchange(p u64, v i32, c i32) i32 = "InterlockedCompareExchange"
+g_t byte[8] ~= []
+g_hs byte[224] ~= []
+g_cs byte[48] ~= []
+g_lk byte[8] ~= []
+g_cv byte[8] ~= []
+g_cw byte[8] ~= []
+g_c byte[64] ~= []
+g_fr byte[16] ~= []
+g_e1 u64 ~= 0 as! u64
+g_e2 u64 ~= 0 as! u64
+g_sm u64 ~= 0 as! u64
+g_mx u64 ~= 0 as! u64
+g_ti u32 ~= 0 as! u32
+pw() u64: 8 as! u64
+c(i int) u64: bptr(g_c[..]) + ((i * 4) as! u64)
+now(i int) i32: InterlockedCompareExchange(c(i), 0 as! i32, 0 as! i32)
+hs(i int) u64: bptr(g_hs[..]) + (i as! u64) * pw()
+put(i int, h u64):
+	st4(hs(i), (h & (0xFFFFFFFF as! u64)) as! u32)
+	if pw() == (8 as! u64): st4(hs(i) + (4 as! u64), 0 as! u32)
+say(s const byte[:]):
+	h u64 := GetStdHandle(0xFFFFFFF5 as! u32); _ := WriteFile(h, bptr(s), len(s) as! u32, bptr(g_t[..]), 0 as! u64)
+check(ok bool, s const byte[:]) u32:
+	say(if ok { "PASS " } else { "FAIL " }); say(s); say("\n"); if ok { 0 as! u32 } else { 1 as! u32 }
+go(f u64, p int) u64: CreateThread(0 as! u64, 0 as! u64, f, p as! u64, 0 as! u32, 0 as! u64)
+code(h u64) u32:
+	st4(bptr(g_t[..]), 0 as! u32); _ := GetExitCodeThread(h, bptr(g_t[..])); ld4(bptr(g_t[..]))
+join(h u64) u32:
+	r := WaitForSingleObject(h, 7000 as! u32); v := if r == (0 as! u32) { code(h) } else { 0xDEAD as! u32 }; _ := CloseHandle(h); v
+burn(n int, x f64) f64:
+	v ~= x
+	for i n: v = v * 0.999999 + 0.25
+	v
+spinner(p u64) u32:
+	while now(1) == (0 as! i32): _ := InterlockedIncrement(c(p as! int))
+	71 as! u32
+locker(p u64) u32:
+	for i 700:
+		EnterCriticalSection(bptr(g_cs[..])); EnterCriticalSection(bptr(g_cs[..])); v := now(2); w := burn(70, 1.0); st4(c(2), if w > 0.0 { (v + (1 as! i32)) as! u32 } else { 0 as! u32 }); LeaveCriticalSection(bptr(g_cs[..])); LeaveCriticalSection(bptr(g_cs[..]))
+	p as! u32
+floats(p u64) u32:
+	v := burn(3000000, (p as! u32) as! f64); st4(bptr(g_fr[..]) + p * (4 as! u64), (v * 1000.0) as! u32); 0 as! u32
+ponger(p u64) u32:
+	for i 700:
+		if WaitForSingleObject(g_e1, 7000 as! u32) == (0 as! u32): _ := InterlockedIncrement(c(3)); _ := SetEvent(g_e2)
+	0 as! u32
+taker(p u64) u32:
+	n ~= 0 as! u32
+	while true:
+		AcquireSRWLockExclusive(bptr(g_lk[..]))
+		while now(4) == (0 as! i32) && now(5) == (0 as! i32): _ := SleepConditionVariableSRW(bptr(g_cv[..]), bptr(g_lk[..]), 7000 as! u32, 0 as! u32)
+		if now(4) == (0 as! i32): ReleaseSRWLockExclusive(bptr(g_lk[..])); return n
+		st4(c(4), (now(4) - (1 as! i32)) as! u32); n = n + (1 as! u32); ReleaseSRWLockExclusive(bptr(g_lk[..])); WakeConditionVariable(bptr(g_cw[..]))
+	n
+quitter(p u64) u32:
+	_ := WaitForSingleObject(g_mx, 7000 as! u32); ExitThread(77 as! u32); 1 as! u32
+storage(p u64) u32:
+	_ := TlsSetValue(g_ti, p); SetLastError(p as! u32); Sleep(20 as! u32); if TlsGetValue(g_ti) == p { 1 as! u32 } else { 0 as! u32 }
+errors(p u64) u32:
+	SetLastError(p as! u32); Sleep(20 as! u32); if GetLastError() == (p as! u32) { 1 as! u32 } else { 0 as! u32 }
+gate(p u64) u32:
+	_ := WaitForSingleObject(g_sm, 7000 as! u32); n := InterlockedIncrement(c(7)); if n > (3 as! i32): _ := InterlockedIncrement(c(8))
+	Sleep(10 as! u32); EnterCriticalSection(bptr(g_cs[..])); st4(c(7), (now(7) - (1 as! i32)) as! u32); LeaveCriticalSection(bptr(g_cs[..])); _ := ReleaseSemaphore(g_sm, 1 as! i32, 0 as! u64); _ := InterlockedIncrement(c(9)); 0 as! u32
+export "mainCRTStartup" start():
+	bad ~= 0 as! u32; me := GetCurrentThreadId()
+	h u64 := go(c_callback(spinner) as! u64, 0); lim ~= 0
+	while now(0) < (700 as! i32) && lim < 2000000000: lim = lim + 1
+	bad = bad + check(now(0) >= (700 as! i32), "a spinning worker and a spinning main thread share the processor") + check(code(h) == (259 as! u32), "a running thread reports it is still active")
+	_ := SuspendThread(h); a := now(0); Sleep(30 as! u32); b := now(0); _ := ResumeThread(h); Sleep(30 as! u32)
+	bad = bad + check(a == b && now(0) != b, "suspend stops a thread and resume restarts it")
+	st4(c(1), 1 as! u32); bad = bad + check(join(h) == (71 as! u32), "the exit code of a finished thread arrives")
+	InitializeCriticalSection(bptr(g_cs[..]))
+	for i 4: put(i, go(c_callback(locker) as! u64, i + 40))
+	r := WaitForMultipleObjects(4 as! u32, hs(0), 1 as! i32, 20000 as! u32)
+	bad = bad + check(r == (0 as! u32) && now(2) == (2800 as! i32), "four threads count to 2800 under one critical section")
+	st4(bptr(g_fr[..]) + (8 as! u64), (burn(3000000, 1.0) * 1000.0) as! u32); st4(bptr(g_fr[..]) + (12 as! u64), (burn(3000000, 0.0) * 1000.0) as! u32)
+	put(0, go(c_callback(floats) as! u64, 0)); put(1, go(c_callback(floats) as! u64, 1)); r2 := WaitForMultipleObjects(2 as! u32, hs(0), 1 as! i32, 20000 as! u32)
+	bad = bad + check(r2 == (0 as! u32) && ld4(bptr(g_fr[..])) == ld4(bptr(g_fr[..]) + (12 as! u64)) && ld4(bptr(g_fr[..]) + (4 as! u64)) == ld4(bptr(g_fr[..]) + (8 as! u64)), "floating point registers survive thread switches")
+	g_e1 = CreateEventA(0 as! u64, 0 as! i32, 0 as! i32, 0 as! u64); g_e2 = CreateEventA(0 as! u64, 0 as! i32, 0 as! i32, 0 as! u64); h2 u64 := go(c_callback(ponger) as! u64, 0); miss ~= 0
+	for i 700:
+		_ := SetEvent(g_e1); miss = miss + (if WaitForSingleObject(g_e2, 7000 as! u32) == (0 as! u32) { 0 } else { 1 })
+	bad = bad + check(miss == 0 && join(h2) == (0 as! u32) && now(3) == (700 as! i32), "two threads pass events back and forth 700 times")
+	t0 := GetTickCount(); w := WaitForSingleObject(g_e1, 100 as! u32); dt := GetTickCount() - t0
+	bad = bad + check(w == (258 as! u32) && dt >= (90 as! u32) && dt < (400 as! u32), "a wait times out after its time")
+	for i 3: put(i, go(c_callback(taker) as! u64, i))
+	for i 700:
+		AcquireSRWLockExclusive(bptr(g_lk[..]))
+		while now(4) >= (7 as! i32): _ := SleepConditionVariableSRW(bptr(g_cw[..]), bptr(g_lk[..]), 7000 as! u32, 0 as! u32)
+		st4(c(4), (now(4) + (1 as! i32)) as! u32); ReleaseSRWLockExclusive(bptr(g_lk[..])); WakeConditionVariable(bptr(g_cv[..]))
+	AcquireSRWLockExclusive(bptr(g_lk[..])); st4(c(5), 1 as! u32); ReleaseSRWLockExclusive(bptr(g_lk[..])); WakeAllConditionVariable(bptr(g_cv[..]))
+	r3 := WaitForMultipleObjects(3 as! u32, hs(0), 1 as! i32, 20000 as! u32); got ~= 0 as! u32
+	for i 3: got = got + code(ld4(hs(i)) as! u64)
+	bad = bad + check(r3 == (0 as! u32) && got == (700 as! u32), "three consumers take 700 items through condition variables")
+	g_mx = CreateMutexA(0 as! u64, 0 as! i32, 0 as! u64); h3 u64 := go(c_callback(quitter) as! u64, 0); q := join(h3)
+	bad = bad + check(q == (77 as! u32), "ExitThread sets the exit code") + check(WaitForSingleObject(g_mx, 100 as! u32) == (128 as! u32), "a mutex left by a dead thread is reported as abandoned") + check(ReleaseMutex(g_mx) != (0 as! i32) && ReleaseMutex(g_mx) == (0 as! i32), "only the owner can release a mutex")
+	g_ti = TlsAlloc(); good ~= 0 as! u32
+	for i 7: put(i, go(c_callback(storage) as! u64, i + 100))
+	_ := WaitForMultipleObjects(7 as! u32, hs(0), 1 as! i32, 20000 as! u32)
+	for i 7: good = good + code(ld4(hs(i)) as! u64)
+	for i 7: put(i, go(c_callback(errors) as! u64, i + 100))
+	_ := WaitForMultipleObjects(7 as! u32, hs(0), 1 as! i32, 20000 as! u32)
+	for i 7: good = good + code(ld4(hs(i)) as! u64)
+	bad = bad + check(good == (14 as! u32), "thread storage and last errors stay separate"); g_sm = CreateSemaphoreA(0 as! u64, 3 as! i32, 3 as! i32, 0 as! u64)
+	for i 14: put(i, go(c_callback(gate) as! u64, i))
+	r4 := WaitForMultipleObjects(14 as! u32, hs(0), 1 as! i32, 20000 as! u32)
+	bad = bad + check(r4 == (0 as! u32) && now(8) == (0 as! i32) && now(9) == (14 as! i32), "a semaphore lets three of fourteen threads in at a time")
+	st4(c(1), 0 as! u32); h4 u64 := go(c_callback(spinner) as! u64, 0); Sleep(20 as! u32); _ := TerminateThread(h4, 5 as! u32)
+	bad = bad + check(join(h4) == (5 as! u32), "a spinning thread can be terminated") + check(GetCurrentThreadId() == me, "the main thread keeps its id")
+	_ := go(c_callback(spinner) as! u64, 0); say("done with a worker still spinning\n"); ExitProcess(bad)

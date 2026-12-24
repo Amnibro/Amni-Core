@@ -989,7 +989,8 @@ export "gfx_taskbar" g_taskbar(c u64, t u64):
   while i < wcnt:
     if ld1(c + 56 + ((i * 72) as! u64)) != (0 as! u8): nw = nw + 1
     i = i + 1
-  stw := ldi32(gs(15)); wsp := ldi32(gs(17)); ww := ldi32(gs(18))
+  stw := ldi32(gs(15)); wfit := (cw - 380 - stw) / (if nw > 0 { nw } else { 1 }); wsp := if wfit < 134 { wfit } else { 134 }; ww := wsp - 4
+  sti32(gs(17), wsp); sti32(gs(18), ww)
   gw_ex := if nw > 0: 6 + (nw - 1) * wsp + ww else: 0
   groupW := stw + gw_ex
   startX ~= if ldi32(gs(13)) != 0: (cw - groupW) / 2 else: 8
@@ -1066,7 +1067,7 @@ export "gfx_taskbar" g_taskbar(c u64, t u64):
   ifill_round(c, tx + 92, ty + 22, 6, 6, dr, nc1, 15)
   istr_ui(c, tx + 102, ty + 12, ns, nc2)
   wcs byte[8] ~= []; wcsp u64 := bptr(wcs[..])
-  st1(wcsp, (48 + nw) as! u8); st1(wcsp + 1, 32 as! u8); st1(wcsp + 2, 119 as! u8); st1(wcsp + 3, 105 as! u8); st1(wcsp + 4, 110 as! u8); st1(wcsp + 5, 0 as! u8)
+  wd := if nw > 9 { 1 } else { 0 }; st1(wcsp, 49 as! u8); st1(wcsp + (wd as! u64), (48 + nw % 10) as! u8); st1(wcsp + ((wd + 1) as! u64), 32 as! u8); st1(wcsp + ((wd + 2) as! u64), 119 as! u8); st1(wcsp + ((wd + 3) as! u64), 105 as! u8); st1(wcsp + ((wd + 4) as! u64), 110 as! u8); st1(wcsp + ((wd + 5) as! u64), 0 as! u8)
   wcc u32 := if nw != 0: acc else: col(90, 96, 110)
   ifill_round(c, tx + 146, ty + 22, 6, 6, dr, wcc, 15)
   istr_ui(c, tx + 156, ty + 12, wcsp, col(190, 202, 222))

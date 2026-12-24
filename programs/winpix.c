@@ -37,6 +37,7 @@ __declspec(dllimport) BOOL FlsFree(DWORD);
 __declspec(dllimport) void* FlsGetValue(DWORD);
 __declspec(dllimport) BOOL FlsSetValue(DWORD, void*);
 __declspec(dllimport) HANDLE CreateThread(void*, ULONG_PTR, void*, void*, DWORD, DWORD*);
+__declspec(dllimport) DWORD WaitForSingleObject(HANDLE, DWORD);
 
 __declspec(dllimport) void GetSystemTime(SYSTEMTIME*);
 __declspec(dllimport) BOOL SystemTimeToFileTime(const SYSTEMTIME*, FILETIME*);
@@ -115,7 +116,7 @@ static int test_tls(void) {
 
     DWORD tid = 0;
     HANDLE th = CreateThread(0, 0, (void*)child, 0, 0, &tid);
-    if (!th || tid != 0x1700u) return fail(1, "CreateThread");
+    if (!th || !tid || WaitForSingleObject(th, 7000)) return fail(1, "CreateThread");
     if (!g_child_null || !g_child_own) return fail(1, "per-thread TLS isolation");
     if (TlsGetValue(g_tls_idx) != (void*)(ULONG_PTR)0x1717) return fail(1, "parent TLS clobbered");
     if (g_fls_hits != 1 || g_fls_seen != (void*)(ULONG_PTR)0x2222) return fail(1, "FLS callback on thread exit");

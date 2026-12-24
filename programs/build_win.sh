@@ -91,7 +91,7 @@ build_he(){
     echo "Built: $OUTDIR/$n.exe"
 }
 echo "Synthesizing 32-bit (i386) import libraries..."
-printf 'LIBRARY kernel32.dll\nEXPORTS\nGetStdHandle@4\nWriteFile@20\nExitProcess@4\nCreateFileMappingA@24\nMapViewOfFile@20\nUnmapViewOfFile@4\nCloseHandle@4\nlstrcpyA@8\nlstrcatA@8\nlstrlenA@4\nMulDiv@12\nCreateThread@24\nGetExitCodeThread@8\nSleep@4\n' > "$OUTDIR/kernel32_32.def"
+printf 'LIBRARY kernel32.dll\nEXPORTS\nGetStdHandle@4\nWriteFile@20\nExitProcess@4\nCreateFileMappingA@24\nMapViewOfFile@20\nUnmapViewOfFile@4\nCloseHandle@4\nlstrcpyA@8\nlstrcatA@8\nlstrlenA@4\nMulDiv@12\nCreateThread@24\nGetExitCodeThread@8\nSleep@4\nExitThread@4\nTerminateThread@8\nSuspendThread@4\nResumeThread@4\nGetTickCount@0\nGetCurrentThreadId@0\nGetLastError@0\nSetLastError@4\nWaitForSingleObject@8\nWaitForMultipleObjects@16\nCreateEventA@16\nSetEvent@4\nCreateSemaphoreA@16\nReleaseSemaphore@12\nCreateMutexA@12\nReleaseMutex@4\nInitializeCriticalSection@4\nEnterCriticalSection@4\nLeaveCriticalSection@4\nAcquireSRWLockExclusive@4\nReleaseSRWLockExclusive@4\nSleepConditionVariableSRW@16\nWakeConditionVariable@4\nWakeAllConditionVariable@4\nTlsAlloc@0\nTlsSetValue@8\nTlsGetValue@4\nInterlockedIncrement@4\nInterlockedCompareExchange@12\n' > "$OUTDIR/kernel32_32.def"
 gen_lib "$OUTDIR/kernel32_32.def" "$OUTDIR/kernel32_32.lib" kernel32.dll x86
 printf 'LIBRARY user32.dll\nEXPORTS\nRegisterClassA@4\nCreateWindowExA@48\nShowWindow@8\nDefWindowProcA@16\nUpdateWindow@4\nGetMessageA@16\nTranslateMessage@4\nDispatchMessageA@4\nPostQuitMessage@4\nDestroyWindow@4\nMessageBoxA@16\nSetTimer@16\nInvalidateRect@12\nGetDC@4\nReleaseDC@8\nSetCapture@4\nReleaseCapture@0\nSetWindowTextA@8\nGetWindowTextA@12\nSendMessageA@16\n' > "$OUTDIR/user32_32.def"
 gen_lib "$OUTDIR/user32_32.def" "$OUTDIR/user32_32.lib" user32.dll x86
@@ -134,8 +134,14 @@ build_he winctl_gui.he winctl_gui
 build_he winctl_gui.he win32ctl 32
 build_he wincb.he wincb 64 console
 build_he wincb.he win32cb 32 console
+build_he winthr.he winthr 64 console
+build_he winthr.he win32thr 32 console
 build_he winstuck_gui.he winstuck_gui
 build_he winstuck_gui.he win32stk 32
+build_he winbusy_gui.he winbusy_gui
+build_he winbusy_gui.he win32bsy 32
+build_he wincrash_gui.he wincrash_gui
+build_he wincrash_gui.he win32crs 32
 build_one32 win32hi.c win32hi
 build_one32 win32gui.c win32gui
 build_one32 win32more.c win32more

@@ -10,6 +10,7 @@ Secure Boot must be off, because the image is unsigned.
 EFI/BOOT/BOOTX64.EFI              removable-media fallback, for USB sticks only
 EFI/amni/amnicore.efi             the same image at the Amni-Core vendor path
 EFI/amni/skins/amni-os/*.jpg      Amni-OS wallpapers for the Amni-OS skin
+EFI/amni/programs/                sample Windows, Linux and Mac programs
 docs/INSTALL-EFI.md               this file
 ```
 
@@ -76,3 +77,19 @@ Use `map` to find which `fsN:` is the ESP.
 - `res` lists display modes, the first one is the monitor's native mode.
 - `skin amni-os`, `skin next` and `skin default` switch between the Amni-OS skin and the default skin. Settings has the same choice.
 - `hid` lists the pointing devices Amni-Core found. Include its output when you report a mouse problem.
+
+## Sample programs
+
+Open the terminal and type one of these:
+
+```
+start winctl_gui.exe     64-bit Windows program in its own window
+start win32ctl.exe       the same program built for 32-bit Windows
+start wintext_gui.exe    text entry
+start winclick_gui.exe   click counter
+run hellowin.exe         Windows console program
+run hello.elf            Linux program
+run hellomac             Mac program
+```
+
+Copy your own programs into `EFI/amni/programs`. One Windows window program runs at a time.

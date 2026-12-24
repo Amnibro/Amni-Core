@@ -1,3 +1,4 @@
+extern exec_trace(on i32) = "amni_exec_trace"
 extern ld1(p u64) u8 = "hr_ld1"
 extern st1(p u64, v u8) = "hr_st1"
 extern ld2(p u64) u16 = "hr_ld2"
@@ -935,6 +936,12 @@ export "efi_term_run_line" term_run_line(t u64, cmd u64):
 		return
 	if c_eq(p, fptr("update")) != 0:
 		upd_open()
+		return
+	if c_starts(p, fptr("trace ")) != 0:
+		st_on := c_eq(p, fptr("trace on")) != 0
+		st_v i32 := if st_on: 1 as! i32 else if c_eq(p, fptr("trace faults")) != 0: 2 as! i32 else: 0 as! i32
+		st_m u64 := if st_on: fptr("Linux system calls now print on the serial port\n") else: fptr("Linux system call trace off\n")
+		exec_trace(st_v); term_puts(t, st_m)
 		return
 	if c_eq(p, fptr("version")) != 0:
 		term_puts(t, fptr("Amni-Core "))

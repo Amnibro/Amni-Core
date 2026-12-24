@@ -264,6 +264,9 @@ g_lx_debug_resume_arg: .skip 8
 .globl g_xmm_save
 g_xmm_save: .skip 512
 .balign 16
+.globl g_lx_xs
+g_lx_xs: .skip 4
+.balign 16
 .globl g_lx_kstacks
 g_lx_kstacks: .skip 1114112
 
@@ -1246,10 +1249,38 @@ amni_linux_syscall_entry:
 	leaq g_lx_kstacks(%rip), %r11
 	addq %rax, %r11
 	addq $65536, %r11
-	andq $-16, %r11
-	subq $32, %r11
+	andq $-64, %r11
+	subq $1088, %r11
 	movq %r11, %rsp
+	leaq 64(%rsp), %rcx
+	movl g_lx_xs(%rip), %eax
+	testl %eax, %eax
+	jz 1f
+	xorl %edx, %edx
+	movq %rdx, 512(%rcx)
+	movq %rdx, 520(%rcx)
+	movq %rdx, 528(%rcx)
+	movq %rdx, 536(%rcx)
+	movq %rdx, 544(%rcx)
+	movq %rdx, 552(%rcx)
+	movq %rdx, 560(%rcx)
+	movq %rdx, 568(%rcx)
+	xsave64 (%rcx)
+	jmp 2f
+1:
+	fxsave64 (%rcx)
+2:
 	call amni_linux_syscall0
+	leaq 64(%rsp), %rcx
+	movl g_lx_xs(%rip), %eax
+	testl %eax, %eax
+	jz 1f
+	xorl %edx, %edx
+	xrstor64 (%rcx)
+	jmp 2f
+1:
+	fxrstor64 (%rcx)
+2:
 	movq g_lx_guest_rsp(%rip), %rsp
 	movq -136(%rsp), %rbx
 	movq -144(%rsp), %rbp
@@ -1328,6 +1359,32 @@ hr_lx_jump_entry:
 	xorl %edx, %edx
 	jmpq *%rax
 
+.globl hr_lx_sigret
+hr_lx_sigret:
+	fxrstor64 (%rdx)
+	movl %ss, %eax
+	pushq %rax
+	pushq 120(%rcx)
+	pushq 136(%rcx)
+	movl %cs, %eax
+	pushq %rax
+	pushq 128(%rcx)
+	movq 0(%rcx), %r8
+	movq 8(%rcx), %r9
+	movq 16(%rcx), %r10
+	movq 24(%rcx), %r11
+	movq 32(%rcx), %r12
+	movq 40(%rcx), %r13
+	movq 48(%rcx), %r14
+	movq 56(%rcx), %r15
+	movq 64(%rcx), %rdi
+	movq 72(%rcx), %rsi
+	movq 80(%rcx), %rbp
+	movq 88(%rcx), %rbx
+	movq 96(%rcx), %rdx
+	movq 104(%rcx), %rax
+	movq 112(%rcx), %rcx
+	iretq
 .globl hr_lx_restore_segs
 hr_lx_restore_segs:
 	movw %cx, %ds
@@ -1580,3 +1637,32 @@ amni_rdrand:
 	orq %rdx, %rax
 3:	popq %rbx
 	ret
+.text
+.globl amni_exc0_isr
+amni_exc0_isr:
+	pushq $0
+	movl $1, g_exc_vec(%rip)
+	jmp amni_lazy_pf_isr
+.globl amni_exc6_isr
+amni_exc6_isr:
+	pushq $0
+	movl $7, g_exc_vec(%rip)
+	jmp amni_lazy_pf_isr
+.globl amni_exc13_isr
+amni_exc13_isr:
+	movl $14, g_exc_vec(%rip)
+	jmp amni_lazy_pf_isr
+.globl hr_lx_die
+hr_lx_die:
+	movl $231, %eax
+	syscall
+1:
+	hlt
+	jmp 1b
+.bss
+.globl g_exc_vec
+g_exc_vec: .skip 8
+.balign 16
+g_die_stk: .skip 4096
+.globl g_die_top
+g_die_top: .skip 16

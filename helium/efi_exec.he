@@ -1,3 +1,4 @@
+extern lx_set_strace(on i32) = "amni_linux_strace"
 extern ld1(p u64) u8 = "hr_ld1"
 extern st1(p u64, v u8) = "hr_st1"
 extern ld2(p u64) u16 = "hr_ld2"
@@ -2067,6 +2068,8 @@ pe32_hook(idx u32, esp u64) i64:
 	h u64 := if idx < g_tr_next: ld8(bptr(g_pe_handler[..]) + ((idx as! u64) * (8 as! u64))) else: 0 as! u64
 	pe32_call12(h, esp + (4 as! u64), 12 as! i32) as! i64
 log_ch(c u8): ser_putc(c)
+export "amni_exec_trace" exec_trace(on i32):
+	lx_set_trace(c_callback(log_ch), 0 as! i32); lx_set_strace(on)
 exit64(code i32): proc_exit(code)
 exit32(code i32): proc_exit(code)
 guest32(f u32, args u64, n i32) i64: l32_callback(f, args, n)
@@ -2313,7 +2316,7 @@ exec_any(term u64, path u64, args u64, want i32) i32:
 		rc = if n < (0 as! i32): n else: 0 as! i32
 	run_free(); file_free(files, data); say_exit(term, name, rc); rc
 export "efi_exec_trace_file" efi_exec_trace_file(term u64, path u64, args u64) i32:
-	lx_set_trace(c_callback(log_ch), 1 as! i32); l32_set_trace(1 as! i32)
+	lx_set_trace(c_callback(log_ch), 0 as! i32); l32_set_trace(1 as! i32)
 	rc i32 := exec_any(term, path, args, 1 as! i32)
 	lx_set_trace(0 as! u64, 0 as! i32); l32_set_trace(0 as! i32); rc
 export "efi_exec_linux_file" efi_exec_linux_file(term u64, path u64, args u64) i32: exec_any(term, path, args, 1 as! i32)

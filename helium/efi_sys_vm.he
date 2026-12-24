@@ -32,6 +32,8 @@ extern sidt(p u64) = "hr_sidt"
 extern ltr(sel u16) = "hr_ltr"
 extern esym(k i32) u64 = "hr_esys_sym"
 extern lsym(k i32) u64 = "hr_lx_sym"
+extern lx_sig_fault(gr u64, fx u64, sig u64, code u64, addr u64) u64 = "amni_linux_sig_fault"
+extern lx_fault_die(rp u64, sig u64, addr u64) i32 = "amni_linux_fault_die"
 extern eisr(k i32) u64 = "hr_esys_isr"
 extern lx_reexec() i32 = "amni_linux_reexec_on_crash"
 extern lx_wake_all() = "amni_linux_wake_all"
@@ -52,6 +54,10 @@ g_win_hi u64 ~= 0 as! u64
 g_mmap_bump u64 ~= 0 as! u64
 g_bm_valid u64 ~= 0 as! u64
 g_bm_img_base u64 ~= 0 as! u64
+g_low_off i32 ~= 0 as! i32
+g_low_lift i32 ~= 0 as! i32
+g_exc_old byte[48] ~= []
+g_exc_on i32 ~= 0 as! i32
 g_bm_img_size u64 ~= 0 as! u64
 g_bm_stack u64 ~= 0 as! u64
 g_bm_stack_size u64 ~= 0 as! u64
@@ -1203,6 +1209,7 @@ map_from_boot(va u64) i32:
 			if (be & (1 as! u64)) == (0 as! u64): return -1 as! i32
 			pa = be & (0x000FFFFFFFFFF000 as! u64)
 			fl = be & (0xFFF as! u64)
+	if va >= (0x10000000000 as! u64) && (pa & (0x000FFFFFFFFFF000 as! u64)) == (va & (0x000FFFFFFFFFF000 as! u64)): return -1 as! i32
 	fl = (fl & (~(0x80 as! u64))) | (3 as! u64)
 	cr0 u64 := rdcr0()
 	wrcr0(cr0 & (~(0x10000 as! u64)))
@@ -1358,7 +1365,94 @@ emulate_mov_store(cr2 u64) i32:
 	if op == (0x8B as! u8): return emulate_gpr_load(cr2)
 	if op == (0x83 as! u8): return emulate_cmp83(cr2)
 	0 as! i32
+vm_leaf(va u64) u64:
+	m u64 := 0x000FFFFFFFFFF000 as! u64; t u64 ~= rdcr3() & m; s u64 ~= 39 as! u64
+	while true:
+		ep u64 := t + (((va >> s) & (511 as! u64)) * (8 as! u64)); e u64 := ld8(ep)
+		if (e & (1 as! u64)) == (0 as! u64): return 0 as! u64
+		if s == (12 as! u64) || (s < (39 as! u64) && (e & (128 as! u64)) != (0 as! u64)): return ep
+		t = e & m; s = s - (9 as! u64)
+	0 as! u64
+low_set(on bool):
+	m u64 := 0x000FFFFFFFFFF000 as! u64; cr0 u64 := rdcr0(); wrcr0(cr0 & (~(0x10000 as! u64)))
+	t u64 ~= rdcr3() & m; s u64 ~= 39 as! u64
+	while s > (12 as! u64) && t != (0 as! u64):
+		e u64 := ld8(t)
+		if (e & (1 as! u64)) == (0 as! u64): t = 0 as! u64
+		else if s < (39 as! u64) && (e & (128 as! u64)) != (0 as! u64):
+			np u64 := alloc_pt_page(1 as! i32); base u64 := e & (~((1 as! u64) << s) + (1 as! u64)) & m & (~(0x1FF000 as! u64))
+			ps u64 := if s == (21 as! u64): ~(128 as! u64) else: ~(0 as! u64)
+			at u64 := e & (0x8000000000000FFF as! u64) & ps
+			if np != (0 as! u64):
+				k u64 ~= 0 as! u64
+				while k < (512 as! u64):
+					st8(np + (k * (8 as! u64)), (base + (k << (s - (9 as! u64)))) | at); k = k + (1 as! u64)
+				st8(t, np | (7 as! u64))
+			t = np
+		else: t = e & m
+		s = s - (9 as! u64)
+	k u64 ~= 0 as! u64
+	while t != (0 as! u64) && k < (16 as! u64):
+		e u64 := ld8(t + (k * (8 as! u64)))
+		w u64 := if on: e | (1 as! u64) else: e & (~(1 as! u64))
+		if e != (0 as! u64): st8(t + (k * (8 as! u64)), w)
+		invlpg(k << (12 as! u64)); k = k + (1 as! u64)
+	wrcr0(cr0)
+export "amni_vm_low_guard" vm_low_guard(on i32):
+	if on != g_low_off: low_set(on == (0 as! i32))
+	g_low_off = on; g_low_lift = 0 as! i32
+export "amni_vm_low_relock" vm_low_relock():
+	if g_low_lift != (0 as! i32): low_set(false)
+	g_low_lift = 0 as! i32
+export "amni_vm_touch" vm_touch(base u64, end u64):
+	pg u64 ~= base & (~(0xFFF as! u64))
+	while pg < end:
+		ep u64 := vm_leaf(pg); e u64 := if ep != (0 as! u64): ld8(ep) else: 0 as! u64
+		if (e & (2 as! u64)) == (0 as! u64): r i32 := amni_lazy_pf(pg, (2 as! u64) | (e & (1 as! u64)))
+		pg = pg + (0x1000 as! u64)
+pf_guest() bool:
+	r u64 := ld8(esym(1 as! i32))
+	(ld4(esym(51 as! i32)) as! i32) != (0 as! i32) && (ld4(lsym(14 as! i32)) as! i32) != (0 as! i32) && !(r >= g_bm_img_base && r < g_bm_img_base + g_bm_img_size)
+pf_signal(cr2 u64, err u64, vec u64, sig u64, code u64) bool:
+	rp u64 := ld8(esym(2 as! i32)); gb byte[184] ~= []; g u64 := bptr(gb[..]); k i32 ~= 0 as! i32
+	if rp == (0 as! u64): return false
+	hzero(g, 184 as! u64)
+	while k < (8 as! i32):
+		st8(g + ((k as! u64) * (8 as! u64)), pf_reg_val(k + (8 as! i32))); k = k + (1 as! i32)
+	st8(g + (64 as! u64), pf_reg_val(7 as! i32)); st8(g + (72 as! u64), pf_reg_val(6 as! i32)); st8(g + (80 as! u64), pf_reg_val(5 as! i32)); st8(g + (88 as! u64), pf_reg_val(3 as! i32)); st8(g + (96 as! u64), pf_reg_val(2 as! i32)); st8(g + (104 as! u64), pf_reg_val(0 as! i32)); st8(g + (112 as! u64), pf_reg_val(1 as! i32))
+	st8(g + (120 as! u64), ld8(rp + (24 as! u64))); st8(g + (128 as! u64), ld8(rp)); st8(g + (136 as! u64), ld8(rp + (16 as! u64))); st8(g + (152 as! u64), err); st8(g + (160 as! u64), vec); st8(g + (176 as! u64), cr2)
+	fr u64 := lx_sig_fault(g, esym(52 as! i32), sig, code, cr2)
+	if fr == (0 as! u64): return false
+	st8(rp - (56 as! u64), sig); st8(rp - (48 as! u64), fr + (312 as! u64)); st8(rp - (40 as! u64), fr + (8 as! u64)); st8(rp - (24 as! u64), 0 as! u64)
+	st8(rp, ld8(g)); st8(rp + (24 as! u64), fr); st8(rp + (16 as! u64), ld8(rp + (16 as! u64)) & (~(0x500 as! u64)))
+	true
+exc_fault(v u64, err u64, cr2 u64) i32:
+	sig u64 := if v == (6 as! u64): 4 as! u64 else if v == (0 as! u64): 8 as! u64 else: 11 as! u64
+	code u64 := if v == (6 as! u64): 2 as! u64 else if v == (0 as! u64): 1 as! u64 else if v == (13 as! u64): 128 as! u64 else: 1 as! u64 + (err & (1 as! u64))
+	at u64 := if v == (14 as! u64): cr2 else if v == (13 as! u64): 0 as! u64 else: ld8(esym(1 as! i32))
+	if !pf_guest():
+		ser_ps("[kernel fault v="); ser_hx(v, 4 as! i32); ser_ps(" rip=0x"); ser_hx(ld8(esym(1 as! i32)), 60 as! i32); ser_ps("]\r\n")
+		return 0 as! i32
+	if pf_signal(at, err | (4 as! u64), v, sig, code): return 1 as! i32
+	lx_fault_die(ld8(esym(2 as! i32)), sig, at)
 export "amni_lazy_pf" amni_lazy_pf(cr2 u64, err u64) i32:
+	ev u32 := ld4(lsym(38 as! i32))
+	if ev != (0 as! u32):
+		st4(lsym(38 as! i32), 0 as! u32)
+		if pf_guest() && g_low_off != (0 as! i32) && g_low_lift == (0 as! i32):
+			low_set(true); g_low_lift = 1 as! i32
+		x i32 := exc_fault((ev as! u64) - (1 as! u64), err, cr2)
+		vm_low_relock()
+		return x
+	guest := pf_guest()
+	if guest && g_low_off != (0 as! i32) && g_low_lift == (0 as! i32):
+		low_set(true); g_low_lift = 1 as! i32
+	r i32 := lazy_pf_core(cr2, err)
+	if !guest: return r
+	q i32 := if r != (0 as! i32): r else: exc_fault(14 as! u64, err, cr2)
+	vm_low_relock()
+	q
+lazy_pf_core(cr2 u64, err u64) i32:
 	en u64 := ld8(esym(4 as! i32)) + (1 as! u64)
 	st8(esym(4 as! i32), en)
 	my_rip u64 := ld8(esym(1 as! i32))
@@ -1375,6 +1469,10 @@ export "amni_lazy_pf" amni_lazy_pf(cr2 u64, err u64) i32:
 		ser_pc((48 + ((err & (7 as! u64)) as! i32)) as! u8)
 		ser_pc(93 as! u8)
 		return 0 as! i32
+	if cr2 < (0x10000 as! u64) && !pf_guest() && g_low_off != (0 as! i32):
+		low_set(true); g_low_lift = 1 as! i32
+		return 1 as! i32
+	if cr2 < (0x10000 as! u64) && pf_guest() && pf_signal(cr2, err | (4 as! u64), 14 as! u64, 11 as! u64, 1 as! u64): return 1 as! i32
 	g_reent = 1 as! i32
 	hi_bad i32 ~= 0 as! i32
 	if cr2 == (~(0 as! u64)) || cr2 == (0xfffffffffffffff8 as! u64) || cr2 == (0xfffffffffffffffe as! u64) || cr2 >= (0xffffffff00000000 as! u64) || cr2 == (0x0000ffffffffffff as! u64) || (cr2 >= (0x0000800000000000 as! u64) && cr2 < (0xffff800000000000 as! u64)) || (my_rip == (0 as! u64) && (cr2 & (0x8000000000000000 as! u64)) != (0 as! u64)):
@@ -1611,6 +1709,21 @@ export "amni_df_install" amni_df_install():
 		raw_ser_puts(" orig=")
 		raw_ser_hex64(orig)
 		raw_ser_puts("]")
+exc_gates(on bool):
+	if (ld4(esym(32 as! i32)) as! i32) != (0 as! i32) && on: return
+	if !on && g_exc_on == (0 as! i32): return
+	idtr byte[10] ~= []; idtrp u64 := bptr(idtr[..]); sidt(idtrp)
+	base u64 := ld8(idtrp + (2 as! u64)); c0 u64 := rdcr0(); k i32 ~= 0 as! i32
+	wrcr0(c0 & (~(0x10000 as! u64)))
+	while k < (3 as! i32):
+		v u64 := if k == (0 as! i32): 0 as! u64 else if k == (1 as! i32): 6 as! u64 else: 13 as! u64
+		gt u64 := base + (v * (16 as! u64)); sv u64 := bptr(g_exc_old[..]) + ((k as! u64) * (16 as! u64))
+		if on:
+			hcopy(sv, gt, 16 as! u64); idt_gate_write(gt, eisr(k + (20 as! i32)))
+			st1(gt + (4 as! u64), ld1(base + (228 as! u64)))
+		else: hcopy(gt, sv, 16 as! u64)
+		k = k + (1 as! i32)
+	wrcr0(c0); g_exc_on = if on: 1 as! i32 else: 0 as! i32
 export "amni_lazy_pf_install" amni_lazy_pf_install():
 	if g_lazy_installed != (0 as! i32): return
 	idtr byte[10] ~= []; idtrp u64 := bptr(idtr[..])
@@ -1674,6 +1787,7 @@ export "amni_lazy_pf_install" amni_lazy_pf_install():
 	if ist_ok != (0 as! i32): st1(gate + (4 as! u64), (ld1(gate + (4 as! u64)) & (~(7 as! u8))) | (1 as! u8))
 	wrcr0(cr0)
 	g_lazy_installed = 1 as! i32
+	exc_gates(true)
 	ser_ps("[pf-install ovmf=0x")
 	ser_hx(orig, 44 as! i32)
 	ser_ps(" my=0x")
@@ -1686,21 +1800,23 @@ pg_leaf(v u64, shp u64) u64:
 		if (e & (1 as! u64)) == (0 as! u64) || sh == (12 as! u64) || (e & (0x80 as! u64)) != (0 as! u64): break
 		t = e & (0x000FFFFFFFFFF000 as! u64); sh = sh - (9 as! u64)
 	st8(shp, sh); slot
-lazy_free(base u64, end u64):
+lazy_free(base u64, end u64, ghosts bool):
 	own bool := cr3_is_ppvm() == (0 as! i32); shb byte[8] ~= []; shp u64 := bptr(shb[..])
 	c0 u64 := rdcr0(); wrcr0(c0 & (~(0x10000 as! u64)))
 	v u64 ~= base
 	while v < end:
 		slot u64 := pg_leaf(v, shp); e u64 := ld8(slot); sz u64 := (1 as! u64) << ld8(shp)
-		if (e & (1 as! u64)) != (0 as! u64):
+		ghost bool := (e & (0x000FFFFFFFFFF000 as! u64) & (~(sz - (1 as! u64)))) == (v & (~(sz - (1 as! u64))))
+		if (e & (1 as! u64)) != (0 as! u64) && (ghost || !ghosts):
 			st8(slot, 0 as! u64); invlpg(v)
-			if own && sz == (4096 as! u64) && (e & (2 as! u64)) != (0 as! u64): _ := bs_fp_int(e & (0x000FFFFFFFFFF000 as! u64), 1 as! u64)
+			if own && !ghost && sz == (4096 as! u64) && (e & (2 as! u64)) != (0 as! u64): _ := bs_fp_int(e & (0x000FFFFFFFFFF000 as! u64), 1 as! u64)
 		v = (v & (~(sz - (1 as! u64)))) + sz
 	wrcr0(c0)
 export "amni_lazy_pf_uninstall" amni_lazy_pf_uninstall():
 	if g_lazy_installed == (0 as! i32): return
+	exc_gates(false)
 	for r (g_lazy_n as! i64):
-		rp u64 := bptr(g_lazy[..]) + ((r as! u64) * (16 as! u64)); lazy_free(ld8(rp), ld8(rp + (8 as! u64)))
+		rp u64 := bptr(g_lazy[..]) + ((r as! u64) * (16 as! u64)); lazy_free(ld8(rp), ld8(rp + (8 as! u64)), false)
 	g_lazy_n = 0 as! i32; g_lazy_bump = 0x570000000000 as! u64
 	idtr byte[10] ~= []; idtrp u64 := bptr(idtr[..])
 	sidt(idtrp)
@@ -2130,6 +2246,7 @@ efi_sys_mmap_impl(addr u64, len_in u64, prot i32, flags i32) u64:
 efi_sys_mmap(addr u64, ln u64, prot i32, flags i32) u64:
 	pa u64 := efi_sys_mmap_impl(addr, ln, prot, flags)
 	errlim u64 := (-4095 as! i64) as! u64
+	if prot == (0 as! i32) && pa >= (0x10000000000 as! u64) && pa < errlim && (ld4(esym(32 as! i32)) as! i32) == (0 as! i32): lazy_free(pa, pa + ((ln + (4095 as! u64)) & (~(4095 as! u64))), (flags & (0x10 as! i32)) == (0 as! i32))
 	if pa != (0 as! u64) && pa < errlim:
 		if prot == (0 as! i32) && ln >= (0x100000000 as! u64):
 			g_mm_guard = pa

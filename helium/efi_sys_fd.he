@@ -40,6 +40,7 @@ extern sub_noderealfork_probe(tv u64, nh u64) i32 = "amni_sub_noderealfork_probe
 extern sub_forkcow4k_probe(tv u64, nh u64) i32 = "amni_sub_forkcow4k_probe"
 extern sub_fkcov_probe(m u64, rwc u64) i32 = "amni_sub_fkcov_probe"
 extern linux_cur_tid() i32 = "amni_linux_cur_tid"
+extern linux_maps(out u64) u64 = "amni_linux_maps"
 extern linux_pump_threads() = "amni_linux_pump_threads"
 extern lx_dump_pend() = "amni_lx_dump_pend"
 extern mfs_fd_used(fd i32) i32 = "amni_mfs_fd_used"
@@ -3664,11 +3665,11 @@ export "amni_fs_precache" amni_fs_precache(ctx u64, unixpath u64) u64:
 	st8(fs + (256 as! u64), d); st8(fs + (264 as! u64), s); st4(fs + (272 as! u64), 1 as! u32)
 	fref_add(d)
 	s
-efi_open_synthetic(v str) i64:
+efi_open_synthetic(v str) i64: efi_open_text(fptr(v), len(v) as! u64)
+efi_open_text(v u64, n u64) i64:
 	b u64 := esys_mmap(0 as! u64, 4096 as! u64, 0 as! i32, 0 as! i32)
 	if b == (0 as! u64) || b >= ((-4095 as! i64) as! u64): return -1 as! i64
-	n u64 := len(v) as! u64
-	hcopy(b, fptr(v), n)
+	hcopy(b, v, n)
 	fd i32 := efi_fd_alloc()
 	if fd < (0 as! i32): return -1 as! i64
 	f u64 := fd_slot(fd)
@@ -3700,6 +3701,9 @@ efi_sys_open(path u64, flags i32, mode i32) i64:
 			return fd as! i64
 	if seqz_s(path, "/sys/fs/cgroup/memory/memory.limit_in_bytes") || seqz_s(path, "/sys/fs/cgroup/memory/memory.soft_limit_in_bytes") || seqz_s(path, "/sys/fs/cgroup/memory/memory.max"):
 		r i64 := efi_open_synthetic("2147483648\n")
+		if r >= (0 as! i64): return r
+	if seqz_s(path, "/proc/self/maps"):
+		mb byte[2048] ~= []; mp u64 := bptr(mb[..]); r i64 := efi_open_text(mp, linux_maps(mp))
 		if r >= (0 as! i64): return r
 	if seqz_s(path, "/proc/self/statm"):
 		r i64 := efi_open_synthetic("131072 16384 4096 8192 0 32768 0\n")

@@ -25,6 +25,7 @@ static inline uint64_t hr_frame_addr(void){return(uint64_t)(uintptr_t)__builtin_
 static inline uint64_t hr_irq_sym(int32_t k){(void)k;return 0;}
 static inline uint64_t hr_cr4_clear(uint64_t m){(void)m;return 0;}
 static inline uint32_t hr_xcr0(void){return 0;}
+static inline uint32_t hr_avx_on(void){return 0;}
 static inline uint8_t hr_vld1(uint64_t p){return *(volatile uint8_t*)(uintptr_t)p;}
 static inline uint32_t hr_vld4(uint64_t p){return *(volatile uint32_t*)(uintptr_t)p;}
 static inline uint64_t hr_vld8(uint64_t p){return *(volatile uint64_t*)(uintptr_t)p;}
@@ -58,6 +59,7 @@ extern uint8_t amni_irq64_tab[],amni_irq32_tab[],amni_flt64_tab[],g_irq_fwidt[],
 static inline uint64_t hr_irq_sym(int32_t k){uint8_t*t[9]={amni_irq64_tab,amni_irq32_tab,g_irq_fwidt,g_irq_kidt,g_irq_xs,g_wbnk_lo,g_wbnk_hi,amni_flt64_tab,__ImageBase};return k>=0&&k<9?(uint64_t)(uintptr_t)t[k]:0;}
 static inline uint64_t hr_cr4_clear(uint64_t m){uint64_t v;__asm__ volatile("mov %%cr4,%0":"=r"(v));if(v&m)__asm__ volatile("mov %0,%%cr4"::"r"(v&~m):"memory");return v;}
 static inline uint32_t hr_xcr0(void){uint32_t a=1,b,c=0,d;__asm__ volatile("cpuid":"+a"(a),"=b"(b),"+c"(c),"=d"(d));if(!(c&(1u<<27)))return 0;c=0;__asm__ volatile(".byte 0x0f,0x01,0xd0":"=a"(a),"=d"(d):"c"(c));return a;}
+static inline uint32_t hr_avx_on(void){uint32_t a=1,b,c=0,d;uint64_t r;__asm__ volatile("cpuid":"+a"(a),"=b"(b),"+c"(c),"=d"(d));if((c&(1u<<26))&&(c&(1u<<28))){__asm__ volatile("mov %%cr4,%0":"=r"(r));r|=(uint64_t)1<<18;__asm__ volatile("mov %0,%%cr4"::"r"(r));__asm__ volatile(".byte 0x0f,0x01,0xd1"::"a"(7u),"d"(0u),"c"(0u));}return hr_xcr0();}
 static inline uint8_t hr_vld1(uint64_t p){return *(volatile uint8_t*)(uintptr_t)p;}
 static inline uint32_t hr_vld4(uint64_t p){return *(volatile uint32_t*)(uintptr_t)p;}
 static inline uint64_t hr_vld8(uint64_t p){return *(volatile uint64_t*)(uintptr_t)p;}
@@ -404,9 +406,13 @@ static inline uint64_t hr_esys_sym(int32_t k){
 		case 48:return(uint64_t)(uintptr_t)&g_lx_high_bump;
 		case 49:return(uint64_t)(uintptr_t)&g_gui_test;
 		case 50:return(uint64_t)(uintptr_t)&g_wine_spawnbg;
+		case 52:return(uint64_t)(uintptr_t)&g_xmm_save;
 		default:return(uint64_t)(uintptr_t)&g_preempt_safe;
 	}
 }
+extern uint32_t g_lx_xs;
+extern uint32_t g_exc_vec;extern uint8_t g_die_top[];extern void amni_exc0_isr(void);extern void amni_exc6_isr(void);extern void amni_exc13_isr(void);extern void hr_lx_die(void);
+extern int32_t amni_linux_fault_die(uint64_t rp,uint64_t sig,uint64_t addr);
 static inline uint64_t hr_lx_sym(int32_t k){
 	switch(k){
 		case 0:return(uint64_t)(uintptr_t)&g_lx_nr;
@@ -445,6 +451,8 @@ static inline uint64_t hr_lx_sym(int32_t k){
 		case 33:return(uint64_t)(uintptr_t)&g_lx_fk_r13;
 		case 34:return(uint64_t)(uintptr_t)&g_lx_fk_r14;
 		case 35:return(uint64_t)(uintptr_t)&g_lx_fk_r15;
+		case 37:return(uint64_t)(uintptr_t)&g_lx_xs;
+case 38:return(uint64_t)(uintptr_t)&g_exc_vec;
 		default:return(uint64_t)(uintptr_t)&g_lx_debug_resume_arg;
 	}
 }
@@ -463,6 +471,11 @@ static inline uint64_t hr_esys_isr(int32_t k){
 		case 3:return(uint64_t)(uintptr_t)&amni_db_isr;
 		case 4:return(uint64_t)(uintptr_t)&amni_gp_isr;
 		case 5:return(uint64_t)(uintptr_t)&amni_de_isr;
+case 20:return(uint64_t)(uintptr_t)&amni_exc0_isr;
+case 21:return(uint64_t)(uintptr_t)&amni_exc6_isr;
+case 22:return(uint64_t)(uintptr_t)&amni_exc13_isr;
+case 23:return(uint64_t)(uintptr_t)&hr_lx_die;
+case 24:return(uint64_t)(uintptr_t)&g_die_top;
 		case 6:return(uint64_t)(uintptr_t)&amni_linux_syscall_entry;
 		default:return(uint64_t)(uintptr_t)&amni_linux_ud_yield;
 	}
@@ -471,6 +484,7 @@ extern void hr_lx_fork_resume(void);
 extern void hr_lx_clone_enter(uint64_t cs,uint64_t rip,uint64_t fl,uint64_t f9,uint64_t fnc,uint64_t arg);
 extern void hr_lx_jump_entry(uint64_t nsp,uint64_t ent,uint64_t cr3);
 extern void hr_lx_restore_segs(uint16_t ds,uint16_t es,uint16_t ss);
+extern void hr_lx_sigret(uint64_t gr,uint64_t fx);
 extern void kgo_text(uint64_t fb,uint32_t stride,uint32_t w,uint32_t h,int32_t x0,int32_t y0,uint64_t s,uint32_t fg,int32_t scale);
 extern int32_t amni_efi_dir_create(uint64_t ctx,uint64_t wp);
 extern int32_t amni_efi_file_delete(uint64_t ctx,uint64_t wp);
@@ -723,6 +737,13 @@ extern void efi_exec_win_key(uint64_t c,int32_t idx,uint16_t sc,uint16_t uc);
 extern void efi_exec_win_close(uint64_t c,int32_t idx);
 extern void amni_linux32_set_trace(int32_t on);
 extern void amni_linux_set_trace(uint64_t p,int32_t on);
+extern void amni_linux_strace(int32_t on);
+extern uint64_t amni_linux_maps(uint64_t out);
+extern void amni_exec_trace(int32_t on);
+extern uint64_t amni_linux_sig_fault(uint64_t gr,uint64_t fx,uint64_t sig,uint64_t code,uint64_t addr);
+extern void amni_vm_low_guard(int32_t on);
+extern void amni_vm_low_relock(void);
+extern void amni_vm_touch(uint64_t base,uint64_t end);
 extern uint64_t wasm_parse(uint64_t bytes,uint64_t ln,uint64_t env,uint64_t st);
 extern uint64_t wasm_instantiate(uint64_t m,uint64_t st);
 extern int32_t wasm_register_import(uint64_t inst,uint64_t m,uint64_t nm,uint64_t cb,uint64_t ud);

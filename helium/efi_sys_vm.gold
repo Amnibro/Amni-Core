@@ -13,3 +13,5 @@ Populates the kernel syscall API table via `amni_efi_syscalls_init` (writing `ve
 Each Linux program has an ownership table for its pages, so everything it mapped is released when it ends, including after a crash. Areas marked keep belong to the kernel and survive.
 
 A forked process starts with its own ownership table through `amni_vm_child`. `amni_vm_hold` pauses ownership while pages are shared, and `amni_vm_extents` lists the pages a fork has to copy.
+
+The heap record of a program is cleared when it ends, so the next program starts with its own heap.

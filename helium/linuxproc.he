@@ -43,6 +43,7 @@ extern vm_child(ow u64, m i32) = "amni_vm_child"
 extern lx_child(pid i32, vf i32) = "amni_linux_child"
 extern win_table(p u64) = "amni_sub_window_table"
 extern lx_tid() i32 = "amni_linux_cur_tid"
+extern lx_note(a u64, b u64) = "amni_linux_note"
 extern lx_yield() = "amni_linux_yield"
 extern exec_child() = "amni_exec_child"
 extern exec_down() = "amni_exec_down"
@@ -141,11 +142,12 @@ ghosts(g int):
 leave(c int):
 	g := rg(c, 12) as! int; rs(c, 12, 0 as! u64)
 	if g == 0: return
-	t ~= -1; n ~= 0
+	t ~= -1; n ~= 0; gh ~= false
 	for i 32:
 		if live(i) && (rg(i, 12) as! int) == g: t = i; n = n + 1
+		if rg(i, 0) == (4 as! u64) && (rg(i, 12) as! int) == g: gh = true
 	if t >= 0 && rg(c, 13) == (0 as! u64): swap(g, rg(t, 13)); unkeep(rg(t, 13), rg(t, 24)); rs(t, 13, 0 as! u64)
-	if n < 2:
+	if n == 0 || (n == 1 && !gh):
 		if t >= 0: rs(t, 12, 0 as! u64); rs(t, 22, 0 as! u64); st8(rg(t, 8) + (168 as! u64), 0 as! u64)
 		ghosts(g); st8(gp(g), 0 as! u64); st8(gp(g) + (8 as! u64), 0 as! u64)
 export "amni_px_ghost" px_ghost() i32:
@@ -158,11 +160,12 @@ export "amni_px_ghost" px_ghost() i32:
 			b u64 := rg(q, 8); m u64 := rg(q, 16); save(c); rs(q, 8, rg(c, 8)); rs(q, 0, 4 as! u64); rs(q, 12, rg(c, 12)); rs(q, 13, 0 as! u64)
 			rs(c, 8, if b == (0 as! u64) { keep(32 as! u64) } else { b }); rs(c, 16, m); vm_child(m, 0 as! i32); exec_child(); lx_down(); return 1 as! i32
 	1 as! i32
+lend(a int, b int): rs(b, 12, rg(a, 12)); rs(b, 13, rg(a, 13)); rs(b, 22, rg(a, 22)); rs(b, 24, rg(a, 24)); rs(a, 12, 0 as! u64); rs(a, 13, 0 as! u64); rs(a, 22, 0 as! u64)
 drop(c int):
 	wrcr3(lg(13))
 	if rg(c, 15) == (2 as! u64):
-		p := (rg(c, 14) as! int) - 1; vm_state(rg(p, 8), 0 as! i32); lx_mt(rg(p, 8) + (65536 as! u64)); rs(p, 0, 1 as! u64)
-	if rg(c, 15) == (1 as! u64):
+		p := (rg(c, 14) as! int) - 1; vm_state(rg(p, 8), 0 as! i32); lx_mt(rg(p, 8) + (65536 as! u64)); rs(p, 0, 1 as! u64); lend(c, p)
+	else:
 		if px_ghost() == (0 as! i32): lx_down(); exec_down(); rs(c, 16, vm_map())
 		leave(c)
 	rs(c, 15, 0 as! u64); rs(c, 14, 0 as! u64); rs(c, 22, 0 as! u64)
@@ -201,6 +204,7 @@ grow(g int) bool:
 			if !k && !live: st8(e + ((16 + m * 16) as! u64), a); st8(e + ((24 + m * 16) as! u64), 1 as! u64); m = m + 1; pg = pg + (1 as! u64); st8(e, m as! u64)
 			live = !k; a = a + (4096 as! u64)
 	unkeep(l, 8 as! u64); st8(e, m as! u64); st8(e + (8 as! u64), pg)
+	for i m: lx_note(ld8(e + ((16 + i * 16) as! u64)), ld8(e + ((24 + i * 16) as! u64)))
 	n >= 0 && m < 1023
 grab(g int, b u64, from int):
 	e u64 := gp(g); o u64 ~= 0 as! u64
@@ -223,22 +227,22 @@ split(c int, n int) bool:
 			if x != (0 as! u64): hcopy(x, rg(i, 13), rg(i, 24) * (4096 as! u64)); grab(g, x, oc as! int); unkeep(rg(i, 13), rg(i, 24)); rs(i, 13, x); rs(i, 24, pg)
 	if !ok:
 		unkeep(b, pg); st8(e, oc); st8(e + (8 as! u64), op); return false
-	grab(g, b, 0); rs(c, 12, g as! u64); rs(c, 13, b); rs(c, 24, pg); rs(c, 22, 1 as! u64); rs(n, 12, g as! u64); rs(n, 13, 0 as! u64); true
+	grab(g, b, 0); rs(c, 12, g as! u64); rs(c, 13, b); rs(c, 24, pg); rs(c, 22, 1 as! u64); rs(n, 12, g as! u64); rs(n, 13, 0 as! u64); rs(n, 24, pg); true
 fork(share bool, fl u64, stk u64, ptid u64, ctid u64, tls u64) i64:
 	if !start(): return -12 as! i64
 	c := g_cur; n ~= 0; sp u64 := lg(9)
-	if rg(c, 15) == (2 as! u64): return -11 as! i64
 	for i 24:
 		if n == 0 && rg(i + 1, 0) == (0 as! u64): n = i + 1
 	if n == 0: return -11 as! i64
 	if !fresh(n): return -12 as! i64
 	vf := share || vm_lazies() != (0 as! i32)
 	rs(n, 12, 0 as! u64); rs(n, 13, 0 as! u64)
+	pid i64 := lx_pid()
+	if (fl & (0x100000 as! u64)) != (0 as! u64) && ptid != (0 as! u64): st4(ptid, pid as! u32)
 	cr u64 := rdcr3(); wrcr3(lg(13)); ok := vf || split(c, n); wrcr3(cr)
 	if !ok: return -12 as! i64
-	pid i64 := lx_pid()
 	rs(n, 1, pid as! u64); rs(n, 2, rg(c, 1)); rs(n, 3, rg(c, 3)); rs(n, 4, 0 as! u64); rs(n, 5, 0 as! u64); rs(n, 14, (c + 1) as! u64); rs(n, 15, if vf { 2 as! u64 } else { 1 as! u64 }); rs(n, 17, 0 as! u64); rs(n, 22, 0 as! u64); rs(n, 23, 0 as! u64)
-	if (fl & (0x100000 as! u64)) != (0 as! u64) && ptid != (0 as! u64): st4(ptid, pid as! u32)
+	if vf: lend(c, n)
 	hcopy(rp(c) + (320 as! u64), sp - (224 as! u64), 96 as! u64)
 	if !vf: vm_hold(1 as! i32)
 	save(c); rs(c, 0, if vf { 2 as! u64 } else { 1 as! u64 }); rs(n, 0, 1 as! u64); g_np = g_np + 1
@@ -283,7 +287,9 @@ exec(path u64, argv u64, envp u64) i64:
 	for i (na + ec + 1):
 		s u64 := if i == na + ec { ld8(pp) } else { if i < hd { ld8(pp + ((i * 8) as! u64)) } else { if i < na { ld8(argv + (((i - hd + sk) * 8) as! u64)) } else { ld8(envp + (((i - na) * 8) as! u64)) } } }
 		l u64 := slen(s); hcopy(at, s, l); st8(if i == na + ec { b + (16 as! u64) } else { if i < na { b + ((40 + i * 8) as! u64) } else { b + ((48 + i * 8) as! u64) } }, at); at = at + l
-	esys_cloexec(); drop(c); rs(c, 17, b); rs(c, 18, pg); rs(c, 19, ld8(dp)); rs(c, 20, ld8(dp + (8 as! u64))); rs(c, 21, ld8(dp + (16 as! u64))); rs(c, 23, 0 as! u64)
+	esys_cloexec(); drop(c)
+	if rg(c, 17) != (0 as! u64): exec_drop(rg(c, 21)); unkeep(rg(c, 17), rg(c, 18))
+	rs(c, 17, b); rs(c, 18, pg); rs(c, 19, ld8(dp)); rs(c, 20, ld8(dp + (8 as! u64))); rs(c, 21, ld8(dp + (16 as! u64))); rs(c, 23, 0 as! u64)
 	vm_child(rg(c, 16), 0 as! i32); lx_child(rg(c, 1) as! i32, 0 as! i32); exec_child(); wrcr3(lg(13)); st8(lx_sym(12 as! i32), 0 as! u64); on_stack(c_callback(main_run), rg(c, 10) + (458752 as! u64))
 	0 as! i64
 wait(nr u64, a0 u64, a1 u64, a2 u64, a3 u64) i64:
@@ -327,10 +333,10 @@ export "amni_px_sys" px_sys(nr u64, a0 u64, a1 u64, a2 u64, a3 u64, a4 u64, out 
 	elif n == 56: r = fork((a0 & (256 as! u64)) != (0 as! u64), a0, a1, a2, a3, a4)
 	elif n == 435: r = fork((ld8(a0) & (256 as! u64)) != (0 as! u64), ld8(a0), if ld8(a0 + (40 as! u64)) == (0 as! u64) { 0 as! u64 } else { ld8(a0 + (40 as! u64)) + ld8(a0 + (48 as! u64)) }, ld8(a0 + (24 as! u64)), ld8(a0 + (16 as! u64)), ld8(a0 + (56 as! u64)))
 	elif g_np == 0: return 0 as! i32
-	elif n == 59 && rg(g_cur, 15) != (0 as! u64): r = exec(a0, a1, a2)
+	elif n == 59 && g_cur != 0: r = exec(a0, a1, a2)
 	elif n == 61 || n == 247: r = wait(nr, a0, a1, a2, a3)
 	elif n == 39: r = rg(g_cur, 1) as! i64
-	elif n == 110: r = rg(g_cur, 2) as! i64
+	elif n == 110: r = if g_cur != 0 && rg(g_cur, 2) == (0 as! u64) { 1 as! i64 } else { rg(g_cur, 2) as! i64 }
 	elif n == 111 || (n == 121 && a0 == (0 as! u64)): r = rg(g_cur, 3) as! i64
 	elif n == 121 || n == 109:
 		i := if a0 == (0 as! u64) { g_cur } else { owner(a0) }; r = if i < 0 { -3 as! i64 } else { rg(i, 3) as! i64 }

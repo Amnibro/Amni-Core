@@ -283,6 +283,7 @@ export "amni_vm_own_begin" own_begin(cr u64):
 		g_ow = ld8(tp); hzero(g_ow, 0x400000 as! u64)
 	g_ow_head = 0 as! u64; g_ow_c = 0 as! u64; g_ow_hn = 0 as! i32; g_ow_n = 0 as! u64; g_ow_cr = cr & (0x000FFFFFFFFFF000 as! u64); g_ow_on = 1 as! i32
 export "amni_vm_own_end" own_end():
+	hzero(bptr(g_heap_tbl[..]), 512 as! u64)
 	if g_ow_on == (0 as! i32): return
 	for r (g_ow_hn as! int):
 		rp u64 := bptr(g_ow_hr[..]) + ((r as! u64) * (16 as! u64)); lazy_free(ld8(rp), ld8(rp + (8 as! u64)), false)

@@ -15,3 +15,7 @@ Handles are reference counted across child processes, console handles read from 
 ## Pipes that grow
 
 A pipe starts as a 65536 byte ring inside its slot. A program that writes to a full pipe waits for the reader to catch up, and a write with no reader left ends in a broken pipe error and signal. While a helper that borrows its parent is running, the reader cannot run, so a write that does not fit moves the unread bytes into a kept ring twice the size, up to 16 MiB, and a poll reports the pipe as writable. The kept ring goes back to the system once the pipe is empty or its slot is reused.
+
+## Descriptor types and end of input
+
+A file status call reports the true type of a pipe, socket, device or anonymous handle. The descriptor paths under `/dev/fd` and `/proc/self/fd` open the handle they name. A pipe is at its end when every remaining reference to it across all programs belongs to a reader, so a program that holds two copies of the reading end still sees the end. Seeking on a pipe or socket is refused. The random devices and the random call draw from the processor hardware generator.

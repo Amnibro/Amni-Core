@@ -2,6 +2,8 @@ extern px_step() i32 = "amni_px_step"
 extern px_slice() = "amni_px_slice"
 extern px_sys(nr u64, a0 u64, a1 u64, a2 u64, a3 u64, a4 u64, out u64) i32 = "amni_px_sys"
 extern px_new(nr u64, a0 u64) i32 = "amni_px_new"
+extern fd_kind(fd i32) i32 = "amni_fd_kind"
+extern random(p u64, n u64) = "amni_random"
 extern px_era() i32 = "amni_px_era"
 extern px_die(code u64) = "amni_px_die"
 extern px_killed(sig u64) = "amni_px_killed"
@@ -287,6 +289,9 @@ lx_get_self_pid() i32:
 export "amni_linux_self_path" lx_get_self_path() u64:
 	if g_lx_self_path != (0 as! u64): return g_lx_self_path
 	fptr("/usr/bin/claude")
+fd_born(r i64, fl u64) i64:
+	if r >= (0 as! i64) && !lx_is_wine(): st4(fd_at(r as! i32) + (72 as! u64), ((fl >> (11 as! u64)) & (1 as! u64)) as! u32); st4(fd_at(r as! i32) + (76 as! u64), ((fl >> (19 as! u64)) & (1 as! u64)) as! u32)
+	r
 lx_is_wine() bool:
 	(ld4(esys_sym(32 as! i32)) as! i32) != (0 as! i32)
 lx_is_gui() bool:
@@ -3194,6 +3199,7 @@ sg_frame(gr u64, fx u64, sig u64, code u64, addr u64) u64:
 export "amni_linux_sig_fault" lx_sig_fault(gr u64, fx u64, sig u64, code u64, addr u64) u64:
 	if g_lx_st != (0 as! i32):
 		lx_ser_s("\nfault sig="); lxdec(sig); lx_ser_s(" rip="); lxhex(ld8(gr + (128 as! u64))); lx_ser_s(" addr="); lxhex(addr)
+		for i 16: lx_ser_s(" "); lxhex(ld8(gr + ((i * 8) as! u64)))
 	h u64 := ld8(sg_ptr(sig as! i32)); held u64 := ld8(sg_th(lx_get_cur_idx()) + (8 as! u64)) >> (sig - (1 as! u64))
 	if h < (2 as! u64) || (held & (1 as! u64)) != (0 as! u64) || sg_off(): return 0 as! u64
 	fr u64 := sg_frame(gr, fx, sig, code, addr)
@@ -3341,6 +3347,16 @@ lx_strace(nr u64, a0 u64, a1 u64, a2 u64, a3 u64, r u64):
 	p u64 := if nr == (257 as! u64) || nr == (262 as! u64) || nr == (267 as! u64) || nr == (332 as! u64) || nr == (439 as! u64) || nr == (269 as! u64): a1 else if nr == (2 as! u64) || nr == (4 as! u64) || nr == (6 as! u64) || nr == (21 as! u64) || nr == (59 as! u64) || nr == (87 as! u64) || nr == (89 as! u64): a0 else: 0 as! u64
 	if p == (0 as! u64): return
 	lx_ser_s(" "); lx_ser_z(p)
+lx_mode(fd u64, md u32) u32:
+	k i32 := if lx_is_wine() { -1 as! i32 } else { fd_kind(fd as! i32) }
+	if k == (4 as! i32) || k == (5 as! i32) { 0x1180 as! u32 } else { if k == (7 as! i32) || k == (9 as! i32) || k == (11 as! i32) { 0xC1FF as! u32 } else { if k == (10 as! i32) || k == (15 as! i32) { 0x21B6 as! u32 } else { if k == (3 as! i32) || k == (6 as! i32) || k == (8 as! i32) { 0x0180 as! u32 } else { md } } } }
+lx_fd_path(nr u64, a0 u64, a1 u64) i64:
+	p u64 := if nr == (2 as! u64) || nr == (4 as! u64) || nr == (6 as! u64) || nr == (21 as! u64) { a0 } else { if nr == (257 as! u64) || nr == (262 as! u64) || nr == (332 as! u64) || nr == (269 as! u64) || nr == (439 as! u64) { a1 } else { 0 as! u64 } }
+	if p == (0 as! u64) || ld1(p) != (47 as! u8): return -1 as! i64
+	if lx_env_starts(p, "/dev/std"): return if lx_env_starts(p, "/dev/stdin\0") { 0 as! i64 } else { if lx_env_starts(p, "/dev/stdout\0") { 1 as! i64 } else { if lx_env_starts(p, "/dev/stderr\0") { 2 as! i64 } else { -1 as! i64 } } }
+	b u64 := p + (if lx_env_starts(p, "/dev/fd/") { 8 as! u64 } else { if lx_env_starts(p, "/proc/self/fd/") { 14 as! u64 } else { 0 as! u64 } }); q u64 ~= b; v i64 ~= 0 as! i64
+	while q != p && ld1(q) >= (48 as! u8) && ld1(q) <= (57 as! u8) && v < (128 as! i64): v = v * (10 as! i64) + ((ld1(q) as! i64) - (48 as! i64)); q = q + (1 as! u64)
+	if q == p || q == b || ld1(q) != (0 as! u8) || v > (127 as! i64) { -1 as! i64 } else { v }
 export "amni_linux_dispatch" lx_dispatch(nr u64, a0 u64, a1 u64, a2 u64, a3 u64, a4 u64, a5 u64) i64:
 	if lx_is_wine():
 		efi_fdtab_switch(rdcr3() & (0x000FFFFFFFFFF000 as! u64), lx_cur_tid())
@@ -3359,6 +3375,12 @@ export "amni_linux_dispatch" lx_dispatch(nr u64, a0 u64, a1 u64, a2 u64, a3 u64,
 		mr i64 := mfs_syscall(nr, a0, a1, a2, a3, ch, hp)
 		if (ld4(hp) as! i32) != (0 as! i32): return mr
 	fd_touch(nr, a0); hm byte[8] ~= []
+	nf i64 := if lx_is_wine() { -1 as! i64 } else { lx_fd_path(nr, a0, a1) }
+	if nf >= (0 as! i64):
+		if nr == (2 as! u64) || nr == (257 as! u64): return lx_dispatch(32 as! u64, nf as! u64, 0 as! u64, 0 as! u64, 0 as! u64, 0 as! u64, 0 as! u64)
+		if nr == (332 as! u64): return lx_dispatch(332 as! u64, nf as! u64, fptr(""), 0x1000 as! u64, a3, a4, 0 as! u64)
+		if nr == (4 as! u64) || nr == (6 as! u64) || nr == (262 as! u64): return lx_dispatch(5 as! u64, nf as! u64, if nr == (262 as! u64) { a2 } else { a1 }, 0 as! u64, 0 as! u64, 0 as! u64, 0 as! u64)
+		return if lx_dispatch(72 as! u64, nf as! u64, 1 as! u64, 0 as! u64, 0 as! u64, 0 as! u64, 0 as! u64) < (0 as! i64) { -2 as! i64 } else { 0 as! i64 }
 	if !lx_is_wine() && home_sys(nr, a0, a1, a2, a3, a4, a5, bptr(hm[..])) != (0 as! i32): return ld8(bptr(hm[..])) as! i64
 	ir i32 ~= if lx_is_wine() { 0 as! i32 } else { inet_sys(nr, a0, a1, a2, a3, a4, a5, bptr(hm[..])) }
 	while ir == (2 as! i32):
@@ -3537,20 +3559,13 @@ export "amni_linux_dispatch" lx_dispatch(nr u64, a0 u64, a1 u64, a2 u64, a3 u64,
 		st4(a4 + (4 as! u64), 4096 as! u32)
 		st4(a4 + (16 as! u64), 1 as! u32)
 		md u16 := if fz == (-2 as! i64): 0x41C0 as! u16 else: 0x81ED as! u16
-		st2(a4 + (28 as! u64), md)
+		st2(a4 + (28 as! u64), if emp { lx_mode(a0, md as! u32) as! u16 } else { md })
 		inuv u64 := if ino > (0 as! i64): ino as! u64 else: 1 as! u64
 		st8(a4 + (32 as! u64), inuv)
 		if fz >= (0 as! i64): st8(a4 + (40 as! u64), fz as! u64)
 		return 0 as! i64
 	if nr == (318 as! u64):
-		s u64 ~= rdtsc() | (1 as! u64)
-		i u64 ~= 0 as! u64
-		while i < a1:
-			s = s ^ (s << (13 as! u64))
-			s = s ^ (s >> (7 as! u64))
-			s = s ^ (s << (17 as! u64))
-			st1(a0 + i, s as! u8)
-			i = i + (1 as! u64)
+		random(a0, a1)
 		return a1 as! i64
 	if nr == (102 as! u64) || nr == (104 as! u64) || nr == (107 as! u64) || nr == (108 as! u64) || nr == (109 as! u64) || nr == (110 as! u64): return 0 as! i64
 	if nr == (16 as! u64) && con_fd(a0): return con_ioctl(a1, a2)
@@ -3585,6 +3600,7 @@ export "amni_linux_dispatch" lx_dispatch(nr u64, a0 u64, a1 u64, a2 u64, a3 u64,
 		if g_lx_api != (0 as! u64) && ld8(g_lx_api + (72 as! u64)) != (0 as! u64):
 			return c_call<i64>(ld8(g_lx_api + (72 as! u64)), a0 as! i32)
 		return 0 as! i64
+	if nr == (40 as! u64): return -22 as! i64
 	if nr == (8 as! u64):
 		if g_lx_api != (0 as! u64) && ld8(g_lx_api + (80 as! u64)) != (0 as! u64):
 			return c_call<i64>(ld8(g_lx_api + (80 as! u64)), a0 as! i32, a1 as! i64, a2 as! i32)
@@ -3712,7 +3728,8 @@ export "amni_linux_dispatch" lx_dispatch(nr u64, a0 u64, a1 u64, a2 u64, a3 u64,
 				base u64 := ld8(a1 + (i * (16 as! u64)))
 				ln u64 := ld8(a1 + (i * (16 as! u64)) + (8 as! u64))
 				if ln != (0 as! u64):
-					r i64 := c_call<u64>(rf, a0 as! i32, base, ln) as! i64
+					r i64 := if tot == (0 as! i64) && !lx_is_wine() { lx_disp_read(a0, base, ln) } else { c_call<u64>(rf, a0 as! i32, base, ln) as! i64 }
+					if r < (0 as! i64) && tot == (0 as! i64) && !lx_is_wine(): return r
 					if r <= (0 as! i64): break
 					tot = tot + r
 					if (r as! u64) < ln: break
@@ -3731,7 +3748,7 @@ export "amni_linux_dispatch" lx_dispatch(nr u64, a0 u64, a1 u64, a2 u64, a3 u64,
 			md u32 ~= 0x2000 as! u32
 			if stdio || fz >= (0 as! i64): md = 0x81ED as! u32
 			else if fz == (-2 as! i64): md = 0x41C0 as! u32
-			st4(a1 + (24 as! u64), md)
+			st4(a1 + (24 as! u64), lx_mode(a0, md))
 			if fz >= (0 as! i64): st8(a1 + (48 as! u64), fz as! u64)
 			st8(a1, 1 as! u64)
 			ino i64 ~= 0 as! i64
@@ -3850,7 +3867,9 @@ export "amni_linux_dispatch" lx_dispatch(nr u64, a0 u64, a1 u64, a2 u64, a3 u64,
 	if nr == (26 as! u64): return if a0 < (0x10000 as! u64): -12 as! i64 else: 0 as! i64
 	if nr == (98 as! u64):
 		if a1 < (0x10000 as! u64): return -14 as! i64
-		hzero(a1, 144 as! u64); _ := lx_dispatch(228 as! u64, 1 as! u64, a1, 0 as! u64, 0 as! u64, 0 as! u64, 0 as! u64)
+		hzero(a1, 144 as! u64)
+		if (a0 as! i32) == (-1 as! i32): return 0 as! i64
+		_ := lx_dispatch(228 as! u64, 1 as! u64, a1, 0 as! u64, 0 as! u64, 0 as! u64, 0 as! u64)
 		st8(a1 + (8 as! u64), ld8(a1 + (8 as! u64)) / (1000 as! u64)); st8(a1 + (32 as! u64), 131072 as! u64)
 		return 0 as! i64
 	if nr == (310 as! u64): return -1 as! i64
@@ -3892,13 +3911,13 @@ export "amni_linux_dispatch" lx_dispatch(nr u64, a0 u64, a1 u64, a2 u64, a3 u64,
 	if nr == (290 as! u64):
 		if g_lx_api != (0 as! u64) && ld8(g_lx_api + (104 as! u64)) != (0 as! u64):
 			ev i64 := c_call<i64>(ld8(g_lx_api + (104 as! u64)), a0)
-			if ev >= (0 as! i64) && !lx_is_wine():
-				st4(fd_at(ev as! i32) + (72 as! u64), if (a1 & (0x800 as! u64)) != (0 as! u64) { 1 as! u32 } else { 0 as! u32 }); st4(fd_at(ev as! i32) + (76 as! u64), if (a1 & (0x80000 as! u64)) != (0 as! u64) { 1 as! u32 } else { 0 as! u32 }); st4(fd_at(ev as! i32) + (80 as! u64), (a1 & (1 as! u64)) as! u32)
-			return ev
+			return fd_born(ev, a1)
 		return -38 as! i64
 	if nr == (293 as! u64) || nr == (22 as! u64):
 		if g_lx_api != (0 as! u64) && ld8(g_lx_api + (112 as! u64)) != (0 as! u64):
-			return c_call<i64>(ld8(g_lx_api + (112 as! u64)), a0)
+			pr i64 := c_call<i64>(ld8(g_lx_api + (112 as! u64)), a0)
+			if pr == (0 as! i64) && nr == (293 as! u64): _ := fd_born(ld4(a0) as! i64, a1) + fd_born(ld4(a0 + (4 as! u64)) as! i64, a1)
+			return pr
 		return -38 as! i64
 	if nr == (32 as! u64):
 		if g_lx_api != (0 as! u64) && ld8(g_lx_api + (128 as! u64)) != (0 as! u64):
@@ -3906,11 +3925,13 @@ export "amni_linux_dispatch" lx_dispatch(nr u64, a0 u64, a1 u64, a2 u64, a3 u64,
 		return -38 as! i64
 	if nr == (33 as! u64) || nr == (292 as! u64):
 		if g_lx_api != (0 as! u64) && ld8(g_lx_api + (120 as! u64)) != (0 as! u64):
-			return c_call<i64>(ld8(g_lx_api + (120 as! u64)), a0 as! i32, a1 as! i32)
+			dr i64 := c_call<i64>(ld8(g_lx_api + (120 as! u64)), a0 as! i32, a1 as! i32)
+			if dr >= (0 as! i64) && nr == (292 as! u64) && !lx_is_wine(): st4(fd_at(dr as! i32) + (76 as! u64), ((a2 >> (19 as! u64)) & (1 as! u64)) as! u32)
+			return dr
 		return -38 as! i64
 	if nr == (291 as! u64) || nr == (213 as! u64):
 		if g_lx_api != (0 as! u64) && ld8(g_lx_api + (208 as! u64)) != (0 as! u64):
-			return c_call<i64>(ld8(g_lx_api + (208 as! u64)))
+			return fd_born(c_call<i64>(ld8(g_lx_api + (208 as! u64))), if nr == (291 as! u64) { a0 } else { 0 as! u64 })
 		return -38 as! i64
 	if nr == (233 as! u64):
 		ev u32 ~= 0 as! u32
@@ -3982,11 +4003,13 @@ export "amni_linux_dispatch" lx_dispatch(nr u64, a0 u64, a1 u64, a2 u64, a3 u64,
 		return rc
 	if nr == (41 as! u64):
 		if g_lx_api != (0 as! u64) && ld8(g_lx_api + (240 as! u64)) != (0 as! u64):
-			return c_call<i64>(ld8(g_lx_api + (240 as! u64)), a0 as! i32, a1 as! i32, a2 as! i32)
+			return fd_born(c_call<i64>(ld8(g_lx_api + (240 as! u64)), a0 as! i32, a1 as! i32, a2 as! i32), a1)
 		return -97 as! i64
 	if nr == (53 as! u64):
 		if g_lx_api != (0 as! u64) && ld8(g_lx_api + (136 as! u64)) != (0 as! u64):
-			return c_call<i64>(ld8(g_lx_api + (136 as! u64)), a0 as! i32, a1 as! i32, a2 as! i32, a3)
+			sp i64 := c_call<i64>(ld8(g_lx_api + (136 as! u64)), a0 as! i32, a1 as! i32, a2 as! i32, a3)
+			if sp == (0 as! i64): _ := fd_born(ld4(a3) as! i64, a1) + fd_born(ld4(a3 + (4 as! u64)) as! i64, a1)
+			return sp
 		return -38 as! i64
 	if nr == (319 as! u64):
 		if g_lx_api != (0 as! u64) && ld8(g_lx_api + (144 as! u64)) != (0 as! u64):
@@ -4009,7 +4032,7 @@ export "amni_linux_dispatch" lx_dispatch(nr u64, a0 u64, a1 u64, a2 u64, a3 u64,
 		return 0 as! i64
 	if nr == (43 as! u64) || nr == (288 as! u64):
 		if g_lx_api != (0 as! u64) && ld8(g_lx_api + (272 as! u64)) != (0 as! u64):
-			return c_call<i64>(ld8(g_lx_api + (272 as! u64)), a0 as! i32)
+			return fd_born(c_call<i64>(ld8(g_lx_api + (272 as! u64)), a0 as! i32), if nr == (288 as! u64) { a3 } else { 0 as! u64 })
 		return -38 as! i64
 	if nr == (55 as! u64):
 		if a3 != (0 as! u64):
@@ -4049,7 +4072,7 @@ export "amni_linux_dispatch" lx_dispatch(nr u64, a0 u64, a1 u64, a2 u64, a3 u64,
 		return -38 as! i64
 	if nr == (283 as! u64):
 		if g_lx_api != (0 as! u64) && ld8(g_lx_api + (312 as! u64)) != (0 as! u64):
-			return c_call<i64>(ld8(g_lx_api + (312 as! u64)), a0 as! i32, a1 as! i32)
+			return fd_born(c_call<i64>(ld8(g_lx_api + (312 as! u64)), a0 as! i32, a1 as! i32), a1)
 		return -38 as! i64
 	if nr == (286 as! u64):
 		if g_lx_api != (0 as! u64) && ld8(g_lx_api + (320 as! u64)) != (0 as! u64):
@@ -4229,11 +4252,7 @@ lx_fill_default_env(envp u64) i32:
 	st8(envp + (96 as! u64), fptr("WINEARCH=win64")); ck u64 := if ct { chat_env() } else { 0 as! u64 }; st8(envp + (104 as! u64), ck)
 	if ck != (0 as! u64) { 14 as! i32 } else { 13 as! i32 }
 lx_fill_random():
-	rp u64 := bptr(g_lx_random[..])
-	i i32 ~= 0 as! i32
-	while i < (16 as! i32):
-		st1(rp + (i as! u64), rdtsc() as! u8)
-		i = i + (1 as! i32)
+	random(bptr(g_lx_random[..]), 16 as! u64)
 lx_env_starts(e u64, pfx str) bool:
 	if e == (0 as! u64): return false
 	sp u64 := fptr(pfx)
@@ -4663,4 +4682,5 @@ export "amni_linux_child" lx_child(pid i32, vf i32):
 	hzero(bptr(g_sg_th[..]), 1088 as! u64); lx_set_cur_idx(-1 as! i32); hcopy(sg_th(-1 as! i32), s, 64 as! u64)
 	g_lx_clone_cur = 0 as! u64; g_lx_clone_ctid = 0 as! u64; g_lx_clone_clear = 0 as! i32; g_lx_c3pending = 0 as! i32; g_fx_main = 0 as! u64; g_lx_vfork_pending = 0 as! i32; g_lx_zt_n = 0 as! i32; g_lx_zpid = 0 as! i64; g_lx_zpending = 0 as! i32; g_lx_rr = 0 as! i32; g_lx_self_pid = pid
 	if vf == (0 as! i32): g_lx_mtn = 0 as! i32
+export "amni_linux_note" lx_note(a u64, b u64): if g_lx_st != (0 as! i32): lx_ser_s(" ["); lxhex(a); lx_ser_s(" "); lxhex(b); lx_ser_s("]")
 main(): return

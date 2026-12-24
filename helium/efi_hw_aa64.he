@@ -310,6 +310,7 @@ export "amni_desk_idle" desk_idle(): return
 export "amni_nic_stall" nic_stall(ms u64): return
 export "amni_net_https_stream" net_https_stream(ip u64, port u16, host u64, path u64, meth u64, body u64, blen u32, xhdr u64, cb u64, cx u64, tick u64) i32: -1 as! i32
 export "amni_con_on" con_on() i32: 0 as! i32
+export "amni_con_scroll" con_scroll(d i32): return
 export "amni_con_begin" con_begin() i32: 0 as! i32
 export "amni_con_end" con_end(t u64): return
 export "amni_con_hangup" con_hangup(): return

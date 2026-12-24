@@ -11,3 +11,7 @@ Cross-module helpers (`esys_fd_info`, `esys_fd_populate_api`, `esys_get_trc`) ex
 ## Shared file table for Linux programs
 
 Handles are reference counted across child processes, console handles read from and write to the terminal window, event polls report each change once in edge mode, and files opened by a helper process close when it ends. Paths under the usual binary folders fall back to BusyBox when no such file exists.
+
+## Pipes that grow
+
+A pipe starts as a 65536 byte ring inside its slot. While a Linux helper program is running, its reader cannot run, so a write that does not fit moves the unread bytes into a kept ring twice the size, up to 16 MiB, and a poll reports the pipe as writable. The kept ring goes back to the system once the pipe is empty or its slot is reused.

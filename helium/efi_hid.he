@@ -1,4 +1,6 @@
 extern ld1(p u64) u8 = "hr_ld1"
+extern con_on() i32 = "amni_con_on"
+extern con_scroll(d i32) = "amni_con_scroll"
 extern st1(p u64, v u8) = "hr_st1"
 extern ld2(p u64) u16 = "hr_ld2"
 extern st2(p u64, v u16) = "hr_st2"
@@ -30,6 +32,7 @@ g_hd_yb int[4] ~= []
 g_hd_ys int[4] ~= []
 g_hd_wb int[4] ~= []
 g_hd_ws int[4] ~= []
+g_wheel int ~= 0
 g_hd_b1 int[4] ~= []
 g_hd_b2 int[4] ~= []
 g_hd_b3 int[4] ~= []
@@ -300,6 +303,7 @@ export "efi_hid_report" hid_report(k i32, r u64, len i32) i32:
 	bt = if g_hd_b2[s] >= 0 && bits(p, n, g_hd_b2[s], 1, 0) != 0: bt | 2 else: bt
 	bt = if g_hd_b3[s] >= 0 && bits(p, n, g_hd_b3[s], 1, 0) != 0: bt | 4 else: bt
 	g_hd_btn[s] = bt
+	g_wheel = if g_hd_wb[s] >= 0: g_wheel + bits(p, n, g_hd_wb[s], g_hd_ws[s], 1) else: g_wheel
 	if g_hd_abs[s] != 0:
 		g_hd_ax[s] = x
 		g_hd_ay[s] = y
@@ -503,6 +507,9 @@ export "efi_hid_poll" hid_poll(c u64) u8:
 			ptr_rel(c, ld4(bptr(st)) as! i32, ld4(bptr(st) + (4 as! u64)) as! i32)
 			btn = if ld1(bptr(st) + (12 as! u64)) != (0 as! u8): btn | 1 else: btn
 			btn = if ld1(bptr(st) + (13 as! u64)) != (0 as! u8): btn | 2 else: btn
+			g_wheel = g_wheel + ((ld4(bptr(st) + (8 as! u64)) as! i32) as! int)
 		i = i + 1
+	if g_wheel != 0 && con_on() != (0 as! i32): con_scroll((g_wheel * 3) as! i32)
+	g_wheel = 0
 	return btn as! u8
 main(): return

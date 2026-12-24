@@ -24,6 +24,9 @@ extern bptr(b const byte[:]) u64 = "hr_ffi_ptr"
 extern esys_sym(k i32) u64 = "hr_esys_sym"
 extern esys_mmap(addr u64, ln u64, prot i32, flags i32) u64 = "esys_mmap"
 extern esys_bs_fp(addr u64, pg u64) u64 = "esys_bs_fp"
+extern vm_keep(pages u64) u64 = "amni_vm_keep"
+extern vm_unkeep(p u64, pages u64) = "amni_vm_unkeep"
+extern lx_kids() i32 = "amni_linux_kids"
 extern esys_bs_ap(ty i32, mt i32, pg u64, out u64) u64 = "esys_bs_ap"
 extern longjmp(buf u64, val i32) = "amni_longjmp"
 extern get_sourced(ib u64, isz u64, stk u64, mlo u64, mhi u64) = "amni_efi_get_sourced"
@@ -82,6 +85,7 @@ g_reply_fd1 i32 ~= 0 as! i32
 g_reply_n u32 ~= 0 as! u32
 g_reply_buf byte[2048] ~= []
 g_pipes byte[8492032] ~= []
+g_pbig byte[2048] ~= []
 g_epolls byte[12352] ~= []
 g_unixln byte[1536] ~= []
 g_stdio_closed i32 ~= 0 as! i32
@@ -426,34 +430,34 @@ pipe_live(pi i32, gen u32) i32:
 			ctx_ser_puts("[PIPE-GEN-MISMATCH pi="); ctx_ser_hex((pi as! u32) as! u64, 12); ctx_ser_putc(93 as! u8)
 		return 0 as! i32
 	1 as! i32
+pipe_big(pi i32) u64: bptr(g_pbig[..]) + ((pi as! u64) * (16 as! u64))
+pipe_cap(pi i32) u64: if ld8(pipe_big(pi)) != (0 as! u64) { ld8(pipe_big(pi) + (8 as! u64)) } else { 65536 as! u64 }
+pipe_ring(pi i32) u64: if ld8(pipe_big(pi)) != (0 as! u64) { ld8(pipe_big(pi)) } else { pipe_slot(pi) + (808 as! u64) }
+pipe_shrink(pi i32):
+	b u64 := pipe_big(pi)
+	if ld8(b) != (0 as! u64): vm_unkeep(ld8(b), ld8(b + (8 as! u64)) / (4096 as! u64)); st8(b, 0 as! u64)
+pipe_move(pi i32, at0 u64, m u64, n u64, put bool):
+	c u64 := pipe_cap(pi); p u64 := pipe_ring(pi); w u64 := at0 & (c - (1 as! u64)); k u64 := if n < c - w { n } else { c - w }
+	if k > (0 as! u64): hcopy(if put { p + w } else { m }, if put { m } else { p + w }, k)
+	if n > k: hcopy(if put { p } else { m + k }, if put { m + k } else { p }, n - k)
+pipe_grow(pi i32, need u64):
+	c u64 ~= pipe_cap(pi)
+	while c < need && c < (16777216 as! u64): c = c * (2 as! u64)
+	m u64 := if c > pipe_cap(pi) { vm_keep(c / (4096 as! u64)) } else { 0 as! u64 }
+	if m == (0 as! u64): return
+	rp u64 := ld8(pipe_slot(pi) + (32 as! u64)); n u64 := ld8(pipe_slot(pi) + (24 as! u64)) - rp; w u64 := rp & (c - (1 as! u64)); k u64 := if n < c - w { n } else { c - w }
+	pipe_move(pi, rp, m + w, k, false); pipe_move(pi, rp + k, m, n - k, false); pipe_shrink(pi)
+	st8(pipe_big(pi), m); st8(pipe_big(pi) + (8 as! u64), c)
 efi_pipe_wr(pi i32, s u64, ln u64) u64:
-	ps u64 := pipe_slot(pi)
-	wp u64 := ld8(ps + (24 as! u64))
-	rp u64 := ld8(ps + (32 as! u64))
-	avail u64 := wp - rp
-	room u64 := (65536 as! u64) - avail
-	n u64 := if ln < room: ln else: room
-	w u64 := wp & (65535 as! u64)
-	f0 u64 := (65536 as! u64) - w
-	first u64 := if n < f0: n else: f0
-	pb u64 := ps + (808 as! u64)
-	if first > (0 as! u64): hcopy(pb + w, s, first)
-	if n > first: hcopy(pb, s + first, n - first)
-	st8(ps + (24 as! u64), wp + n)
+	ps u64 := pipe_slot(pi); wp u64 := ld8(ps + (24 as! u64)); avail u64 := wp - ld8(ps + (32 as! u64))
+	if avail + ln > pipe_cap(pi) && lx_kids() > (0 as! i32): pipe_grow(pi, avail + ln)
+	room u64 := pipe_cap(pi) - avail; n u64 := if ln < room { ln } else { room }
+	pipe_move(pi, wp, s, n, true); st8(ps + (24 as! u64), wp + n)
 	n
 efi_pipe_rd(pi i32, d u64, ln u64) u64:
-	ps u64 := pipe_slot(pi)
-	wp u64 := ld8(ps + (24 as! u64))
-	rp u64 := ld8(ps + (32 as! u64))
-	avail u64 := wp - rp
-	n u64 := if ln < avail: ln else: avail
-	r u64 := rp & (65535 as! u64)
-	f0 u64 := (65536 as! u64) - r
-	first u64 := if n < f0: n else: f0
-	pb u64 := ps + (808 as! u64)
-	if first > (0 as! u64): hcopy(d, pb + r, first)
-	if n > first: hcopy(d + first, pb, n - first)
-	st8(ps + (32 as! u64), rp + n)
+	ps u64 := pipe_slot(pi); rp u64 := ld8(ps + (32 as! u64)); avail u64 := ld8(ps + (24 as! u64)) - rp; n u64 := if ln < avail { ln } else { avail }
+	pipe_move(pi, rp, d, n, false); st8(ps + (32 as! u64), rp + n)
+	if n == avail: pipe_shrink(pi)
 	n
 export "amni_efi_pipe_avail" amni_efi_pipe_avail(fd i32) i64:
 	if fd < (0 as! i32) || fd >= (128 as! i32): return -1 as! i64
@@ -578,7 +582,7 @@ efi_fd_writable(fd i32) i32:
 		pi i32 := ld4(f + (20 as! u64)) as! i32
 		if pi >= (0 as! i32) && pi < (128 as! i32):
 			ps u64 := pipe_slot(pi)
-			if ld4(ps) != (0 as! u32) && (ld8(ps + (24 as! u64)) - ld8(ps + (32 as! u64))) < (65536 as! u64): return 1 as! i32
+			if ld4(ps) != (0 as! u32) && (ld8(ps + (24 as! u64)) - ld8(ps + (32 as! u64))) < (if lx_kids() > (0 as! i32) { 16777216 as! u64 } else { 65536 as! u64 }): return 1 as! i32
 		return 0 as! i32
 	if k == (4 as! i32): return 0 as! i32
 	1 as! i32
@@ -1087,6 +1091,7 @@ efi_sys_epoll_wait(epfd i32, out u64, maxevents i32, timeout i32) i64:
 	efi_epoll_scan(ep, out, maxevents) as! i64
 pipe_init_slot(pi i32) u32:
 	ps u64 := pipe_slot(pi)
+	pipe_shrink(pi)
 	g u32 := ld4(ps + (8 as! u64)) + (1 as! u32)
 	ng u32 := if g == (0 as! u32): 1 as! u32 else: g
 	st4(ps, 1 as! u32)

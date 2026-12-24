@@ -13,3 +13,7 @@ USB HID pointer support and pointer motion for the Amni-Core UEFI kernel.
 `efi_irq0_vec()` returns the firmware's IRQ0 vector from the Legacy 8259 protocol, or -1 when the protocol is absent.
 
 `efi_str_cat` and `efi_str_dec` append text and decimal numbers to a byte buffer.
+
+## Mouse wheel
+
+Each report adds its signed wheel field to one running count, and a firmware mouse adds its third axis. Every poll scrolls the open console three lines per notch through amni_con_scroll and clears the count.

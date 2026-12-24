@@ -1253,7 +1253,9 @@ hr_lx_jump_entry:
 1:
 	movq %rcx, %rsp
 	xorq %rbp, %rbp
-	jmpq *%rdx
+	movq %rdx, %rax
+	xorl %edx, %edx
+	jmpq *%rax
 
 .globl hr_lx_restore_segs
 hr_lx_restore_segs:

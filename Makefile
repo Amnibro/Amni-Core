@@ -582,6 +582,7 @@ HE_TLS_DEPS = $(BUILD_DIR)/he_tls_host.o $(BUILD_DIR)/he_crypto_host.o $(BUILD_D
 $(BUILD_DIR)/he_%_host.o: helium/%.he include/helium_efi/hrt.h | prep
 	$(HC) build $< -o $(BUILD_DIR)/he_$*.c
 	$(CC) -O2 -Iinclude/helium_efi -w -c $(BUILD_DIR)/he_$*.c -o $@
+he-host: prep $(HE_HOST_OBJS)
 test: prep $(HE_HOST_OBJS) $(TEST_SRCS)
 	$(CC) $(CFLAGS) -o $(BUILD_DIR)/test_kernel $(TEST_SRCS) $(HE_HOST_OBJS)
 	./$(BUILD_DIR)/test_kernel

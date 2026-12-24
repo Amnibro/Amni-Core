@@ -29,6 +29,7 @@ extern net_dns(host u64, oip u64) i32 = "amni_net_dns_resolve"
 extern host_fetch(url u64, ulen i32, out u64, omax i32) i32 = "amni_host_fetch"
 extern exec_file(term u64, path u64, args u64) i32 = "efi_exec_file"
 extern exec_wasm(term u64, path u64) i32 = "efi_exec_wasm_file"
+extern exec_trace(term u64, path u64, args u64) i32 = "efi_exec_trace_file"
 extern exec_linux(term u64, path u64, args u64) i32 = "efi_exec_linux_file"
 extern exec_pe(term u64, path u64, args u64) i32 = "efi_exec_pe_file"
 extern kth_demo(term u64) = "efi_kth_demo"
@@ -836,6 +837,9 @@ export "efi_term_run_line" term_run_line(t u64, cmd u64):
 				term_putc(t, 10 as! u8)
 		else:
 			term_puts(t, fptr("(ok)\n"))
+		return
+	if c_starts(p, fptr("strace ")) != 0:
+		_ := exec_trace(t, p + (7 as! u64), fptr(""))
 		return
 	if c_starts(p, fptr("run ")) != 0 || c_starts(p, fptr("exec ")) != 0:
 		arg u64 := if c_starts(p, fptr("run ")) != 0: p + (4 as! u64) else: p + (5 as! u64)

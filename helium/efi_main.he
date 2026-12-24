@@ -1,3 +1,4 @@
+extern he_inits() = "amni_he_init_all"
 extern ld1(p u64) u8 = "hr_ld1"
 extern st1(p u64, v u8) = "hr_st1"
 extern ld2(p u64) u16 = "hr_ld2"
@@ -1014,6 +1015,7 @@ handle_mouse(c u64):
 			st1(wp + (5 as! u64), 0 as! u8)
 			ri = ri + 1
 export "efi_main" amni_efi_main(img u64, sys u64) u64:
+	he_inits()
 	st u64 := os_state()
 	hzero(st, 1024 as! u64)
 	con_in u64 := ld8(sys + (48 as! u64))

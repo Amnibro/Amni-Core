@@ -358,3 +358,31 @@ preempt_isr:
 	pop %rbx
 	pop %rax
 	iretq
+.section ".heini$a","dr"
+.balign 8
+he_ini_a: .quad 0
+.section ".heini$z","dr"
+.balign 8
+he_ini_z: .quad 0
+.text
+.globl amni_he_init_all
+amni_he_init_all:
+	push %rbx
+	push %rsi
+	sub $40, %rsp
+	lea he_ini_a(%rip), %rbx
+	lea he_ini_z(%rip), %rsi
+1:
+	cmp %rsi, %rbx
+	jae 2f
+	mov (%rbx), %rax
+	add $8, %rbx
+	test %rax, %rax
+	jz 1b
+	call *%rax
+	jmp 1b
+2:
+	add $40, %rsp
+	pop %rsi
+	pop %rbx
+	ret

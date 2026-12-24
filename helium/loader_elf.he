@@ -137,7 +137,9 @@ load_elf32(data u64, size u32, alloc_in u64, out u64) i32:
 		if v < min32: min32 = v
 		if v + m > max32: max32 = v + m
 	if min32 >= max32: return 0 as! i32
-	tsz u64 := align_up((max32 - min32) as! u64, 4096 as! u64)
+	fixed := ld1(out + (4140 as! u64)) == (0 as! u8)
+	lo32 u32 := if fixed: min32 & (0xFFE00000 as! u32) else: min32
+	tsz u64 := align_up((max32 - lo32) as! u64, 4096 as! u64)
 	asz u64 ~= align_up(tsz, 0x200000 as! u64)
 	if tsz < (0x200000 as! u64): asz = 0x200000 as! u64
 	memraw u64 := call1(alloc, asz + (0x200000 as! u64))
@@ -150,7 +152,7 @@ load_elf32(data u64, size u32, alloc_in u64, out u64) i32:
 		ph u64 := data + (off as! u64)
 		if r32(ph) != (1 as! u32): continue
 		p_fo u32 := r32(ph + (4 as! u64)); p_va u32 := r32(ph + (8 as! u64)); p_fs u32 := r32(ph + (16 as! u64))
-		doff u64 := (p_va - min32) as! u64
+		doff u64 := (p_va - lo32) as! u64
 		if p_fs > (0 as! u32) && p_fo + p_fs <= size && doff < tsz:
 			av u64 := tsz - doff
 			cpy u64 ~= p_fs as! u64
@@ -165,8 +167,9 @@ load_elf32(data u64, size u32, alloc_in u64, out u64) i32:
 	if straw == (0 as! u64): return 0 as! i32
 	stk u64 := align_up(straw, 0x200000 as! u64)
 	hzero(stk, ssz)
-	st8(out + (4216 as! u64), mem); st8(out + (4224 as! u64), asz); st8(out + (4232 as! u64), mem)
-	st8(out + (4240 as! u64), mem + (ld8(out + (8 as! u64)) - (min32 as! u64)))
+	st8(out + (4216 as! u64), mem); st8(out + (4224 as! u64), asz); st8(out + (4232 as! u64), if fixed { lo32 as! u64 } else { mem })
+	if !fixed: st8(out + (4240 as! u64), mem + (ld8(out + (8 as! u64)) - (min32 as! u64)))
+	else: st8(out + (4240 as! u64), ld8(out + (8 as! u64))); st8(out + (4264 as! u64), (1 as! u64) | (((min32 - lo32) as! u64) << (32 as! u64)))
 	st8(out + (4248 as! u64), stk); st8(out + (4256 as! u64), ssz)
 	1 as! i32
 export "amni_elf_load" elf_load(data u64, size u32, alloc u64, out u64) i32:

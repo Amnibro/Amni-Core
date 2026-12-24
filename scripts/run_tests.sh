@@ -104,7 +104,9 @@ STACK_FLAG="-Wl,-z,stack-size=0x8000000"
 if [[ "${OSTYPE:-}" == "msys"* || "${OSTYPE:-}" == "cygwin"* || "${OSTYPE:-}" == "win32"* ]]; then
   STACK_FLAG="-Xlinker /STACK:0x8000000"
 fi
-$CLANG $CF $STACK_FLAG -o build/test_kernel.exe tests/test_kernel.c $CORE 2>/tmp/amni_suite_build.log
+make -s -j7 he-host >/dev/null 2>&1
+HEO=$(sed -n "s/^HE_MODS = //p" Makefile | tr " " "\n" | sed "s#.*#build/he_&_host.o#" | tr "\n" " ")
+$CLANG $CF $STACK_FLAG -o build/test_kernel.exe tests/test_kernel.c $CORE $HEO 2>/tmp/amni_suite_build.log
 if [ $? -ne 0 ]; then echo "  FAIL  suite build"; grep -i error: /tmp/amni_suite_build.log | head; fails=$((fails+1)); else
   if ./build/test_kernel.exe >/tmp/amni_suite.log 2>&1; then echo "  PASS  full suite: $(grep -oE '[0-9]+ passed, [0-9]+ failed' /tmp/amni_suite.log | tail -1)"; else echo "  FAIL  full suite"; tail -3 /tmp/amni_suite.log; fails=$((fails+1)); fi
 fi

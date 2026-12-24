@@ -3505,7 +3505,7 @@ export "amni_linux_dispatch" lx_dispatch(nr u64, a0 u64, a1 u64, a2 u64, a3 u64,
 			msk u64 := if a3 != (0 as! u64) && a3 <= (128 as! u64): a3 else: 8 as! u64
 			hzero(a2, (24 as! u64) + msk)
 		return 0 as! i64
-	if nr == (200 as! u64) || nr == (234 as! u64):
+	if nr == (200 as! u64) || nr == (234 as! u64) || nr == (62 as! u64):
 		sig u64 := if nr == (234 as! u64): a2 else: a1
 		tgt u64 := if nr == (234 as! u64): a1 else: a0
 		stgt u64 := lx_cur_tid() as! u64

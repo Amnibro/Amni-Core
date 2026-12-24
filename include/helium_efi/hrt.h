@@ -185,4 +185,9 @@ extern uint64_t amni_wasm_get_steps(void);
 #include "hrt_hw.h"
 static void hr_main(void) __attribute__((unused));
 static void hr_init_globals(void) __attribute__((unused));
+#if defined(_WIN32)
+static void (*const he_init_slot)(void) __attribute__((used,section(".heini$m"))) = hr_init_globals;
+#else
+__attribute__((constructor)) static void he_init_host(void){hr_init_globals();}
+#endif
 #endif

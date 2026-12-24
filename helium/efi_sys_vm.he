@@ -65,7 +65,7 @@ g_ppvm_cr3 byte[1024] ~= []
 g_ppvm_cr3_n i32 ~= 0 as! i32
 g_lazy byte[512] ~= []
 g_lazy_n i32 ~= 0 as! i32
-g_lazy_bump u64 ~= 0x200000000 as! u64
+g_lazy_bump u64 ~= 0x570000000000 as! u64
 g_lazy_faults u64 ~= 0 as! u64
 g_reent i32 ~= 0 as! i32
 g_bulk_cur u64 ~= 0 as! u64
@@ -1410,7 +1410,7 @@ export "amni_lazy_pf" amni_lazy_pf(cr2 u64, err u64) i32:
 		g_reent = 0 as! i32
 		return 1 as! i32
 	pfd i32 := ld4(esym(29 as! i32)) as! i32
-	if pfd < (2000 as! i32) && ctx_ser() != (0 as! u64):
+	if pfd < (7 as! i32) && ctx_ser() != (0 as! u64):
 		st4(esym(29 as! i32), (pfd + (1 as! i32)) as! u32)
 		ser_ps("[pf c=")
 		ser_hx(cr2, 44 as! i32)
@@ -1679,8 +1679,29 @@ export "amni_lazy_pf_install" amni_lazy_pf_install():
 	ser_ps(" my=0x")
 	ser_hx(my, 44 as! i32)
 	ser_ps("]\r\n")
+pg_leaf(v u64, shp u64) u64:
+	t u64 ~= rdcr3() & (0x000FFFFFFFFFF000 as! u64); sh u64 ~= 39 as! u64; slot u64 ~= 0 as! u64
+	while true:
+		slot = t + (((v >> sh) & (0x1ff as! u64)) * (8 as! u64)); e u64 := ld8(slot)
+		if (e & (1 as! u64)) == (0 as! u64) || sh == (12 as! u64) || (e & (0x80 as! u64)) != (0 as! u64): break
+		t = e & (0x000FFFFFFFFFF000 as! u64); sh = sh - (9 as! u64)
+	st8(shp, sh); slot
+lazy_free(base u64, end u64):
+	own bool := cr3_is_ppvm() == (0 as! i32); shb byte[8] ~= []; shp u64 := bptr(shb[..])
+	c0 u64 := rdcr0(); wrcr0(c0 & (~(0x10000 as! u64)))
+	v u64 ~= base
+	while v < end:
+		slot u64 := pg_leaf(v, shp); e u64 := ld8(slot); sz u64 := (1 as! u64) << ld8(shp)
+		if (e & (1 as! u64)) != (0 as! u64):
+			st8(slot, 0 as! u64); invlpg(v)
+			if own && sz == (4096 as! u64) && (e & (2 as! u64)) != (0 as! u64): _ := bs_fp_int(e & (0x000FFFFFFFFFF000 as! u64), 1 as! u64)
+		v = (v & (~(sz - (1 as! u64)))) + sz
+	wrcr0(c0)
 export "amni_lazy_pf_uninstall" amni_lazy_pf_uninstall():
 	if g_lazy_installed == (0 as! i32): return
+	for r (g_lazy_n as! i64):
+		rp u64 := bptr(g_lazy[..]) + ((r as! u64) * (16 as! u64)); lazy_free(ld8(rp), ld8(rp + (8 as! u64)))
+	g_lazy_n = 0 as! i32; g_lazy_bump = 0x570000000000 as! u64
 	idtr byte[10] ~= []; idtrp u64 := bptr(idtr[..])
 	sidt(idtrp)
 	gate u64 := ld8(idtrp + (2 as! u64)) + (224 as! u64)
@@ -2016,6 +2037,8 @@ efi_sys_mmap_impl(addr u64, len_in u64, prot i32, flags i32) u64:
 			if try_ws_pool_map(va, pages, frc) != (0 as! i32): return va
 			return (-12 as! i64) as! u64
 	if addr == (0 as! u64) && ln >= (0x40000000 as! u64) && prot != (0 as! i32) && g_lazy_n < (32 as! i32):
+		shb byte[8] ~= []
+		while (ld8(pg_leaf(g_lazy_bump, bptr(shb[..]))) & (1 as! u64)) != (0 as! u64) && g_lazy_bump < (0x700000000000 as! u64): g_lazy_bump = g_lazy_bump + (0x8000000000 as! u64)
 		base u64 := g_lazy_bump
 		sz u64 := (ln + (0x1FFFFF as! u64)) & (~(0x1FFFFF as! u64))
 		g_lazy_bump = g_lazy_bump + sz

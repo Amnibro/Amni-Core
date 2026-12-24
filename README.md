@@ -1,12 +1,10 @@
 # Amni-Core
 
-**A from-scratch operating system that runs real Windows, Linux, and macOS programs natively — with a GPU-forward, frosted-glass desktop.**
-
-Amni-Core is written from zero: its own UEFI bootloader, kernel, memory manager, scheduler, drivers, binary loaders, and window system. No Linux, BSD, or NT underneath. It boots straight into a translucent desktop, and its headline capability is **universal binary execution** — real, unmodified `.exe` (Windows PE), ELF (Linux), and Mach-O (macOS) programs run directly on the kernel, with **no virtual machine and no emulator**.
+Amni-Core boots through UEFI into its own desktop. Its loaders run supported Windows, Linux and macOS binaries on the Amni-Core kernel.
 
 ![Amni-Core desktop](screenshots/desktop.jpg)
 
-## What works today
+## Desktop and kernel
 
 - **Boots on UEFI** to a kernel-native, frosted-glass desktop — real windows, an icon dock, live wallpaper, a taskbar, and built-in apps (terminal, files, settings, …), all rendered by the kernel's own compositor with anti-aliased glass and adjustable translucency.
 - **Runs real unmodified binaries** across three ABIs:
@@ -26,7 +24,7 @@ Amni-Core doesn't ship a VM, Wine, or WSL. It implements the Windows, Linux, and
 
 ## Status & roadmap
 
-Active development. The desktop and native binary execution work today; the API surface is being expanded against real-world software.
+The table tracks the boot process, executable loaders and application compatibility.
 
 | Phase | Focus | Status |
 |---|---|---|
@@ -40,6 +38,11 @@ Active development. The desktop and native binary execution work today; the API 
 The shipped UEFI OS image is built from freestanding Helium modules (`helium/*.he`, specified in Gold `helium/*.gold`, with `helium/efi_main.he` as the kernel entry point) plus two x86-64 assembly stubs (`arch/x86_64/hw.S` and `arch/x86_64/hw_main.S`). `bash scripts/build_efi.sh` compiles the Helium modules to C with `hc` (`HC` defaults to `$HOME/ai/amni-lang/helium/build/hc`), compiles and links freestanding with `clang` and `lld-link`, and produces `build/BOOTX64.EFI`, which boots under QEMU/OVMF or from a UEFI USB stick. Legacy C sources under `src/` remain only as a host regression reference harness (`scripts/run_tests.sh`).
 
 To boot it from a USB stick or install it next to Windows or Linux on an existing EFI partition, see [docs/INSTALL-EFI.md](docs/INSTALL-EFI.md).
+
+
+## License
+
+This repository is CC BY-NC 4.0. Free for personal, research, educational, and non-profit use. See [LICENSE](LICENSE). For commercial licensing, contact me through GitHub.
 
 ---
 

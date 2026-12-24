@@ -213,3 +213,61 @@ g_pe_ret_eip: .zero 4
 g_pe_ret_eax: .zero 4
 .globl g_pe_ret_esp
 g_pe_ret_esp: .zero 4
+.text
+.globl amni_mono_ns
+amni_mono_ns:
+	isb
+	mrs x0, cntvct_el0
+	mrs x1, cntfrq_el0
+	cbz x1, 1f
+	udiv x2, x0, x1
+	msub x3, x2, x1, x0
+	mov x4, #51712
+	movk x4, #15258, lsl #16
+	mul x3, x3, x4
+	udiv x3, x3, x1
+	madd x0, x2, x4, x3
+1:	ret
+.globl efi_kth_idle
+efi_kth_idle:
+	mov x9, x0
+	mov x10, x30
+2:	bl amni_mono_ns
+	cmp x0, x9
+	yield
+	b.lo 2b
+	mov x30, x10
+	ret
+.globl amni_he_init_all
+.globl amni_upd_chain
+.globl amni_upd_draw
+.globl amni_upd_open
+.globl amni_upd_start
+.globl efi_exec_gui_wait
+.globl efi_exec_kill
+.globl efi_exec_ps
+.globl efi_exec_win_click
+.globl efi_exec_win_close
+.globl efi_exec_win_key
+.globl efi_exec_win_render
+.globl efi_exec_win_tick
+amni_he_init_all:
+amni_upd_chain:
+amni_upd_draw:
+amni_upd_open:
+amni_upd_start:
+efi_exec_gui_wait:
+efi_exec_kill:
+efi_exec_ps:
+efi_exec_win_click:
+efi_exec_win_close:
+efi_exec_win_key:
+efi_exec_win_render:
+efi_exec_win_tick:
+	ret
+.globl efi_exec_start_file
+.globl efi_exec_trace_file
+efi_exec_start_file:
+efi_exec_trace_file:
+	mov w0, #-1
+	ret

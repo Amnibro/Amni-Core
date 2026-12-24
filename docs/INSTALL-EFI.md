@@ -87,9 +87,17 @@ start winctl_gui.exe     64-bit Windows program in its own window
 start win32ctl.exe       the same program built for 32-bit Windows
 start wintext_gui.exe    text entry
 start winclick_gui.exe   click counter
+start winpaint_gui.exe   drawing
 run hellowin.exe         Windows console program
+run winthr.exe           Windows threads, events and locks
 run hello.elf            Linux program
 run hellomac             Mac program
 ```
 
-Copy your own programs into `EFI/amni/programs`. One Windows window program runs at a time.
+Copy your own programs into `EFI/amni/programs`. Up to twelve Windows programs run side by side, each in its own memory with its own threads. `ps` lists what is running.
+
+## Updates
+
+Amni-Core looks for a new version shortly after the desktop opens and asks before it installs. Choose **Install and restart** and it downloads, checks and saves the new kernel, then restarts into it. **Later** leaves everything as it is. The previous kernel stays at `EFI/amni/previous.efi`. If a new version fails to start twice, the previous one comes back by itself.
+
+Type `update` in the terminal to look right away. Versions before 3.585 have no updater: copy this release over the old files once.

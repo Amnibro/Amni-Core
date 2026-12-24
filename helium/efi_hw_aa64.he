@@ -301,4 +301,5 @@ export "efi_kb_apply" kb_apply(id i32, save i32) i32:
 	id
 export "efi_kb_load" kb_load():
 	return
+export "amni_version" version() u64: fptr("3.585")
 main(): return

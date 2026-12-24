@@ -8,7 +8,9 @@ File caching and diagnostics are provided by `amni_lx_cache_real(gp)` (reading f
 
 PE32 and Win32 GUI bridging exports `pe32_gateway_c(idx, esp)` for the assembly far-call trampoline in `hw_main.S`, and `amni_win32_iat(f)` backed by an in-kernel window class table, HWND/GDI command recorder, message queue, timer table, and chained `w32_gui_resolve`, `w32_sys_resolve`, and `w32_net_resolve` lookup.
 
-Windows GUI programs run on a cooperative kernel thread started by `efi_exec_start_file`. Every top-level window owns a pixel surface that the desktop blits each frame. The desktop calls `efi_exec_win_tick`, `efi_exec_win_render`, `efi_exec_win_click`, `efi_exec_win_key` and `efi_exec_win_close`; message waits, `Sleep` and message boxes yield back to it. A 32-bit program saves the page table root and the low-memory flag before it yields and restores both when it resumes. An open message box stays above the windows of its program. A second close request ends a program that never picked up the first one.
+Each Windows GUI program runs in its own private memory with timer-sliced threads (see winproc.gold) and is started by `efi_exec_start_file`. Every top-level window owns a pixel surface that the desktop blits each frame. The desktop calls `efi_exec_win_tick`, `efi_exec_win_render`, `efi_exec_win_click`, `efi_exec_win_key` and `efi_exec_win_close`; message waits, `Sleep` and message boxes yield back to it. A 32-bit program saves the page table root and the low-memory flag before it yields and restores both when it resumes. An open message box stays above the windows of its program. A second close request ends a program that never picked up the first one.
+
+An ELF program without an interpreter counts as a Linux program when an executable segment contains the syscall instruction.
 
 Cooperative kernel threading exports `amni_kth_yield()`, `amni_kth_exit()`, `amni_kth_in_thread()`, `efi_kth_start_live()`, `efi_kth_tick()`, and `efi_kth_demo(term)` built directly on `amni_sub_coro_switch` with six 16 KiB aligned thread stacks and a live heartbeat worker incrementing `gKthHeartbeat`.
 

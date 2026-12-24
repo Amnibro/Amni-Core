@@ -2228,6 +2228,11 @@ is_linux_elf(data u64, sz u64) bool:
 		if o + (56 as! u64) > sz: return false
 		ty u32 := ld4(data + o)
 		if ty == (3 as! u32) || ty == (7 as! u32): return true
+		if ty == (1 as! u32) && (ld4(data + o + (4 as! u64)) & (1 as! u32)) != (0 as! u32):
+			fo u64 := g8(data, 0 + ((o + (8 as! u64)) as! int)); fe u64 := fo + g8(data, (o + (32 as! u64)) as! int)
+			if fe <= sz && fe > fo:
+				for b ((fe - fo - (1 as! u64)) as! int):
+					if ld2(data + fo + (b as! u64)) == (0x050F as! u16): return true
 	false
 str_put(d u64, at u64, s u64, cap u64) u64:
 	i u64 ~= at; p u64 ~= s

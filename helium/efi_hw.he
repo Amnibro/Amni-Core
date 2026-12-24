@@ -2521,6 +2521,11 @@ export "amni_net_ready" amni_net_ready() i32:
 	if net_up() == 0: return 0 as! i32
 	if g_leased == (0 as! i32): _ := efi_net_dhcp()
 	return 1 as! i32
+plain_get(ip u64, port u16, host u64, path u64, out u64, ocap u32) i32:
+	req byte[640] ~= []; rp u64 := bptr(req[..])
+	n ~= buf_append(rp, 0, 630, fptr("GET ")); n = buf_append(rp, n, 630, path); n = buf_append(rp, n, 630, fptr(" HTTP/1.1\r\nHost: ")); n = buf_append(rp, n, 630, host)
+	n = buf_append(rp, n, 630, fptr("\r\nUser-Agent: Amni-Core\r\nAccept: */*\r\nConnection: close\r\n\r\n"))
+	amni_net_tcp_fetch(ip, port, rp, n as! u32, out, ocap)
 parse_url_parts(url u64, ulen int, host u64, path u64, oport u64, ohttps u64) int:
 	p u64 ~= url
 	rem := ulen
@@ -2777,7 +2782,7 @@ export "amni_host_fetch" amni_host_fetch(url u64, url_len i32, out u64, out_max 
 		ip byte[4] ~= []
 		if amni_net_dns_resolve(bptr(host), bptr(ip)) != (0 as! i32):
 			return -2 as! i32
-		got i32 := amni_net_https_req(bptr(ip), ld4(bptr(port_b)) as! u16, bptr(host), bptr(path), fptr("GET"), 0 as! u64, 0 as! u32, 0 as! u64, 0 as! i32, bptr(g_dl_buf), 1572860 as! u32)
+		got i32 := if ld4(bptr(https_b)) == (0 as! u32) { plain_get(bptr(ip), ld4(bptr(port_b)) as! u16, bptr(host), bptr(path), bptr(g_dl_buf), 1572860 as! u32) } else { amni_net_https_req(bptr(ip), ld4(bptr(port_b)) as! u16, bptr(host), bptr(path), fptr("GET"), 0 as! u64, 0 as! u32, 0 as! u64, 0 as! i32, bptr(g_dl_buf), 1572860 as! u32) }
 		if got <= (0 as! i32):
 			return -3 as! i32
 		bs := find_http_body(bptr(g_dl_buf), got as! int)

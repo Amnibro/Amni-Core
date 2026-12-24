@@ -131,6 +131,15 @@ void amni_heui_card(uint64_t c, int32_t x, int32_t y, int32_t w, int32_t h, uint
 int32_t amni_heui_pill(uint64_t c, int32_t x, int32_t y, int32_t w, int32_t h, uint64_t l, uint32_t a, int32_t act) { (void)c;(void)x;(void)y;(void)w;(void)h;(void)l;(void)a;(void)act; return 0; }
 void amni_heui_toast_push(uint64_t m, int32_t k, int32_t t) { (void)m;(void)k;(void)t; }
 
+static int32_t g_chat_prov = 1, g_chat_key = 0, g_chat_on = 1;
+int32_t amni_chat_ready(int32_t p) { return g_chat_on && p > 0 ? 1 : 0; }
+void amni_chat_set(int32_t p, int32_t what, uint64_t v) { if (what == 3) g_chat_prov = p; if (what == 0) g_chat_key = v && *(const char *)(uintptr_t)v ? 1 : 0; }
+int32_t amni_chat_cfg(uint64_t p) { return has_sub((const char *)(uintptr_t)p, "claude.key=") ? 1 : 0; }
+int32_t amni_chat_prov(void) { return g_chat_prov; }
+int32_t amni_chat_ask(uint64_t p, uint64_t out, int32_t cap) { return snprintf((char *)(uintptr_t)out, (size_t)cap, "chat %d: %s", g_chat_prov, (const char *)(uintptr_t)p); }
+void amni_chat_draw(uint64_t c, int32_t x, int32_t y, int32_t w, int32_t h) { (void)c;(void)x;(void)y;(void)w;(void)h; }
+void amni_chat_key(uint16_t sc, uint16_t uc) { (void)sc;(void)uc; }
+
 static int g_pass = 0, g_fail = 0;
 #define CHECK(cond, msg) do { if (cond) g_pass++; else { fprintf(stderr, "FAIL: %s\n", msg); g_fail++; } } while (0)
 
@@ -170,15 +179,15 @@ int main(void) {
     amni_agent_set_peer(0, 0, 0, 0, 1719);
     amni_agent_set_provider(1);
     amni_agent_ask((uint64_t)(uintptr_t)"check my laptop", (uint64_t)(uintptr_t)buf, sizeof(buf));
-    CHECK(has_sub(buf, "direct TLS 1.3 Claude"), "direct TLS 1.3 Claude path");
+    CHECK(has_sub(buf, "chat 1: check my laptop"), "Claude questions reach the streaming assistant");
 
     amni_agent_set_provider(2);
-    amni_agent_ask((uint64_t)(uintptr_t)"check cursor", (uint64_t)(uintptr_t)buf, sizeof(buf));
-    CHECK(has_sub(buf, "direct TLS 1.3 Cursor"), "direct TLS 1.3 Cursor path");
+    amni_agent_ask((uint64_t)(uintptr_t)"check openai", (uint64_t)(uintptr_t)buf, sizeof(buf));
+    CHECK(has_sub(buf, "chat 2: check openai"), "OpenAI questions reach the streaming assistant");
 
     amni_agent_set_provider(3);
     amni_agent_ask((uint64_t)(uintptr_t)"check gemini", (uint64_t)(uintptr_t)buf, sizeof(buf));
-    CHECK(has_sub(buf, "direct TLS 1.3 Gemini"), "direct TLS 1.3 Gemini path");
+    CHECK(has_sub(buf, "chat 3: check gemini"), "Gemini questions reach the streaming assistant");
 
     amni_agent_set_key((uint64_t)(uintptr_t)"");
     amni_agent_set_provider(0);

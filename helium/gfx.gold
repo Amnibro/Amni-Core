@@ -12,3 +12,7 @@ Implements the freestanding UEFI framebuffer graphics engine, theme palette mana
 - `evt_push` appends timestamped system and application events into the 32-entry circular event ring buffer inside `gfx_ctx_t`.
 - Desktop icons are laid out in columns inside the work area above the taskbar. The column pitch fits the widest label plus 14 px and is at least 90 px, rows are 90 px apart, and icons wrap into a new column before they would reach the taskbar. Each icon's rectangle is logged as `DESK_ICON` and the work area as `DESK_WORK` for geometric checks.
 - Theme 3 is the Amni-OS palette used by the Amni-OS skin. `gfx_theme_snap` saves or restores the palette and theme id so the default skin comes back exactly.
+
+## Antialiased symbols
+
+A symbol stored as four-bit coverage draws over any background at its cell position, clipped to the canvas.

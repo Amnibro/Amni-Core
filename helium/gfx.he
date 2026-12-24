@@ -600,6 +600,12 @@ export "gfx_str_ui_w" g_str_ui_w(s u64) i32: return istr_ui_w(s) as! i32
 export "gfx_ui_h" g_ui_h() i32: return 14 as! i32
 export "gfx_mono_w" g_mono_w() i32: return ld1(fmono_adv_ptr()) as! i32
 export "gfx_mono_lh" g_mono_lh() i32: return 16 as! i32
+export "gfx_glyph4" g_glyph4(c u64, x_in i32, y_in i32, d u64, fg u32):
+  for i 162:
+    h := ld1(d + (i as! u64)) as! int; v := if h > 96: h - 87 else: h - 48
+    if v > 0:
+      px := (x_in as! int) + i % 9; py := (y_in as! int) + i / 9
+      ipx(c, px, py, if v == 15 { fg } else { iblend(ird(c, px, py), fg, v * 17) })
 export "gfx_char_mono" g_char_mono(c u64, x_in i32, y_in i32, ch u8, fg u32):
   idx ~= (ch as! int) - 32
   if idx < 0 || idx >= 95: idx = 0

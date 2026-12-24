@@ -1,0 +1,139 @@
+use std
+into httpc.he
+lang he
+
+```he
+extern ld1(p u64) u8 = "hr_ld1"
+extern st1(p u64, v u8) = "hr_st1"
+extern ld8(p u64) u64 = "hr_ld8"
+extern st8(p u64, v u64) = "hr_st8"
+extern hzero(d u64, n u64) = "hr_zero"
+extern fptr(s str) u64 = "hr_ffi_ptr"
+extern bptr(b const byte[:]) u64 = "hr_ffi_ptr"
+extern dns(host u64, oip u64) i32 = "amni_net_dns_resolve"
+extern secure(ip u64, port u16, host u64, path u64, meth u64, body u64, blen u32, xhdr u64, cb u64, cx u64, tick u64) i32 = "amni_net_https_stream"
+extern sock_new(nb i32) i32 = "amni_net_sock_new"
+extern sock_conn(sid i32, ip u64, port u16) i32 = "amni_net_sock_connect"
+extern sock_send(sid i32, buf u64, n u32) i32 = "amni_net_sock_send"
+extern sock_recv(sid i32, buf u64, cap u32) i32 = "amni_net_sock_recv"
+extern sock_close(sid i32) = "amni_net_sock_close"
+extern stall(ms u64) = "amni_nic_stall"
+extern mono() u64 = "amni_mono_ns"
+g_hb byte[16384] ~= []
+g_rb byte[4096] ~= []
+g_hl int ~= 0
+g_ph int ~= 0
+g_code int ~= 0
+g_clen int ~= -1
+g_chk int ~= 0
+g_left int ~= 0
+g_cph int ~= 0
+g_acc int ~= 0
+g_ext int ~= 0
+g_tot int ~= 0
+g_done int ~= 0
+g_quit int ~= 0
+g_busy int ~= 0
+g_cb u64 ~= 0 as! u64
+g_cx u64 ~= 0 as! u64
+at(p u64, o int) u64: p + (o as! u64)
+l1(p u64) int: ld1(p) as! int
+least(a int, b int) int: if a < b { a } else { b }
+low(c int) int: if c >= 65 && c <= 90 { c + 32 } else { c }
+hexv(c int) int: if c >= 48 && c <= 57 { c - 48 } elif low(c) >= 97 && low(c) <= 102 { low(c) - 87 } else { -1 }
+cl(p u64) int:
+	n int ~= 0
+	while l1(at(p, n)) != 0: n = n + 1
+	n
+hdr(k const byte[:]) int:
+	h u64 := bptr(g_hb[..]); n int := len(k); kp u64 := bptr(k); i int ~= 0
+	while i + n < g_hl:
+		j int ~= 0
+		while j < n && low(l1(at(h, i + j))) == l1(at(kp, j)): j = j + 1
+		if j == n: return i + n
+		i = i + 1
+	-1
+head():
+	h u64 := bptr(g_hb[..]); g_code = (((l1(at(h, 9)) - 48) * 100) + ((l1(at(h, 10)) - 48) * 10)) + (l1(at(h, 11)) - 48)
+	if g_code < 200: g_hl = 0; return
+	g_ph = 1; a int ~= hdr("\ncontent-length:"); b int := hdr("\ntransfer-encoding: chunked")
+	if b >= 0: g_chk = 1
+	elif a >= 0:
+		g_clen = 0
+		while l1(at(h, a)) == 32: a = a + 1
+		while l1(at(h, a)) >= 48 && l1(at(h, a)) <= 57: g_clen = (g_clen * 10) + (l1(at(h, a)) - 48); a = a + 1
+	if g_code == 204 || g_clen == 0: g_done = 1
+body(p u64, n int):
+	if n <= 0 || g_quit != 0: return
+	g_tot = g_tot + n
+	if c_call<i32>(g_cb, g_cx, p, n as! u32) != (0 as! i32): g_quit = 1
+chunk(p u64, n int):
+	i int ~= 0
+	while i < n && g_done == 0 && g_quit == 0:
+		c int := l1(at(p, i))
+		if g_cph == 0:
+			d int := hexv(c); i = i + 1
+			if c == 10: g_left = g_acc; g_acc = 0; g_ext = 0; g_cph = 1; g_done = if g_left == 0 { 1 } else { 0 }
+			elif c == 59: g_ext = 1
+			elif d >= 0 && g_ext == 0: g_acc = (g_acc * 16) + d
+		elif g_cph == 1:
+			k int := least(n - i, g_left); body(at(p, i), k); i = i + k; g_left = g_left - k; g_cph = if g_left == 0 { 2 } else { 1 }
+		else: i = i + 1; g_cph = if c == 10 { 0 } else { 2 }
+feed(cx u64, p u64, n0 u32) i32:
+	n int := n0 as! int; i int ~= 0; h u64 := bptr(g_hb[..])
+	while g_ph == 0 && i < n:
+		if g_hl >= 16380: g_quit = 1; return 1 as! i32
+		st1(at(h, g_hl), ld1(at(p, i))); g_hl = g_hl + 1; i = i + 1
+		if g_hl > 15 && l1(at(h, g_hl - 1)) == 10 && l1(at(h, g_hl - 2)) == 13 && l1(at(h, g_hl - 3)) == 10: st1(at(h, g_hl), 0 as! u8); head()
+	if g_ph == 1 && g_chk != 0: chunk(at(p, i), n - i)
+	elif g_ph == 1:
+		body(at(p, i), if g_clen >= 0 { least(n - i, g_clen - g_tot) } else { n - i })
+		if g_clen >= 0 && g_tot >= g_clen: g_done = 1
+	if g_done != 0 || g_quit != 0: 1 as! i32 else: 0 as! i32
+ip4(h u64, ip u64) bool:
+	i int ~= 0; q int ~= 0; v int ~= -1
+	while true:
+		c int := l1(at(h, i))
+		if c >= 48 && c <= 57: v = ((if v < 0 { 0 } else { v }) * 10) + (c - 48)
+		elif (c == 46 || c == 0) && v >= 0 && v < 256 && q < 4:
+			st1(at(ip, q), v as! u8); q = q + 1; v = -1
+			if c == 0: return q == 4
+		else: return false
+		i = i + 1
+	false
+add(o int, p u64) int:
+	h u64 := bptr(g_hb[..]); i int ~= 0
+	while l1(at(p, i)) != 0 && o + i < 16000: st1(at(h, o + i), ld1(at(p, i))); i = i + 1
+	o + i
+dec(o int, v int) int:
+	n int ~= if v > 9 { dec(o, v / 10) } else { o }
+	st1(at(bptr(g_hb[..]), n), (48 + (v % 10)) as! u8); n + 1
+plain(ip u64, q u64) int:
+	s i32 := sock_new(1 as! i32); h u64 := bptr(g_hb[..]); o int ~= 0; bl int := ld8(at(q, 48)) as! int
+	if s < (0 as! i32): return -2
+	if sock_conn(s, ip, ld8(at(q, 8)) as! u16) != (0 as! i32): sock_close(s); return -3
+	o = add(add(add(add(add(add(0, ld8(at(q, 24))), fptr(" ")), ld8(at(q, 16))), fptr(" HTTP/1.1\r\nHost: ")), ld8(q)), fptr("\r\nConnection: close"))
+	if bl > 0: o = dec(add(o, fptr("\r\nContent-Type: application/json\r\nContent-Length: ")), bl)
+	if ld8(at(q, 32)) != (0 as! u64) && l1(ld8(at(q, 32))) != 0: o = add(add(o, fptr("\r\n")), ld8(at(q, 32)))
+	o = add(o, fptr("\r\n\r\n")); r int ~= if sock_send(s, h, o as! u32) != (o as! i32) || (bl > 0 && sock_send(s, ld8(at(q, 40)), bl as! u32) != (bl as! i32)) { -5 } else { 0 }; last u64 ~= mono(); g_hl = 0
+	while r == 0 && g_done == 0 && g_quit == 0:
+		k i32 := sock_recv(s, bptr(g_rb[..]), 4096 as! u32)
+		if k > (0 as! i32): _ := feed(0 as! u64, bptr(g_rb[..]), k as! u32); last = mono()
+		elif k != (-11 as! i32): break
+		elif (ld8(at(q, 72)) != (0 as! u64) && c_call<i32>(ld8(at(q, 72)), g_cx) != (0 as! i32)) || mono() - last > (290000000000 as! u64): r = -4
+		else: stall(1 as! u64)
+	sock_close(s); r
+export "amni_http_call" http_call(q u64) i32:
+	if g_busy != 0: return -16 as! i32
+	ib byte[8] ~= []; ip u64 := bptr(ib[..])
+	if !ip4(ld8(q), ip) && dns(ld8(q), ip) != (0 as! i32): return -6 as! i32
+	g_busy = 1; g_hl = 0; g_ph = 0; g_code = 0; g_clen = -1; g_chk = 0; g_left = 0; g_cph = 0; g_acc = 0; g_ext = 0; g_tot = 0; g_done = 0; g_quit = 0; g_cb = ld8(at(q, 56)); g_cx = ld8(at(q, 64))
+	r int := if ld8(at(q, 80)) != (0 as! u64) { plain(ip, q) } else { secure(ip, ld8(at(q, 8)) as! u16, ld8(q), ld8(at(q, 16)), ld8(at(q, 24)), ld8(at(q, 40)), ld8(at(q, 48)) as! u32, ld8(at(q, 32)), c_callback(feed), g_cx, ld8(at(q, 72))) as! int }
+	g_busy = 0; st8(at(q, 96), g_tot as! u64)
+	if r < 0: return r as! i32
+	if g_code == 0: return -5 as! i32
+	if g_done == 0 && (g_quit != 0 || g_chk != 0 || g_clen >= 0): -104 as! i32 else: g_code as! i32
+export "amni_http_code" http_code() i32: g_code as! i32
+export "amni_http_length" http_length() i64: g_clen as! i64
+main(): return
+```

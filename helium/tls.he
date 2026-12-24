@@ -282,8 +282,9 @@ export "amni_tls_unwrap" tls_unwrap(ctx u64, inp u64, ilen u32, out u64, cap u32
 	else:
 		ok = cc_open(ctx + (493 as! u64), np, inp, 5 as! u32, inp + (5 as! u64), inner, inp + ((5 as! u32 + inner) as! u64), out)
 	if ok == (0 as! i32): return 0 as! i32
-	st1(out_ct, ld1(out + ((inner - (1 as! u32)) as! u64)))
-	ol u32 := inner - (1 as! u32)
+	ol u32 ~= inner - (1 as! u32)
+	while ol > (0 as! u32) && ld1(out + (ol as! u64)) == (0 as! u8): ol = ol - (1 as! u32)
+	st1(out_ct, ld1(out + (ol as! u64)))
 	st4(out_len, ol)
 	nseq u64 := seq + (1 as! u64)
 	st8(ctx + (120 as! u64), nseq)

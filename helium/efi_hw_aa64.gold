@@ -13,3 +13,7 @@ Input routines poll UEFI Simple Text Input, Simple Pointer, and Absolute Pointer
 ## Portable Networking
 
 Network initialization binds UEFI Simple Network Protocol when present and exposes portable ARP, DHCP, ICMP ping, DNS resolution, non-blocking TCP sockets, UDP sockets, TLS-backed HTTP requests, and host URL fetching for the terminal, browser, and Amni communication suite.
+
+## Assistant and Linux program answers on ARM64
+
+Large memory areas come from the firmware page allocator. The network calls report no connection, the console calls report that no program is attached, and the Linux installer explains that Linux programs need the Intel and AMD version.

@@ -8,3 +8,7 @@ Implements 8x8 bitmap framebuffer text rendering (kgo_text), exception fault log
 Keyboard layouts: US, AZERTY, QWERTZ, Dvorak and Colemak remap printable keys from PS/2 scancodes and from UEFI SimpleTextInputEx, with Right Alt (AltGr) symbols for AZERTY and QWERTZ. Characters outside ASCII fall back to their base letter because the system font is ASCII. `efi_kb_apply` switches the layout and saves it to `\EFI\amni\keyboard.cfg` as a fixed 8-byte record, `efi_kb_load` restores it at boot, and `efi_kb_find`, `efi_kb_layout` and `efi_kb_layout_name` look layouts up.
 PS/2 mouse packets use 9-bit signed deltas, drop overflow packets and feed `efi_ptr_rel`. USB and firmware pointers are polled through `efi_hid_poll`, and buttons from PS/2, absolute and HID sources are merged.
 The profiling timer no longer reprograms the PIC or PIT and no longer replaces vector 0x20 outright. It hooks the vector the firmware already uses for its timer, found from the Legacy 8259 protocol or the local APIC timer LVT, counts the tick and then jumps to the firmware's own handler, so firmware timer events and USB polling keep running. When neither vector can be found the profiler stays off.
+
+## Network card access and streaming HTTPS
+
+The TCP connection code moved to nettcp. This module now offers raw send, receive, address and identity calls for the network card, a name lookup that answers in address form, and an HTTPS request that hands the answer to a callback as it arrives. Every HTTPS server certificate is checked against the built-in roots.

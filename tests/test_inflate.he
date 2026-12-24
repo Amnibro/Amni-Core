@@ -1,0 +1,30 @@
+extern ld1(p u64) u8 = "hr_ld1"
+extern st1(p u64, v u8) = "hr_st1"
+extern ld8(p u64) u64 = "hr_ld8"
+extern fptr(s str) u64 = "hr_ffi_ptr"
+extern bptr(b const byte[:]) u64 = "hr_ffi_ptr"
+extern c_puts(s u64) i32 = "hr_host_puts"
+extern gunzip(src u64, n i64, out u64, cap i64, tail u64) i64 = "amni_gunzip"
+extern tar_find(p u64, n i64, want u64, size u64) u64 = "amni_tar_find"
+g_src byte[2048] ~= []
+g_out byte[32768] ~= []
+g_fail int ~= 0
+at(p u64, o int) u64: p + (o as! u64)
+l1(p u64) int: ld1(p) as! int
+nib(c int) int: if c > 96 { c - 87 } else { c - 48 }
+check(ok bool, s const byte[:]): g_fail = g_fail + (if ok { 0 } else { 1 }); _ := c_puts(if ok { fptr("PASS") } else { fptr("FAIL") }) + c_puts(bptr(s))
+export "main" run_main() i32:
+	h u64 := fptr("1f8b0800000000000203ed98dd6ee2301085b9ee53e40516e6c7e3b11f074ab6ad8436ab0012bcfd7a8bcd45266a2f2aa2fd9923a1201d2cdbdfcc8913fad3f366f56041918abc5f8ba657fb1d8119569dac16d0f978da8e65fa71184e1ffdee33ff2f555feabf3b1faf9b3faafec8485eff45ebbf1b2e8fac7f0ce183fac749fd0908571d78fd1fae7dff3c5c9f56aeff54e7e3b839bced7e7f2eebe3b0c6357d7bd9efd63faf0be61f7592ff504e00cfff62f9eff6dbd3b67bedc7de03e1f95ff3b2e73f31c824ff5c9e173dff4be8f0f6a3efb01bbe77a7d7be2b5d306ec76ba719f3d3bb45538b316abc796c862129debc30f590a242b89962ccac59e566c6a9494920d5916a969312709d334d4d8198b02e364fcd183070dd25c21c0180ea1a3e5912e636d620420ce505b6ce8b86123227c6ba66b4a04408a9ee172d2a4da88d155a58404ab18d36b8885292dce636c048a2a8b495e7994a2495d61930db1a0d1a19681c3291b6d1b6b11217b7ce4d865ac09451eacac9500b129143dd37196a2187cc8d1a196ac2c2741f6da8892ae5fbdc865aa4d29ff795db468b9253db37c36c681a35b6518c08d898b3a1961032b48ab1a19622b1b67ab3a15688066eddc2865ad6f2e2dea8b1a1864091a1b52aabf55379906b9dce6926272cd082c2d9de3220046d390b307f4b29e8fc18fff2f97f79e01f009fbfff4fcf7f2a5de3e7ff121afbedc1f3e372b95c2e97cbe572b95c2e97cbf5efea177d5e74b200280000"); s u64 := bptr(g_src[..]); o u64 := bptr(g_out[..]); nb byte[16] ~= []; z u64 := bptr(nb[..])
+	for i 548: v u8 := (nib(l1(at(h, i * 2))) * 16 + nib(l1(at(h, i * 2 + 1)))) as! u8; st1(at(s, i), v); st1(at(s, 548 + i), v)
+	check(gunzip(s, 548 as! i64, o, 32768 as! i64, z) == (10240 as! i64) && ld8(z) == (0 as! u64), "one compressed member")
+	p u64 := tar_find(o, 10240 as! i64, fptr("libx.so.1.2"), z); m int := ld8(z) as! int; q int ~= 0
+	if p != (0 as! u64): for i m: q = (q * 31 + l1(at(p, i))) % 1000003
+	check(m == 1221 && q == 314210, "versioned library is found and intact")
+	b u64 := tar_find(o, 10240 as! i64, fptr("x/box"), z); check(b != (0 as! u64) && ld8(z) == (5 as! u64) && l1(b) == 114, "file is found by the end of its path")
+	check(tar_find(o, 10240 as! i64, fptr("nothing"), z) == (0 as! u64), "missing file is reported")
+	check(gunzip(s, 1096 as! i64, o, 32768 as! i64, z) == (20480 as! i64) && ld8(z) == (548 as! u64), "two members and where the last one starts")
+	check(gunzip(s, 400 as! i64, o, 32768 as! i64, z) < (0 as! i64), "cut-off archive is refused")
+	check(gunzip(s, 548 as! i64, o, 9000 as! i64, z) < (0 as! i64), "output limit is respected")
+	_ := c_puts(if g_fail == 0 { fptr("test_inflate: all passed") } else { fptr("test_inflate: FAILED") })
+	if g_fail == 0: 0 as! i32 else: 1 as! i32
+main(): return

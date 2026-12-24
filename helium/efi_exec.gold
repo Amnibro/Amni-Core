@@ -15,3 +15,7 @@ An ELF program without an interpreter counts as a Linux program when an executab
 Cooperative kernel threading exports `amni_kth_yield()`, `amni_kth_exit()`, `amni_kth_in_thread()`, `efi_kth_start_live()`, `efi_kth_tick()`, and `efi_kth_demo(term)` built directly on `amni_sub_coro_switch` with six 16 KiB aligned thread stacks and a live heartbeat worker incrementing `gKthHeartbeat`.
 
 High-level execution exports `efi_exec_file(term, path, args)`, `efi_exec_wasm_file(term, path)`, `efi_exec_linux_file(term, path, args)`, and `efi_exec_pe_file(term, path, args)` to auto-detect and execute ELF64, PE64/PE32, WebAssembly (`wasm_parse`/`wasm_instantiate`/`wasm_call`), Mach-O 64-bit, and Helium script files from the EFI volume.
+
+## Console programs and applets
+
+A program started with tty owns the terminal window while the desktop keeps running. A command name with no file of its own runs through BusyBox when BusyBox is installed. Programs larger than one read are loaded in pieces and checked for a complete read before they start.

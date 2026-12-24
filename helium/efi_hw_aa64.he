@@ -16,6 +16,7 @@ extern os_state() u64 = "hr_os_state"
 extern gsym(k i32) u64 = "hr_gfx_sym"
 extern msym(k i32) u64 = "hr_main_sym"
 extern dtb_uart_base() u64 = "amni_dtb_uart_base"
+extern term_puts(t u64, s u64) = "efi_term_puts"
 extern touch_feed(x i32, y i32, down i32, tick u32) = "amni_touch_feed"
 extern touch_kb_poll() i32 = "amni_touch_kb_poll_char"
 g_uart_base u64 ~= 0 as! u64
@@ -301,5 +302,24 @@ export "efi_kb_apply" kb_apply(id i32, save i32) i32:
 	id
 export "efi_kb_load" kb_load():
 	return
+export "amni_vm_keep" vm_keep(pages u64) u64:
+	b byte[8] ~= []; p u64 := bptr(b[..]); s u64 := ld8(os_state() + (32 as! u64)); st8(p, 0 as! u64)
+	if s == (0 as! u64) || c_call<u64>(ld8(s + (40 as! u64)), 0 as! u64, 2 as! u64, pages, p) != (0 as! u64): return 0 as! u64
+	ld8(p)
+export "amni_desk_idle" desk_idle(): return
+export "amni_nic_stall" nic_stall(ms u64): return
+export "amni_net_https_stream" net_https_stream(ip u64, port u16, host u64, path u64, meth u64, body u64, blen u32, xhdr u64, cb u64, cx u64, tick u64) i32: -1 as! i32
+export "amni_con_on" con_on() i32: 0 as! i32
+export "amni_con_begin" con_begin() i32: 0 as! i32
+export "amni_con_end" con_end(t u64): return
+export "amni_con_hangup" con_hangup(): return
+export "amni_con_key" con_key(sc u16, uc u16): return
+export "amni_con_draw" con_draw(c u64, x i32, y i32, w i32, h i32, foc i32): return
+export "amni_home_begin" home_begin(): return
+export "amni_home_end" home_end(): return
+export "amni_exec_trace" exec_trace(on i32): return
+export "amni_install" install(t u64, what u64) i32:
+	term_puts(t, fptr("Linux programs need the 64-bit Intel and AMD version of Amni-Core.\n"))
+	0 as! i32
 export "amni_version" version() u64: fptr("3.585")
 main(): return

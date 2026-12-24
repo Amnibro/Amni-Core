@@ -1,3 +1,10 @@
+extern home_begin() = "amni_home_begin"
+extern home_end() = "amni_home_end"
+extern con_on() i32 = "amni_con_on"
+extern con_begin() i32 = "amni_con_begin"
+extern con_end(t u64) = "amni_con_end"
+extern con_draw(c u64, x i32, y i32, w i32, h i32, foc i32) = "amni_con_draw"
+extern apps_grow(aid i32, w i32, h i32) = "efi_apps_grow"
 extern exec_trace(on i32) = "amni_exec_trace"
 extern ld1(p u64) u8 = "hr_ld1"
 extern st1(p u64, v u8) = "hr_st1"
@@ -77,6 +84,11 @@ extern agent_set_key(key u64) = "amni_agent_set_key"
 extern agent_load_cfg(buf u64, blen i32) i32 = "amni_agent_load_cfg"
 extern agent_status(out u64, cap i32) i32 = "amni_agent_status"
 extern agent_ask(prompt u64, out u64, ocap i32) i32 = "amni_agent_ask"
+extern chat_save() i32 = "amni_chat_save"
+extern show_agent() = "efi_apps_show_agent"
+extern chat_arm(on i32) = "amni_chat_arm"
+extern file_size(ctx u64, path u64) i64 = "amni_efi_file_size"
+extern install(t u64, what u64) i32 = "amni_install"
 extern agent_exec_tool(cmd u64, out u64, cap i32) i32 = "amni_agent_exec_tool"
 extern vfs_stats(slot i32, files u64, used u64, live u64, base u64) = "amni_vfs_stats"
 extern steam_status(out u64, cap i32) i32 = "amni_steam_status"
@@ -192,9 +204,13 @@ build_wpath(t u64, arg u64):
 		o = o + 1
 		ai = ai + 1
 	st2(wp + ((o * 2) as! u64), 0 as! u16)
+g_cap u64 ~= 0 as! u64
+g_capn int ~= 0
+g_capm int ~= 0
 export "efi_term_putc" term_putc(t u64, ch u8):
 	if t == (0 as! u64):
 		return
+	if g_cap != (0 as! u64) && g_capn < g_capm && ch != (8 as! u8): st1(g_cap + (g_capn as! u64), ch); g_capn = g_capn + 1; st1(g_cap + (g_capn as! u64), 0 as! u8)
 	ln int := ld4(t + (4096 as! u64)) as! int
 	if ch == (8 as! u8):
 		if ln > 0:
@@ -275,6 +291,22 @@ export "efi_term_init" term_init(t u64):
 	term_puts(t, fptr("Amni-Core OS -- Pure Freestanding Helium Shell\n"))
 	term_puts(t, fptr("GF(17) Native | Direct GPU Tiles | Type 'help' or 'he <expr>'\n"))
 	term_prompt(t)
+tty_run(t u64, cmd u64):
+	if con_begin() == (0 as! i32): term_puts(t, fptr("Another program is using the terminal\n")); return
+	apps_grow(0 as! i32, 940 as! i32, 600 as! i32); home_begin(); _ := exec_linux(t, cmd, fptr("")); con_end(t); home_end()
+export "efi_term_capture" term_capture(t u64, cmd u64, out u64, cap i32) i32:
+	term_puts(t, fptr("\n> ")); term_puts(t, cmd); term_puts(t, fptr("\n")); st1(out, 0 as! u8); g_cap = out; g_capn = 0; g_capm = (cap as! int) - 1
+	term_run_line(t, cmd); g_cap = 0 as! u64; g_capn as! i32
+ask(t u64, p i32, q u64):
+	if ld1(q) == (0 as! u8): term_puts(t, fptr("Type a question after the name, such as: claude what is in this computer\n")); return
+	b byte[4096] ~= []; hzero(bptr(b), 4096 as! u64)
+	if p > (0 as! i32): agent_set_provider(p)
+	_ := agent_ask(q, bptr(b), 4000 as! i32); term_puts(t, bptr(b)); term_puts(t, fptr("\n"))
+claude_code(t u64, args u64):
+	if file_size(ld8(os_state() + (72 as! u64)), fptr("\\usr\\bin\\claude")) < (1000000 as! i64): term_puts(t, fptr("Claude Code is not on this drive yet. Type install claude to download it from Anthropic.\nTo ask Claude a quick question without it, type claude and your question.\n")); return
+	b byte[1024] ~= []; hzero(bptr(b), 1024 as! u64); hcpy(bptr(b), fptr("/usr/bin/claude"), 15 as! u64); i := 0
+	while i < 1000 && ld1(args + (i as! u64)) != (0 as! u8): st1(bptr(b) + ((15 + i) as! u64), ld1(args + (i as! u64))); i = i + 1
+	chat_arm(1 as! i32); tty_run(t, bptr(b)); chat_arm(0 as! i32)
 export "efi_term_run_line" term_run_line(t u64, cmd u64):
 	if t == (0 as! u64) || cmd == (0 as! u64):
 		return
@@ -289,7 +321,7 @@ export "efi_term_run_line" term_run_line(t u64, cmd u64):
 		term_puts(t, fptr("Boot:    bootentry [add|first]   Skin: skin [default|amni-os|next]\n"))
 		term_puts(t, fptr("Files:   pwd cd <dir> ls [dir] cat <file> mkdir <dir> rm <file> write <file> <text>\n"))
 		term_puts(t, fptr("Helium:  he <code>  hegpu  hegfx  gf17  b17 <num>\n"))
-		term_puts(t, fptr("AI:      agy <q>  claude <q>  cursor <q>  ask <q>  agent [status|peer <ip:port>|key <k>|provider <p>]\n"))
+		term_puts(t, fptr("AI:      claude  install claude  claude <question>  openai <q>  gemini <q>  grok <q>  local <q>  ask <q>  agent [status|key <k>|provider <p>]\nLinux:   run <program>  tty <program>  trace on|off\n"))
 		term_puts(t, fptr("Gaming:  steam [sync|launch <id>]  vkinfo  vkrun  pqe [audit]\n"))
 		term_puts(t, fptr("Net:     net  dhcp  ping <ip>  dns <host>  fetch <url>\n"))
 		term_puts(t, fptr("Exec:    run <file>  elf <file>  pe <file>  wine <file>  wasm <file>\n"))
@@ -386,47 +418,21 @@ export "efi_term_run_line" term_run_line(t u64, cmd u64):
 		term_puts(t, fptr("\n"))
 		return
 	if c_eq(p, fptr("antigravity")) != 0 || c_eq(p, fptr("agy")) != 0:
-		_ := control_launch_app(fptr("antigravity"))
-		term_puts(t, fptr("Launching Antigravity IDE on /mnt/data/ai/Platform/Amni-Core...\n"))
-		return
-	if c_eq(p, fptr("grokbot")) != 0 || c_eq(p, fptr("grok-bot")) != 0 || c_eq(p, fptr("grok")) != 0:
-		_ := control_launch_app(fptr("grokbot"))
-		term_puts(t, fptr("Launching Grok Bot...\n"))
-		return
-	if c_eq(p, fptr("claudecode")) != 0 || c_eq(p, fptr("claude")) != 0:
-		_ := control_launch_app(fptr("claudecode"))
-		term_puts(t, fptr("Launching Claude Code in /mnt/data/ai/Platform/Amni-Core...\n"))
-		return
-	if c_starts(p, fptr("agy ")) != 0 || c_starts(p, fptr("claude ")) != 0 || c_starts(p, fptr("claudecode ")) != 0 || c_starts(p, fptr("grokbot ")) != 0 || c_starts(p, fptr("grok ")) != 0 || c_starts(p, fptr("cursor ")) != 0 || c_starts(p, fptr("ask ")) != 0:
-		q u64 ~= p + (4 as! u64)
-		if c_starts(p, fptr("agy ")) != 0:
-			agent_set_provider(0 as! i32)
-			q = p + (4 as! u64)
-		elif c_starts(p, fptr("claude ")) != 0:
-			agent_set_provider(1 as! i32)
-			q = p + (7 as! u64)
-		elif c_starts(p, fptr("claudecode ")) != 0:
-			agent_set_provider(1 as! i32)
-			q = p + (11 as! u64)
-		elif c_starts(p, fptr("grokbot ")) != 0:
-			agent_set_provider(5 as! i32)
-			q = p + (8 as! u64)
-		elif c_starts(p, fptr("grok ")) != 0:
-			agent_set_provider(5 as! i32)
-			q = p + (5 as! u64)
-		elif c_starts(p, fptr("cursor ")) != 0:
-			agent_set_provider(2 as! i32)
-			q = p + (7 as! u64)
-		abuf byte[512] ~= []
-		hzero(bptr(abuf), 512 as! u64)
-		_ := agent_ask(q, bptr(abuf), 508 as! i32)
-		term_puts(t, bptr(abuf))
-		term_puts(t, fptr("\n"))
-		return
-	if c_eq(p, fptr("agent")) != 0 || c_starts(p, fptr("agent ")) != 0:
+		_ := control_launch_app(fptr("antigravity")); term_puts(t, fptr("Asked your linked PC to open Antigravity\n")); return
+	if c_eq(p, fptr("install")) != 0 || c_starts(p, fptr("install ")) != 0: _ := install(t, if ld1(p + (7 as! u64)) == (0 as! u8) { fptr("") } else { p + (8 as! u64) }); return
+	if c_eq(p, fptr("claude")) != 0 || c_eq(p, fptr("claudecode")) != 0 || c_starts(p, fptr("claude -")) != 0: claude_code(t, if c_eq(p, fptr("claudecode")) != 0 { fptr("") } else { p + (6 as! u64) }); return
+	if c_starts(p, fptr("claude ")) != 0: ask(t, 1 as! i32, p + (7 as! u64)); return
+	if c_starts(p, fptr("openai ")) != 0: ask(t, 2 as! i32, p + (7 as! u64)); return
+	if c_starts(p, fptr("gemini ")) != 0: ask(t, 3 as! i32, p + (7 as! u64)); return
+	if c_starts(p, fptr("local ")) != 0: ask(t, 4 as! i32, p + (6 as! u64)); return
+	if c_starts(p, fptr("grok ")) != 0: ask(t, 5 as! i32, p + (5 as! u64)); return
+	if c_starts(p, fptr("agy ")) != 0: agent_set_provider(0 as! i32); ask(t, 0 as! i32, p + (4 as! u64)); return
+	if c_starts(p, fptr("ask ")) != 0: ask(t, 0 as! i32, p + (4 as! u64)); return
+	if c_eq(p, fptr("agent")) != 0: show_agent(); return
+	if c_starts(p, fptr("agent ")) != 0:
 		if c_starts(p, fptr("agent key ")) != 0:
 			agent_set_key(p + (10 as! u64))
-			term_puts(t, fptr("Amni-Agent API key stored (masked in logs).\n"))
+			term_puts(t, if chat_save() != (0 as! i32) { fptr("Key saved on this drive in EFI/amni/agent.cfg\n") } else { fptr("Key kept until restart. The drive could not be written.\n") })
 			return
 		if c_starts(p, fptr("agent peer ")) != 0:
 			cb byte[96] ~= []
@@ -851,6 +857,8 @@ export "efi_term_run_line" term_run_line(t u64, cmd u64):
 		arg u64 := if c_starts(p, fptr("run ")) != 0: p + (4 as! u64) else: p + (5 as! u64)
 		_ := exec_file(t, arg, fptr(""))
 		return
+	if c_starts(p, fptr("tty ")) != 0:
+		tty_run(t, p + (4 as! u64)); return
 	if c_starts(p, fptr("start ")) != 0:
 		_ := exec_start(t, p + (6 as! u64), fptr(""))
 		return
@@ -1056,6 +1064,7 @@ export "efi_term_render" term_render(c u64, w u64, t u64):
 	if bw < 20 || bh < 20:
 		return
 	gfx_fill(c, bx as! i32, by as! i32, bw as! i32, bh as! i32, 0xFF10131C as! u32)
+	if con_on() != (0 as! i32): con_draw(c, (bx + 6) as! i32, (by + 4) as! i32, (bw - 12) as! i32, (bh - 8) as! i32, if w == c + (56 as! u64) + ((ld4(c + (1228 as! u64)) as! u64) * (72 as! u64)) { 1 as! i32 } else { 0 as! i32 }); return
 	cw int := gfx_mono_w() as! int
 	ch int := gfx_mono_lh() as! int
 	if cw < 6:

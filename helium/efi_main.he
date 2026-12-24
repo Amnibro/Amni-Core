@@ -1,3 +1,5 @@
+extern con_on() i32 = "amni_con_on"
+extern con_key(sc u16, uc u16) = "amni_con_key"
 extern he_inits() = "amni_he_init_all"
 extern ld1(p u64) u8 = "hr_ld1"
 extern st1(p u64, v u8) = "hr_st1"
@@ -109,6 +111,7 @@ extern diag_log(lvl i32, tag u64, msg u64) = "amni_diag_log"
 extern diag_log_u64(lvl i32, tag u64, msg u64, val u64) = "amni_diag_log_u64"
 extern pci_scan_all() i32 = "amni_pci_scan_all"
 extern agent_init() = "amni_agent_init"
+extern chat_pump() = "amni_chat_pump"
 extern agent_load_cfg(buf u64, blen i32) i32 = "amni_agent_load_cfg"
 g_gfx byte[1664] ~= []
 g_anim byte[3768] ~= []
@@ -701,7 +704,10 @@ export "efi_main_frame" main_frame():
 	fc u32 := ld4(c + (1384 as! u64))
 	st4(c + (1384 as! u64), fc + (1 as! u32))
 handle_key(c u64, sc u16, uc u16):
-	pal_on u32 := ld4(os_state() + (192 as! u64))
+	pal_on u32 := ld4(os_state() + (192 as! u64)); fk i32 := ld4(c + (1228 as! u64)) as! i32
+	con := con_on() != (0 as! i32) && pal_on == (0 as! u32) && fk >= (0 as! i32) && ld1(win_ptr(c, fk as! int)) != (0 as! u8) && ld1(win_ptr(c, fk as! int) + (64 as! u64)) == (0 as! u8)
+	if con && (sc < (11 as! u16) || sc == (23 as! u16) || sc >= (0x7A as! u16)): con_key(sc, uc); return
+	if sc >= (0x7A as! u16) && sc < (0x7C as! u16): handle_key(c, 0 as! u16, if sc == (0x7A as! u16) { 9 as! u16 } else { 13 as! u16 }); return
 	if sc == (12 as! u16) || uc == (11 as! u16):
 		nxt u32 := if pal_on != (0 as! u32): 0 as! u32 else: 1 as! u32
 		st4(os_state() + (192 as! u64), nxt)
@@ -1021,6 +1027,39 @@ handle_mouse(c u64):
 			st1(wp + (2 as! u64), 0 as! u8)
 			st1(wp + (5 as! u64), 0 as! u8)
 			ri = ri + 1
+export "efi_desk_step" desk_step():
+	st u64 := os_state(); cs u64 := ld8(st + (64 as! u64)); c u64 := if cs != (0 as! u64) { cs } else { bptr(g_gfx[..]) }; rt u64 := ld8(ld8(st) + (88 as! u64)); key_buf byte[4] ~= []
+	if ld4(st + (264 as! u64)) != (0 as! u32) || ld4(st + (268 as! u64)) != (0 as! u32):
+		if rt != (0 as! u64):
+			fn_rs u64 := ld8(rt + (104 as! u64))
+			if fn_rs != (0 as! u64):
+				rtype u32 := if ld4(st + (268 as! u64)) != (0 as! u32): 0 as! u32 else: 2 as! u32
+				_ := c_call<u64>(fn_rs, rtype, 0 as! u64, 0 as! u64, 0 as! u64)
+	mouse_poll(c)
+	kb_poll()
+	st4(bptr(key_buf), 0 as! u32)
+	while kb_read(bptr(key_buf)) != (0 as! i32):
+		sc u16 := ld2(bptr(key_buf))
+		uc u16 := ld2(bptr(key_buf) + (2 as! u64))
+		handle_key(c, sc, uc)
+		st4(bptr(key_buf), 0 as! u32)
+	tch i32 := touch_kb_poll()
+	while tch > (0 as! i32):
+		handle_key(c, 0 as! u16, tch as! u16)
+		tch = touch_kb_poll()
+	gest i32 := touch_gesture()
+	if gest == (1 as! i32):
+		st4(st + (192 as! u64), 1 as! u32)
+	elif gest == (2 as! i32):
+		g_shade_open = if g_shade_open != 0: 0 else: 1
+	handle_mouse(c)
+	exec_win_tick(c)
+	conn_tick()
+	comms_tick()
+	apps_coop_tick()
+	kth_tick()
+	main_frame()
+	chat_pump()
 export "efi_main" amni_efi_main(img u64, sys u64) u64:
 	he_inits()
 	st u64 := os_state()
@@ -1108,7 +1147,7 @@ export "efi_main" amni_efi_main(img u64, sys u64) u64:
 	st8(bptr(acfg_sz), 0 as! u64)
 	acfg_w byte[64] ~= []
 	wpath(bptr(acfg_w), fptr("\\EFI\\amni\\agent.cfg"), 32 as! i32)
-	if file_read(bptr(g_files), bptr(acfg_w), bptr(acfg_p), bptr(acfg_sz)) == (0 as! i32):
+	if file_read(bptr(g_files), bptr(acfg_w), bptr(acfg_p), bptr(acfg_sz)) != (0 as! i32):
 		ap u64 := ld8(bptr(acfg_p))
 		asz u64 := ld8(bptr(acfg_sz))
 		if ap != (0 as! u64) && asz > (0 as! u64):
@@ -1135,40 +1174,11 @@ export "efi_main" amni_efi_main(img u64, sys u64) u64:
 	apps_open(c, 1 as! i32)
 	main_frame()
 	autorun_boot()
-	key_buf byte[4] ~= []
 	while 1 == 1:
-		if ld4(st + (264 as! u64)) != (0 as! u32) || ld4(st + (268 as! u64)) != (0 as! u32):
-			if rt != (0 as! u64):
-				fn_rs u64 := ld8(rt + (104 as! u64))
-				if fn_rs != (0 as! u64):
-					rtype u32 := if ld4(st + (268 as! u64)) != (0 as! u32): 0 as! u32 else: 2 as! u32
-					_ := c_call<u64>(fn_rs, rtype, 0 as! u64, 0 as! u64, 0 as! u64)
-			break
+		rs := ld4(st + (264 as! u64)) != (0 as! u32) || ld4(st + (268 as! u64)) != (0 as! u32)
 		f0 u64 := mono_ns()
-		mouse_poll(c)
-		kb_poll()
-		st4(bptr(key_buf), 0 as! u32)
-		while kb_read(bptr(key_buf)) != (0 as! i32):
-			sc u16 := ld2(bptr(key_buf))
-			uc u16 := ld2(bptr(key_buf) + (2 as! u64))
-			handle_key(c, sc, uc)
-			st4(bptr(key_buf), 0 as! u32)
-		tch i32 := touch_kb_poll()
-		while tch > (0 as! i32):
-			handle_key(c, 0 as! u16, tch as! u16)
-			tch = touch_kb_poll()
-		gest i32 := touch_gesture()
-		if gest == (1 as! i32):
-			st4(st + (192 as! u64), 1 as! u32)
-		elif gest == (2 as! i32):
-			g_shade_open = if g_shade_open != 0: 0 else: 1
-		handle_mouse(c)
-		exec_win_tick(c)
-		conn_tick()
-		comms_tick()
-		apps_coop_tick()
-		kth_tick()
-		main_frame()
+		desk_step()
+		if rs: break
 		used u64 := (mono_ns() - f0) / (1000 as! u64)
 		till u64 := mono_ns() + ((if used < (15000 as! u64) { (16000 as! u64) - used } else { 1000 as! u64 }) * (1000 as! u64)); kth_idle(till); now u64 := mono_ns()
 		if now < till: bs_stall(bs, (till - now) / (1000 as! u64))

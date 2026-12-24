@@ -23,3 +23,7 @@ GOP modes are enumerated and the eight largest usable modes (at least 800x600, 3
 `efi_boot_entry(mode, out, cap)` reports, adds, or adds and promotes an "Amni-Core" Boot#### load option. The option's device path is the boot volume plus `\EFI\amni\amnicore.efi` when that file exists, otherwise the running image's path. An existing Amni-Core entry or the first free Boot0000 to Boot00FF slot is used, and BootOrder is appended or, for mode 2, prepended.
 
 Boot also loads the saved keyboard layout and skin after the file system is mounted, keeps dropped desktop icons inside the work area, and redraws the Amni-OS wallpaper after a resolution change.
+
+## Desktop step
+
+One desktop frame is a function of its own, so a running console program, a download or an assistant answer can keep the pointer, windows and clock moving. Keys go to the attached console program first. Saved assistant settings load at start.

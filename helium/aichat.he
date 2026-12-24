@@ -1,0 +1,649 @@
+extern ld1(p u64) u8 = "hr_ld1"
+extern st1(p u64, v u8) = "hr_st1"
+extern ld4(p u64) u32 = "hr_ld4"
+extern st2(p u64, v u16) = "hr_st2"
+extern ld8(p u64) u64 = "hr_ld8"
+extern st8(p u64, v u64) = "hr_st8"
+extern hcopy(d u64, s u64, n u64) = "hr_copy"
+extern hzero(d u64, n u64) = "hr_zero"
+extern fptr(s str) u64 = "hr_ffi_ptr"
+extern bptr(b const byte[:]) u64 = "hr_ffi_ptr"
+extern os_state() u64 = "hr_os_state"
+extern gsym(k i32) u64 = "hr_gfx_sym"
+extern mono() u64 = "amni_mono_ns"
+extern keep(pages u64) u64 = "amni_vm_keep"
+extern http_call(q u64) i32 = "amni_http_call"
+extern http_code() i32 = "amni_http_code"
+extern idle() = "amni_desk_idle"
+extern he_run(src u64, n i32, out u64, cap i32) i32 = "amni_he_run"
+extern term_of() u64 = "efi_apps_get_term"
+extern term_cap(t u64, cmd u64, out u64, cap i32) i32 = "efi_term_capture"
+extern file_read(ctx u64, path u64, od u64, os u64) i32 = "amni_efi_file_read"
+extern file_write(ctx u64, path u64, d u64, n u64) i32 = "amni_efi_file_write"
+extern file_free(ctx u64, p u64) = "amni_efi_file_free"
+extern hw_summary(out u64, cap i32) i32 = "amni_hw_summary"
+extern diag_export(out u64, cap i32) i32 = "amni_diag_export"
+extern policy() i32 = "amni_agent_get_policy"
+extern cfg_tail(out u64, cap i32) i32 = "amni_agent_cfg_tail"
+extern agent_ask(p u64, out u64, cap i32) i32 = "amni_agent_ask"
+extern show() = "efi_apps_show_agent"
+extern fill_round(c u64, x i32, y i32, w i32, h i32, r i32, cl u32, cm u8) = "gfx_fill_round"
+extern rect_round(c u64, x i32, y i32, w i32, h i32, r i32, cl u32, cm u8) = "gfx_rect_round"
+extern str_ui(c u64, x i32, y i32, s u64, fg u32) = "gfx_str_ui"
+extern card(c u64, x i32, y i32, w i32, h i32, title u64, accent u32) = "amni_heui_card"
+extern pill(c u64, x i32, y i32, w i32, h i32, label u64, accent u32, active i32) i32 = "amni_heui_pill"
+extern cell(c u64, x i32, y i32, cp u32, fg u32, bg u32) = "amni_con_cell"
+g_m u64 ~= 0 as! u64
+g_key byte[1792] ~= []
+g_mod byte[896] ~= []
+g_url byte[256] ~= []
+g_tok byte[256] ~= []
+g_env byte[320] ~= []
+g_err byte[512] ~= []
+g_in byte[4096] ~= []
+g_q byte[128] ~= []
+g_pth byte[512] ~= []
+g_wp byte[1024] ~= []
+g_inl int ~= 0
+g_go int ~= 0
+g_prov int ~= 1
+g_was int ~= -1
+g_cv int ~= 0
+g_tx int ~= 0
+g_bl int ~= 0
+g_bs int ~= 0
+g_be int ~= 0
+g_bt int ~= 0
+g_tj int ~= 0
+g_sg int ~= 0
+g_ln int ~= 0
+g_nt int ~= 0
+g_ex int ~= 0
+g_stop int ~= 0
+g_an int ~= 0
+g_busy int ~= 0
+g_halt int ~= 0
+g_ap int ~= 0
+g_arm int ~= 0
+g_apt u64 ~= 0 as! u64
+g_seen u64 ~= 0 as! u64
+g_all int ~= 0
+g_api int ~= 0
+g_open int ~= 0
+g_up int ~= 0
+g_bad int ~= 0
+g_ti int ~= 0
+g_to int ~= 0
+at(p u64, o int) u64: p + (o as! u64)
+l1(p u64) int: ld1(p) as! int
+s1(p u64, v int): st1(p, v as! u8)
+least(a int, b int) int: if a < b { a } else { b }
+rq() u64: g_m
+cv() u64: at(g_m, 2621440)
+ln() u64: at(g_m, 4718592)
+bl() u64: at(g_m, 5767168)
+tj() u64: at(g_m, 6815744)
+tos() u64: at(g_m, 7340032)
+tx() u64: at(g_m, 7602176)
+sg() u64: at(g_m, 8126464)
+tc(k int) u64: at(g_m, 8257536 + (k * 512))
+exs() u64: at(g_m, 8265728)
+dj() u64: at(g_m, 8388608)
+cf() u64: at(g_m, 8912896)
+cl(p u64) int:
+	n int ~= 0
+	while p != (0 as! u64) && l1(at(p, n)) != 0: n = n + 1
+	n
+ap(b u64, o int, cap int, s u64, n int) int:
+	k int := least(n, cap - o - 1)
+	if k > 0: hcopy(at(b, o), s, k as! u64); s1(at(b, o + k), 0)
+	o + (if k > 0 { k } else { 0 })
+al(b u64, o int, cap int, s const byte[:]) int: ap(b, o, cap, bptr(s), len(s))
+ac(b u64, o int, cap int, p u64) int: ap(b, o, cap, p, cl(p))
+num(b u64, o int, cap int, v int) int:
+	d byte[4] ~= []; n int := if v > 9 { num(b, o, cap, v / 10) } else { o }
+	s1(bptr(d[..]), 48 + (v % 10)); ap(b, n, cap, bptr(d[..]), 1)
+same(p u64, s const byte[:]) bool:
+	q u64 := bptr(s); i int ~= 0
+	while i < len(s):
+		if ld1(at(p, i)) != ld1(at(q, i)): return false
+		i = i + 1
+	true
+like(p u64, q u64) bool:
+	i int ~= 0
+	while l1(at(q, i)) != 0 && l1(at(p, i)) == l1(at(q, i)): i = i + 1
+	l1(at(q, i)) == 0
+has(p u64, s const byte[:]) bool:
+	i int ~= 0
+	while l1(at(p, i)) != 0:
+		if same(at(p, i), s): return true
+		i = i + 1
+	false
+ws(p u64) u64:
+	q u64 ~= p
+	while l1(q) == 32 || (l1(q) >= 9 && l1(q) <= 13): q = at(q, 1)
+	q
+sskip(p u64) u64:
+	q u64 ~= at(p, 1)
+	while l1(q) != 0 && l1(q) != 34: q = at(q, if l1(q) == 92 && l1(at(q, 1)) != 0 { 2 } else { 1 })
+	if l1(q) == 34 { at(q, 1) } else { q }
+jskip(p u64) u64:
+	q u64 ~= ws(p); d int ~= 0
+	if l1(q) == 34: return sskip(q)
+	if l1(q) != 123 && l1(q) != 91:
+		while l1(q) > 32 && l1(q) != 44 && l1(q) != 93 && l1(q) != 125: q = at(q, 1)
+		return q
+	while l1(q) != 0:
+		c int := l1(q)
+		if c == 34: q = sskip(q); continue
+		d = d + (if c == 123 || c == 91 { 1 } elif c == 125 || c == 93 { -1 } else { 0 }); q = at(q, 1)
+		if d == 0: return q
+	q
+jok(p u64, d int) u64:
+	z u64 := 0 as! u64; q u64 ~= ws(p); c int := l1(q)
+	if d > 70: return z
+	if c == 34:
+		q = at(q, 1)
+		while l1(q) != 34:
+			if l1(q) < 32: return z
+			if l1(q) == 92:
+				q = at(q, 1); k int := l1(q)
+				if !(k == 34 || k == 92 || k == 47 || k == 98 || k == 102 || k == 110 || k == 114 || k == 116 || k == 117): return z
+				if k == 117:
+					for i 4:
+						h int := l1(at(q, 1)) | 32
+						if !((h >= 48 && h <= 57) || (h >= 97 && h <= 102)): return z
+						q = at(q, 1)
+			q = at(q, 1)
+		return at(q, 1)
+	if c == 123 || c == 91:
+		q = ws(at(q, 1))
+		if l1(q) == c + 2: return at(q, 1)
+		while true:
+			if c == 123:
+				if l1(q) != 34: return z
+				q = jok(q, d + 1)
+				if q == z || l1(ws(q)) != 58: return z
+				q = at(ws(q), 1)
+			q = jok(q, d + 1)
+			if q == z: return z
+			q = ws(q)
+			if l1(q) == c + 2: return at(q, 1)
+			if l1(q) != 44: return z
+			q = ws(at(q, 1))
+	e u64 := jskip(q); n int := (e - q) as! int
+	if (n == 4 && (same(q, "true") || same(q, "null"))) || (n == 5 && same(q, "false")): return e
+	if n < 1 || l1(at(e, -1)) < 48 || l1(at(e, -1)) > 57: return z
+	for i n:
+		h int := l1(at(q, i))
+		if !((h >= 48 && h <= 57) || h == 45 || (i > 0 && (h == 43 || h == 46 || h == 69 || h == 101))): return z
+	e
+jget(p u64, key const byte[:]) u64:
+	if p == (0 as! u64): return 0 as! u64
+	q u64 ~= ws(p)
+	if l1(q) != 123: return 0 as! u64
+	q = ws(at(q, 1))
+	while l1(q) == 34:
+		e u64 := sskip(q); v u64 ~= ws(e)
+		if l1(v) != 58: return 0 as! u64
+		v = ws(at(v, 1))
+		if ((e - q) as! int) - 2 == len(key) && same(at(q, 1), key): return v
+		q = ws(jskip(v))
+		if l1(q) != 44: return 0 as! u64
+		q = ws(at(q, 1))
+	0 as! u64
+jone(p u64) u64:
+	if p == (0 as! u64) || l1(ws(p)) != 91: return 0 as! u64
+	q u64 := ws(at(ws(p), 1))
+	if l1(q) == 93 { 0 as! u64 } else { q }
+jnext(p u64) u64:
+	q u64 := ws(jskip(p))
+	if l1(q) == 44 { ws(at(q, 1)) } else { 0 as! u64 }
+jis(v u64, s const byte[:]) bool: v != (0 as! u64) && l1(v) == 34 && ((sskip(v) - v) as! int) - 2 == len(s) && same(at(v, 1), s)
+jstr(v u64) bool: v != (0 as! u64) && l1(v) == 34
+jraw(v u64) int: if jstr(v) { ((sskip(v) - v) as! int) - 2 } else { 0 }
+jint(v u64) int:
+	n int ~= 0; q u64 ~= v
+	while v != (0 as! u64) && l1(q) >= 48 && l1(q) <= 57: n = (n * 10) + (l1(q) - 48); q = at(q, 1)
+	n
+hex4(p u64) int:
+	v int ~= 0
+	for i 4:
+		c int := l1(at(p, i)) | 32
+		v = (v * 16) + (if c >= 97 { c - 87 } else { c - 48 }) % 16
+	v
+utf(d u64, o int, cp int) int:
+	if cp < 128: s1(at(d, o), cp); return o + 1
+	if cp < 2048: s1(at(d, o), 192 | (cp >> 6)); s1(at(d, o + 1), 128 | (cp & 63)); return o + 2
+	if cp < 65536: s1(at(d, o), 224 | (cp >> 12)); s1(at(d, o + 1), 128 | ((cp >> 6) & 63)); s1(at(d, o + 2), 128 | (cp & 63)); return o + 3
+	s1(at(d, o), 240 | (cp >> 18)); s1(at(d, o + 1), 128 | ((cp >> 12) & 63)); s1(at(d, o + 2), 128 | ((cp >> 6) & 63)); s1(at(d, o + 3), 128 | (cp & 63)); o + 4
+dec(p u64, n int, d u64, cap int) int:
+	i int ~= 0; o int ~= 0
+	while i < n && o < cap - 5:
+		c int := l1(at(p, i))
+		if c != 92: s1(at(d, o), c); o = o + 1; i = i + 1; continue
+		k int := l1(at(p, i + 1)); i = i + 2
+		if k == 117:
+			u int ~= hex4(at(p, i)); i = i + 4
+			if u >= 0xD800 && u < 0xDC00 && i + 5 < n && l1(at(p, i)) == 92 && l1(at(p, i + 1)) == 117: u = 65536 + ((u - 0xD800) * 1024) + (hex4(at(p, i + 2)) - 0xDC00); i = i + 6
+			o = utf(d, o, if u >= 0xD800 && u < 0xE000 { 63 } else { u })
+		else: s1(at(d, o), if k == 110 { 10 } elif k == 116 { 9 } elif k == 114 { 13 } elif k == 98 { 8 } elif k == 102 { 12 } else { k }); o = o + 1
+	s1(at(d, o), 0); o
+enc(b u64, o0 int, cap int, s u64, n int) int:
+	o int ~= o0; i int ~= 0; t byte[8] ~= []; q u64 := bptr(t[..])
+	while i < n && o < cap - 8:
+		c int := l1(at(s, i))
+		if c == 34 || c == 92: s1(at(b, o), 92); s1(at(b, o + 1), c); o = o + 2
+		elif c == 10 || c == 9: s1(at(b, o), 92); s1(at(b, o + 1), if c == 10 { 110 } else { 116 }); o = o + 2
+		elif c >= 32 && c < 127: s1(at(b, o), c); o = o + 1
+		elif c > 127:
+			m int := if c >= 194 && c < 224 { 1 } elif c >= 224 && c < 240 { 2 } elif c >= 240 && c < 245 { 3 } else { 0 }; ok bool ~= m > 0 && i + m < n; j int ~= 1
+			while ok && j <= m: ok = (l1(at(s, i + j)) & 192) == 128; j = j + 1
+			v int := l1(at(s, i + 1)); ok = ok && !(c == 224 && v < 160) && !(c == 237 && v > 159) && !(c == 240 && v < 144) && !(c == 244 && v > 143)
+			if ok: hcopy(at(b, o), at(s, i), (m + 1) as! u64); o = o + m + 1; i = i + m
+			else: s1(at(b, o), 63); o = o + 1
+		i = i + 1
+	s1(at(b, o), 0); o
+say(p u64, n int):
+	if g_tx + n > 520000:
+		c int ~= g_tx / 2
+		while c < g_tx && l1(at(tx(), c)) > 4: c = c + 1
+		for i (g_tx - c): st1(at(tx(), i), ld1(at(tx(), c + i)))
+		g_tx = g_tx - c
+	g_tx = ap(tx(), g_tx, 524288, p, n)
+mark(k int): b byte[4] ~= []; s1(bptr(b[..]), k); say(bptr(b[..]), 1); g_open = k
+note(s const byte[:]): mark(4); say(bptr(s), len(s))
+name(p int) u64: if p == 1 { fptr("Claude") } elif p == 2 { fptr("OpenAI") } elif p == 3 { fptr("Gemini") } elif p == 4 { fptr("Local") } elif p == 5 { fptr("Grok") } else { fptr("Bridge") }
+slug(p int) u64: if p == 1 { fptr("claude") } elif p == 2 { fptr("openai") } elif p == 3 { fptr("gemini") } elif p == 4 { fptr("local") } elif p == 5 { fptr("grok") } else { fptr("bridge") }
+key(p int) u64: at(bptr(g_key[..]), p * 256)
+mdl(p int) u64: at(bptr(g_mod[..]), p * 128)
+model(p int) u64:
+	if l1(mdl(p)) != 0: return mdl(p)
+	if p == 1 { fptr("claude-opus-5-6") } elif p == 2 { fptr("gpt-6-sol") } elif p == 3 { fptr("gemini-3.8-flash") } elif p == 5 { fptr("grok-4.7") } else { fptr("default") }
+host(p int) u64: if p == 1 { fptr("api.anthropic.com") } elif p == 2 { fptr("api.openai.com") } elif p == 3 { fptr("generativelanguage.googleapis.com") } else { fptr("api.x.ai") }
+put(d u64, cap int, s u64):
+	n int ~= least(cl(s), cap - 1)
+	while n > 0 && l1(at(s, n - 1)) <= 32: n = n - 1
+	hzero(d, cap as! u64); hcopy(d, s, n as! u64)
+export "amni_chat_ready" chat_ready(p i32) i32:
+	k int := p as! int
+	if k < 1 || k > 5: return 0 as! i32
+	if (if k == 4 { l1(bptr(g_url[..])) } else { l1(key(k)) }) != 0 { 1 as! i32 } else { 0 as! i32 }
+export "amni_chat_set" chat_set(p i32, what i32, v u64):
+	k int := p as! int
+	if k < 0 || k > 5: return
+	if what == (0 as! i32): put(key(k), 256, v)
+	elif what == (1 as! i32): put(mdl(k), 128, v)
+	elif what == (2 as! i32): put(bptr(g_url[..]), 256, v)
+	elif what == (4 as! i32): put(bptr(g_tok[..]), 256, v)
+	else: g_prov = k
+export "amni_chat_prov" chat_prov() i32: g_prov as! i32
+export "amni_chat_cfg" chat_cfg(p u64) i32:
+	if same(p, "claude.token="): chat_set(1 as! i32, 4 as! i32, at(p, 13)); return 1 as! i32
+	for k 7:
+		if k > 0 && k < 6 && like(p, slug(k)):
+			q u64 := at(p, cl(slug(k)))
+			if same(q, ".key="): chat_set(k as! i32, 0 as! i32, at(q, 5)); return 1 as! i32
+			if same(q, ".model="): chat_set(k as! i32, 1 as! i32, at(q, 7)); return 1 as! i32
+			if same(q, ".url="): chat_set(k as! i32, 2 as! i32, at(q, 5)); return 1 as! i32
+	0 as! i32
+export "amni_chat_arm" chat_arm(on i32): g_arm = on as! int
+export "amni_chat_env" chat_env() u64:
+	t bool := l1(bptr(g_tok[..])) != 0; b u64 := bptr(g_env[..])
+	if g_arm == 0 || (!t && l1(key(1)) == 0): return 0 as! u64
+	_ := ac(b, al(b, 0, 320, if t { "CLAUDE_CODE_OAUTH_TOKEN=" } else { "ANTHROPIC_API_KEY=" }), 320, if t { bptr(g_tok[..]) } else { key(1) }); b
+wide(p u64) u64:
+	w u64 := bptr(g_wp[..]); i int ~= 0; o int ~= 0
+	if l1(p) != 47 && l1(p) != 92: st2(w, 92 as! u16); o = 1
+	while l1(at(p, i)) != 0 && o < 500: st2(at(w, o * 2), (if l1(at(p, i)) == 47 { 92 } else { l1(at(p, i)) }) as! u16); i = i + 1; o = o + 1
+	st2(at(w, o * 2), 0 as! u16); w
+files() u64: ld8(at(os_state(), 72))
+export "amni_chat_save" chat_save() i32:
+	if !up(): return 0 as! i32
+	b u64 := cf(); o int ~= al(b, 0, 8000, "provider="); o = ac(b, o, 8000, slug(g_prov)); o = al(b, o, 8000, "\n")
+	for k 7:
+		if k > 0 && k < 6 && l1(key(k)) != 0: o = ac(b, o, 8000, slug(k)); o = al(b, o, 8000, ".key="); o = ac(b, o, 8000, key(k)); o = al(b, o, 8000, "\n")
+		if k > 0 && k < 6 && l1(mdl(k)) != 0: o = ac(b, o, 8000, slug(k)); o = al(b, o, 8000, ".model="); o = ac(b, o, 8000, mdl(k)); o = al(b, o, 8000, "\n")
+	if l1(bptr(g_url[..])) != 0: o = al(b, o, 8000, "local.url="); o = ac(b, o, 8000, bptr(g_url[..])); o = al(b, o, 8000, "\n")
+	if l1(bptr(g_tok[..])) != 0: o = al(b, o, 8000, "claude.token="); o = ac(b, o, 8000, bptr(g_tok[..])); o = al(b, o, 8000, "\n")
+	o = o + (cfg_tail(at(b, o), (8000 - o) as! i32) as! int)
+	file_write(files(), wide(fptr("/EFI/amni/agent.cfg")), b, o as! u64)
+up() bool:
+	if g_m != (0 as! u64): return true
+	g_m = keep(2178 as! u64)
+	if g_m == (0 as! u64): return false
+	hzero(g_m, 8921088 as! u64); true
+export "amni_chat_clear" chat_clear():
+	if !up() || g_busy != 0: return
+	g_cv = 0; g_tx = 0; g_up = 0; g_ti = 0; g_to = 0; g_was = -1
+sys(b u64, o0 int, cap int) int:
+	o int ~= al(b, o0, cap, "You are "); o = ac(b, o, cap, name(g_prov))
+	al(b, o, cap, ", an AI assistant running directly inside Amni-Core, a small operating system written in Helium. There is no Linux or Windows underneath. You help the person at this computer. Use the tools to look at the machine and to change it. run_command runs one line in the Amni-Core terminal, and the line help lists its commands. Files live on the boot drive and paths use forward slashes, such as /EFI/amni/notes.txt. Answer in plain language and keep answers short. Put code in fenced blocks.")
+tool(k int, f int) u64:
+	if k == 0: return if f == 0 { fptr("run_command") } elif f == 1 { fptr("Run one line in the Amni-Core terminal and return what it prints. The person approves each line first.") } else { fptr("{\"type\":\"object\",\"properties\":{\"command\":{\"type\":\"string\",\"description\":\"The terminal line to run\"}},\"required\":[\"command\"]}") }
+	if k == 1: return if f == 0 { fptr("read_file") } elif f == 1 { fptr("Read a text file from the boot drive.") } else { fptr("{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\",\"description\":\"Full path, such as /EFI/amni/notes.txt\"}},\"required\":[\"path\"]}") }
+	if k == 2: return if f == 0 { fptr("write_file") } elif f == 1 { fptr("Create or replace a text file on the boot drive. The person approves each write first.") } else { fptr("{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\",\"description\":\"Full path, such as /EFI/amni/notes.txt\"},\"content\":{\"type\":\"string\",\"description\":\"The whole new content of the file\"}},\"required\":[\"path\",\"content\"]}") }
+	if k == 3: return if f == 0 { fptr("run_helium") } elif f == 1 { fptr("Run a short Helium program and return what it prints. The person approves each program first.") } else { fptr("{\"type\":\"object\",\"properties\":{\"code\":{\"type\":\"string\",\"description\":\"Helium source code\"}},\"required\":[\"code\"]}") }
+	if f == 0 { fptr("system_info") } elif f == 1 { fptr("Describe this computer: processor, memory, graphics, drives, network and recent system messages.") } else { fptr("{\"type\":\"object\",\"properties\":{}}") }
+build() int:
+	b u64 := rq(); z int := 2621440; an bool := g_prov == 1; o int ~= al(b, 0, z, "{\"model\":\""); o = ac(b, o, z, model(g_prov)); o = al(b, o, z, "\",\"stream\":true,")
+	if an:
+		o = al(b, o, z, "\"max_tokens\":64000,\"cache_control\":{\"type\":\"ephemeral\"},")
+		if !has(model(1), "haiku"): o = al(b, o, z, "\"thinking\":{\"type\":\"adaptive\"},\"output_config\":{\"effort\":\"medium\"},")
+		o = al(b, o, z, "\"system\":\""); o = sys(b, o, z); o = al(b, o, z, "\",")
+	o = al(b, o, z, "\"tools\":[")
+	for k 5:
+		o = al(b, o, z, if k > 0 { "," } else { "" }); o = al(b, o, z, if an { "{\"name\":\"" } else { "{\"type\":\"function\",\"function\":{\"name\":\"" }); o = ac(b, o, z, tool(k, 0)); o = al(b, o, z, "\",\"description\":\""); o = ac(b, o, z, tool(k, 1))
+		o = al(b, o, z, if an { "\",\"eager_input_streaming\":true,\"input_schema\":" } else { "\",\"parameters\":" }); o = ac(b, o, z, tool(k, 2)); o = al(b, o, z, if an { "}" } else { "}}" })
+	o = al(b, o, z, "],\"messages\":[")
+	if !an: o = al(b, o, z, "{\"role\":\"system\",\"content\":\""); o = sys(b, o, z); o = al(b, o, z, "\"},")
+	o = ap(b, o, z, cv(), g_cv); al(b, o, z, "]}")
+cs(s const byte[:]): g_cv = al(cv(), g_cv, 2097152, s)
+cr(p u64, n int): g_cv = ap(cv(), g_cv, 2097152, p, n)
+sep(): if g_cv > 0: cs(",")
+bs(s const byte[:]): g_bl = al(bl(), g_bl, 1048576, s)
+br(v u64): g_bl = ap(bl(), g_bl, 1048576, at(v, 1), jraw(v))
+speak(v u64):
+	n int := jraw(v)
+	if n < 1: return
+	if g_open != 2: mark(2)
+	k int := dec(at(v, 1), n, dj(), 524288); say(dj(), k); g_an = g_an + k
+slot(id u64, nm u64) u64:
+	if g_nt >= 16: g_bad = 1; return 0 as! u64
+	t u64 := tc(g_nt); g_nt = g_nt + 1; hzero(t, 512 as! u64); hcopy(t, at(id, 1), least(jraw(id), 127) as! u64); hcopy(at(t, 128), at(nm, 1), least(jraw(nm), 127) as! u64); st8(at(t, 256), at(tj(), g_tj)); t
+targ(v u64):
+	if g_nt < 1 || jraw(v) < 1: return
+	t u64 := tc(g_nt - 1); n int := jraw(v)
+	if g_tj + n > 524200: g_bad = 1; return
+	hcopy(at(tj(), g_tj), at(v, 1), n as! u64); g_tj = g_tj + n; st8(at(t, 264), ld8(at(t, 264)) + (n as! u64))
+fail(v u64):
+	b u64 := bptr(g_err[..]); n int := if jstr(v) { dec(at(v, 1), least(jraw(v), 480), b, 500) } else { 0 }
+	if n == 0: _ := al(b, 0, 500, "The service returned an error.")
+input(t u64) int:
+	n int := dec(ld8(at(t, 256)), ld8(at(t, 264)) as! int, dj(), 524288)
+	e u64 := if n > 0 && l1(ws(dj())) == 123 { jok(dj(), 0) } else { 0 as! u64 }
+	if e != (0 as! u64) && l1(ws(e)) == 0: return n
+	st8(at(t, 288), n as! u64); al(dj(), 0, 524288, "{}")
+ev_a(e u64):
+	t u64 := jget(e, "type")
+	if jis(t, "content_block_start"):
+		b u64 := jget(e, "content_block"); y u64 := jget(b, "type"); g_bs = g_bl
+		if jis(y, "tool_use"): g_bt = if slot(jget(b, "id"), jget(b, "name")) != (0 as! u64) { 3 } else { 0 }; return
+		if g_bl > 0: bs(",")
+		if jis(y, "text"): g_bt = 1; bs("{\"type\":\"text\",\"text\":\""); g_be = g_bl; br(jget(b, "text")); speak(jget(b, "text"))
+		elif jis(y, "thinking"): g_bt = 2; g_sg = 0; bs("{\"type\":\"thinking\",\"thinking\":\""); br(jget(b, "thinking"))
+		else: g_bt = 4; g_bl = ap(bl(), g_bl, 1048576, b, (jskip(b) - b) as! int)
+	elif jis(t, "content_block_delta"):
+		d u64 := jget(e, "delta"); y u64 := jget(d, "type")
+		if jis(y, "text_delta") && g_bt == 1: br(jget(d, "text")); speak(jget(d, "text"))
+		elif jis(y, "thinking_delta") && g_bt == 2: br(jget(d, "thinking"))
+		elif jis(y, "signature_delta"): g_sg = ap(sg(), g_sg, 131072, at(jget(d, "signature"), 1), jraw(jget(d, "signature")))
+		elif jis(y, "input_json_delta") && g_bt == 3: targ(jget(d, "partial_json"))
+	elif jis(t, "content_block_stop"):
+		if g_bt == 1 && g_bl == g_be: g_bl = g_bs
+		elif g_bt == 1: bs("\"}")
+		elif g_bt == 2: bs("\",\"signature\":\""); g_bl = ap(bl(), g_bl, 1048576, sg(), g_sg); bs("\"}")
+		elif g_bt == 3:
+			k u64 := tc(g_nt - 1); n int := input(k); bs(if g_bl > 0 { ",{\"type\":\"tool_use\",\"id\":\"" } else { "{\"type\":\"tool_use\",\"id\":\"" }); g_bl = ac(bl(), g_bl, 1048576, k); bs("\",\"name\":\""); g_bl = ac(bl(), g_bl, 1048576, at(k, 128)); bs("\",\"input\":"); g_bl = ap(bl(), g_bl, 1048576, dj(), n); bs("}")
+		g_bt = 0
+	elif jis(t, "message_start"): u u64 := jget(jget(e, "message"), "usage"); g_ti = g_ti + jint(jget(u, "input_tokens")) + jint(jget(u, "cache_read_input_tokens")) + jint(jget(u, "cache_creation_input_tokens"))
+	elif jis(t, "message_delta"):
+		r u64 := jget(jget(e, "delta"), "stop_reason"); g_to = g_to + jint(jget(jget(e, "usage"), "output_tokens"))
+		g_stop = if jis(r, "end_turn") || jis(r, "stop_sequence") { 1 } elif jis(r, "tool_use") { 2 } elif jis(r, "refusal") { 4 } elif jis(r, "pause_turn") { 5 } else { 3 }
+	elif jis(t, "error"): g_stop = 9; fail(jget(jget(e, "error"), "message"))
+ev_o(e u64):
+	if jget(e, "error") != (0 as! u64): g_stop = 9; fail(jget(jget(e, "error"), "message")); return
+	u u64 := jget(e, "usage")
+	if u != (0 as! u64) && l1(u) == 123: g_ti = g_ti + jint(jget(u, "prompt_tokens")); g_to = g_to + jint(jget(u, "completion_tokens"))
+	c u64 := jone(jget(e, "choices")); d u64 := jget(c, "delta")
+	if jstr(jget(d, "content")): br(jget(d, "content")); speak(jget(d, "content"))
+	t u64 ~= jone(jget(d, "tool_calls"))
+	while t != (0 as! u64):
+		f u64 := jget(t, "function"); id u64 := jget(t, "id"); nm u64 := jget(f, "name")
+		if jraw(nm) > 0 && (g_nt == 0 || jraw(id) == 0 || jraw(id) != cl(tc(g_nt - 1)) || !like(at(id, 1), tc(g_nt - 1))):
+			s u64 := slot(id, nm)
+			if s != (0 as! u64) && l1(s) == 0: _ := num(s, al(s, 0, 64, "call_"), 64, g_cv + g_nt)
+		targ(jget(f, "arguments")); x u64 := jget(t, "extra_content")
+		if x != (0 as! u64) && l1(x) == 123 && g_nt > 0: n int := (jskip(x) - x) as! int; st8(at(tc(g_nt - 1), 272), at(exs(), g_ex)); st8(at(tc(g_nt - 1), 280), n as! u64); g_ex = ap(exs(), g_ex, 120000, x, n)
+		t = jnext(t)
+	r u64 := jget(c, "finish_reason")
+	if jstr(r): g_stop = if jis(r, "length") { 3 } elif jis(r, "content_filter") { 4 } elif g_nt > 0 { 2 } else { 1 }
+line():
+	p u64 := ln(); s1(at(p, g_ln), 0)
+	if same(p, "data:"):
+		e u64 := ws(at(p, 5))
+		if l1(e) == 123: if g_was == 1 { ev_a(e) } else { ev_o(e) }
+	g_ln = 0
+fed(cx u64, p u64, n0 u32) i32:
+	n int := n0 as! int; i int ~= 0
+	while i < n:
+		c int := l1(at(p, i)); i = i + 1
+		if c == 10 && http_code() == (200 as! i32): line()
+		elif c != 13 && g_ln < 1048000: s1(at(ln(), g_ln), c); g_ln = g_ln + 1
+	0 as! i32
+tick(cx u64) i32: idle(); if g_halt != 0 { 1 as! i32 } else { 0 as! i32 }
+rest(n int) bool:
+	t u64 := mono() + ((n as! u64) * (1000000 as! u64))
+	while mono() < t && g_halt == 0: idle()
+	g_halt == 0
+post(n int) int:
+	q u64 := bptr(g_q[..]); h u64 := tos(); o int ~= 0; hzero(q, 128 as! u64); u u64 := bptr(g_url[..]); hb byte[256] ~= []; hp u64 := bptr(hb[..])
+	st8(q, host(g_prov)); st8(at(q, 8), 443 as! u64); st8(at(q, 16), if g_prov == 1 { fptr("/v1/messages") } elif g_prov == 3 { fptr("/v1beta/openai/chat/completions") } else { fptr("/v1/chat/completions") })
+	if g_prov == 1: o = al(h, 0, 4096, "x-api-key: "); o = ac(h, o, 4096, key(1)); o = al(h, o, 4096, "\r\nanthropic-version: 2026-10-21")
+	elif l1(key(g_prov)) != 0: o = al(h, 0, 4096, "Authorization: Bearer "); o = ac(h, o, 4096, key(g_prov))
+	else: s1(h, 0)
+	if g_prov == 4:
+		sec bool := same(u, "https://"); i int ~= if sec { 8 } elif same(u, "http://") { 7 } else { 0 }; k int ~= 0; pt int ~= 0
+		while l1(at(u, i)) > 32 && l1(at(u, i)) != 58 && l1(at(u, i)) != 47 && k < 200: s1(at(hp, k), l1(at(u, i))); i = i + 1; k = k + 1
+		s1(at(hp, k), 0)
+		if l1(at(u, i)) == 58: pt = jint(at(u, i + 1))
+		st8(q, hp); st8(at(q, 8), (if pt > 0 { pt } elif sec { 443 } else { 11434 }) as! u64); st8(at(q, 80), if sec { 0 as! u64 } else { 1 as! u64 })
+	st8(at(q, 24), fptr("POST")); st8(at(q, 32), h); st8(at(q, 40), rq()); st8(at(q, 48), n as! u64); st8(at(q, 56), c_callback(fed) as! u64); st8(at(q, 72), c_callback(tick) as! u64)
+	r int := http_call(q) as! int; hzero(h, 4096 as! u64); r
+round() int:
+	n int := build(); t int ~= 0; r int ~= 0
+	if g_cv > 1900000: _ := al(bptr(g_err[..]), 0, 500, "This conversation is full. Press Clear to start a new one."); return -1
+	while true:
+		g_bl = 0; g_bt = 0; g_tj = 0; g_nt = 0; g_ex = 0; g_stop = 0; g_ln = 0; g_bad = 0; k int := g_tx; r = post(n)
+		if g_halt != 0: return -2
+		if r == 200 && g_stop != 0 && g_stop != 9: return 0
+		if g_ln > 0 && r != 200 && r > 0:
+			s1(at(ln(), g_ln), 0); p u64 ~= ws(ln()); p = if l1(p) == 91 { jone(p) } else { p }; m u64 := jget(p, "error"); fail(if jstr(m) { m } else { jget(m, "message") })
+		elif r == 200 && g_stop == 0: _ := al(bptr(g_err[..]), 0, 500, "The connection closed before the answer finished.")
+		elif r < 0: _ := al(bptr(g_err[..]), 0, 500, if r == -6 { "Could not find the service. Check the network connection." } elif r == -3 { "The service did not answer. Check the network connection." } elif r == -5 { "Could not make a verified secure connection to the service." } elif r == -1 { "This computer is not online." } else { "The connection dropped." })
+		elif r != 200: _ := al(bptr(g_err[..]), 0, 500, "The service returned an error.")
+		if g_tx != k || t >= 3 || !(r == 429 || r >= 500 || r == -104 || r == -4 || r == -3 || g_stop == 9): return if r >= 400 && r < 500 && r != 429 { -3 } else { -1 }
+		t = t + 1; note("The service is busy. Trying again."); g_open = 0
+		if !rest(1700 * t * t): return -2
+	r
+allow(k int, d u64) bool:
+	if g_all != 0 && policy() != (3 as! i32): return true
+	if policy() == (1 as! i32) || policy() == (2 as! i32): return false
+	g_ap = 1; g_api = k; g_apt = mono()
+	if g_apt - g_seen > (700000000 as! u64): show()
+	while g_ap == 1 && g_halt == 0: idle()
+	r bool := g_ap == 2; g_ap = 0; r
+hidden(p u64, cmd bool) bool:
+	i int ~= 0; w u64 := bptr(g_pth[..])
+	while l1(at(p, i)) != 0 && i < 500: c int := l1(at(p, i)); s1(at(w, i), if c >= 65 && c <= 90 { c + 32 } elif c == 92 { 47 } else { c }); i = i + 1
+	s1(at(w, i), 0); has(w, "agent.cfg") || has(w, "home.bin") || has(w, "home.new") || (!cmd && (has(w, "~") || has(w, "..")))
+work(k int) bool:
+	t u64 := tc(k); nm u64 := at(t, 128); o u64 := tos(); ok bool ~= true; r int ~= 0; n int := input(t); src u64 := at(rq(), 0); hcopy(src, dj(), (n + 1) as! u64); d u64 := dj(); w int ~= 0
+	w = if same(nm, "run_command") { 1 } elif same(nm, "read_file") { 2 } elif same(nm, "write_file") { 3 } elif same(nm, "run_helium") { 4 } elif same(nm, "system_info") { 5 } else { 0 }
+	v u64 := jget(src, if w == 1 { "command" } elif w == 4 { "code" } else { "path" }); mark(3); say(nm, cl(nm)); s1(o, 0)
+	if g_bad != 0 || g_stop != 2: _ := al(o, 0, 262144, "The call was cut off before it finished, so nothing ran."); return false
+	if w == 0: _ := al(o, 0, 262144, "There is no tool with that name."); return false
+	if ld8(at(t, 288)) != (0 as! u64): _ := al(o, 0, 262144, "INVALID_JSON: the input was not complete JSON, so nothing ran. Send the whole call again."); return false
+	if w == 5: r = hw_summary(o, 4000 as! i32) as! int; r = al(o, cl(o), 262144, "\n"); _ := diag_export(at(o, r), 7000 as! i32); return true
+	if !jstr(v): _ := al(o, 0, 262144, "INVALID_JSON: a required text field is missing."); return false
+	r = dec(at(v, 1), jraw(v), d, 500000); say(fptr(" "), 1); say(d, least(r, 700))
+	if hidden(d, w == 1 || w == 4): _ := al(o, 0, 262144, "That file holds private sign-in data and stays closed to AI tools."); return false
+	if w == 3 && !jstr(jget(src, "content")): _ := al(o, 0, 262144, "INVALID_JSON: content is missing."); return false
+	if w != 2 && !allow(k, d): _ := al(o, 0, 262144, "The person declined this action."); say(fptr("\nDeclined"), 9); return false
+	if w == 1: _ := term_cap(term_of(), d, o, 200000 as! i32)
+	elif w == 4: _ := he_run(d, r as! i32, o, 200000 as! i32)
+	elif w == 2:
+		ob byte[16] ~= []; op u64 := bptr(ob[..]); hzero(op, 16 as! u64)
+		if file_read(files(), wide(d), op, at(op, 8)) == (0 as! i32) || ld8(op) == (0 as! u64): _ := al(o, 0, 262144, "That file could not be read."); ok = false
+		else: r = ap(o, 0, 200000, ld8(op), ld8(at(op, 8)) as! int); file_free(files(), ld8(op))
+	else:
+		c u64 := jget(src, "content"); wp u64 := wide(d)
+		r = dec(at(c, 1), jraw(c), d, 524288); ok = file_write(files(), wp, d, r as! u64) != (0 as! i32); _ := al(o, 0, 262144, if ok { "Saved." } else { "The file could not be saved." })
+	if l1(o) == 0: _ := al(o, 0, 262144, "(no output)")
+	ok
+reply():
+	an bool := g_was == 1
+	if g_bl == 0 && g_nt == 0: return
+	sep()
+	if an: cs("{\"role\":\"assistant\",\"content\":["); cr(bl(), g_bl); cs("]}"); return
+	cs("{\"role\":\"assistant\",\"content\":")
+	if g_bl > 0: cs("\""); cr(bl(), g_bl); cs("\"")
+	else: cs("null")
+	if g_nt > 0:
+		cs(",\"tool_calls\":[")
+		for k g_nt:
+			t u64 := tc(k); cs(if k > 0 { ",{\"id\":\"" } else { "{\"id\":\"" }); cr(t, cl(t)); cs("\",\"type\":\"function\",\"function\":{\"name\":\""); cr(at(t, 128), cl(at(t, 128))); cs("\",\"arguments\":\"")
+			_ := input(t)
+			if ld8(at(t, 264)) == (0 as! u64) || ld8(at(t, 288)) != (0 as! u64): cs("{}")
+			else: cr(ld8(at(t, 256)), ld8(at(t, 264)) as! int)
+			cs("\"}")
+			if ld8(at(t, 280)) != (0 as! u64): cs(",\"extra_content\":"); cr(ld8(at(t, 272)), ld8(at(t, 280)) as! int)
+			cs("}")
+		cs("]")
+	cs("}")
+results():
+	an bool := g_was == 1; n int := g_nt
+	if an: cs(",{\"role\":\"user\",\"content\":[")
+	for k n:
+		ok bool := if g_halt == 0 { work(k) } else { false }; t u64 := tc(k)
+		if g_halt != 0: _ := al(tos(), 0, 262144, "The person stopped this.")
+		if an: cs(if k > 0 { ",{\"type\":\"tool_result\",\"tool_use_id\":\"" } else { "{\"type\":\"tool_result\",\"tool_use_id\":\"" })
+		else: cs(",{\"role\":\"tool\",\"tool_call_id\":\"")
+		cr(t, cl(t)); cs(if an && !ok { "\",\"is_error\":true,\"content\":\"" } else { "\",\"content\":\"" }); g_cv = enc(cv(), g_cv, 2097152, tos(), least(cl(tos()), 100000)); cs("\"}")
+	if an: cs("]}")
+	g_open = 0
+export "amni_chat_ask" chat_ask(p u64, out u64, cap i32) i32:
+	if !up() || p == (0 as! u64) || l1(p) == 0: return 0 as! i32
+	if g_busy != 0: return if out != (0 as! u64) { al(out, 0, cap as! int, "The assistant is still answering the last question.") as! i32 } else { 0 as! i32 }
+	g_busy = 1; g_halt = 0; g_up = 0; r int ~= 0; i int ~= 0
+	if g_was != g_prov:
+		if g_was >= 0 && g_cv > 0 && (g_was == 1) != (g_prov == 1): g_cv = 0; note("Switched assistants, so this starts a new conversation.")
+		g_was = g_prov
+	mark(1); say(p, cl(p)); back int := g_cv; sep(); cs("{\"role\":\"user\",\"content\":\""); g_cv = enc(cv(), g_cv, 2097152, p, cl(p)); cs("\"}"); from int := g_tx; g_an = 0
+	while true:
+		r = round()
+		if r != 0: break
+		if g_stop == 4: g_cv = back; note("The assistant declined this request."); break
+		reply()
+		if g_nt > 0: results()
+		elif g_stop != 5: break
+		if g_halt != 0: r = -2; break
+		i = i + 1
+		if i >= 70: note("Stopped after 70 steps. Ask it to continue if you want more."); break
+	if g_stop == 3 && r == 0 && g_nt == 0: note("The answer reached the length limit.")
+	if r == -3: g_cv = back
+	if r == -2: note("Stopped.")
+	elif r < 0: mark(4); say(bptr(g_err[..]), cl(bptr(g_err[..])))
+	g_busy = 0; g_ap = 0; o int ~= 0
+	if out == (0 as! u64): return 1 as! i32
+	k int ~= from; m int ~= 0
+	if g_tx < from: k = 0
+	while k < g_tx && o < (cap as! int) - 2:
+		c int := l1(at(tx(), k))
+		if c > 0 && c < 5: m = c; o = if o > 0 { al(out, o, cap as! int, "\n") } else { o }; o = if c == 3 { al(out, o, cap as! int, "> ") } else { o }
+		else: o = ap(out, o, cap as! int, at(tx(), k), 1)
+		k = k + 1
+	o as! i32
+export "amni_chat_pump" chat_pump():
+	if g_go == 0 || g_busy != 0: return
+	g_go = 0; b u64 := bptr(g_in[..]); n int := g_inl; g_inl = 0; qb byte[4096] ~= []; q u64 := bptr(qb[..]); hcopy(q, b, (n + 1) as! u64); s1(b, 0)
+	if same(q, "/clear"): chat_clear(); return
+	if same(q, "/key "): chat_set(g_prov as! i32, 0 as! i32, at(q, 5)); _ := chat_save(); note("Key saved on this drive in EFI/amni/agent.cfg."); return
+	if same(q, "/model "): chat_set(g_prov as! i32, 1 as! i32, at(q, 7)); _ := chat_save(); note("Model changed."); return
+	if same(q, "/url "): chat_set(4 as! i32, 2 as! i32, at(q, 5)); _ := chat_save(); note("Local model address saved."); return
+	if chat_ready(g_prov as! i32) == (0 as! i32) || policy() == (1 as! i32) || policy() == (2 as! i32):
+		if up(): mark(1); say(q, cl(q)); _ := agent_ask(q, tos(), 500 as! i32); mark(4); say(tos(), cl(tos()))
+		return
+	_ := chat_ask(q, 0 as! u64, 0 as! i32)
+export "amni_chat_key" chat_key(sc u16, uc u16):
+	b u64 := bptr(g_in[..]); c int := uc as! int
+	if g_ap == 1:
+		if mono() - g_apt < (700000000 as! u64): return
+		if c == 121 || c == 89: g_ap = 2
+		elif c == 97 || c == 65: g_all = 1; g_ap = 2
+		elif c == 110 || c == 78 || sc == (23 as! u16) || c == 27: g_ap = 3
+		return
+	if sc == (23 as! u16) || c == 27:
+		if g_busy != 0: g_halt = 1
+		else: g_inl = 0; s1(b, 0)
+	elif sc == (1 as! u16): g_up = g_up + 3
+	elif sc == (2 as! u16): g_up = if g_up > 3 { g_up - 3 } else { 0 }
+	elif sc == (9 as! u16): g_up = g_up + 20
+	elif sc == (10 as! u16): g_up = if g_up > 20 { g_up - 20 } else { 0 }
+	elif c == 8: g_inl = if g_inl > 0 { g_inl - 1 } else { 0 }; s1(at(b, g_inl), 0)
+	elif c == 13 || c == 10: g_go = if g_inl > 0 && g_busy == 0 { 1 } else { g_go }
+	elif c >= 32 && c < 127 && g_inl < 4000 && g_busy == 0: s1(at(b, g_inl), c); g_inl = g_inl + 1; s1(at(b, g_inl), 0)
+rune(p u64, n u64) int:
+	c int := l1(p)
+	if c < 128: st8(n, 1 as! u64); return c
+	k int := if c >= 240 { 4 } elif c >= 224 { 3 } elif c >= 192 { 2 } else { 1 }; v int ~= if k == 4 { c & 7 } elif k == 3 { c & 15 } elif k == 2 { c & 31 } else { 63 }; i int ~= 1
+	while i < k && (l1(at(p, i)) & 192) == 128: v = (v * 64) + (l1(at(p, i)) & 63); i = i + 1
+	st8(n, i as! u64); v
+flow(c u64, x int, y int, cols int, rows int, skip int, p u64, n int) int:
+	i int ~= 0; r int ~= 0; k int ~= 0; role int ~= 2; bold int ~= 0; code int ~= 0; nb byte[8] ~= []; np u64 := bptr(nb[..]); fresh bool ~= true
+	while i < n:
+		ch int := l1(at(p, i))
+		if ch > 0 && ch < 5: r = r + (if fresh { 0 } elif k > 0 { 2 } else { 1 }); role = ch; k = 0; bold = 0; code = 0; i = i + 1; fresh = false; continue
+		if ch == 10: r = r + 1; k = 0; i = i + 1; continue
+		if role == 2 && ch == 42 && l1(at(p, i + 1)) == 42 && code == 0: bold = 1 - bold; i = i + 2; continue
+		if role == 2 && ch == 96: code = if l1(at(p, i + 1)) == 96 { code } else { 1 - code }; i = i + 1; continue
+		if ch > 32 && (i == 0 || l1(at(p, i - 1)) <= 32):
+			w int ~= 0
+			while w < cols && l1(at(p, i + w)) > 32: w = w + 1
+			if k > 0 && k + w > cols && w < cols: r = r + 1; k = 0
+		if k >= cols: r = r + 1; k = 0
+		cp int := rune(at(p, i), np); i = i + (ld8(np) as! int)
+		if c != (0 as! u64) && r >= skip && r < skip + rows && cp > 32:
+			f u32 := if role == 1 { 0xFF7FB2FF as! u32 } elif role == 3 { 0xFFFBBF24 as! u32 } elif role == 4 { 0xFF94A3B8 as! u32 } elif code != 0 { 0xFF8FE3C0 as! u32 } elif bold != 0 { 0xFFFFFFFF as! u32 } else { 0xFFDDE5F2 as! u32 }
+			cell(c, (x + (k * 9)) as! i32, (y + ((r - skip) * 18)) as! i32, cp as! u32, f, 0xFF0C101B as! u32)
+			if bold != 0: cell(c, (x + (k * 9) + 1) as! i32, (y + ((r - skip) * 18)) as! i32, cp as! u32, f, 0xFF0C101B as! u32)
+		k = if ch == 9 { ((k / 4) + 1) * 4 } else { k + 1 }
+	r + 1
+btn(c u64, x int, y int, w int, s const byte[:], cl u32, on bool) bool: pill(c, x as! i32, y as! i32, w as! i32, 24 as! i32, bptr(s), cl, if on { 1 as! i32 } else { 0 as! i32 }) != (0 as! i32)
+export "amni_chat_draw" chat_draw(c u64, x0 i32, y0 i32, w0 i32, h0 i32):
+	x int := x0 as! int; y int := y0 as! int; w int := w0 as! int; h int := h0 as! int
+	if c == (0 as! u64) || w < 240 || h < 170 || !up(): return
+	acc u32 ~= ld4(gsym(3 as! i32)); px int ~= x + 12; g_seen = mono()
+	if (acc & (0x00FFFFFF as! u32)) == (0 as! u32): acc = 0xFF3B82F6 as! u32
+	card(c, x0, y0, w0, h0, 0 as! u64, acc)
+	for i 5:
+		p int := if i == 0 { 1 } elif i == 1 { 2 } elif i == 2 { 3 } elif i == 3 { 5 } else { 4 }
+		if px + 70 < x + w && pill(c, px as! i32, (y + 10) as! i32, 70 as! i32, 24 as! i32, name(p), acc, if g_prov == p { 1 as! i32 } else { 0 as! i32 }) != (0 as! i32) && g_busy == 0: g_prov = p
+		px = px + 75
+	if px + 70 < x + w && btn(c, x + w - 82, y + 10, 70, if g_busy != 0 { "Stop" } else { "Clear" }, 0xFFE84855 as! u32, false):
+		if g_busy != 0: g_halt = 1
+		else: chat_clear()
+	sb byte[256] ~= []; s u64 := bptr(sb[..]); o int ~= ac(s, 0, 250, model(g_prov)); o = al(s, o, 250, if g_ap == 1 { "   waiting for your OK" } elif g_busy != 0 { "   working, Esc stops it" } elif chat_ready(g_prov as! i32) != (0 as! i32) { "   ready" } else { "   needs a key" })
+	if g_ti + g_to > 0: o = al(s, o, 250, "   "); o = num(s, o, 250, g_ti); o = al(s, o, 250, " tokens in, "); o = num(s, o, 250, g_to); o = al(s, o, 250, " out")
+	str_ui(c, (x + 14) as! i32, (y + 38) as! i32, s, 0xFF94A3B8 as! u32)
+	cols int := (w - 48) / 9; il int := ((g_inl / cols) + 1); ir int := least(il, 5); by int := y + h - 20 - (ir * 18); ty int := y + 62; th int := by - 8 - ty - (if g_ap == 1 { 36 } else { 0 }); rows int := (th - 14) / 18
+	fill_round(c, (x + 12) as! i32, ty as! i32, (w - 24) as! i32, th as! i32, 8 as! i32, 0xFF0C101B as! u32, 15 as! u8); rect_round(c, (x + 12) as! i32, ty as! i32, (w - 24) as! i32, th as! i32, 8 as! i32, 0xFF2E3A54 as! u32, 15 as! u8)
+	if rows > 0:
+		from int ~= if g_tx > 65536 { g_tx - 65536 } else { 0 }
+		while from > 0 && from < g_tx && l1(at(tx(), from)) > 4: from = from + 1
+		if g_tx == 0:
+			hp u64 := if chat_ready(g_prov as! i32) != (0 as! i32) { fptr("Ask anything about this computer, or ask it to do something. It asks before it changes anything.") } elif g_prov == 4 { fptr("To use a model on your own network, type its address here:\n\n/url http://192.168.1.20:11434\n\nThen pick the model:\n\n/model qwen3") } else { fptr("This assistant needs an API key from your account with its maker. Type it here once and it stays on this drive:\n\n/key YOUR-KEY\n\nOr put it in EFI/amni/agent.cfg from another computer. For Claude the line is:\n\nclaude.key=YOUR-KEY") }
+			_ := flow(c, x + 24, ty + 8, cols, rows, 0, hp, cl(hp))
+		else:
+			n int := flow(0 as! u64, 0, 0, cols, 0, 0, at(tx(), from), g_tx - from); mx int := if n > rows { n - rows } else { 0 }; g_up = least(g_up, mx); _ := flow(c, x + 24, ty + 8, cols, rows, mx - g_up, at(tx(), from), g_tx - from)
+	if g_ap == 1:
+		ay int := ty + th + 7; str_ui(c, (x + 14) as! i32, (ay + 3) as! i32, fptr("Allow this?"), 0xFFFBBF24 as! u32)
+		if btn(c, x + 110, ay, 84, "Allow (Y)", 0xFF34D399 as! u32, true): g_ap = 2
+		if btn(c, x + 200, ay, 126, "Always allow (A)", acc, false): g_all = 1; g_ap = 2
+		if btn(c, x + 332, ay, 84, "Deny (N)", 0xFFE84855 as! u32, false): g_ap = 3
+	fill_round(c, (x + 12) as! i32, by as! i32, (w - 24) as! i32, (10 + (ir * 18)) as! i32, 7 as! i32, 0xFF0E1422 as! u32, 15 as! u8); rect_round(c, (x + 12) as! i32, by as! i32, (w - 24) as! i32, (10 + (ir * 18)) as! i32, 7 as! i32, acc, 15 as! u8)
+	b u64 := bptr(g_in[..]); f0 int := (il - ir) * cols; msk bool := same(b, "/key ")
+	for i (g_inl - f0): if l1(at(b, f0 + i)) > 32: cell(c, (x + 24 + ((i % cols) * 9)) as! i32, (by + 5 + ((i / cols) * 18)) as! i32, (if msk && f0 + i > 4 { 42 } else { l1(at(b, f0 + i)) }) as! u32, 0xFFF2F6FF as! u32, 0xFF0E1422 as! u32)
+	if g_inl == 0: str_ui(c, (x + 24) as! i32, (by + 5) as! i32, fptr("Type a question and press Enter"), 0xFF7B8BA8 as! u32)
+	else: e int := g_inl - f0; fill_round(c, (x + 24 + ((e % cols) * 9)) as! i32, (by + 6 + ((e / cols) * 18)) as! i32, 2 as! i32, 16 as! i32, 0 as! i32, acc, 0 as! u8)
+main(): return

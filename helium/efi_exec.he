@@ -8,6 +8,7 @@ extern st4(p u64, v u32) = "hr_st4"
 extern ld8(p u64) u64 = "hr_ld8"
 extern st8(p u64, v u64) = "hr_st8"
 extern hcopy(d u64, s u64, n u64) = "hr_copy"
+extern applet(p u64) u64 = "amni_applet"
 extern hzero(d u64, n u64) = "hr_zero"
 extern rdcs() u64 = "hr_rdcs"
 extern rdcr3() u64 = "hr_rdcr3"
@@ -182,6 +183,8 @@ extern esys_set_pump(p u64) = "amni_efi_syscalls_set_pump"
 extern esys_cloexec() = "amni_efi_exec_cloexec"
 extern esys_record(base u64, sz u64, stk u64, ssz u64) = "amni_efi_record_image"
 extern pf_install() = "amni_lazy_pf_install"
+extern own_begin(cr u64) = "amni_vm_own_begin"
+extern own_end() = "amni_vm_own_end"
 extern pf_uninstall() = "amni_lazy_pf_uninstall"
 g_img byte[4272] ~= []
 g_iimg byte[4272] ~= []
@@ -240,6 +243,8 @@ g_wstk int ~= 0
 g_kth_order byte[64] ~= []
 g_kth_order_n i32 ~= 0 as! i32
 g_kth_left int ~= 0
+g_lin_on int ~= 0
+g_img_cr u64 ~= 0 as! u64
 g_exec_term u64 ~= 0 as! u64
 g_wasm_arena byte[4194304] ~= []
 g_wasm_atop u64 ~= 0 as! u64
@@ -1784,7 +1789,8 @@ prog_wpath(path u64) u64:
 		st2(wp + (wi * (2 as! u64)), if ld1(s) == (47 as! u8) { 92 as! u16 } else { ld1(s) as! u16 }); wi = wi + (1 as! u64); s = s + (1 as! u64)
 	st2(wp + (wi * (2 as! u64)), 0 as! u16)
 	wp
-read_prog_file(path u64, odata u64, osz u64) i32:
+read_prog_file(path0 u64, odata u64, osz u64) i32:
+	path u64 := applet(path0)
 	files u64 := ld8(os_state() + (72 as! u64))
 	if files == (0 as! u64) || path == (0 as! u64): return 0 as! i32
 	wp u64 := bptr(g_wpath[..])
@@ -1941,7 +1947,7 @@ img_window(vstart u64, span u64) u64:
 	phys u64 := (raw + (0x1FFFFF as! u64)) & (~(0x1FFFFF as! u64))
 	cr3 u64 := map_window(vstart, span, phys)
 	if cr3 == (0 as! u64): return 0 as! u64
-	lx_win_cr3(cr3); lx_win_phys(vstart, phys); esys_window(vstart, vstart + span)
+	g_img_cr = cr3; lx_win_cr3(cr3); lx_win_phys(vstart, phys); esys_window(vstart, vstart + span)
 	phys
 pool_alloc(n u64) u64:
 	pb byte[8] ~= []; pp u64 := bptr(pb[..]); st8(pp, 0 as! u64)
@@ -2187,10 +2193,36 @@ abs_name(name u64) u64:
 	o u64 := bptr(g_selfp[..]); n ~= 0; st1(o, 47 as! u8)
 	while n < 254 && ld1(name + (n as! u64)) != (0 as! u8): st1(o + ((n + 1) as! u64), ld1(name + (n as! u64))); n = n + 1
 	st1(o + ((n + 1) as! u64), 0 as! u8); o
-exec_linux_buf(term u64, data u64, sz u64) i32:
+win_hold(lo u64, hi u64):
+	bs u64 := g8(os_state(), 32); mb byte[24576] ~= []; m u64 := bptr(mb[..]); ab byte[48] ~= []; a u64 := bptr(ab[..]); st8(a, 24576 as! u64)
+	if c_call<u64>(g8(bs, 56), a, m, a + (8 as! u64), a + (16 as! u64), a + (24 as! u64)) != (0 as! u64): return
+	o u64 ~= 0 as! u64
+	while o < ld8(a) && g_run_n < 240:
+		s u64 := if g8(m + o, 8) > lo: g8(m + o, 8) else: lo
+		e0 u64 := g8(m + o, 8) + (g8(m + o, 24) * (4096 as! u64)); e u64 := if e0 < hi: e0 else: hi
+		p8(a, 32, s)
+		if ld4(m + o) == (7 as! u32) && s < e && c_call<u64>(g8(bs, 40), 2 as! u32, 2 as! u32, (e - s) / (4096 as! u64), a + (32 as! u64)) == (0 as! u64): _ := run_keep(s, e - s)
+		o = o + g8(a, 16)
+win_move(data u64, sz u64) u64:
+	if ld1(data + (4 as! u64)) != (2 as! u8) || ld2(data + (16 as! u64)) != (2 as! u16): return data
+	lo u64 ~= (0 as! u64) - (1 as! u64); hi u64 ~= 0 as! u64
+	for i ld2(data + (56 as! u64)) as! int:
+		ph u64 := data + g8(data, 32) + ((i as! u64) * (ld2(data + (54 as! u64)) as! u64))
+		if ld4(ph) == (1 as! u32):
+			if g8(ph, 16) < lo: lo = g8(ph, 16)
+			if g8(ph, 16) + g8(ph, 40) > hi: hi = g8(ph, 16) + g8(ph, 40)
+	lo = lo & (~(0x1FFFFF as! u64)); hi = (hi + (0x1FFFFF as! u64)) & (~(0x1FFFFF as! u64))
+	if lo >= hi: return data
+	win_hold(lo, hi)
+	if data >= hi || data + sz <= lo: return data
+	n u64 := img_alloc(sz)
+	if n != (0 as! u64): hcopy(n, data, sz)
+	if n != (0 as! u64): n else: data
+exec_linux_buf(term u64, data0 u64, sz u64) i32:
 	img u64 := bptr(g_img[..]); hzero(img, 4272 as! u64); name u64 := ld8(bptr(g_cmd_argv[..])); av u64 := bptr(g_cmd_argv[..])
 	sctx u64 := g8(os_state(), 80); api u64 := g8(os_state(), 88)
 	esys_window(0 as! u64, 0 as! u64)
+	g_img_cr = 0 as! u64; data u64 := win_move(data0, sz)
 	if elf_load(data, sz as! u32, c_callback(img_alloc), img) == (0 as! i32):
 		say(term, fptr("linux: load failed\n")); return -1 as! i32
 	if sz >= (0x100000 as! u64): esys_record(g8(img, 4232), g8(img, 4224), g8(img, 4248), g8(img, 4256))
@@ -2207,11 +2239,12 @@ exec_linux_buf(term u64, data u64, sz u64) i32:
 		rc = l32_run(ld8(x), g8(img, 4232), g8(img, 4224) as! u32, g8(img, 4248), g8(img, 4256) as! u32, stub, stub as! u32, g_cmd_argc, av, x + (8 as! u64))
 		say_fault32(term, rc, g8(img, 4232))
 		return rc
+	if g_lin_on != 0: say(term, fptr("Another Linux program is still running\n")); return -1 as! i32
 	aux u64 := bptr(g_aux[..]); entry u64 := lx_aux64(img, bptr(g_iimg[..]), data, aux)
 	if entry == (0 as! u64):
 		say(term, fptr("linux: missing loader ")); say(term, img + (4145 as! u64)); say(term, fptr("\n")); return -1 as! i32
 	if g4(img, 4264) != (0 as! u32): lx_stack_win(g8(img, 4248), g8(img, 4248))
-	pf_install(); rc = lx_run(entry, g8(img, 4248), g8(img, 4256) as! u32, aux, g_cmd_argc, av); pf_uninstall()
+	g_lin_on = 1; pf_install(); own_begin(g_img_cr); rc = lx_run(entry, g8(img, 4248), g8(img, 4256) as! u32, aux, g_cmd_argc, av); pf_uninstall(); own_end(); g_lin_on = 0
 	n i32 := lx_enosys_n()
 	if n > (0 as! i32):
 		say(term, fptr("linux: missing system calls"))

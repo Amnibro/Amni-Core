@@ -1,3 +1,8 @@
+extern amni_net_sock_close(sid i32) = "amni_net_sock_close"
+extern amni_net_sock_connect(sid i32, ip u64, port u16) i32 = "amni_net_sock_connect"
+extern amni_net_sock_new(nb i32) i32 = "amni_net_sock_new"
+extern amni_net_sock_recv(sid i32, buf u64, cap u32) i32 = "amni_net_sock_recv"
+extern amni_net_sock_send(sid i32, buf u64, len u32) i32 = "amni_net_sock_send"
 extern ld1(p u64) u8 = "hr_ld1"
 extern st1(p u64, v u8) = "hr_st1"
 extern ld2(p u64) u16 = "hr_ld2"
@@ -100,25 +105,19 @@ g_arp_cache byte[96] ~= []
 g_tx_pkt byte[1536] ~= []
 g_rx_tmp byte[1600] ~= []
 g_fetch_rbuf byte[2048] ~= []
-g_socks byte[65920] ~= []
-g_udps byte[96] ~= []
-g_fetch_ip byte[4] ~= []
-g_fetch_mac byte[6] ~= []
-g_fetch_sp u16 ~= 49234 as! u16
-g_fetch_dport u16 ~= 443 as! u16
-g_fetch_host byte[80] ~= []
-g_fetch_path byte[160] ~= []
-g_https_seq u32 ~= 0 as! u32
-g_https_ack u32 ~= 0 as! u32
-g_https_rx byte[16384] ~= []
+g_fetch_host byte[200] ~= []
+g_fetch_path byte[2048] ~= []
 g_tcp_full u32 ~= 0 as! u32
-g_https_rxh u32 ~= 0 as! u32
-g_https_rxt u32 ~= 0 as! u32
 g_https_tls byte[12984] ~= []
 g_https_fullrec byte[18000] ~= []
 g_https_pt byte[18000] ~= []
-g_https_req byte[1024] ~= []
-g_https_rec byte[1280] ~= []
+g_https_sid i32 ~= -1 as! i32
+g_https_busy int ~= 0
+g_https_cb u64 ~= 0 as! u64
+g_https_cx u64 ~= 0 as! u64
+g_https_tick u64 ~= 0 as! u64
+g_https_wait u64 ~= 7000000000 as! u64
+g_https_req byte[16384] ~= []
 g_x509_ctx byte[40] ~= []
 g_x509_cert byte[704] ~= []
 g_dl_buf byte[1572864] ~= []
@@ -630,7 +629,9 @@ uefi_kb_poll():
 		ag := if sv && (ss & (0x10 as! u32)) != (0 as! u32): 1 else: 0
 		ct := sv && (ss & (0x0C as! u32)) != (0 as! u32) && ((uc0 | (0x20 as! u16)) >= (97 as! u16)) && ((uc0 | (0x20 as! u16)) <= (122 as! u16))
 		uc u16 := if ct: uc0 & (0x1F as! u16) else: kb_lay(uc0, ag)
-		if scn != (0 as! u16) || uc != (0 as! u16): kb_push(scn, uc)
+		sh := sv && (ss & (3 as! u32)) != (0 as! u32) && (uc0 == (9 as! u16) || uc0 == (13 as! u16))
+		if sh: kb_push(if uc0 == (9 as! u16) { 0x7A as! u16 } else { 0x7B as! u16 }, 0 as! u16)
+		else if scn != (0 as! u16) || uc != (0 as! u16): kb_push(scn, uc)
 		lim = lim - 1
 export "efi_kb_init" efi_kb_init():
 	ps2_flush()
@@ -897,7 +898,7 @@ gw_ip_p() u64:
 	return os_state() + (132 as! u64)
 subnet_p() u64:
 	return os_state() + (136 as! u64)
-dns_ip_p() u64:
+export "amni_net_dns_ip" dns_ip_p() u64:
 	return os_state() + (140 as! u64)
 my_mac_p() u64:
 	return os_state() + (144 as! u64)
@@ -990,6 +991,11 @@ net_recv(buf u64, bufsz u32, out_len u64) int:
 		st4(out_len, ld8(bptr(bsz)) as! u32)
 		return 1
 	return 0
+export "amni_nic_tx" nic_tx(pkt u64, n u32) i32: net_send(pkt, n) as! i32
+export "amni_nic_rx" nic_rx(buf u64, sz u32, on u64) i32: net_recv(buf, sz, on) as! i32
+export "amni_nic_mac" nic_mac(ip u64, omac u64) i32: net_resolve_mac(ip, omac) as! i32
+export "amni_nic_id" nic_id() u64: my_ip_p()
+export "amni_nic_stall" nic_stall(ms u64): stall_ms(ms)
 net_drain_rx():
 	rl byte[4] ~= []
 	i := 0
@@ -1660,312 +1666,6 @@ fetch_go(ip u64, port u16, req u64, rlen u32, out u64, ocap u32) i32:
 			stall_ms(10 as! u64)
 		i = i + 1
 	return tot as! i32
-sock_ptr(sid i32) u64:
-	return bptr(g_socks) + ((sid as! u64) * (8240 as! u64))
-sk_ack(sk u64):
-	tcp_room((8192 as! u32) - ld4(sk + (36 as! u64)) + ld4(sk + (40 as! u64)))
-	_ := net_send_tcp(sk + (12 as! u64), sk + (16 as! u64), ld2(sk + (22 as! u64)), ld2(sk + (24 as! u64)), ld4(sk + (28 as! u64)), ld4(sk + (32 as! u64)), 0x10 as! u8, 0 as! u64, 0 as! u16)
-	g_tcp_full = 0 as! u32
-net_sock_demux(budget int):
-	rb u64 := bptr(g_rx_tmp)
-	rl_b byte[4] ~= []
-	it := 0
-	while it < budget:
-		if net_recv(rb, 1600 as! u32, bptr(rl_b)) == 0:
-			break
-		rl u32 := ld4(bptr(rl_b))
-		if rl < (54 as! u32):
-			it = it + 1
-			continue
-		if ld1(rb + (12 as! u64)) != (0x08 as! u8) || ld1(rb + (13 as! u64)) != (0 as! u8):
-			it = it + 1
-			continue
-		ip u64 := rb + (14 as! u64)
-		if ld1(ip + (9 as! u64)) != (6 as! u8):
-			it = it + 1
-			continue
-		ihl := ((ld1(ip) & (0x0F as! u8)) as! int) * 4
-		tcp u64 := ip + (ihl as! u64)
-		sp u16 := (((ld1(tcp) as! u32) << (8 as! u32)) | (ld1(tcp + (1 as! u64)) as! u32)) as! u16
-		dp u16 := (((ld1(tcp + (2 as! u64)) as! u32) << (8 as! u32)) | (ld1(tcp + (3 as! u64)) as! u32)) as! u16
-		iptot := (((ld1(ip + (2 as! u64)) as! u32) << (8 as! u32)) | (ld1(ip + (3 as! u64)) as! u32)) as! int
-		doff := ((ld1(tcp + (12 as! u64)) >> (4 as! u8)) as! int) * 4
-		fl u8 := ld1(tcp + (13 as! u64))
-		sq u32 := ((ld1(tcp + (4 as! u64)) as! u32) << (24 as! u32)) | ((ld1(tcp + (5 as! u64)) as! u32) << (16 as! u32)) | ((ld1(tcp + (6 as! u64)) as! u32) << (8 as! u32)) | (ld1(tcp + (7 as! u64)) as! u32)
-		pl u64 := tcp + (doff as! u64)
-		pll := iptot - ihl - doff
-		if pll < 0: pll = 0
-		pavail := (rl as! int) - 14 - ihl - doff
-		if pavail < 0: pavail = 0
-		if pll > pavail: pll = pavail
-		sid i32 ~= -1 as! i32
-		s := 0
-		while s < 8:
-			sk u64 := sock_ptr(s as! i32)
-			if ld4(sk) != (0 as! u32) && memeq(sk + (12 as! u64), ip + (12 as! u64), 4) != 0 && ld2(sk + (24 as! u64)) == sp && ld2(sk + (22 as! u64)) == dp:
-				sid = s as! i32
-				break
-			s = s + 1
-		if sid >= (0 as! i32):
-			sk u64 := sock_ptr(sid)
-			ack u32 ~= ld4(sk + (32 as! u64))
-			if pll > 0 && sq == ack:
-				rxoff u32 ~= ld4(sk + (40 as! u64))
-				rxlen u32 ~= ld4(sk + (36 as! u64))
-				if rxoff > (0 as! u32):
-					rem u32 := rxlen - rxoff
-					k u32 ~= 0 as! u32
-					while k < rem:
-						st1(sk + (48 as! u64) + (k as! u64), ld1(sk + (48 as! u64) + ((rxoff + k) as! u64)))
-						k = k + (1 as! u32)
-					rxlen = rem
-					rxoff = 0 as! u32
-				room u32 := (8192 as! u32) - rxlen
-				n u32 ~= pll as! u32
-				if n > room: n = room
-				if n > (0 as! u32):
-					hcopy(sk + (48 as! u64) + (rxlen as! u64), pl, n as! u64)
-					rxlen = rxlen + n
-				ack = ack + n
-				st4(sk + (36 as! u64), rxlen)
-				st4(sk + (40 as! u64), rxoff)
-				st4(sk + (32 as! u64), ack)
-				sk_ack(sk)
-			elif pll > 0: sk_ack(sk)
-			if (fl & (0x01 as! u8)) != (0 as! u8) && sq + (pll as! u32) == ld4(sk + (32 as! u64)):
-				ack = ld4(sk + (32 as! u64)) + (1 as! u32)
-				st4(sk + (32 as! u64), ack)
-				sk_ack(sk)
-				st4(sk + (8 as! u64), 1 as! u32)
-		it = it + 1
-export "amni_net_sock_new" amni_net_sock_new(nb i32) i32:
-	i := 0
-	while i < 8:
-		sk u64 := sock_ptr(i as! i32)
-		if ld4(sk) == (0 as! u32):
-			hzero(sk, 8240 as! u64)
-			st4(sk, 1 as! u32)
-			nbv u32 := if nb != (0 as! i32): 1 as! u32 else: 0 as! u32
-			st4(sk + (4 as! u64), nbv)
-			return i as! i32
-		i = i + 1
-	return -24 as! i32
-export "amni_net_sock_setnb" amni_net_sock_setnb(sid i32, nb i32):
-	if sid < (0 as! i32) || sid >= (8 as! i32):
-		return
-	sk u64 := sock_ptr(sid)
-	if ld4(sk) != (0 as! u32):
-		nbv u32 := if nb != (0 as! i32): 1 as! u32 else: 0 as! u32
-		st4(sk + (4 as! u64), nbv)
-conn_go(sid i32, ip u64, port u16) i32:
-	if sid < (0 as! i32) || sid >= (8 as! i32):
-		return -9 as! i32
-	sk u64 := sock_ptr(sid)
-	if ld4(sk) == (0 as! u32):
-		return -9 as! i32
-	if net_up() == 0:
-		return -101 as! i32
-	net_drain_rx()
-	mac byte[6] ~= []
-	if net_resolve_mac(gw_ip_p(), bptr(mac)) == 0:
-		return -101 as! i32
-	sport u16 := next_sport()
-	seq u32 ~= (0x61B0 as! u32) + (g_ip_id as! u32) * (7 as! u32) + (sid as! u32) * (131 as! u32)
-	ack u32 ~= 0 as! u32
-	_ := net_send_tcp(ip, bptr(mac), sport, port, seq, 0 as! u32, 0x02 as! u8, 0 as! u64, 0 as! u16)
-	fl_b byte[1] ~= []
-	sq_b byte[4] ~= []
-	ak_b byte[4] ~= []
-	pl_b byte[8] ~= []
-	pll_b byte[4] ~= []
-	est := 0
-	i := 0
-	while i < 400 && est == 0:
-		if net_check_tcp(ip, port, sport, bptr(fl_b), bptr(sq_b), bptr(ak_b), bptr(pl_b), bptr(pll_b), bptr(g_fetch_rbuf), 1600 as! u32) != 0:
-			if (ld1(bptr(fl_b)) & (0x12 as! u8)) == (0x12 as! u8):
-				ack = ld4(bptr(sq_b)) + (1 as! u32)
-				seq = seq + (1 as! u32)
-				_ := net_send_tcp(ip, bptr(mac), sport, port, seq, ack, 0x10 as! u8, 0 as! u64, 0 as! u16)
-				est = 1
-		else:
-			stall_ms(10 as! u64)
-		i = i + 1
-	if est == 0:
-		return -111 as! i32
-	hcopy(sk + (12 as! u64), ip, 4 as! u64)
-	hcopy(sk + (16 as! u64), bptr(mac), 6 as! u64)
-	st2(sk + (22 as! u64), sport)
-	st2(sk + (24 as! u64), port)
-	st4(sk + (28 as! u64), seq)
-	st4(sk + (32 as! u64), ack)
-	st4(sk + (8 as! u64), 0 as! u32)
-	st4(sk + (36 as! u64), 0 as! u32)
-	st4(sk + (40 as! u64), 0 as! u32)
-	return 0 as! i32
-export "amni_net_sock_send" amni_net_sock_send(sid i32, buf u64, len u32) i32:
-	if sid < (0 as! i32) || sid >= (8 as! i32):
-		return -9 as! i32
-	sk u64 := sock_ptr(sid)
-	if ld4(sk) == (0 as! u32):
-		return -9 as! i32
-	off u32 ~= 0 as! u32
-	while off < len:
-		ch u32 ~= len - off
-		if ch > (1400 as! u32):
-			ch = 1400 as! u32
-		seq u32 := ld4(sk + (28 as! u64))
-		_ := net_send_tcp(sk + (12 as! u64), sk + (16 as! u64), ld2(sk + (22 as! u64)), ld2(sk + (24 as! u64)), seq, ld4(sk + (32 as! u64)), 0x18 as! u8, buf + (off as! u64), ch as! u16)
-		st4(sk + (28 as! u64), seq + ch)
-		off = off + ch
-	return len as! i32
-export "amni_net_sock_recv" amni_net_sock_recv(sid i32, buf u64, cap u32) i32:
-	if sid < (0 as! i32) || sid >= (8 as! i32):
-		return -9 as! i32
-	sk u64 := sock_ptr(sid)
-	if ld4(sk) == (0 as! u32):
-		return -9 as! i32
-	if cap == (0 as! u32):
-		return 0 as! i32
-	nb u32 := ld4(sk + (4 as! u64))
-	iters := if nb != (0 as! u32): 3 else: 200
-	i := 0
-	while i < iters && ld4(sk + (36 as! u64)) <= ld4(sk + (40 as! u64)) && ld4(sk + (8 as! u64)) == (0 as! u32):
-		net_sock_demux(8)
-		if ld4(sk + (36 as! u64)) <= ld4(sk + (40 as! u64)) && nb == (0 as! u32):
-			stall_ms(10 as! u64)
-		i = i + 1
-	rxlen u32 := ld4(sk + (36 as! u64))
-	rxoff u32 := ld4(sk + (40 as! u64))
-	av u32 := rxlen - rxoff
-	if av == (0 as! u32):
-		if ld4(sk + (8 as! u64)) != (0 as! u32):
-			return 0 as! i32
-		r i32 := if nb != (0 as! u32): -11 as! i32 else: 0 as! i32
-		return r
-	n u32 := if av < cap: av else: cap
-	hcopy(buf, sk + (48 as! u64) + (rxoff as! u64), n as! u64)
-	nroff u32 := rxoff + n
-	if nroff >= rxlen:
-		st4(sk + (40 as! u64), 0 as! u32)
-		st4(sk + (36 as! u64), 0 as! u32)
-	else:
-		st4(sk + (40 as! u64), nroff)
-	if av > (4096 as! u32) && ld4(sk + (8 as! u64)) == (0 as! u32): sk_ack(sk)
-	return n as! i32
-export "amni_net_sock_poll" amni_net_sock_poll(sid i32, want i32) i32:
-	if sid < (0 as! i32) || sid >= (8 as! i32):
-		return 0 as! i32
-	sk u64 := sock_ptr(sid)
-	if ld4(sk) == (0 as! u32):
-		return 0 as! i32
-	net_sock_demux(8)
-	if ld4(sk + (36 as! u64)) <= ld4(sk + (40 as! u64)) && ld4(sk + (8 as! u64)) == (0 as! u32):
-		stall_ms(2 as! u64)
-		net_sock_demux(8)
-	m i32 ~= 4 as! i32
-	if ld4(sk + (36 as! u64)) > ld4(sk + (40 as! u64)) || ld4(sk + (8 as! u64)) != (0 as! u32):
-		m = m | (1 as! i32)
-	return m
-export "amni_net_sock_close" amni_net_sock_close(sid i32):
-	if sid < (0 as! i32) || sid >= (8 as! i32):
-		return
-	sk u64 := sock_ptr(sid)
-	if ld4(sk) == (0 as! u32):
-		return
-	_ := net_send_tcp(sk + (12 as! u64), sk + (16 as! u64), ld2(sk + (22 as! u64)), ld2(sk + (24 as! u64)), ld4(sk + (28 as! u64)), ld4(sk + (32 as! u64)), 0x11 as! u8, 0 as! u64, 0 as! u16)
-	st4(sk, 0 as! u32)
-udp_ptr(sid i32) u64:
-	return bptr(g_udps) + ((sid as! u64) * (24 as! u64))
-export "amni_net_udp_new" amni_net_udp_new() i32:
-	i := 0
-	while i < 4:
-		u u64 := udp_ptr(i as! i32)
-		if ld4(u) == (0 as! u32):
-			hzero(u, 24 as! u64)
-			st4(u, 1 as! u32)
-			sp u16 := (49200 as! u16) + (g_conn_seq & (0x3FF as! u16))
-			g_conn_seq = g_conn_seq + (1 as! u16)
-			st2(u + (12 as! u64), sp)
-			return i as! i32
-		i = i + 1
-	return -24 as! i32
-export "amni_net_udp_nb" amni_net_udp_nb(sid i32):
-	if sid >= (0 as! i32) && sid < (4 as! i32): st4(udp_ptr(sid) + (4 as! u64), 1 as! u32)
-export "amni_net_udp_sendto" amni_net_udp_sendto(sid i32, ip u32, port u16, buf u64, len u32) i32:
-	if sid < (0 as! i32) || sid >= (4 as! i32):
-		return -9 as! i32
-	u u64 := udp_ptr(sid)
-	if ld4(u) == (0 as! u32):
-		return -9 as! i32
-	if net_up() == 0:
-		return -101 as! i32
-	if ip == (0xFFFFFFFF as! u32):
-		for i 6: st1(u + ((14 + i) as! u64), 255 as! u8)
-	elif ld4(u + (8 as! u64)) == (0 as! u32):
-		mac byte[6] ~= []
-		if net_resolve_mac(gw_ip_p(), bptr(mac)) == 0:
-			return -101 as! i32
-		hcopy(u + (14 as! u64), bptr(mac), 6 as! u64)
-		st4(u + (8 as! u64), 1 as! u32)
-	dip byte[4] ~= []
-	st1(bptr(dip), (ip >> (24 as! u32)) as! u8)
-	st1(bptr(dip) + (1 as! u64), (ip >> (16 as! u32)) as! u8)
-	st1(bptr(dip) + (2 as! u64), (ip >> (8 as! u32)) as! u8)
-	st1(bptr(dip) + (3 as! u64), (ip & (0xFF as! u32)) as! u8)
-	_ := net_send_udp(bptr(dip), u + (14 as! u64), ld2(u + (12 as! u64)), port, buf, len as! u16)
-	return len as! i32
-export "amni_net_udp_recvfrom" amni_net_udp_recvfrom(sid i32, buf u64, cap u32, oip u64, oport u64) i32:
-	if sid < (0 as! i32) || sid >= (4 as! i32):
-		return -9 as! i32
-	u u64 := udp_ptr(sid)
-	if ld4(u) == (0 as! u32):
-		return -9 as! i32
-	rb u64 := bptr(g_rx_tmp)
-	rl_b byte[4] ~= []
-	nb u32 := ld4(u + (4 as! u64))
-	iters := if nb != (0 as! u32): 3 else: 200
-	usport u16 := ld2(u + (12 as! u64))
-	it := 0
-	while it < iters:
-		any := 0
-		while net_recv(rb, 1536 as! u32, bptr(rl_b)) != 0:
-			any = 1
-			rl u32 := ld4(bptr(rl_b))
-			if rl < (42 as! u32) || ld1(rb + (12 as! u64)) != (0x08 as! u8) || ld1(rb + (13 as! u64)) != (0 as! u8): continue
-			ip u64 := rb + (14 as! u64)
-			if ld1(ip + (9 as! u64)) != (17 as! u8): continue
-			ihl := ((ld1(ip) & (0x0F as! u8)) as! int) * 4
-			udp u64 := ip + (ihl as! u64)
-			sp u16 := (((ld1(udp) as! u32) << (8 as! u32)) | (ld1(udp + (1 as! u64)) as! u32)) as! u16
-			dp u16 := (((ld1(udp + (2 as! u64)) as! u32) << (8 as! u32)) | (ld1(udp + (3 as! u64)) as! u32)) as! u16
-			if dp != usport: continue
-			ulen := (((ld1(udp + (4 as! u64)) as! u32) << (8 as! u32)) | (ld1(udp + (5 as! u64)) as! u32)) as! int
-			plen := ulen - 8
-			if plen < 0: plen = 0
-			uavail := (rl as! int) - 14 - ihl - 8
-			if uavail < 0: uavail = 0
-			if plen > uavail: plen = uavail
-			n u32 ~= plen as! u32
-			if n > cap: n = cap
-			if n > (0 as! u32):
-				hcopy(buf, udp + (8 as! u64), n as! u64)
-			if oip != (0 as! u64):
-				sip u32 := ((ld1(ip + (12 as! u64)) as! u32) << (24 as! u32)) | ((ld1(ip + (13 as! u64)) as! u32) << (16 as! u32)) | ((ld1(ip + (14 as! u64)) as! u32) << (8 as! u32)) | (ld1(ip + (15 as! u64)) as! u32)
-				st4(oip, sip)
-			if oport != (0 as! u64):
-				st2(oport, sp)
-			return n as! i32
-		if any == 0 && nb == (0 as! u32):
-			stall_ms(10 as! u64)
-		it = it + 1
-	r i32 := if nb != (0 as! u32): -11 as! i32 else: 0 as! i32
-	return r
-export "amni_net_udp_close" amni_net_udp_close(sid i32):
-	if sid < (0 as! i32) || sid >= (4 as! i32):
-		return
-	u u64 := udp_ptr(sid)
-	if ld4(u) != (0 as! u32):
-		st4(u, 0 as! u32)
 dns_go(host u64, out_ip u64) i32:
 	if net_up() == 0:
 		return -1 as! i32
@@ -2131,10 +1831,10 @@ https_seed(out u64):
 	st1(p + (9 as! u64), (g_ip_id >> (8 as! u16)) as! u8)
 	i = 0
 	while i < 4:
-		st1(p + (10 as! u64) + (i as! u64), ((g_https_seq >> ((i * 8) as! u32)) & (0xFF as! u32)) as! u8)
+		st1(p + (10 as! u64) + (i as! u64), (mono_ns() >> ((i * 8) as! u64)) as! u8)
 		i = i + 1
-	st1(p + (14 as! u64), (g_fetch_sp & (0xFF as! u16)) as! u8)
-	st1(p + (15 as! u64), (g_fetch_sp >> (8 as! u16)) as! u8)
+	st1(p + (14 as! u64), ((rdrand() & (0xFF as! u64))) as! u8)
+	st1(p + (15 as! u64), (rdrand() & (0xFF as! u64)) as! u8)
 	t2 u64 := rdtsc()
 	i = 0
 	while i < 8:
@@ -2148,77 +1848,24 @@ https_seed(out u64):
 	sha256(p, 32 as! u32, out)
 	st1(p, ld1(p) ^ (0xA5 as! u8))
 	sha256(p, 32 as! u32, out + (32 as! u64))
-https_send_cb(io u64, buf u64, len u32) i32:
-	off u32 ~= 0 as! u32
-	while off < len:
-		n u32 ~= len - off
-		if n > (1400 as! u32):
-			n = 1400 as! u32
-		if net_send_tcp(bptr(g_fetch_ip), bptr(g_fetch_mac), g_fetch_sp, g_fetch_dport, g_https_seq, g_https_ack, 0x18 as! u8, buf + (off as! u64), n as! u16) == 0:
-			return 0 as! i32
-		g_https_seq = g_https_seq + n
-		off = off + n
-	return 1 as! i32
-https_pump_once() int:
-	fl_b byte[1] ~= []
-	sq_b byte[4] ~= []
-	ak_b byte[4] ~= []
-	pl_b byte[8] ~= []
-	pll_b byte[4] ~= []
-	if net_check_tcp(bptr(g_fetch_ip), g_fetch_dport, g_fetch_sp, bptr(fl_b), bptr(sq_b), bptr(ak_b), bptr(pl_b), bptr(pll_b), bptr(g_fetch_rbuf), 2048 as! u32) == 0:
-		return 0
-	pll u32 := ld4(bptr(pll_b))
-	sq u32 := ld4(bptr(sq_b))
-	if pll > (0 as! u32) && sq == g_https_ack:
-		if g_https_rxt + pll > (16384 as! u32) && g_https_rxh > (0 as! u32):
-			rem u32 := g_https_rxt - g_https_rxh
-			i u32 ~= 0 as! u32
-			while i < rem:
-				st1(bptr(g_https_rx) + (i as! u64), ld1(bptr(g_https_rx) + ((g_https_rxh + i) as! u64)))
-				i = i + (1 as! u32)
-			g_https_rxt = rem
-			g_https_rxh = 0 as! u32
-		if g_https_rxt + pll <= (16384 as! u32):
-			hcopy(bptr(g_https_rx) + (g_https_rxt as! u64), ld8(bptr(pl_b)), pll as! u64)
-			g_https_rxt = g_https_rxt + pll
-			g_https_ack = g_https_ack + pll
-	if pll > (0 as! u32):
-		_ := net_send_tcp(bptr(g_fetch_ip), bptr(g_fetch_mac), g_fetch_sp, g_fetch_dport, g_https_seq, g_https_ack, 0x10 as! u8, 0 as! u64, 0 as! u16)
-	if (ld1(bptr(fl_b)) & (0x01 as! u8)) != (0 as! u8) && sq + pll == g_https_ack:
-		g_https_ack = g_https_ack + (1 as! u32)
-		_ := net_send_tcp(bptr(g_fetch_ip), bptr(g_fetch_mac), g_fetch_sp, g_fetch_dport, g_https_seq, g_https_ack, 0x10 as! u8, 0 as! u64, 0 as! u16)
-		return -1
-	return 1
+https_send_cb(io u64, buf u64, len u32) i32: if amni_net_sock_send(g_https_sid, buf, len) == (len as! i32) { 1 as! i32 } else { 0 as! i32 }
 https_recv_cb(io u64, buf u64, len u32) i32:
-	got u32 ~= 0 as! u32
-	idle u32 ~= 0 as! u32
-	closed := 0
+	got u32 ~= 0 as! u32; last u64 ~= mono_ns()
 	while got < len:
-		avail u32 := g_https_rxt - g_https_rxh
-		if avail > (0 as! u32):
-			n u32 ~= len - got
-			if n > avail: n = avail
-			hcopy(buf + (got as! u64), bptr(g_https_rx) + (g_https_rxh as! u64), n as! u64)
-			g_https_rxh = g_https_rxh + n
-			got = got + n
-			if g_https_rxh == g_https_rxt:
-				g_https_rxh = 0 as! u32
-				g_https_rxt = 0 as! u32
-			idle = 0 as! u32
-			continue
-		if closed != 0:
-			return 0 as! i32
-		r := https_pump_once()
-		if r < 0:
-			closed = 1
-		elif r == 0:
-			idle = idle + (1 as! u32)
-			if idle > (5000 as! u32):
-				return 0 as! i32
-			stall_ms(1 as! u64)
+		r i32 := amni_net_sock_recv(g_https_sid, buf + (got as! u64), len - got)
+		if r > (0 as! i32): got = got + (r as! u32); last = mono_ns()
+		elif r != (-11 as! i32) || mono_ns() - last > g_https_wait: return 0 as! i32
 		else:
-			idle = 0 as! u32
-	return 1 as! i32
+			if g_https_tick != (0 as! u64) && c_call<i32>(g_https_tick, g_https_cx) != (0 as! i32): return 0 as! i32
+			stall_ms(1 as! u64)
+	1 as! i32
+https_put(p u64, n u32) bool:
+	o u32 ~= 0 as! u32; rl byte[4] ~= []
+	while o < n:
+		k u32 := if n - o > (16000 as! u32) { 16000 as! u32 } else { n - o }
+		if tls_wrap(bptr(g_https_tls), 23 as! u8, p + (o as! u64), k, bptr(g_https_fullrec), 18000 as! u32, bptr(rl)) == (0 as! i32) || https_send_cb(0 as! u64, bptr(g_https_fullrec), ld4(bptr(rl))) == (0 as! i32): return false
+		o = o + k
+	true
 hdr_has(h u64, k str) int:
 	if h == (0 as! u64):
 		return 0
@@ -2336,6 +1983,7 @@ https_run_to(meth u64, body u64, blen u32, xhdr u64, trust i32, out u64, ocap u3
 	if tls_hs(tlsp, bptr(g_fetch_host), 0 as! u64, c_callback(https_send_cb), c_callback(https_recv_cb)) != (1 as! i32):
 		ser_lit("[tls] no secure connection\r\n")
 		return -1
+	seen := 0
 	clen u32 := ld4(tlsp + (4752 as! u64))
 	if clen > (0 as! u32):
 		x509_ctx_init(bptr(g_x509_ctx))
@@ -2388,39 +2036,33 @@ https_run_to(meth u64, body u64, blen u32, xhdr u64, trust i32, out u64, ocap u3
 			if reject != 0:
 				ser_lit("[tls] certificate not trusted\r\n")
 				return -1
+			seen = 1
+	if trust != (0 as! i32) && seen == 0:
+		ser_lit("[tls] certificate missing or unreadable\r\n")
+		return -1
 	rp u64 := bptr(g_https_req)
 	rl := 0
 	mp u64 := if meth != (0 as! u64) && ld1(meth) != (0 as! u8): meth else: fptr("GET")
 	rl = buf_append(rp, rl, 64, mp)
 	st1(rp + (rl as! u64), 32 as! u8)
 	rl = rl + 1
-	rl = buf_append(rp, rl, 300, bptr(g_fetch_path))
-	rl = buf_append(rp, rl, 340, fptr(" HTTP/1.1\r\nHost: "))
-	rl = buf_append(rp, rl, 420, bptr(g_fetch_host))
+	rl = buf_append(rp, rl, 2200, bptr(g_fetch_path))
+	rl = buf_append(rp, rl, 2300, fptr(" HTTP/1.1\r\nHost: "))
+	rl = buf_append(rp, rl, 2500, bptr(g_fetch_host))
 	if body != (0 as! u64) && blen > (0 as! u32):
 		if hdr_has(xhdr, "content-type:") == 0:
-			rl = buf_append(rp, rl, 470, fptr("\r\nContent-Type: application/json"))
-		rl = buf_append(rp, rl, 500, fptr("\r\nContent-Length: "))
-		rl = buf_append_dec(rp, rl, 520, blen)
+			rl = buf_append(rp, rl, 2700, fptr("\r\nContent-Type: application/json"))
+		rl = buf_append(rp, rl, 2800, fptr("\r\nContent-Length: "))
+		rl = buf_append_dec(rp, rl, 2900, blen)
 	if xhdr != (0 as! u64) && ld1(xhdr) != (0 as! u8):
-		rl = buf_append(rp, rl, 524, fptr("\r\n"))
-		rl = buf_append(rp, rl, 640, xhdr)
-	rl = buf_append(rp, rl, 920, fptr("\r\nAccept: text/html,application/xhtml+xml,text/css,*/*;q=0.8\r\nAccept-Encoding: identity\r\nAccept-Language: en-US,en;q=0.9\r\nUser-Agent: Mozilla/5.0 (X11; Amni-Core Helium) AppleWebKit/537.36\r\nConnection: close\r\n\r\n"))
-	if body != (0 as! u64) && blen > (0 as! u32):
-		bi u32 ~= 0 as! u32
-		while bi < blen && rl < 1018:
-			st1(rp + (rl as! u64), ld1(body + (bi as! u64)))
-			rl = rl + 1
-			bi = bi + (1 as! u32)
-	reclen_b byte[4] ~= []
-	if tls_wrap(tlsp, 23 as! u8, rp, rl as! u32, bptr(g_https_rec), 1280 as! u32, bptr(reclen_b)) == (0 as! i32):
-		return -1
-	if https_send_cb(0 as! u64, bptr(g_https_rec), ld4(bptr(reclen_b))) == (0 as! i32):
-		return -1
+		rl = buf_append(rp, rl, 2900, fptr("\r\n"))
+		rl = buf_append(rp, rl, 15000, xhdr)
+	rl = buf_append(rp, rl, 16380, fptr("\r\nAccept: text/html,application/xhtml+xml,text/css,*/*;q=0.8\r\nAccept-Encoding: identity\r\nAccept-Language: en-US,en;q=0.9\r\nUser-Agent: Mozilla/5.0 (X11; Amni-Core Helium) AppleWebKit/537.36\r\nConnection: close\r\n\r\n"))
+	if !https_put(rp, rl as! u32) || (body != (0 as! u64) && blen > (0 as! u32) && !https_put(body, blen)): return -1
 	ol u32 ~= 0 as! u32
 	printed := 0
 	it := 0
-	while it < 512:
+	while it < 512 || g_https_cb != (0 as! u64) || ol < ocap:
 		hdr byte[5] ~= []
 		if https_recv_cb(0 as! u64, bptr(hdr), 5 as! u32) == (0 as! i32):
 			break
@@ -2442,6 +2084,7 @@ https_run_to(meth u64, body u64, blen u32, xhdr u64, trust i32, out u64, ocap u3
 			break
 		if ict == (23 as! u8):
 			pl u32 := ld4(bptr(pl_b))
+			if g_https_cb != (0 as! u64) && c_call<i32>(g_https_cb, g_https_cx, bptr(g_https_pt), pl) != (0 as! i32): break
 			if out != (0 as! u64):
 				n u32 ~= pl
 				if ol + n > ocap:
@@ -2456,63 +2099,25 @@ https_run_to(meth u64, body u64, blen u32, xhdr u64, trust i32, out u64, ocap u3
 	res := if printed > 0: 1 else: 0
 	return res
 https_go(ip u64, port u16, host u64, path u64, meth u64, body u64, blen u32, xhdr u64, trust i32, out u64, ocap u32) i32:
-	if net_up() == 0:
-		return -1 as! i32
-	net_drain_rx()
-	mac byte[6] ~= []
-	if net_resolve_mac(gw_ip_p(), bptr(mac)) == 0:
-		return -2 as! i32
-	hcopy(bptr(g_fetch_ip), ip, 4 as! u64)
-	hcopy(bptr(g_fetch_mac), bptr(mac), 6 as! u64)
-	g_fetch_sp = next_sport()
-	g_fetch_dport = port
-	hi := 0
-	while ld1(host + (hi as! u64)) != (0 as! u8) && hi < 79:
-		st1(bptr(g_fetch_host) + (hi as! u64), ld1(host + (hi as! u64)))
-		hi = hi + 1
-	st1(bptr(g_fetch_host) + (hi as! u64), 0 as! u8)
-	pp := 0
-	while ld1(path + (pp as! u64)) != (0 as! u8) && pp < 159:
-		st1(bptr(g_fetch_path) + (pp as! u64), ld1(path + (pp as! u64)))
-		pp = pp + 1
-	st1(bptr(g_fetch_path) + (pp as! u64), 0 as! u8)
-	seq u32 := (0x71C0 as! u32) + (g_ip_id as! u32) * (7 as! u32)
-	_ := net_send_tcp(bptr(g_fetch_ip), bptr(g_fetch_mac), g_fetch_sp, g_fetch_dport, seq, 0 as! u32, 0x02 as! u8, 0 as! u64, 0 as! u16)
-	fl_b byte[1] ~= []
-	sq_b byte[4] ~= []
-	ak_b byte[4] ~= []
-	pl_b byte[8] ~= []
-	pll_b byte[4] ~= []
-	est := 0
-	i := 0
-	while i < 400 && est == 0:
-		if net_check_tcp(bptr(g_fetch_ip), g_fetch_dport, g_fetch_sp, bptr(fl_b), bptr(sq_b), bptr(ak_b), bptr(pl_b), bptr(pll_b), bptr(g_fetch_rbuf), 1600 as! u32) != 0:
-			if (ld1(bptr(fl_b)) & (0x12 as! u8)) == (0x12 as! u8):
-				g_https_ack = ld4(bptr(sq_b)) + (1 as! u32)
-				g_https_seq = seq + (1 as! u32)
-				_ := net_send_tcp(bptr(g_fetch_ip), bptr(g_fetch_mac), g_fetch_sp, g_fetch_dport, g_https_seq, g_https_ack, 0x10 as! u8, 0 as! u64, 0 as! u16)
-				est = 1
-		else:
-			stall_ms(10 as! u64)
-		i = i + 1
-	if est == 0:
-		return -3 as! i32
-	g_https_rxh = 0 as! u32
-	g_https_rxt = 0 as! u32
-	ol_b byte[4] ~= []
-	st4(bptr(ol_b), 0 as! u32)
-	hr := https_run_to(meth, body, blen, xhdr, trust, out, ocap, bptr(ol_b))
-	if hr < 0:
-		return -5 as! i32
-	return ld4(bptr(ol_b)) as! i32
+	if net_up() == 0: return -1 as! i32
+	if g_https_busy != 0: return -16 as! i32
+	st1(bptr(g_fetch_host) + (buf_append(bptr(g_fetch_host), 0, 199, host) as! u64), 0 as! u8); st1(bptr(g_fetch_path) + (buf_append(bptr(g_fetch_path), 0, 2047, path) as! u64), 0 as! u8)
+	g_https_sid = amni_net_sock_new(1 as! i32)
+	if g_https_sid < (0 as! i32): return -2 as! i32
+	g_https_busy = 1; ol_b byte[4] ~= []; st4(bptr(ol_b), 0 as! u32)
+	r i32 := if amni_net_sock_connect(g_https_sid, ip, port) != (0 as! i32) { -3 as! i32 } elif https_run_to(meth, body, blen, xhdr, trust, out, ocap, bptr(ol_b)) < 0 { -5 as! i32 } else { ld4(bptr(ol_b)) as! i32 }
+	amni_net_sock_close(g_https_sid); g_https_busy = 0; r
+export "amni_net_https_stream" net_https_stream(ip u64, port u16, host u64, path u64, meth u64, body u64, blen u32, xhdr u64, cb u64, cx u64, tick u64) i32:
+	if g_https_busy != 0: return -16 as! i32
+	g_https_cb = cb; g_https_cx = cx; g_https_tick = tick; g_https_wait = 290000000000 as! u64
+	r i32 := https_go(ip, port, host, path, meth, body, blen, xhdr, 1 as! i32, 0 as! u64, 0 as! u32)
+	g_https_cb = 0 as! u64; g_https_tick = 0 as! u64; g_https_wait = 7000000000 as! u64; r
 export "amni_net_https_req" amni_net_https_req(ip u64, port u16, host u64, path u64, meth u64, body u64, blen u32, xhdr u64, trust i32, out u64, ocap u32) i32:
 	wp_lock(); r i32 := https_go(ip, port, host, path, meth, body, blen, xhdr, trust, out, ocap); wp_unlock(); return r
 export "amni_net_dns_resolve" amni_net_dns_resolve(host u64, out_ip u64) i32:
 	wp_lock(); r i32 := dns_go(host, out_ip); wp_unlock(); return r
 export "amni_net_tcp_fetch" amni_net_tcp_fetch(ip u64, port u16, req u64, rlen u32, out u64, ocap u32) i32:
 	wp_lock(); r i32 := fetch_go(ip, port, req, rlen, out, ocap); wp_unlock(); return r
-export "amni_net_sock_connect" amni_net_sock_connect(sid i32, ip u64, port u16) i32:
-	wp_lock(); r i32 := conn_go(sid, ip, port); wp_unlock(); return r
 export "efi_net_ping" efi_net_ping(ip4 u64) i32:
 	wp_lock(); r i32 := ping_go(ip4); wp_unlock(); return r
 export "efi_net_dhcp" efi_net_dhcp() i32:

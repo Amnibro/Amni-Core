@@ -1,0 +1,126 @@
+extern ld1(p u64) u8 = "hr_ld1"
+extern st1(p u64, v u8) = "hr_st1"
+extern ld2(p u64) u16 = "hr_ld2"
+extern st2(p u64, v u16) = "hr_st2"
+extern ld8(p u64) u64 = "hr_ld8"
+extern st8(p u64, v u64) = "hr_st8"
+extern hcopy(d u64, s u64, n u64) = "hr_copy"
+extern hzero(d u64, n u64) = "hr_zero"
+extern bptr(b const byte[:]) u64 = "hr_ffi_ptr"
+extern fptr(s str) u64 = "hr_ffi_ptr"
+g_in u64 ~= 0 as! u64
+g_ie int ~= 0
+g_ip int ~= 0
+g_bb u64 ~= 0 as! u64
+g_bc int ~= 0
+g_bad int ~= 0
+g_lh byte[704] ~= []
+g_dh byte[704] ~= []
+g_ln byte[640] ~= []
+at(p u64, o int) u64: p + (o as! u64)
+l1(p u64) int: ld1(p) as! int
+cl(p u64) int:
+	n int ~= 0
+	while l1(at(p, n)) != 0: n = n + 1
+	n
+eqn(p u64, s u64, n int) bool:
+	i int ~= 0
+	while i < n && ld1(at(p, i)) == ld1(at(s, i)): i = i + 1
+	i == n
+find(p u64, from int, n int, s u64) int:
+	k int := cl(s); i int ~= from
+	while i + k <= n && !eqn(at(p, i), s, k): i = i + 1
+	if i + k <= n { i } else { -1 }
+bits(k int) int:
+	while g_bc < k:
+		if g_ip >= g_ie: g_bad = 1; return 0
+		g_bb = g_bb | ((l1(at(g_in, g_ip)) as! u64) << (g_bc as! u64)); g_ip = g_ip + 1; g_bc = g_bc + 8
+	v int := (g_bb & (((1 as! u64) << (k as! u64)) - (1 as! u64))) as! int; g_bb = g_bb >> (k as! u64); g_bc = g_bc - k; v
+huff(h u64, s u64, n int):
+	of byte[32] ~= []; o u64 := bptr(of[..]); hzero(o, 32 as! u64); hzero(h, 32 as! u64)
+	for i n: k int := l1(at(s, i)) * 2; st2(at(h, k), ld2(at(h, k)) + (1 as! u16))
+	st2(h, 0 as! u16); f int ~= 1
+	for i 14: st2(at(o, (i + 2) * 2), ld2(at(o, (i + 1) * 2)) + ld2(at(h, (i + 1) * 2)))
+	for i 15: f = (f * 2) - (ld2(at(h, (i + 1) * 2)) as! int); if f < 0: g_bad = 1
+	for i n:
+		k int := l1(at(s, i)) * 2
+		if k != 0: st2(at(h, 32 + ((ld2(at(o, k)) as! int) * 2)), i as! u16); st2(at(o, k), ld2(at(o, k)) + (1 as! u16))
+sym(h u64) int:
+	c int ~= 0; f int ~= 0; x int ~= 0
+	for i 15:
+		c = c | bits(1); k int := ld2(at(h, (i + 1) * 2)) as! int
+		if c - k < f: return ld2(at(h, 32 + ((x + (c - f)) * 2))) as! int
+		x = x + k; f = (f + k) * 2; c = c * 2
+	g_bad = 1; 0
+export "amni_inflate" inflate(src u64, n i64, out u64, cap i64, used u64) i64:
+	h u64 := bptr(g_lh[..]); d u64 := bptr(g_dh[..]); s u64 := bptr(g_ln[..]); od u64 := fptr("\x10\x11\x12\x00\x08\x07\x09\x06\x0a\x05\x0b\x04\x0c\x03\x0d\x02\x0e\x01\x0f")
+	g_in = src; g_ie = n as! int; g_ip = 0; g_bb = 0 as! u64; g_bc = 0; g_bad = 0; o int ~= 0; z int := cap as! int; last int ~= 0
+	while last == 0 && g_bad == 0:
+		last = bits(1); t int := bits(2)
+		if t == 0:
+			g_ip = g_ip - (g_bc / 8); g_bb = 0 as! u64; g_bc = 0; k int := bits(16); _ := bits(16)
+			if g_ip + k > g_ie || o + k > z: g_bad = 1; break
+			hcopy(at(out, o), at(src, g_ip), k as! u64); g_ip = g_ip + k; o = o + k; continue
+		if t == 3: g_bad = 1; break
+		if t == 1:
+			for i 288: st1(at(s, i), (if i < 144 { 8 } elif i < 256 { 9 } elif i < 280 { 7 } else { 8 }) as! u8)
+			for i 30: st1(at(s, 288 + i), 5 as! u8)
+			huff(h, s, 288); huff(d, at(s, 288), 30)
+		else:
+			nl int := bits(5) + 257; nd int := bits(5) + 1; nc int := bits(4) + 4; hzero(s, 640 as! u64)
+			for i nc: st1(at(s, l1(at(od, i))), bits(3) as! u8)
+			huff(h, s, 19); i int ~= 0; hzero(s, 640 as! u64)
+			while i < nl + nd && g_bad == 0:
+				c int := sym(h)
+				if c < 16: st1(at(s, i), c as! u8); i = i + 1; continue
+				v int := if c == 16 && i > 0 { l1(at(s, i - 1)) } else { 0 }; r int ~= if c == 16 { 3 + bits(2) } elif c == 17 { 3 + bits(3) } else { 11 + bits(7) }
+				if i + r > nl + nd: g_bad = 1; break
+				while r > 0: st1(at(s, i), v as! u8); i = i + 1; r = r - 1
+			if g_bad != 0: break
+			huff(d, at(s, nl), nd); huff(h, s, nl)
+		while g_bad == 0:
+			c int := sym(h)
+			if c == 256: break
+			if c < 256:
+				if o >= z: g_bad = 1; break
+				st1(at(out, o), c as! u8); o = o + 1; continue
+			e int := if c < 265 || c == 285 { 0 } else { (c - 261) / 4 }
+			k int := if c == 285 { 258 } elif c < 265 { c - 254 } else { 3 + ((4 + ((c - 265) % 4)) << e) + bits(e) }
+			y int := sym(d); f int := if y < 4 { 0 } else { (y / 2) - 1 }; b int := if y < 4 { 1 + y } else { 1 + ((2 + (y % 2)) << f) + bits(f) }
+			if g_bad != 0 || c > 285 || y > 29 || b > o || o + k > z: g_bad = 1; break
+			for i k: st1(at(out, o + i), ld1(at(out, o + i - b)))
+			o = o + k
+	if used != (0 as! u64): st8(used, (g_ip - (g_bc / 8)) as! u64)
+	if g_bad == 0 { o as! i64 } else { -1 as! i64 }
+export "amni_gunzip" gunzip(src u64, n0 i64, out u64, cap i64, tail u64) i64:
+	n int := n0 as! int; p int ~= 0; o int ~= 0; ub byte[8] ~= []; up u64 := bptr(ub[..])
+	while p + 18 <= n && l1(at(src, p)) == 31 && l1(at(src, p + 1)) == 139:
+		if tail != (0 as! u64): st8(tail, p as! u64)
+		f int := l1(at(src, p + 3)); p = p + 10
+		if (f & 4) != 0: p = p + 2 + l1(at(src, p)) + (l1(at(src, p + 1)) * 256)
+		for i 2:
+			if (f & (8 << i)) != 0:
+				while p < n && l1(at(src, p)) != 0: p = p + 1
+				p = p + 1
+		if (f & 2) != 0: p = p + 2
+		if p >= n: return -1 as! i64
+		r int := inflate(at(src, p), (n - p) as! i64, at(out, o), cap - (o as! i64), up) as! int
+		if r < 0: return -1 as! i64
+		p = p + (ld8(up) as! int) + 8
+		if p > n || ((ld2(at(src, p - 4)) as! int) | ((ld2(at(src, p - 2)) as! int) << 16)) != r: return -1 as! i64
+		o = o + r
+	if o > 0 { o as! i64 } else { -1 as! i64 }
+has_dot(p u64) bool: find(p, 0, cl(p), fptr(".so.")) >= 0
+export "amni_tar_find" tar_find(p u64, n0 i64, want u64, size u64) u64:
+	n int := n0 as! int; i int ~= 0; k int := cl(want)
+	while i + 512 <= n:
+		if l1(at(p, i)) == 0: i = i + 512; continue
+		z int ~= 0
+		for j 11: c int := l1(at(p, i + 124 + j)); if c >= 48 && c < 56: z = (z * 8) + (c - 48)
+		e int ~= 0; b int ~= 0; y int := l1(at(p, i + 156))
+		while e < 100 && l1(at(p, i + e)) != 0: b = if l1(at(p, i + e)) == 47 { e + 1 } else { b }; e = e + 1
+		b = if find(want, 0, k, fptr("/")) >= 0 { e - k } else { b }; m int := if b < 0 { 0 } else { l1(at(p, i + b + k)) }
+		if (y == 48 || y == 0) && z > 0 && b >= 0 && (b == 0 || l1(at(p, i + b - 1)) == 47) && eqn(at(p, i + b), want, k) && (b + k == e || (m == 46 && has_dot(want))) && i + 512 + z <= n: st8(size, z as! u64); return at(p, i + 512)
+		i = i + 512 + (((z + 511) / 512) * 512)
+	0 as! u64
+main(): return

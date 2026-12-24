@@ -1,0 +1,440 @@
+extern ld1(p u64) u8 = "hr_ld1"
+extern st1(p u64, v u8) = "hr_st1"
+extern ld2(p u64) u16 = "hr_ld2"
+extern st2(p u64, v u16) = "hr_st2"
+extern ld4(p u64) u32 = "hr_ld4"
+extern st4(p u64, v u32) = "hr_st4"
+extern ld8(p u64) u64 = "hr_ld8"
+extern st8(p u64, v u64) = "hr_st8"
+extern hcopy(d u64, s u64, n u64) = "hr_copy"
+extern hzero(d u64, n u64) = "hr_zero"
+extern bptr(b const byte[:]) u64 = "hr_ffi_ptr"
+extern fptr(s str) u64 = "hr_ffi_ptr"
+extern os_state() u64 = "hr_os_state"
+extern nic_tx(pkt u64, n u32) i32 = "amni_nic_tx"
+extern nic_rx(buf u64, sz u32, on u64) i32 = "amni_nic_rx"
+extern nic_mac(ip u64, omac u64) i32 = "amni_nic_mac"
+extern nic_id() u64 = "amni_nic_id"
+extern nic_stall(ms u64) = "amni_nic_stall"
+extern nic_up() i32 = "amni_net_ready"
+extern mono() u64 = "amni_mono_ns"
+extern keep(pages u64) u64 = "amni_vm_keep"
+extern fd_new() i32 = "amni_fd_new"
+extern fd_at(fd i32) u64 = "amni_fd_at"
+g_nm u64 ~= 0 as! u64
+g_nr byte[1648] ~= []
+g_nt byte[1648] ~= []
+g_nw byte[1648] ~= []
+g_id int ~= 1
+g_ps int ~= 0
+at(p u64, o int) u64: p + (o as! u64)
+l1(p u64) int: ld1(p) as! int
+s1(p u64, v int): st1(p, v as! u8)
+l4(p u64) int: (ld4(p) as! i32) as! int
+s4(p u64, v int): st4(p, v as! u32)
+l8(p u64) int: ld8(p) as! int
+s8(p u64, v int): st8(p, v as! u64)
+b2(p u64) int: (l1(p) * 256) + l1(at(p, 1))
+b4(p u64) int: (b2(p) * 65536) + b2(at(p, 2))
+w2(p u64, v int): s1(p, (v >> 8) & 255); s1(at(p, 1), v & 255)
+w4(p u64, v int): w2(p, (v >> 16) & 65535); w2(at(p, 2), v & 65535)
+m32(v int) int: v & 0xFFFFFFFF
+sd(a int, b int) int: (((m32(a - b)) as! u32) as! i32) as! int
+least(a int, b int) int: if a < b { a } else { b }
+ms() int: (mono() / (1000000 as! u64)) as! int
+sk(k int) u64: at(g_nm, k * 512)
+us(k int) u64: at(g_nm, 16384 + (k * 128))
+uq(k int, i int) u64: at(g_nm, 20480 + (((k * 8) + i) * 1552))
+rxb(k int) u64: at(g_nm, 221184 + (k * 262144))
+txb(k int) u64: at(g_nm, 8609792 + (k * 65536))
+ready() bool:
+	if g_nm != (0 as! u64): return true
+	g_nm = keep(2614 as! u64)
+	if g_nm == (0 as! u64): return false
+	hzero(g_nm, 20480 as! u64); g_ps = ((mono() >> (10 as! u64)) as! int) & 8191
+	true
+addup(p u64, n int) int:
+	s int ~= 0; i int ~= 0
+	while i + 4 <= n: s = s + (ld4(at(p, i)) as! int); i = i + 4
+	while i + 2 <= n: s = s + (ld2(at(p, i)) as! int); i = i + 2
+	if i < n: s = s + l1(at(p, i))
+	s
+fold(v int) int:
+	s int ~= v
+	while s > 65535: s = (s & 65535) + (s >> 16)
+	s
+pseudo(ip u64, pr int, n int) int: addup(at(ip, 12), 8) + (pr * 256) + ((n & 255) * 256) + (n >> 8)
+put(b u64, cap int, pos int, src u64, n int):
+	p int := pos % cap; h int := least(n, cap - p)
+	hcopy(at(b, p), src, h as! u64)
+	if n > h: hcopy(b, at(src, h), (n - h) as! u64)
+get(d u64, b u64, cap int, pos int, n int):
+	p int := pos % cap; h int := least(n, cap - p)
+	hcopy(d, at(b, p), h as! u64)
+	if n > h: hcopy(at(d, h), b, (n - h) as! u64)
+frame(p u64, mac u64, dip u64, pr int, n int) u64:
+	hzero(p, 74 as! u64); hcopy(p, mac, 6 as! u64); hcopy(at(p, 6), at(nic_id(), 16), 6 as! u64); s1(at(p, 12), 8)
+	ip u64 := at(p, 14); s1(ip, 69); w2(at(ip, 2), 20 + n); g_id = (g_id + 1) & 65535; w2(at(ip, 4), g_id); s1(at(ip, 6), 64); s1(at(ip, 8), 64); s1(at(ip, 9), pr)
+	hcopy(at(ip, 12), nic_id(), 4 as! u64); hcopy(at(ip, 16), dip, 4 as! u64); st2(at(ip, 10), (fold(addup(ip, 20)) ^ 65535) as! u16); ip
+seg(k int, sq int, fl int, off int, n int):
+	s u64 := sk(k); p u64 := bptr(g_nt[..]); o int := if (fl & 2) != 0 { 8 } else { 0 }; ip u64 := frame(p, at(s, 40), at(s, 32), 6, 20 + o + n); t u64 := at(ip, 20)
+	w2(t, l8(at(s, 48))); w2(at(t, 2), l8(at(s, 56))); w4(at(t, 4), sq)
+	if (fl & 16) != 0: w4(at(t, 8), l8(at(s, 96)))
+	room int := 262144 - l8(at(s, 112)); sh int := if o != 0 { 0 } else { l8(at(s, 240)) }; win int := least(room >> sh, 65535)
+	s1(at(t, 12), 80 + (o * 4)); s1(at(t, 13), fl); w2(at(t, 14), win); s8(at(s, 224), win << sh); s8(at(s, 272), 0)
+	if o != 0: w4(at(t, 20), 0x020405B4); w4(at(t, 24), 0x01030303)
+	if n > 0: get(at(t, 20 + o), txb(k), 65536, off, n)
+	st2(at(t, 16), (fold(pseudo(ip, 6, 20 + o + n) + addup(t, 20 + o + n)) ^ 65535) as! u16)
+	_ := nic_tx(p, (54 + o + n) as! u32)
+arm(s u64): s8(at(s, 144), ms() + l8(at(s, 136)))
+flush(k int):
+	s u64 := sk(k); go int ~= 1
+	if l8(at(s, 8)) != 2: return
+	while go != 0:
+		fly int := sd(l8(at(s, 72)), l8(at(s, 64))); left int := l8(at(s, 128)) - fly; w int := least(l8(at(s, 80)), l8(at(s, 256))) - fly; mss int := l8(at(s, 88)); n int := least(least(left, mss), w)
+		go = if n > 0 && (n == mss || n == left || fly == 0) { 1 } else { 0 }
+		if go != 0:
+			seg(k, l8(at(s, 72)), if n == left { 24 } else { 16 }, l8(at(s, 120)) + fly, n); s8(at(s, 72), m32(l8(at(s, 72)) + n))
+			if sd(l8(at(s, 72)), l8(at(s, 264))) > 0: s8(at(s, 264), l8(at(s, 72)))
+			if l8(at(s, 144)) == 0: arm(s)
+	if l8(at(s, 168)) != 0 && l8(at(s, 176)) == 0 && sd(l8(at(s, 72)), l8(at(s, 64))) == l8(at(s, 128)):
+		seg(k, l8(at(s, 72)), 17, 0, 0); s8(at(s, 72), m32(l8(at(s, 72)) + 1)); s8(at(s, 176), 1)
+		if sd(l8(at(s, 72)), l8(at(s, 264))) > 0: s8(at(s, 264), l8(at(s, 72)))
+		if l8(at(s, 144)) == 0: arm(s)
+	if l8(at(s, 128)) > 0 && l8(at(s, 80)) == 0 && l8(at(s, 144)) == 0: arm(s)
+die(k int, e int): s u64 := sk(k); s8(at(s, 8), 5); s8(at(s, 16), e); s8(at(s, 144), 0)
+taken(k int, a int):
+	s u64 := sk(k); d int := least(a, l8(at(s, 128)))
+	if a > l8(at(s, 128)): s8(at(s, 184), 1)
+	s8(at(s, 120), (l8(at(s, 120)) + d) % 65536); s8(at(s, 128), l8(at(s, 128)) - d); s8(at(s, 64), m32(l8(at(s, 64)) + a))
+	if sd(l8(at(s, 72)), l8(at(s, 64))) < 0: s8(at(s, 72), l8(at(s, 64)))
+	s8(at(s, 256), least(l8(at(s, 256)) + a, 65536)); s8(at(s, 136), 300); s8(at(s, 152), 0); s8(at(s, 208), 0); s8(at(s, 144), 0)
+	if l8(at(s, 264)) != l8(at(s, 64)): arm(s)
+data(k int, sq0 int, p0 u64, n0 int):
+	s u64 := sk(k); r int := sd(sq0, l8(at(s, 96))); cut int := if r < 0 { 0 - r } else { 0 }; n int ~= n0 - cut; p u64 := at(p0, cut); o int := if r > 0 { r } else { 0 }
+	have int := l8(at(s, 112)); n = least(n, 262144 - have - o); s8(at(s, 272), 1)
+	if n <= 0: return
+	pos int := l8(at(s, 104)) + have + o
+	if o == 0:
+		put(rxb(k), 262144, pos, p, n); s8(at(s, 112), have + n); s8(at(s, 96), m32(l8(at(s, 96)) + n))
+		if l8(at(s, 280)) != 0 && sd(l8(at(s, 192)), l8(at(s, 96))) <= 0:
+			x int := sd(l8(at(s, 200)), l8(at(s, 96)))
+			if x > 0: s8(at(s, 112), l8(at(s, 112)) + x); s8(at(s, 96), l8(at(s, 200)))
+			s8(at(s, 280), 0)
+	else:
+		a int := l8(at(s, 192)); b int := l8(at(s, 200)); q int := m32(l8(at(s, 96)) + o)
+		if l8(at(s, 280)) == 0: put(rxb(k), 262144, pos, p, n); s8(at(s, 192), q); s8(at(s, 200), m32(q + n)); s8(at(s, 280), 1)
+		elif sd(q, b) <= 0 && sd(q + n, a) >= 0:
+			put(rxb(k), 262144, pos, p, n)
+			if sd(q, a) < 0: s8(at(s, 192), q)
+			if sd(q + n, b) > 0: s8(at(s, 200), m32(q + n))
+		seg(k, l8(at(s, 72)), 16, 0, 0)
+segin(k int, t u64, tl int):
+	s u64 := sk(k); h int := (l1(at(t, 12)) >> 4) * 4; fl int := l1(at(t, 13)); sq int := b4(at(t, 4)); ak int := b4(at(t, 8)); n int := tl - h; st int := l8(at(s, 8))
+	if h < 20 || n < 0: return
+	if (fl & 4) != 0:
+		if st == 1 && (fl & 16) != 0 && ak == l8(at(s, 72)): die(k, -111)
+		if st == 2 && sd(sq, l8(at(s, 96))) >= 0 && sd(sq, l8(at(s, 96))) <= 262144: die(k, -104)
+		return
+	if st == 1:
+		if (fl & 18) != 18 || ak != l8(at(s, 72)): return
+		i int ~= 20; ws int ~= -1; mss int ~= 536
+		while i < h:
+			c int := l1(at(t, i)); ln int := if c < 2 || i + 1 >= h { 1 } else { l1(at(t, i + 1)) }
+			if c == 0 || ln < 1: break
+			if c == 2 && ln == 4: mss = b2(at(t, i + 2))
+			if c == 3 && ln == 3: ws = l1(at(t, i + 2))
+			i = i + ln
+		s8(at(s, 64), ak); s8(at(s, 264), ak); s8(at(s, 96), m32(sq + 1)); s8(at(s, 88), if mss > 1460 || mss < 64 { 1460 } else { mss }); s8(at(s, 80), b2(at(t, 14)))
+		s8(at(s, 240), if ws >= 0 { 3 } else { 0 }); s8(at(s, 248), if ws >= 0 { least(ws, 14) } else { 0 }); s8(at(s, 256), 14600); s8(at(s, 8), 2); s8(at(s, 144), 0); s8(at(s, 152), 0); s8(at(s, 136), 300)
+		seg(k, l8(at(s, 72)), 16, 0, 0); return
+	if st != 2: return
+	if (fl & 16) != 0:
+		a int := sd(ak, l8(at(s, 64))); wnd int := b2(at(t, 14)) << l8(at(s, 248))
+		if a > 0 && a <= sd(l8(at(s, 264)), l8(at(s, 64))): taken(k, a)
+		elif a == 0 && n == 0 && wnd == l8(at(s, 80)) && l8(at(s, 264)) != l8(at(s, 64)):
+			s8(at(s, 208), l8(at(s, 208)) + 1)
+			if l8(at(s, 208)) == 3 && l8(at(s, 128)) > 0: seg(k, l8(at(s, 64)), 16, l8(at(s, 120)), least(l8(at(s, 88)), l8(at(s, 128))))
+		if a >= 0: s8(at(s, 80), wnd)
+	if (fl & 2) != 0: s8(at(s, 272), 1)
+	if n > 0 && l8(at(s, 160)) == 0: data(k, sq, at(t, h), n)
+	if (fl & 1) != 0 && l8(at(s, 160)) == 0 && m32(sq + n) == l8(at(s, 96)): s8(at(s, 96), m32(l8(at(s, 96)) + 1)); s8(at(s, 160), 1); s8(at(s, 272), 1)
+	elif (fl & 1) != 0: s8(at(s, 272), 1)
+	flush(k)
+gram(ip u64, u u64, n int):
+	dp int := b2(at(u, 2)); ln int := least(b2(at(u, 4)), n) - 8
+	if ln < 0: return
+	for k 16:
+		q u64 := us(k)
+		if l8(q) != 0 && l8(at(q, 16)) == dp && l8(at(q, 32)) < 8:
+			e u64 := uq(k, (l8(at(q, 24)) + l8(at(q, 32))) % 8); s8(e, ln); hcopy(at(e, 8), at(ip, 12), 4 as! u64); s8(at(e, 16), b2(u)); hcopy(at(e, 24), at(u, 8), ln as! u64); s8(at(q, 32), l8(at(q, 32)) + 1)
+arp(f u64):
+	if b2(at(f, 20)) != 1 || ld4(at(f, 38)) != ld4(nic_id()): return
+	p u64 := bptr(g_nt[..]); hzero(p, 60 as! u64); hcopy(p, at(f, 22), 6 as! u64); hcopy(at(p, 6), at(nic_id(), 16), 6 as! u64); hcopy(at(p, 12), at(f, 12), 8 as! u64); w2(at(p, 20), 2)
+	hcopy(at(p, 22), at(nic_id(), 16), 6 as! u64); hcopy(at(p, 28), nic_id(), 4 as! u64); hcopy(at(p, 32), at(f, 22), 10 as! u64); _ := nic_tx(p, 60 as! u32)
+clock():
+	t int := ms()
+	for k 32:
+		s u64 := sk(k)
+		if l8(s) == 0: continue
+		if l8(at(s, 216)) != 0 && (l8(at(s, 8)) != 2 || t > l8(at(s, 232)) || (l8(at(s, 184)) != 0 && l8(at(s, 160)) != 0)): s8(s, 0); continue
+		if l8(at(s, 144)) == 0 || t < l8(at(s, 144)): continue
+		r int := l8(at(s, 152)) + 1; s8(at(s, 152), r); s8(at(s, 136), least(l8(at(s, 136)) * 2, 7000)); arm(s)
+		if r > (if l8(at(s, 8)) == 1 { 7 } else { 12 }): die(k, -110)
+		elif l8(at(s, 8)) == 1: seg(k, l8(at(s, 64)), 2, 0, 0)
+		else:
+			s8(at(s, 72), l8(at(s, 64))); s8(at(s, 176), 0); s8(at(s, 256), l8(at(s, 88)) * 2)
+			if l8(at(s, 80)) == 0 && l8(at(s, 128)) > 0:
+				seg(k, l8(at(s, 64)), 16, l8(at(s, 120)), 1); s8(at(s, 72), m32(l8(at(s, 64)) + 1))
+				if sd(l8(at(s, 72)), l8(at(s, 264))) > 0: s8(at(s, 264), l8(at(s, 72)))
+			else: flush(k)
+pump(budget int):
+	lb byte[8] ~= []; lp u64 := bptr(lb[..]); f u64 := bptr(g_nr[..]); i int ~= 0
+	if !ready(): return
+	while i < budget && nic_rx(f, 1600 as! u32, lp) != (0 as! i32):
+		n int := l4(lp); i = i + 1; ip u64 := at(f, 14); h int := (l1(ip) & 15) * 4; tot int := b2(at(ip, 2)); et int := b2(at(f, 12))
+		if et == 0x0806 && n >= 42: arp(f)
+		if et != 0x0800 || n < 42 || (l1(ip) >> 4) != 4 || h < 20 || tot > n - 14 || tot < h + 8 || (b2(at(ip, 6)) & 0x3FFF) != 0: continue
+		if l1(at(ip, 9)) == 17: gram(ip, at(ip, h), tot - h)
+		if l1(at(ip, 9)) != 6 || tot < h + 20 || fold(pseudo(ip, 6, tot - h) + addup(at(ip, h), tot - h)) != 65535: continue
+		t u64 := at(ip, h)
+		for k 32:
+			s u64 := sk(k)
+			if l8(s) != 0 && l8(at(s, 8)) != 0 && l8(at(s, 8)) != 5 && ld4(at(s, 32)) == ld4(at(ip, 12)) && l8(at(s, 56)) == b2(t) && l8(at(s, 48)) == b2(at(t, 2)): segin(k, t, tot - h); break
+	clock()
+	for k 32:
+		s u64 := sk(k)
+		if l8(s) != 0 && l8(at(s, 8)) == 2 && l8(at(s, 272)) != 0: seg(k, l8(at(s, 72)), 16, 0, 0)
+hop(ip u64, mac u64) bool:
+	id u64 := nic_id(); near bool := ld4(at(id, 8)) != (0 as! u32) && ((ld4(ip) ^ ld4(id)) & ld4(at(id, 8))) == (0 as! u32)
+	nic_mac(if near { ip } else { at(id, 4) }, mac) != (0 as! i32)
+tnew(nb int) int:
+	if !ready(): return -12
+	k int ~= 0
+	while k < 32 && l8(sk(k)) != 0: k = k + 1
+	if k >= 32:
+		k = 0
+		while k < 32 && l8(at(sk(k), 216)) == 0: k = k + 1
+	if k >= 32: return -24
+	hzero(sk(k), 512 as! u64); s8(sk(k), 1); s8(at(sk(k), 24), nb); k
+live(k int) bool: g_nm != (0 as! u64) && k >= 0 && k < 32 && l8(sk(k)) != 0 && l8(at(sk(k), 216)) == 0
+begin(k int, ip u64, port int) int:
+	s u64 := sk(k)
+	if nic_up() == (0 as! i32): return -101
+	if l1(ip) == 127 || ld4(ip) == (0 as! u32): return -111
+	hcopy(at(s, 32), ip, 4 as! u64)
+	if !hop(ip, at(s, 40)): return -113
+	g_ps = g_ps + 1; s8(at(s, 48), 40960 + (g_ps & 8191)); s8(at(s, 56), port); q int := (mono() >> (6 as! u64)) as! int; s8(at(s, 64), m32(q)); s8(at(s, 72), m32(q + 1)); s8(at(s, 264), m32(q + 1))
+	s8(at(s, 8), 1); s8(at(s, 136), 700); seg(k, m32(q), 2, 0, 0); arm(s); 0
+recv(k int, d u64, n int, peek bool) int:
+	s u64 := sk(k); have int := l8(at(s, 112)); c int := least(n, have)
+	if c <= 0:
+		if n == 0 || l8(at(s, 160)) != 0: return 0
+		return if l8(at(s, 8)) == 5 { e int := l8(at(s, 16)); s8(at(s, 16), 0); e } elif l8(at(s, 8)) == 0 { -107 } else { -11 }
+	get(d, rxb(k), 262144, l8(at(s, 104)), c)
+	if peek: return c
+	s8(at(s, 104), (l8(at(s, 104)) + c) % 262144); s8(at(s, 112), have - c)
+	if l8(at(s, 8)) == 2 && l8(at(s, 160)) == 0 && (262144 - l8(at(s, 112))) - l8(at(s, 224)) >= 65536: seg(k, l8(at(s, 72)), 16, 0, 0)
+	c
+send(k int, p u64, n int) int:
+	s u64 := sk(k)
+	if l8(at(s, 8)) == 5 || l8(at(s, 168)) != 0: return -32
+	if l8(at(s, 8)) != 2: return if l8(at(s, 8)) == 1 { -11 } else { -107 }
+	c int := least(n, 65536 - l8(at(s, 128)))
+	if c <= 0: return if n == 0 { 0 } else { -11 }
+	put(txb(k), 65536, l8(at(s, 120)) + l8(at(s, 128)), p, c); s8(at(s, 128), l8(at(s, 128)) + c); flush(k); c
+shut(k int): s8(at(sk(k), 168), 1); flush(k)
+export "amni_net_sock_new" sock_new(nb i32) i32: tnew(nb as! int) as! i32
+export "amni_net_sock_setnb" sock_setnb(sid i32, nb i32):
+	if live(sid as! int): s8(at(sk(sid as! int), 24), nb as! int)
+export "amni_net_sock_connect" sock_connect(sid i32, ip u64, port u16) i32:
+	k int := sid as! int
+	if !live(k): return -9 as! i32
+	r int := begin(k, ip, port as! int); t int := ms() + 4000
+	if r < 0: return r as! i32
+	while l8(at(sk(k), 8)) == 1 && ms() < t:
+		pump(8)
+		if l8(at(sk(k), 8)) == 1: nic_stall(1 as! u64)
+	if l8(at(sk(k), 8)) == 2: return 0 as! i32
+	s8(at(sk(k), 8), 0); s8(at(sk(k), 144), 0); -111 as! i32
+export "amni_net_sock_send" sock_send(sid i32, buf u64, len u32) i32:
+	k int := sid as! int; o int ~= 0; n int := len as! int; t int := ms() + 7000
+	if !live(k): return -9 as! i32
+	while o < n && ms() < t:
+		r int := send(k, at(buf, o), n - o)
+		if r < 0 && r != -11: return r as! i32
+		o = o + (if r > 0 { r } else { 0 })
+		if o < n:
+			pump(8)
+			if r == -11: nic_stall(1 as! u64)
+	o as! i32
+export "amni_net_sock_recv" sock_recv(sid i32, buf u64, cap u32) i32:
+	k int := sid as! int
+	if !live(k): return -9 as! i32
+	pump(16); r int ~= recv(k, buf, cap as! int, false); t int := ms() + 2000
+	while r == -11 && l8(at(sk(k), 24)) == 0 && ms() < t: nic_stall(1 as! u64); pump(8); r = recv(k, buf, cap as! int, false)
+	if r == -11 && l8(at(sk(k), 24)) == 0: 0 as! i32 else: r as! i32
+export "amni_net_sock_poll" sock_poll(sid i32, want i32) i32:
+	k int := sid as! int
+	if !live(k): return 0 as! i32
+	pump(8); s u64 := sk(k); st int := l8(at(s, 8))
+	((if l8(at(s, 112)) > 0 || l8(at(s, 160)) != 0 || st == 5 { 1 } else { 0 }) + (if st == 5 || (st == 2 && l8(at(s, 128)) < 49152) { 4 } else { 0 }) + (if l8(at(s, 160)) != 0 { 8 } else { 0 }) + (if st == 5 { 16 } else { 0 })) as! i32
+export "amni_net_sock_close" sock_close(sid i32):
+	k int := sid as! int
+	if !live(k): return
+	s u64 := sk(k)
+	if l8(at(s, 8)) != 2: s8(s, 0); return
+	s8(at(s, 216), 1); s8(at(s, 232), ms() + 7000); shut(k)
+ulive(k int) bool: g_nm != (0 as! u64) && k >= 0 && k < 16 && l8(us(k)) != 0
+export "amni_net_udp_new" udp_new() i32:
+	if !ready(): return -12 as! i32
+	k int ~= 0
+	while k < 16 && l8(us(k)) != 0: k = k + 1
+	if k >= 16: return -24 as! i32
+	hzero(us(k), 128 as! u64); g_ps = g_ps + 1; s8(us(k), 1); s8(at(us(k), 16), 32768 + (g_ps & 8191)); k as! i32
+export "amni_net_udp_nb" udp_nb(sid i32):
+	if ulive(sid as! int): s8(at(us(sid as! int), 8), 1)
+export "amni_net_udp_sendto" udp_sendto(sid i32, ip u32, port u16, buf u64, len u32) i32:
+	k int := sid as! int; n int := len as! int; ib byte[8] ~= []; dip u64 := bptr(ib[..]); mb byte[8] ~= []; mac u64 := bptr(mb[..]); w4(dip, ip as! int)
+	if !ulive(k): return -9 as! i32
+	if nic_up() == (0 as! i32): return -101 as! i32
+	if n > 1472: return -90 as! i32
+	if ip == (0xFFFFFFFF as! u32): st8(mac, ~(0 as! u64))
+	elif !hop(dip, mac): return -113 as! i32
+	p u64 := bptr(g_nt[..]); h u64 := frame(p, mac, dip, 17, 8 + n); u u64 := at(h, 20); w2(u, l8(at(us(k), 16))); w2(at(u, 2), port as! int); w2(at(u, 4), 8 + n); hcopy(at(u, 8), buf, n as! u64)
+	c int := fold(pseudo(h, 17, 8 + n) + addup(u, 8 + n)) ^ 65535; st2(at(u, 6), (if c == 0 { 65535 } else { c }) as! u16); _ := nic_tx(p, (42 + n) as! u32); n as! i32
+ugram(k int) u64: if ulive(k) && l8(at(us(k), 32)) > 0 { uq(k, l8(at(us(k), 24))) } else { 0 as! u64 }
+udrop(k int): s8(at(us(k), 24), (l8(at(us(k), 24)) + 1) % 8); s8(at(us(k), 32), l8(at(us(k), 32)) - 1)
+export "amni_net_udp_recvfrom" udp_recvfrom(sid i32, buf u64, cap u32, oip u64, oport u64) i32:
+	k int := sid as! int
+	if !ulive(k): return -9 as! i32
+	pump(16); t int := ms() + 2000
+	while ugram(k) == (0 as! u64) && l8(at(us(k), 8)) == 0 && ms() < t: nic_stall(1 as! u64); pump(8)
+	e u64 := ugram(k)
+	if e == (0 as! u64): return if l8(at(us(k), 8)) != 0 { -11 as! i32 } else { 0 as! i32 }
+	n int := least(l8(e), cap as! int); hcopy(buf, at(e, 24), n as! u64)
+	if oip != (0 as! u64): st4(oip, b4(at(e, 8)) as! u32)
+	if oport != (0 as! u64): st2(oport, l8(at(e, 16)) as! u16)
+	udrop(k); n as! i32
+export "amni_net_udp_close" udp_close(sid i32):
+	if ulive(sid as! int): s8(us(sid as! int), 0)
+export "amni_inet_ready" inet_ready(kd i32, sid i32, wr i32) i32:
+	if kd == (7 as! i32):
+		b i32 := sock_poll(sid, 0 as! i32)
+		return if (b & (if wr != (0 as! i32) { 4 as! i32 } else { 1 as! i32 })) != (0 as! i32) { 1 as! i32 } else { 0 as! i32 }
+	if wr != (0 as! i32): return 1 as! i32
+	pump(8)
+	if ugram(sid as! int) != (0 as! u64): 1 as! i32 else: 0 as! i32
+sock_addr(a u64, lp u64, ip u64, port int):
+	if a == (0 as! u64) || lp == (0 as! u64): return
+	tb byte[16] ~= []; t u64 := bptr(tb[..]); hzero(t, 16 as! u64); s1(t, 2); w2(at(t, 2), port); hcopy(at(t, 4), ip, 4 as! u64); hcopy(a, t, least(l4(lp), 16) as! u64); s4(lp, 16)
+take(kd int, k int, iov u64, ni int, sa u64, sl u64, fl int) int:
+	pump(16); got int ~= 0; i int ~= 0
+	if kd == 7:
+		while i < ni:
+			p u64 := ld8(at(iov, i * 16)); n int := l8(at(iov, (i * 16) + 8)); r int := if n > 0 { recv(k, p, n, (fl & 2) != 0) } else { 0 }
+			if r < 0: return if got > 0 { got } else { r }
+			got = got + r; i = if r < n || (fl & 2) != 0 { ni } else { i + 1 }
+		return got
+	e u64 := ugram(k)
+	if e == (0 as! u64): return -11
+	while i < ni && got < l8(e): n int := least(l8(at(iov, (i * 16) + 8)), l8(e) - got); hcopy(ld8(at(iov, i * 16)), at(e, 24 + got), n as! u64); got = got + n; i = i + 1
+	sock_addr(sa, sl, at(e, 8), l8(at(e, 16))); all int := l8(e)
+	if (fl & 2) == 0: udrop(k)
+	if (fl & 32) != 0 { all } else { got }
+give(kd int, k int, iov u64, ni int, sa u64, wait bool) int:
+	tot int ~= 0; i int ~= 0
+	if kd == 7:
+		t int ~= ms() + 7000
+		while i < ni:
+			p u64 := ld8(at(iov, i * 16)); n int := l8(at(iov, (i * 16) + 8)); o int ~= 0
+			while o < n:
+				r int := send(k, at(p, o), n - o)
+				if r < 0 && r != -11: return if tot > 0 { tot } else { r }
+				if r > 0: o = o + r; tot = tot + r; t = ms() + 7000
+				elif !wait || tot == 0 || ms() > t: return if tot > 0 { tot } else { r }
+				else: pump(8); nic_stall(1 as! u64)
+			i = i + 1
+		return tot
+	b u64 := bptr(g_nw[..]); d u64 := if sa != (0 as! u64) { sa } else { at(us(k), 64) }
+	while i < ni:
+		n int := l8(at(iov, (i * 16) + 8))
+		if tot + n > 1472: return -90
+		hcopy(at(b, tot), ld8(at(iov, i * 16)), n as! u64); tot = tot + n; i = i + 1
+	if ld2(d) != (2 as! u16): return -89
+	udp_sendto(k as! i32, b4(at(d, 4)) as! u32, b2(at(d, 2)) as! u16, b, tot as! u32) as! int
+linked(kd int, k int, a0 u64) bool:
+	for i 128:
+		f u64 := fd_at(i as! i32)
+		if (i as! u64) != a0 && ld4(f) != (0 as! u32) && l4(at(f, 12)) == kd && l4(at(f, 20)) == k: return true
+	false
+link(kd int, k int, a1 u64, nb bool) int:
+	s u64 := sk(k); fam int := ld2(a1) as! int
+	if kd == 9: hcopy(at(us(k), 64), a1, 16 as! u64); return 0
+	pump(8); st int := l8(at(s, 8))
+	if st == 0 && fam != 2: return -97
+	if st == 0:
+		r int := begin(k, at(a1, 4), b2(at(a1, 2)))
+		if r < 0: return r
+		s8(at(s, 288), if nb { 0 } else { 1 }); return if nb { -115 } else { -11 }
+	if st == 1: return if nb { -114 } else { -11 }
+	if st == 2: return if l8(at(s, 288)) != 0 { s8(at(s, 288), 0); 0 } else { -106 }
+	e int := l8(at(s, 16)); s8(at(s, 8), 0); s8(at(s, 16), 0); if e != 0 { e } else { -103 }
+opts(kd int, k int, a1 int, a2 int) int:
+	if a1 != 1: return 0
+	if a2 == 4 && kd == 7: e int := 0 - l8(at(sk(k), 16)); s8(at(sk(k), 16), 0); return e
+	if a2 == 3 { if kd == 7 { 1 } else { 2 } } elif a2 == 7 || a2 == 8 { 65536 } elif a2 == 39 { 2 } elif a2 == 38 { if kd == 7 { 6 } else { 17 } } else { 0 }
+msgs(kd int, k int, v u64, n int, fl int, tx bool, wait bool) int:
+	i int ~= 0
+	while i < n:
+		m u64 := at(v, i * 64); ln u64 := at(m, 8); r int := if tx { give(kd, k, ld8(at(m, 16)), l8(at(m, 24)), ld8(m), wait) } else { take(kd, k, ld8(at(m, 16)), l8(at(m, 24)), ld8(m), ln, fl) }
+		if r < 0: return if i > 0 { i } else { r }
+		s4(at(m, 56), r); i = i + 1
+	i
+export "amni_inet_sys" inet_sys(nr u64, a0 u64, a1 u64, a2 u64, a3 u64, a4 u64, a5 u64, out u64) i32:
+	n int := nr as! int; r int ~= 0; ib byte[16] ~= []; io u64 := bptr(ib[..])
+	if n == 41:
+		b int := (a1 as! int) & 255
+		if a0 != (2 as! u64) || (b != 1 && b != 2): return 0 as! i32
+		fd i32 := fd_new()
+		if fd < (0 as! i32): st8(out, (fd as! i64) as! u64); return 1 as! i32
+		f u64 := fd_at(fd); k int := if b == 1 { tnew(1) } else { udp_new() as! int }
+		if k < 0: st4(f, 0 as! u32); s8(out, k); return 1 as! i32
+		s4(at(f, 12), if b == 1 { 7 } else { 9 }); s4(at(f, 20), k); st8(at(f, 32), a1); s4(at(f, 72), if (a1 & (0x800 as! u64)) != (0 as! u64) { 1 } else { 0 }); s4(at(f, 76), if (a1 & (0x80000 as! u64)) != (0 as! u64) { 1 } else { 0 }); s8(out, fd as! int); return 1 as! i32
+	if !(n < 2 || n == 3 || n == 16 || n == 19 || n == 20 || (n >= 42 && n <= 55 && n != 43 && n != 50 && n != 53) || n == 299 || n == 307) || a0 >= (128 as! u64): return 0 as! i32
+	f u64 := fd_at(a0 as! i32); kd int := l4(at(f, 12)); k int := l4(at(f, 20))
+	if ld4(f) == (0 as! u32) || (kd != 7 && kd != 9): return 0 as! i32
+	if (kd == 7 && !live(k)) || (kd == 9 && !ulive(k)): return 0 as! i32
+	if n == 3:
+		if !linked(kd, k, a0): return 0 as! i32
+		st4(f, 0 as! u32); s8(out, 0); return 1 as! i32
+	fl int := if n == 44 || n == 45 || n == 299 || n == 307 { a3 as! int } elif n == 46 || n == 47 { a2 as! int } else { 0 }; nb bool := ld4(at(f, 72)) != (0 as! u32) || (fl & 64) != 0
+	st8(io, a1); st8(at(io, 8), a2)
+	if n == 0: r = take(kd, k, io, 1, 0 as! u64, 0 as! u64, 0)
+	elif n == 45: r = take(kd, k, io, 1, a4, a5, fl)
+	elif n == 19: r = take(kd, k, a1, a2 as! int, 0 as! u64, 0 as! u64, 0)
+	elif n == 1: r = give(kd, k, io, 1, 0 as! u64, !nb)
+	elif n == 44: r = give(kd, k, io, 1, a4, !nb)
+	elif n == 20: r = give(kd, k, a1, a2 as! int, 0 as! u64, !nb)
+	elif n == 46: r = give(kd, k, ld8(at(a1, 16)), l8(at(a1, 24)), ld8(a1), !nb)
+	elif n == 47: r = take(kd, k, ld8(at(a1, 16)), l8(at(a1, 24)), ld8(a1), at(a1, 8), fl); s8(at(a1, 40), 0); s4(at(a1, 48), 0)
+	elif n == 299 || n == 307: r = msgs(kd, k, a1, a2 as! int, fl, n == 307, !nb)
+	elif n == 42: r = link(kd, k, a1, nb)
+	elif n == 48:
+		if kd == 7 && a1 != (0 as! u64) && l8(at(sk(k), 8)) == 2: shut(k)
+	elif n == 49:
+		if kd == 9 && b2(at(a1, 2)) != 0: s8(at(us(k), 16), b2(at(a1, 2)))
+	elif n == 51: sock_addr(a1, a2, nic_id(), if kd == 7 { l8(at(sk(k), 48)) } else { l8(at(us(k), 16)) })
+	elif n == 52:
+		if kd == 7 && l8(at(sk(k), 8)) == 2: sock_addr(a1, a2, at(sk(k), 32), l8(at(sk(k), 56)))
+		elif kd == 9 && ld2(at(us(k), 64)) == (2 as! u16): sock_addr(a1, a2, at(us(k), 68), b2(at(us(k), 66)))
+		else: r = -107
+	elif n == 55:
+		if a3 != (0 as! u64) && a4 != (0 as! u64): s4(io, opts(kd, k, a1 as! int, a2 as! int)); hcopy(a3, io, least(l4(a4), 4) as! u64); s4(a4, least(l4(a4), 4))
+	elif n == 16:
+		if a1 == (0x541B as! u64): pump(8); s4(a2, if kd == 7 { l8(at(sk(k), 112)) } elif ugram(k) != (0 as! u64) { l8(ugram(k)) } else { 0 })
+		elif a1 == (0x5421 as! u64): s4(at(f, 72), if ld4(a2) != (0 as! u32) { 1 } else { 0 })
+		elif a1 >= (0x5400 as! u64) && a1 < (0x5421 as! u64): r = -25
+	s8(out, r)
+	if r == -11 && !nb: 2 as! i32 else: 1 as! i32
+main(): return

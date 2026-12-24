@@ -1,3 +1,9 @@
+extern inet_ready(kd i32, sid i32, wr i32) i32 = "amni_inet_ready"
+extern linux_memtext(k i32, out u64) u64 = "amni_linux_memtext"
+extern con_on() i32 = "amni_con_on"
+extern con_ready() i32 = "amni_con_ready"
+extern con_read(buf u64, n u64) i64 = "amni_con_read"
+extern con_write(buf u64, n u64) u64 = "amni_con_write"
 extern ld1(p u64) u8 = "hr_ld1"
 extern st1(p u64, v u8) = "hr_st1"
 extern ld2(p u64) u16 = "hr_ld2"
@@ -7,6 +13,7 @@ extern st4(p u64, v u32) = "hr_st4"
 extern ld8(p u64) u64 = "hr_ld8"
 extern st8(p u64, v u64) = "hr_st8"
 extern hcopy(d u64, s u64, n u64) = "hr_copy"
+extern applet(p u64) u64 = "amni_applet"
 extern hzero(d u64, n u64) = "hr_zero"
 extern inb(p u16) u8 = "hr_inb"
 extern outb(p u16, v u8) = "hr_outb"
@@ -66,6 +73,9 @@ g_fd_unix_pin byte[128] ~= []
 g_fdgrp_cr3 byte[384] ~= []
 g_fdgrp_idx byte[192] ~= []
 g_fdsave_valid byte[48] ~= []
+g_vfd byte[88064] ~= []
+g_vfd_n i32 ~= 0 as! i32
+g_vfd_sc i32 ~= 0 as! i32
 g_fdsave byte[2113536] ~= []
 g_fref byte[2048] ~= []
 g_reply_fd1 i32 ~= 0 as! i32
@@ -298,6 +308,26 @@ pipe_slot(pi i32) u64:
 	bptr(g_pipes[..]) + ((pi as! u64) * (66344 as! u64))
 epoll_slot(ep i32) u64:
 	bptr(g_epolls[..]) + ((ep as! u64) * (1544 as! u64))
+g_fd_io byte[512] ~= []
+export "amni_fd_touch" fd_touch(nr u64, fd u64):
+	if fd >= (128 as! u64): return
+	rd := nr == (0 as! u64) || nr == (19 as! u64) || nr == (42 as! u64) || nr == (43 as! u64) || nr == (45 as! u64) || nr == (47 as! u64) || nr == (286 as! u64) || nr == (288 as! u64)
+	wr := nr == (1 as! u64) || nr == (20 as! u64) || nr == (42 as! u64) || nr == (44 as! u64) || nr == (46 as! u64)
+	if !rd && !wr: return
+	p u64 := bptr(g_fd_io[..]) + (fd * (4 as! u64)); ev := wr && ld4(fd_slot(fd as! i32)) != (0 as! u32) && ld4(fd_slot(fd as! i32) + (12 as! u64)) == (3 as! u32)
+	if rd || ev: st2(p, ld2(p) + (1 as! u16))
+	if wr: st2(p + (2 as! u64), ld2(p + (2 as! u64)) + (1 as! u16))
+export "amni_fd_new" fd_new() i32: efi_fd_alloc()
+export "amni_fd_close" fd_close(fd i32) i64: efi_sys_close(fd)
+export "amni_fd_at" fd_at(fd i32) u64: fd_slot(fd)
+ep_fresh(ie u64, got u32, keep bool) bool:
+	if (ld4(ie + (8 as! u64)) & (0x80000000 as! u32)) == (0 as! u32): return true
+	fd u32 := ld4(ie + (4 as! u64)); p u64 := bptr(g_fd_io[..]) + (((fd & (127 as! u32)) as! u64) * (4 as! u64))
+	ki u16 := if (got & (0x2011 as! u32)) != (0 as! u32): (ld2(p) & (0x7FFF as! u16)) + (1 as! u16) else: 0 as! u16
+	ko u16 := if (got & (4 as! u32)) != (0 as! u32): (ld2(p + (2 as! u64)) & (0x7FFF as! u16)) + (1 as! u16) else: 0 as! u16
+	new := (ki != (0 as! u16) && ki != ld2(ie + (12 as! u64))) || (ko != (0 as! u16) && ko != ld2(ie + (14 as! u64)))
+	if keep || !new: st2(ie + (12 as! u64), ki); st2(ie + (14 as! u64), ko)
+	new
 epoll_in(ep i32, j int) u64:
 	epoll_slot(ep) + (8 as! u64) + ((j as! u64) * (24 as! u64))
 unix_slot(s i32) u64:
@@ -346,6 +376,13 @@ fref_dec(d u64) i32:
 			st4(s + (8 as! u64), r as! u32)
 			return r
 	0 as! i32
+g_std_nb i32 ~= 0 as! i32
+export "amni_fd_con" fd_con(fd i32) i32:
+	if fd < (0 as! i32) || fd >= (128 as! i32): return -1 as! i32
+	f := fd_slot(fd)
+	if ld4(f) != (0 as! u32): return if ld4(f + (12 as! u64)) == (17 as! u32): ld4(f + (20 as! u64)) as! i32 else: -1 as! i32
+	if fd < (3 as! i32) && ((g_stdio_closed >> fd) & (1 as! i32)) == (0 as! i32): fd else: -1 as! i32
+export "amni_fd_con_nb" fd_con_nb(fd i32) i32: if ld4(fd_slot(fd)) != (0 as! u32): ld4(fd_slot(fd) + (72 as! u64)) as! i32 else: g_std_nb
 export "amni_efi_fd_blocking" amni_efi_fd_blocking(fd i32) i32:
 	if fd < (0 as! i32) || fd >= (128 as! i32): return 0 as! i32
 	f u64 := fd_slot(fd)
@@ -459,6 +496,9 @@ export "amni_efi_shutdown" amni_efi_shutdown(fd i32, how i32):
 			ps u64 := pipe_slot(pr)
 			if ld4(ps) != (0 as! u32): st4(ps + (16 as! u64), 1 as! u32)
 efi_fd_readable(fd i32) i32:
+	if fd >= (0 as! i32) && fd < (128 as! i32) && ld4(fd_slot(fd)) != (0 as! u32) && (ld4(fd_slot(fd) + (12 as! u64)) == (7 as! u32) || ld4(fd_slot(fd) + (12 as! u64)) == (9 as! u32)) && wine_test() == (0 as! i32): return inet_ready(ld4(fd_slot(fd) + (12 as! u64)) as! i32, ld4(fd_slot(fd) + (20 as! u64)) as! i32, 0 as! i32)
+	if fd >= (0 as! i32) && fd < (128 as! i32) && ld4(fd_slot(fd)) != (0 as! u32) && ld4(fd_slot(fd) + (12 as! u64)) == (18 as! u32): return 1 as! i32
+	if con_on() != (0 as! i32) && fd_con(fd) >= (0 as! i32): return con_ready()
 	if fd < (3 as! i32) || fd >= (128 as! i32): return 0 as! i32
 	f u64 := fd_slot(fd)
 	if ld4(f) == (0 as! u32): return 0 as! i32
@@ -519,6 +559,9 @@ efi_fd_readable(fd i32) i32:
 	if k == (0 as! i32): return 1 as! i32
 	0 as! i32
 efi_fd_writable(fd i32) i32:
+	if fd >= (0 as! i32) && fd < (128 as! i32) && ld4(fd_slot(fd)) != (0 as! u32) && (ld4(fd_slot(fd) + (12 as! u64)) == (7 as! u32) || ld4(fd_slot(fd) + (12 as! u64)) == (9 as! u32)) && wine_test() == (0 as! i32): return inet_ready(ld4(fd_slot(fd) + (12 as! u64)) as! i32, ld4(fd_slot(fd) + (20 as! u64)) as! i32, 1 as! i32)
+	if fd >= (0 as! i32) && fd < (128 as! i32) && ld4(fd_slot(fd)) != (0 as! u32) && ld4(fd_slot(fd) + (12 as! u64)) == (18 as! u32): return 1 as! i32
+	if fd_con(fd) >= (0 as! i32) && (fd >= (3 as! i32) || con_on() != (0 as! i32)): return 1 as! i32
 	if fd == (1 as! i32) || fd == (2 as! i32): return 1 as! i32
 	if fd <= (0 as! i32) || fd >= (128 as! i32): return 0 as! i32
 	f u64 := fd_slot(fd)
@@ -796,6 +839,9 @@ efi_sys_recvfrom(fd i32, buf u64, ln u64, addr u64) i64:
 	-88 as! i64
 efi_sys_fcntl(fd i32, cmd i32, arg i32) i64:
 	if fd < (0 as! i32) || fd >= (128 as! i32): return -9 as! i64
+	cn := fd_con(fd)
+	if cn >= (0 as! i32) && ld4(fd_slot(fd)) == (0 as! u32) && con_on() != (0 as! i32) && cmd == (4 as! i32): g_std_nb = if (arg & (0x800 as! i32)) != (0 as! i32): 1 as! i32 else: 0 as! i32
+	if cn >= (0 as! i32) && ld4(fd_slot(fd)) == (0 as! u32) && con_on() != (0 as! i32) && cmd == (3 as! i32): return if g_std_nb != (0 as! i32): 0x802 as! i64 else: 2 as! i64
 	f u64 := fd_slot(fd)
 	if cmd == (1 as! i32):
 		if fd >= (3 as! i32) && ld4(f) != (0 as! u32) && ld4(f + (76 as! u64)) != (0 as! u32): return 1 as! i64
@@ -806,7 +852,7 @@ efi_sys_fcntl(fd i32, cmd i32, arg i32) i64:
 			st4(f + (76 as! u64), cv)
 		return 0 as! i64
 	if cmd == (0 as! i32) || cmd == (1030 as! i32):
-		if fd < (3 as! i32) || ld4(f) == (0 as! u32): return -9 as! i64
+		if ld4(f) == (0 as! u32) && cn < (0 as! i32): return -9 as! i64
 		nf i32 ~= -1 as! i32
 		i i32 ~= if arg < (3 as! i32): 3 as! i32 else: arg
 		while i < (128 as! i32):
@@ -877,14 +923,14 @@ efi_sys_epoll_ctl(epfd i32, op i32, fd i32, events u32, data u64) i64:
 		for j 64:
 			ie u64 := epoll_in(ep, j)
 			if ld4(ie) == (0 as! u32):
-				st4(ie, 1 as! u32); st4(ie + (4 as! u64), fd as! u32); st4(ie + (8 as! u64), events); st8(ie + (16 as! u64), data)
+				st4(ie, 1 as! u32); st4(ie + (4 as! u64), fd as! u32); st4(ie + (8 as! u64), events); st4(ie + (12 as! u64), 0 as! u32); st8(ie + (16 as! u64), data)
 				return 0 as! i64
 		return -28 as! i64
 	if op == (3 as! i32):
 		for j 64:
 			ie u64 := epoll_in(ep, j)
 			if ld4(ie) != (0 as! u32) && (ld4(ie + (4 as! u64)) as! i32) == fd:
-				st4(ie + (8 as! u64), events); st8(ie + (16 as! u64), data)
+				st4(ie + (8 as! u64), events); st4(ie + (12 as! u64), 0 as! u32); st8(ie + (16 as! u64), data)
 				return 0 as! i64
 		return -2 as! i64
 	if op == (2 as! i32):
@@ -906,9 +952,10 @@ efi_epoll_scan(ep i32, out u64, maxevents i32) i32:
 		fd i32 := ld4(ie + (4 as! u64)) as! i32
 		want u32 := ld4(ie + (8 as! u64))
 		got u32 ~= 0 as! u32
-		if efi_fd_readable(fd) != (0 as! i32): got = got | (1 as! u32)
+		if want == (0x40000000 as! u32): continue
+		if ((want & (1 as! u32)) != (0 as! u32) || wine_test() != (0 as! i32)) && efi_fd_readable(fd) != (0 as! i32): got = got | (1 as! u32)
 		if (want & (4 as! u32)) != (0 as! u32) && efi_fd_writable(fd) != (0 as! i32): got = got | (4 as! u32)
-		if efi_fd_hup(fd) != (0 as! i32): got = got | (0x10 as! u32)
+		if efi_fd_hup(fd) != (0 as! i32): got = got | (0x10 as! u32) | (want & (0x2000 as! u32))
 		if wine_test() != (0 as! i32) && (got & (1 as! u32)) == (0 as! u32) && fd >= (0 as! i32) && fd < (128 as! i32):
 			fs u64 := fd_slot(fd)
 			if ld4(fs) != (0 as! u32) && (ld4(fs + (12 as! u64)) as! i32) == (11 as! i32):
@@ -920,7 +967,7 @@ efi_epoll_scan(ep i32, out u64, maxevents i32) i32:
 						if g_c_ef < (40 as! i32):
 							g_c_ef = g_c_ef + (1 as! i32)
 							ctx_ser_puts("[R303-FORCE-IN fd="); ctx_ser_hex((fd as! u32) as! u64, 8); ctx_ser_putc(93 as! u8)
-		if got == (0 as! u32): continue
+		if !ep_fresh(ie, got, false) || got == (0 as! u32): continue
 		st4(rjp + ((rc as! u64) * (4 as! u64)), j as! u32)
 		st4(rfdp + ((rc as! u64) * (4 as! u64)), fd as! u32)
 		st4(rgotp + ((rc as! u64) * (4 as! u64)), got)
@@ -954,7 +1001,8 @@ efi_epoll_scan(ep i32, out u64, maxevents i32) i32:
 		oe u64 := out + ((n as! u64) * (12 as! u64))
 		so2 u64 := (s as! u64) * (4 as! u64)
 		st4(oe, ld4(rgotp + so2))
-		d u64 := ld8(epoll_in(ep, ld4(rjp + so2) as! int) + (16 as! u64))
+		de u64 := epoll_in(ep, ld4(rjp + so2) as! int); d u64 := ld8(de + (16 as! u64)); _ := ep_fresh(de, ld4(rgotp + so2), true)
+		if (ld4(de + (8 as! u64)) & (0x40000000 as! u32)) != (0 as! u32): st4(de + (8 as! u64), 0x40000000 as! u32)
 		for bi 8:
 			st1(oe + (4 as! u64) + (bi as! u64), (d >> ((bi * 8) as! u64)) as! u8)
 		n = n + (1 as! i32); s += 1
@@ -1070,7 +1118,16 @@ efi_sys_pipe(fds u64) i64:
 	if g_trc != (0 as! i32): trc("[pipe r"); trcx(r as! u64); trc(" w"); trcx(w as! u64); trc("]")
 	0 as! i64
 efi_sys_dup2(oldfd i32, newfd i32) i64:
-	if oldfd < (3 as! i32) || oldfd >= (128 as! i32) || newfd < (0 as! i32) || newfd >= (128 as! i32): return -9 as! i64
+	if oldfd < (0 as! i32) || oldfd >= (128 as! i32) || newfd < (0 as! i32) || newfd >= (128 as! i32): return -9 as! i64
+	cn := fd_con(oldfd)
+	if cn >= (0 as! i32):
+		if oldfd == newfd: return newfd as! i64
+		cf u64 := fd_slot(newfd)
+		if newfd >= (3 as! i32) && ld4(cf) != (0 as! u32): _ := efi_sys_close(newfd)
+		hzero(cf, 344 as! u64)
+		if newfd < (3 as! i32): g_stdio_closed = g_stdio_closed & (~((1 as! i32) << newfd))
+		if newfd != cn: st4(cf, 1 as! u32); st4(cf + (12 as! u64), 17 as! u32); st4(cf + (20 as! u64), cn as! u32)
+		return newfd as! i64
 	of u64 := fd_slot(oldfd)
 	if ld4(of) == (0 as! u32): return -9 as! i64
 	if oldfd == newfd: return newfd as! i64
@@ -1092,7 +1149,7 @@ efi_sys_dup2(oldfd i32, newfd i32) i64:
 		fref_add(ld8(nf + (40 as! u64)))
 	newfd as! i64
 efi_sys_dup(oldfd i32) i64:
-	if oldfd < (3 as! i32) || oldfd >= (128 as! i32) || ld4(fd_slot(oldfd)) == (0 as! u32): return -9 as! i64
+	if oldfd < (0 as! i32) || oldfd >= (128 as! i32) || (ld4(fd_slot(oldfd)) == (0 as! u32) && fd_con(oldfd) < (0 as! i32)): return -9 as! i64
 	nf i32 := efi_fd_alloc()
 	if nf < (0 as! i32): return nf as! i64
 	efi_sys_dup2(oldfd, nf)
@@ -3433,6 +3490,7 @@ fdgrp_idx_p(i i32) u64:
 fdsave_val_p(i i32) u64:
 	bptr(g_fdsave_valid[..]) + (i as! u64)
 efi_sys_write(fd i32, buf u64, ln u64) u64:
+	if buf != (0 as! u64) && con_on() != (0 as! i32) && fd_con(fd) >= (0 as! i32): return con_write(buf, ln)
 	if g_trc != (0 as! i32):
 		trc("[w"); trcx((fd as! u32) as! u64); trc(","); trcx(ln); trc("]")
 	c u64 := ctx_ptr()
@@ -3446,7 +3504,7 @@ efi_sys_write(fd i32, buf u64, ln u64) u64:
 				else if sf != (0 as! u64): _ := c_call<u64>(sf, ch)
 			i = i + (1 as! u64)
 		return ln
-	if fd >= (1 as! i32) && fd < (128 as! i32) && ld4(fd_slot(fd)) != (0 as! u32) && buf != (0 as! u64):
+	if fd >= (1 as! i32) && fd < (128 as! i32) && ld4(fd_slot(fd)) != (0 as! u32) && ld4(fd_slot(fd) + (12 as! u64)) != (17 as! u32) && buf != (0 as! u64):
 		f u64 := fd_slot(fd); k i32 := ld4(f + (12 as! u64)) as! i32
 		if k == (15 as! i32): return ln
 		if k == (3 as! i32):
@@ -3555,7 +3613,8 @@ export "amni_efi_setcwd" amni_efi_setcwd(path u64):
 	while ti > (1 as! i32) && ld1(tp + ((ti - (1 as! i32)) as! u64)) == (47 as! u8): ti = ti - (1 as! i32)
 	st1(tp + (ti as! u64), 0 as! u8)
 	hcopy(bptr(g_cwd[..]), tp, (ti + (1 as! i32)) as! u64)
-efi_path_wide(path u64, wp u64) i32:
+efi_path_wide(path0 u64, wp u64) i32:
+	path u64 := applet(path0)
 	ensure_cwd()
 	ab byte[260] ~= []; ap u64 := bptr(ab[..]); ai i32 ~= 0 as! i32
 	if ld1(path) == (47 as! u8):
@@ -3686,7 +3745,7 @@ efi_sys_open(path u64, flags i32, mode i32) i64:
 		fd i32 := efi_fd_alloc()
 		if fd < (0 as! i32): return fd as! i64
 		f u64 := fd_slot(fd)
-		st4(f + (12 as! u64), 15 as! u32); st8(f + (48 as! u64), 0 as! u64); st8(f + (56 as! u64), 0 as! u64)
+		st4(f + (12 as! u64), if con_on() != (0 as! i32) && (seqz_s(path, "/dev/tty") || seqz_s(path, "/dev/console")) { 17 as! u32 } else { 15 as! u32 }); st8(f + (48 as! u64), 0 as! u64); st8(f + (56 as! u64), 0 as! u64)
 		if g_trc != (0 as! i32): trc("[FKNULL="); trcx((fd as! u32) as! u64); trc("]")
 		return fd as! i64
 	if ld8(c + (192 as! u64)) != (0 as! u64):
@@ -3706,7 +3765,7 @@ efi_sys_open(path u64, flags i32, mode i32) i64:
 		mb byte[2048] ~= []; mp u64 := bptr(mb[..]); r i64 := efi_open_text(mp, linux_maps(mp))
 		if r >= (0 as! i64): return r
 	if seqz_s(path, "/proc/self/statm"):
-		r i64 := efi_open_synthetic("131072 16384 4096 8192 0 32768 0\n")
+		mb byte[512] ~= []; mp u64 := bptr(mb[..]); r i64 := efi_open_text(mp, linux_memtext(0 as! i32, mp))
 		if r >= (0 as! i64): return r
 	if seqz_s(path, "/sys/devices/system/cpu/online") || seqz_s(path, "/sys/devices/system/cpu/possible") || seqz_s(path, "/sys/devices/system/cpu/present") || seqz_s(path, "/sys/devices/system/cpu/cpu0/online"):
 		r i64 := efi_open_synthetic("0\n")
@@ -3714,6 +3773,12 @@ efi_sys_open(path u64, flags i32, mode i32) i64:
 			if ld8(c + (32 as! u64)) != (0 as! u64) && g_c_sc < (20 as! i32):
 				g_c_sc = g_c_sc + (1 as! i32); ctx_ser_puts("[R301-CPU path]")
 			return r
+	if seqz_s(path, "/proc/meminfo"):
+		mb byte[512] ~= []; mp u64 := bptr(mb[..]); r i64 := efi_open_text(mp, linux_memtext(1 as! i32, mp))
+		if r >= (0 as! i64): return r
+	if seqz_s(path, "/proc/version"):
+		r i64 := efi_open_synthetic("Linux version 7.3.0 (Amni-Core)\n")
+		if r >= (0 as! i64): return r
 	if seqz_s(path, "/proc/cpuinfo"):
 		r i64 := efi_open_synthetic("processor\t: 0\nvendor_id\t: GenuineIntel\ncpu family\t: 6\nmodel\t\t: 60\nmodel name\t: Amni-Core\nstepping\t: 1\ncpu MHz\t\t: 2000.000\ncache size\t: 8192 KB\nphysical id\t: 0\nsiblings\t: 1\ncore id\t\t: 0\ncpu cores\t: 1\n\n")
 		if r >= (0 as! i64): return r
@@ -3982,7 +4047,9 @@ efi_sys_close(fd i32) i64:
 		else if k == (11 as! i32):
 			xsrv_close_fd(fd)
 			pipe_unref(ld4(f + (20 as! u64)) as! i32); pipe_unref(ld8(f + (32 as! u64)) as! i32)
-		else if k == (12 as! i32) || k == (13 as! i32) || k == (14 as! i32) || k == (3 as! i32): _ := 0
+		else if k == (12 as! i32) || k == (13 as! i32) || k == (14 as! i32) || k == (3 as! i32) || k == (18 as! i32): _ := 0
+		else if (k == (6 as! i32) || k == (7 as! i32) || k == (9 as! i32)) && vfd_held(k as! u32, ld4(f + (20 as! u64))) != (0 as! i32): _ := 0
+		else if g_vfd_n > (0 as! i32) && (ld4(f + (16 as! u64)) != (0 as! u32) || ld4(f + (4 as! u64)) != (0 as! u32) || ld4(f + (8 as! u64)) != (0 as! u32)): _ := 0
 		else if k == (6 as! i32):
 			ep i32 := ld4(f + (20 as! u64)) as! i32
 			if ep >= (0 as! i32) && ep < (8 as! i32): st4(epoll_slot(ep), 0 as! u32)
@@ -4035,6 +4102,32 @@ pipe_inc_ref(pi i32):
 	if pi >= (0 as! i32) && pi < (128 as! i32):
 		ps u64 := pipe_slot(pi)
 		st4(ps + (4 as! u64), ld4(ps + (4 as! u64)) + (1 as! u32))
+export "amni_vfd_held" vfd_held(k u32, ix u32) i32:
+	for i (g_vfd_n as! int) * 128:
+		e u64 := bptr(g_vfd[..]) + ((i as! u64) * (344 as! u64))
+		if ld4(e) != (0 as! u32) && ld4(e + (12 as! u64)) == k && ld4(e + (20 as! u64)) == ix: return 1 as! i32
+	0 as! i32
+export "amni_vfd_push" vfd_push():
+	if g_vfd_n >= (2 as! i32): return
+	b u64 := bptr(g_vfd[..]) + ((g_vfd_n as! u64) * (44032 as! u64)); hcopy(b, bptr(g_files[..]), 44032 as! u64); g_vfd_sc = g_stdio_closed; g_vfd_n = g_vfd_n + (1 as! i32)
+	for i 128:
+		e u64 := b + ((i as! u64) * (344 as! u64)); k u32 := ld4(e + (12 as! u64))
+		if ld4(e) == (0 as! u32): continue
+		if k == (4 as! u32) || k == (5 as! u32) || k == (11 as! u32): pipe_inc_ref(ld4(e + (20 as! u64)) as! i32)
+		if k == (11 as! u32): pipe_inc_ref(ld8(e + (32 as! u64)) as! i32)
+		if k == (0 as! u32) && ld4(e + (4 as! u64)) == (0 as! u32) && ld4(e + (8 as! u64)) == (0 as! u32) && ld4(e + (16 as! u64)) == (0 as! u32): fref_add(ld8(e + (40 as! u64)))
+export "amni_vfd_pop" vfd_pop():
+	if g_vfd_n <= (0 as! i32): return
+	for i 128:
+		fd ~= i as! i32
+		if ld4(fd_slot(fd)) == (0 as! u32): continue
+		if i < 3:
+			n i32 := efi_fd_alloc()
+			if n >= (3 as! i32): hcopy(fd_slot(n), fd_slot(fd), 344 as! u64); st4(fd_slot(fd), 0 as! u32); fd = n
+		_ := efi_sys_close(fd)
+	g_vfd_n = g_vfd_n - (1 as! i32); g_stdio_closed = g_vfd_sc
+	hcopy(bptr(g_files[..]), bptr(g_vfd[..]) + ((g_vfd_n as! u64) * (44032 as! u64)), 44032 as! u64)
+export "amni_vfd_reset" vfd_reset(): g_vfd_n = 0 as! i32
 export "amni_efi_fdtab_fork" amni_efi_fdtab_fork(child i32):
 	if child < (0 as! i32) || child >= (48 as! i32): return
 	c u64 := ctx_ptr()
@@ -4282,6 +4375,7 @@ efi_sys_finode(fd i32) i64:
 		return ld8(fd_slot(fd) + (32 as! u64)) as! i64
 	0 as! i64
 efi_sys_read(fd i32, buf u64, ln u64) u64:
+	if buf != (0 as! u64) && con_on() != (0 as! i32) && fd_con(fd) >= (0 as! i32): return con_read(buf, ln) as! u64
 	if g_trc != (0 as! i32): trc("[r"); trcx((fd as! u32) as! u64); trc(","); trcx(ln); trc("]")
 	if fd >= (0 as! i32) && fd < (128 as! i32) && ld4(fd_slot(fd)) != (0 as! u32) && buf != (0 as! u64):
 		f u64 := fd_slot(fd); k i32 := ld4(f + (12 as! u64)) as! i32
@@ -4294,6 +4388,8 @@ efi_sys_read(fd i32, buf u64, ln u64) u64:
 				st1(buf + i, s as! u8); i = i + (1 as! u64)
 			return ln
 		if k == (3 as! i32):
+			if ln >= (8 as! u64) && wine_test() == (0 as! i32) && ld8(f + (32 as! u64)) == (0 as! u64): return (-11 as! i64) as! u64
+			if ln >= (8 as! u64) && wine_test() == (0 as! i32) && ld4(f + (80 as! u64)) != (0 as! u32): st8(buf, 1 as! u64); st8(f + (32 as! u64), ld8(f + (32 as! u64)) - (1 as! u64)); return 8 as! u64
 			if ln >= (8 as! u64): st8(buf, ld8(f + (32 as! u64))); st8(f + (32 as! u64), 0 as! u64); return 8 as! u64
 			return (-22 as! i64) as! u64
 		if k == (7 as! i32):

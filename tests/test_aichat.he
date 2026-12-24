@@ -1,0 +1,140 @@
+extern ld1(p u64) u8 = "hr_ld1"
+extern st1(p u64, v u8) = "hr_st1"
+extern ld8(p u64) u64 = "hr_ld8"
+extern st8(p u64, v u64) = "hr_st8"
+extern hcopy(d u64, s u64, n u64) = "hr_copy"
+extern hzero(d u64, n u64) = "hr_zero"
+extern fptr(s str) u64 = "hr_ffi_ptr"
+extern bptr(b const byte[:]) u64 = "hr_ffi_ptr"
+extern c_puts(s u64) i32 = "hr_host_puts"
+extern c_alloc(n u64) u64 = "hr_host_alloc"
+extern chat_cfg(p u64) i32 = "amni_chat_cfg"
+extern chat_set(p i32, what i32, v u64) = "amni_chat_set"
+extern chat_ask(p u64, out u64, cap i32) i32 = "amni_chat_ask"
+extern chat_key(sc u16, uc u16) = "amni_chat_key"
+extern chat_clear() = "amni_chat_clear"
+extern chat_save() i32 = "amni_chat_save"
+extern chat_env() u64 = "amni_chat_env"
+extern chat_arm(on i32) = "amni_chat_arm"
+extern chat_draw(c u64, x i32, y i32, w i32, h i32) = "amni_chat_draw"
+g_out byte[8192] ~= []
+g_bod byte[262144] ~= []
+g_hd byte[2048] ~= []
+g_rsp byte[16384] ~= []
+g_sav byte[4096] ~= []
+g_run byte[512] ~= []
+g_n int ~= 0
+g_scn int ~= 0
+g_t u64 ~= 1000000000 as! u64
+g_key int ~= 121
+g_pass int ~= 0
+g_fail int ~= 0
+g_pol int ~= 0
+g_cells int ~= 0
+at(p u64, o int) u64: p + (o as! u64)
+l1(p u64) int: ld1(p) as! int
+cl(p u64) int:
+	n int ~= 0
+	while l1(at(p, n)) != 0: n = n + 1
+	n
+has(p u64, s const byte[:]) bool:
+	q u64 := bptr(s); i int ~= 0
+	while l1(at(p, i)) != 0:
+		j int ~= 0
+		while j < len(s) && ld1(at(p, i + j)) == ld1(at(q, j)): j = j + 1
+		if j == len(s): return true
+		i = i + 1
+	false
+check(ok bool, s const byte[:]):
+	if ok: g_pass = g_pass + 1
+	else: g_fail = g_fail + 1; _ := c_puts(fptr("FAIL")); _ := c_puts(bptr(s)); _ := c_puts(bptr(g_out[..])); _ := c_puts(bptr(g_bod[..]))
+export "amni_vm_keep" m_keep(pages u64) u64: c_alloc(pages * (4096 as! u64))
+export "amni_mono_ns" m_mono() u64: g_t = g_t + (7000000 as! u64); g_t
+export "amni_nic_stall" m_stall(ms u64): g_t = g_t + (1000000 as! u64)
+export "amni_desk_idle" m_idle(): chat_key(0 as! u16, g_key as! u16)
+export "amni_net_dns_resolve" m_dns(h u64, ip u64) i32: 0 as! i32
+export "amni_net_sock_new" m_snew(nb i32) i32: 1 as! i32
+export "amni_net_sock_connect" m_scon(s i32, ip u64, port u16) i32: if port == (11434 as! u16) && ld1(ip) == (10 as! u8) { 0 as! i32 } else { -1 as! i32 }
+export "amni_net_sock_send" m_ssnd(s i32, b u64, n u32) i32: hcopy(bptr(g_bod[..]), b, n as! u64); st1(at(bptr(g_bod[..]), n as! int), 0 as! u8); g_n = 0; n as! i32
+export "amni_net_sock_recv" m_srcv(s i32, b u64, cap u32) i32:
+	t u64 := scene(); n int := cl(t); k int := if n - g_n > 7 { 7 } else { n - g_n }
+	hcopy(b, at(t, g_n), k as! u64); g_n = g_n + k; k as! i32
+export "amni_net_sock_close" m_scls(s i32): return
+export "amni_he_run" m_he(src u64, n i32, out u64, cap i32) i32: hcopy(out, fptr("289 é "), 8 as! u64); st1(at(out, 7), 255 as! u8); st1(at(out, 8), 27 as! u8); st1(at(out, 9), 195 as! u8); st1(at(out, 10), 0 as! u8); 10 as! i32
+export "efi_apps_get_term" m_term() u64: 1 as! u64
+export "efi_apps_show_agent" m_show(): return
+export "efi_term_capture" m_cap(t u64, cmd u64, out u64, cap i32) i32: hcopy(bptr(g_run[..]), cmd, (cl(cmd) + 1) as! u64); hcopy(out, fptr("up \"7\" days\n\tok"), 16 as! u64); 15 as! i32
+export "amni_efi_file_read" m_fr(c u64, p u64, od u64, os u64) i32: st8(od, fptr("file text")); st8(os, 9 as! u64); 1 as! i32
+export "amni_efi_file_write" m_fw(c u64, p u64, d u64, n u64) i32: hcopy(bptr(g_sav[..]), d, n); st1(bptr(g_sav[..]) + n, 0 as! u8); 1 as! i32
+export "amni_efi_file_free" m_ff(c u64, p u64): return
+export "amni_hw_summary" m_hw(out u64, cap i32) i32: hcopy(out, fptr("GPU:AMD"), 8 as! u64); 7 as! i32
+export "amni_diag_export" m_diag(out u64, cap i32) i32: hcopy(out, fptr("BOOT ok"), 8 as! u64); 7 as! i32
+export "amni_agent_get_policy" m_pol() i32: g_pol as! i32
+export "amni_agent_cfg_tail" m_tail(out u64, cap i32) i32: hcopy(out, fptr("peer=10.0.0.7:1719\n"), 20 as! u64); 19 as! i32
+export "amni_agent_ask" m_ask(p u64, out u64, cap i32) i32: 0 as! i32
+export "gfx_fill_round" m_g1(c u64, x i32, y i32, w i32, h i32, r i32, cl u32, cm u8): return
+export "gfx_rect_round" m_g2(c u64, x i32, y i32, w i32, h i32, r i32, cl u32, cm u8): return
+export "gfx_str_ui" m_g3(c u64, x i32, y i32, s u64, fg u32): return
+export "amni_heui_card" m_g4(c u64, x i32, y i32, w i32, h i32, t u64, a u32): return
+export "amni_heui_pill" m_g5(c u64, x i32, y i32, w i32, h i32, l u64, a u32, on i32) i32: 0 as! i32
+export "amni_con_cell" m_cell(c u64, x i32, y i32, cp u32, fg u32, bg u32): g_cells = if x < (10 as! i32) || x > (690 as! i32) || y < (10 as! i32) || y > (480 as! i32) { -99999 } else { g_cells + 1 }
+scene() u64:
+	s int := g_scn
+	if s == 1: return fptr("data: {\"type\":\"message_start\",\"message\":{\"usage\":{\"input_tokens\":70,\"cache_read_input_tokens\":7}}}\n\nevent: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"thinking\",\"thinking\":\"\",\"signature\":\"\"}}\n\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\"hm \\\"x\\\"\"}}\n\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"signature_delta\",\"signature\":\"SIG+/==\"}}\n\ndata: {\"type\":\"content_block_stop\",\"index\":0}\n\ndata: {\"type\":\"content_block_start\",\"index\":1,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n\ndata: {\"type\":\"ping\"}\n\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"Let me \\u006cook.\"}}\n\ndata: {\"type\":\"content_block_stop\",\"index\":1}\n\ndata: {\"type\":\"content_block_start\",\"index\":2,\"content_block\":{\"type\":\"tool_use\",\"id\":\"toolu_01\",\"name\":\"run_command\",\"input\":{}}}\n\ndata: {\"type\":\"content_block_delta\",\"index\":2,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"\"}}\n\ndata: {\"type\":\"content_block_delta\",\"index\":2,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"{\\\"command\\\": \\\"echo \"}}\n\ndata: {\"type\":\"content_block_delta\",\"index\":2,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"\\\\\\\"a\\\\\\\"\\\"}\"}}\n\ndata: {\"type\":\"content_block_stop\",\"index\":2}\n\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"tool_use\"},\"usage\":{\"output_tokens\":17}}\n\ndata: {\"type\":\"message_stop\"}\n\n")
+	if s == 2: return fptr("data: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"Done \\ud83d\\ude00 **\\u00e9**\"}}\n\ndata: {\"type\":\"content_block_stop\",\"index\":0}\n\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"},\"usage\":{\"output_tokens\":7}}\n\n")
+	if s == 3: return fptr("data: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"refusal\"},\"usage\":{\"output_tokens\":1}}\n\n")
+	if s == 4: return fptr("{\n  \"error\": {\n    \"type\": \"authentication_error\",\n    \"message\": \"invalid x-api-key\"\n  }\n}\n")
+	if s == 5: return fptr("data: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"tool_use\",\"id\":\"toolu_02\",\"name\":\"read_file\",\"input\":{}}}\n\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"{\\\"path\\\":\\\"/efi/AMNI/Agent.cfg\\\"}\"}}\n\ndata: {\"type\":\"content_block_stop\",\"index\":0}\n\ndata: {\"type\":\"content_block_start\",\"index\":1,\"content_block\":{\"type\":\"tool_use\",\"id\":\"toolu_03\",\"name\":\"write_file\",\"input\":{}}}\n\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"{\\\"path\\\":\\\"/a.t\"}}\n\ndata: {\"type\":\"content_block_stop\",\"index\":1}\n\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"tool_use\"},\"usage\":{\"output_tokens\":7}}\n\n")
+	if s == 6: return fptr("data: {\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"index\":0,\"id\":\"call_a\",\"type\":\"function\",\"extra_content\":{\"google\":{\"thought_signature\":\"TS==\"}},\"function\":{\"name\":\"system_info\",\"arguments\":\"\"}}]},\"finish_reason\":null}]}\n\ndata: {\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":1,\"id\":\"call_b\",\"type\":\"function\",\"function\":{\"name\":\"run_helium\",\"arguments\":\"{\\\"code\\\":\"}}]},\"finish_reason\":null}]}\n\ndata: {\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":1,\"function\":{\"arguments\":\"\\\"1+1\\\"}\"}}]},\"finish_reason\":null}]}\n\ndata: {\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"tool_calls\"}]}\n\ndata: [DONE]\n\n")
+	if s == 7: return fptr("data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"All \"},\"finish_reason\":null}]}\n\ndata: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"good\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")
+	if s == 8: return fptr("HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 200 OK\r\nContent-Length: 90\r\n\r\ndata: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"Local hi\"},\"finish_reason\":\"stop\"}]}\n\n  ")
+	fptr("data: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n\n")
+hexd(d u64, o int, v int) int:
+	n int ~= if v > 15 { hexd(d, o, v / 16) } else { o }; k int := v % 16
+	st1(at(d, n), (if k < 10 { 48 + k } else { 87 + k }) as! u8); n + 1
+puts(d u64, o int, s const byte[:]) int: hcopy(at(d, o), bptr(s), len(s) as! u64); o + len(s)
+export "amni_net_https_stream" m_https(ip u64, port u16, host u64, path u64, meth u64, body u64, blen u32, xhdr u64, cb u64, cx u64, tick u64) i32:
+	hcopy(bptr(g_bod[..]), body, blen as! u64); st1(at(bptr(g_bod[..]), blen as! int), 0 as! u8); hcopy(bptr(g_hd[..]), xhdr, (cl(xhdr) + 1) as! u64); _ := c_puts(bptr(g_bod[..]))
+	r u64 := bptr(g_rsp[..]); t u64 := scene(); n int := cl(t); s int := g_scn
+	if s == 4: o int ~= puts(r, 0, "HTTP/1.1 401 Unauthorized\r\ncontent-type: application/json\r\ncontent-length: "); o = o + 0; st1(at(r, o), (48 + (n / 100)) as! u8); st1(at(r, o + 1), (48 + ((n / 10) % 10)) as! u8); st1(at(r, o + 2), (48 + (n % 10)) as! u8); o = puts(r, o + 3, "\r\n\r\n"); hcopy(at(r, o), t, (n + 1) as! u64)
+	else:
+		o int ~= puts(r, 0, "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n"); i int ~= 0
+		while i < n:
+			k int := if n - i > 77 { 77 } else { n - i }
+			o = hexd(r, o, k); o = puts(r, o, "\r\n"); hcopy(at(r, o), at(t, i), k as! u64); o = puts(r, o + k, "\r\n"); i = i + k
+		if s != 9: o = puts(r, o, "0\r\n\r\n")
+		st1(at(r, o), 0 as! u8)
+	m int := cl(r); i int ~= 0
+	while i < m:
+		k int := if m - i > 13 { 13 } else { m - i }
+		if c_call<i32>(tick, 0 as! u64) != (0 as! i32): return -4 as! i32
+		if c_call<i32>(cb, cx, at(r, i), k as! u32) != (0 as! i32): break
+		i = i + k
+	g_scn = if s == 1 { 2 } elif s == 5 { 2 } elif s == 6 { 7 } else { s }
+	0 as! i32
+ask(p int, s int, q const byte[:]) u64:
+	chat_set(p as! i32, 3 as! i32, 0 as! u64); g_scn = s; hzero(bptr(g_out[..]), 8192 as! u64); _ := chat_ask(bptr(q), bptr(g_out[..]), 8000 as! i32); bptr(g_out[..])
+export "main" run_main() i32:
+	b u64 := bptr(g_bod[..])
+	check(chat_cfg(fptr("claude.key=test-aaa ")) == (1 as! i32) && chat_cfg(fptr("openai.key=test-bbb")) == (1 as! i32) && chat_cfg(fptr("gemini.key=test-ccc")) == (1 as! i32) && chat_cfg(fptr("local.url=http://10.0.0.7:11434")) == (1 as! i32) && chat_cfg(fptr("provider=claude")) == (0 as! i32), "settings lines")
+	o u64 ~= ask(1, 1, "say \"hi\"")
+	check(has(o, "Let me look.") && has(o, "> run_command echo \"a\"") && has(o, "Done"), "Claude answer with a tool call")
+	check(has(bptr(g_hd[..]), "x-api-key: test-aaa\r\nanthropic-version: 2026-10-21") && has(bptr(g_run[..]), "echo \"a\""), "Claude headers and command text")
+	check(has(b, "{\"role\":\"user\",\"content\":\"say \\\"hi\\\"\"},{\"role\":\"assistant\",\"content\":[{\"type\":\"thinking\",\"thinking\":\"hm \\\"x\\\"\",\"signature\":\"SIG+/==\"},{\"type\":\"text\",\"text\":\"Let me \\u006cook.\"},{\"type\":\"tool_use\",\"id\":\"toolu_01\",\"name\":\"run_command\",\"input\":{\"command\": \"echo \\\"a\\\"\"}}]}"), "assistant blocks go back unchanged")
+	check(has(b, "{\"type\":\"tool_result\",\"tool_use_id\":\"toolu_01\",\"content\":\"up \\\"7\\\" days\\n\\tok\"}]}"), "tool result")
+	o = ask(1, 3, "bad thing"); check(has(o, "declined"), "refusal is shown")
+	o = ask(1, 2, "next"); check(!has(b, "bad thing") && has(b, "\"next\"") && has(b, "say \\\"hi"), "refused question leaves the conversation")
+	o = ask(1, 4, "with a bad key"); check(has(o, "invalid x-api-key"), "error text is shown")
+	o = ask(1, 5, "peek"); check(has(b, "toolu_02\",\"is_error\":true,\"content\":\"That file holds private") && has(b, "\"name\":\"write_file\",\"input\":{}}") && has(b, "toolu_03\",\"is_error\":true,\"content\":\"INVALID_JSON") && !has(b, "with a bad key"), "private files stay closed and broken input is reported")
+	g_key = 110; o = ask(1, 1, "again"); check(has(b, "The person declined this action.") && has(o, "Declined"), "declining a command"); g_key = 121
+	o = ask(1, 9, "cut"); check(has(o, "dropped") || has(o, "closed before"), "cut-off answer is reported")
+	g_key = 27; o = ask(1, 2, "stop"); check(has(o, "Stopped."), "Esc stops"); g_key = 121
+	g_cells = 0; chat_draw(1 as! u64, 0 as! i32, 0 as! i32, 700 as! i32, 500 as! i32); check(g_cells > 100, "transcript stays inside the window")
+	o = ask(3, 6, "gem"); check(has(o, "All good") && has(o, "> system_info") && has(o, "> run_helium 1+1"), "two tools at once on the second format")
+	check(has(bptr(g_hd[..]), "Authorization: Bearer test-ccc") && has(b, "{\"id\":\"call_a\",\"type\":\"function\",\"function\":{\"name\":\"system_info\",\"arguments\":\"{}\"},\"extra_content\":{\"google\":{\"thought_signature\":\"TS==\"}}},{\"id\":\"call_b\"") && has(b, "{\"role\":\"tool\",\"tool_call_id\":\"call_b\",\"content\":\"289 é ??\"}"), "second format goes back unchanged")
+	o = ask(4, 8, "loc"); check(has(o, "Local hi"), "local model over plain HTTP")
+	check(chat_save() == (1 as! i32) && has(bptr(g_sav[..]), "provider=local\nclaude.key=test-aaa\nopenai.key=test-bbb\ngemini.key=test-ccc\nlocal.url=http://10.0.0.7:11434\npeer=10.0.0.7:1719\n"), "settings are saved")
+	e bool := chat_env() == (0 as! u64); chat_arm(1 as! i32); check(e && has(chat_env(), "ANTHROPIC_API_KEY=test-aaa"), "key reaches Claude Code only when armed")
+	_ := c_puts(if g_fail == 0 { fptr("test_aichat: all passed") } else { fptr("test_aichat: FAILED") })
+	if g_fail == 0: 0 as! i32 else: 1 as! i32
+main(): return

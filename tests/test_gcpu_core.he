@@ -41,6 +41,13 @@ extern pqe_init() = "amni_pqe_init"
 g_pass int ~= 0
 g_fail int ~= 0
 g_theme_hits int ~= 0
+export "amni_chat_ready" m_crdy(p i32) i32: 0 as! i32
+export "amni_chat_set" m_cset(p i32, what i32, v u64): return
+export "amni_chat_cfg" m_ccfg(p u64) i32: 0 as! i32
+export "amni_chat_prov" m_cprov() i32: 1 as! i32
+export "amni_chat_ask" m_cask(p u64, out u64, cap i32) i32: 0 as! i32
+export "amni_chat_draw" m_cdraw(c u64, x i32, y i32, w i32, h i32): return
+export "amni_chat_key" m_ckey(sc u16, uc u16): return
 export "amni_hw_summary" m_hw(out u64, cap i32) i32:
 	hcopy(out, fptr("GPU:AMD-RX7800XT"), 17 as! u64)
 	16 as! i32

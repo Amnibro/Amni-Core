@@ -13,3 +13,7 @@ Line dispatch parses built-in system, filesystem, cryptographic, networking, bin
 ## Input, Display, Boot and Skin Commands
 
 `kbd [us|azerty|qwertz|dvorak|colemak]` shows or switches the keyboard layout. `pointer [1-20]` shows or sets the pointer speed. `hid` lists the pointing devices found. `res [n]` lists or sets display modes, with mode 0 marked native. `bootentry [add|first]` reports or registers the Amni-Core firmware boot entry. `skin [default|amni-os|next]` shows or switches the desktop skin and Amni-OS wallpaper. `settings` opens Settings.
+
+## Assistant and Claude Code commands
+
+Typing claude starts Claude Code when it is installed and explains install claude when it is not. The commands openai, gemini, grok, local and ask send one question to the assistant and print the answer. The tty command runs a program with the terminal as its console, and trace turns the system call log on or off.

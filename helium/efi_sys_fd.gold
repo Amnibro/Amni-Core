@@ -7,3 +7,7 @@ Manages the 128-slot per-process file descriptor table with 48-context save/load
 Implements VFS path normalization and precaching (`amni_efi_setcwd`, `amni_fs_precache`), synthetic `/dev/*`, `/proc/*`, `/sys/*`, and `amni://`/`amnis://`/`amnisv://` network streams, PS/2 keyboard and mouse input ring (`amni_efi_input_push`), framebuffer setup (`amni_efi_set_framebuffer`), thread-pump callback (`amni_efi_syscalls_set_pump`), window manager surfaces and compositing (`amni_wm_set_owner`, `amni_wm_blit`, `amni_wm_close_owner`), and the `/tmp/.X11-unix/X0` X11 protocol server.
 
 Cross-module helpers (`esys_fd_info`, `esys_fd_populate_api`, `esys_get_trc`) expose FD metadata, populate all FD/VFS/net/WM entries in `amni_kernel_api_t` via `c_callback`, and delegate memory allocation and page freeing to `esys_mmap`, `esys_bs_fp`, and `esys_bs_ap` in `efi_sys_vm`.
+
+## Shared file table for Linux programs
+
+Handles are reference counted across child processes, console handles read from and write to the terminal window, event polls report each change once in edge mode, and files opened by a helper process close when it ends. Paths under the usual binary folders fall back to BusyBox when no such file exists.

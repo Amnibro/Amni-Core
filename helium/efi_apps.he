@@ -1,3 +1,4 @@
+extern con_hangup() = "amni_con_hangup"
 extern ld1(p u64) u8 = "hr_ld1"
 extern st1(p u64, v u8) = "hr_st1"
 extern ld2(p u64) u16 = "hr_ld2"
@@ -292,6 +293,7 @@ export "efi_apps_init" apps_init():
 	agent_init()
 	steam_vk_init()
 	control_init()
+export "efi_apps_show_agent" apps_show_agent(): apps_open(ld8(os_state() + (64 as! u64)), 14 as! i32)
 export "efi_apps_open" apps_open(c u64, app_id i32):
 	if c == (0 as! u64):
 		return
@@ -385,9 +387,20 @@ export "efi_apps_open" apps_open(c u64, app_id i32):
 	off := (wc % 5) * 28
 	_ := gfx_win_open(c, title, (110 + off) as! i32, (60 + off) as! i32, ww as! i32, wh as! i32, aid as! u8, 0xFF1E3A78 as! u32)
 	evt_push(c, 1 as! u8, aid as! u8, 0 as! u64)
+export "efi_apps_grow" apps_grow(aid i32, w i32, h i32):
+	cs u64 := ld8(os_state() + (64 as! u64))
+	if cs == (0 as! u64): return
+	apps_open(cs, aid); p := win_ptr(cs, (ld4(cs + (1228 as! u64)) as! i32) as! int); sw := ld4(cs + (24 as! u64)) as! int; sh := (ld4(cs + (28 as! u64)) as! int) - 60
+	nw := if (w as! int) > sw - 20 { sw - 20 } else { w as! int }; nh := if (h as! int) > sh - 20: sh - 20 else: h as! int
+	if (ld4(p + (16 as! u64)) as! int) < nw: st4(p + (16 as! u64), nw as! u32)
+	if (ld4(p + (20 as! u64)) as! int) < nh: st4(p + (20 as! u64), nh as! u32)
+	w1 := ld4(p + (16 as! u64)) as! int; h1 := ld4(p + (20 as! u64)) as! int
+	if (ld4(p + (8 as! u64)) as! int) + w1 > sw: st4(p + (8 as! u64), ((sw - w1) / 2) as! u32)
+	if (ld4(p + (12 as! u64)) as! int) + h1 > sh: st4(p + (12 as! u64), ((sh - h1) / 2) as! u32)
 export "efi_apps_close" apps_close(c u64, idx i32):
 	if c == (0 as! u64):
 		return
+	if ld1(win_ptr(c, idx as! int) + (64 as! u64)) == (0 as! u8): con_hangup()
 	if ld1(win_ptr(c, idx as! int) + (64 as! u64)) == (32 as! u8):
 		exec_win_close(c, idx); return
 	gfx_win_close(c, idx)

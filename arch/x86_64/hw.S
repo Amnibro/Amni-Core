@@ -1666,3 +1666,15 @@ g_exc_vec: .skip 8
 g_die_stk: .skip 4096
 .globl g_die_top
 g_die_top: .skip 16
+.text
+.globl hr_on_stack
+hr_on_stack:
+	pushq %rbx
+	movq %rsp, %rbx
+	movq %rdx, %rsp
+	andq $-16, %rsp
+	subq $32, %rsp
+	callq *%rcx
+	movq %rbx, %rsp
+	popq %rbx
+	ret

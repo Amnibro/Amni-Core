@@ -640,6 +640,13 @@ test: prep $(HE_HOST_OBJS) $(TEST_SRCS)
 	$(HC) build $(TESTS_DIR)/test_gcpu_core.he -o $(BUILD_DIR)/test_gcpu_core.c
 	$(CC) -O2 -Iinclude/helium_efi -include stdio.h -include stdlib.h -DAMNI_HOST_TEST_GLOBALS -w -o $(BUILD_DIR)/test_gcpu_core $(BUILD_DIR)/test_gcpu_core.c $(BUILD_DIR)/he_he_gpu_host.o $(BUILD_DIR)/he_he_vfs_host.o $(BUILD_DIR)/he_he_agent_host.o $(BUILD_DIR)/he_he_lang_host.o $(BUILD_DIR)/he_gf17_host.o $(BUILD_DIR)/he_he_pqe_host.o $(BUILD_DIR)/he_keccak_host.o $(BUILD_DIR)/he_reffelt_host.o $(BUILD_DIR)/he_x25519_host.o
 	./$(BUILD_DIR)/test_gcpu_core
+	$(MAKE) $(BUILD_DIR)/he_inflate_host.o $(BUILD_DIR)/he_httpc_host.o $(BUILD_DIR)/he_aichat_host.o
+	$(HC) build $(TESTS_DIR)/test_inflate.he -o $(BUILD_DIR)/test_inflate.c
+	$(CC) -O2 -Iinclude/helium_efi -include stdio.h -include stdlib.h -DAMNI_HOST_TEST_GLOBALS -w -o $(BUILD_DIR)/test_inflate $(BUILD_DIR)/test_inflate.c $(BUILD_DIR)/he_inflate_host.o
+	./$(BUILD_DIR)/test_inflate
+	$(HC) build $(TESTS_DIR)/test_aichat.he -o $(BUILD_DIR)/test_aichat.c
+	$(CC) -O2 -Iinclude/helium_efi -include stdio.h -include stdlib.h -DAMNI_HOST_TEST_GLOBALS -w -o $(BUILD_DIR)/test_aichat $(BUILD_DIR)/test_aichat.c $(BUILD_DIR)/he_httpc_host.o $(BUILD_DIR)/he_aichat_host.o
+	./$(BUILD_DIR)/test_aichat > $(BUILD_DIR)/test_aichat.log || (cat $(BUILD_DIR)/test_aichat.log; exit 1)
 	$(MAKE) $(BUILD_DIR)/he_he_vk_spirv_host.o $(BUILD_DIR)/he_he_steam_vk_host.o $(BUILD_DIR)/he_hal_conn_host.o $(BUILD_DIR)/he_he_control_host.o
 	$(CC) $(CFLAGS) -o $(BUILD_DIR)/test_steam_vk $(TESTS_DIR)/test_steam_vk.c $(BUILD_DIR)/he_he_vk_spirv_host.o $(BUILD_DIR)/he_he_steam_vk_host.o $(BUILD_DIR)/he_he_pqe_host.o $(BUILD_DIR)/he_keccak_host.o $(BUILD_DIR)/he_reffelt_host.o $(BUILD_DIR)/he_x25519_host.o
 	./$(BUILD_DIR)/test_steam_vk

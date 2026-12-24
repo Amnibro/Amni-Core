@@ -4,7 +4,7 @@ This module implements an in-OS AI assistant and agent execution runtime written
 
 ## Multi-Provider Transport and Context Injection
 
-The runtime supports five selectable providers (AGY, Claude, Cursor, Gemini, and Local) over two native transports plus an offline hardware troubleshooter. When a LAN or USB-C peer bridge IP is configured on TCP port 1719, prompts and a privacy-safe live system context snapshot (OS version, memory size, discovered PCIe hardware summary, and network status) are framed directly over the native Helium TCP socket layer to the companion host bridge, which invokes installed CLI agents such as agy, claude, cursor-agent, gemini, or local Ollama. When an API key is configured via runtime command or EFI configuration file, the agent performs direct bare-metal DNS resolution and TLS 1.3 HTTPS POST requests with freestanding JSON escaping and response field extraction, while masking keys from all diagnostic logs and status readouts.
+The runtime supports Claude, OpenAI, Gemini, Grok and a local model server. Direct questions go through aichat, which streams answers over certificate-checked HTTPS, runs tools after the person approves them and keeps the conversation. When a peer bridge address is configured, prompts and a system summary go to the companion program on that computer instead. With no provider configured, a built-in helper answers hardware questions offline.
 
 ## In-OS Tool Execution and Frosted Glass Console
 

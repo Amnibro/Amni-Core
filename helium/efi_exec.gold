@@ -19,3 +19,5 @@ High-level execution exports `efi_exec_file(term, path, args)`, `efi_exec_wasm_f
 ## Console programs and applets
 
 A program started with tty owns the terminal window while the desktop keeps running. A command name with no file of its own runs through BusyBox when BusyBox is installed. Programs larger than one read are loaded in pieces and checked for a complete read before they start.
+
+`amni_exec_open` finds a program file or script, `amni_exec_go` runs it with an exact argument and environment block, and `amni_exec_down` releases its memory when a process ends.

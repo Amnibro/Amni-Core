@@ -639,11 +639,11 @@ export "amni_chat_draw" chat_draw(c u64, x0 i32, y0 i32, w0 i32, h0 i32):
 	if g_ap == 1:
 		ay int := ty + th + 7; str_ui(c, (x + 14) as! i32, (ay + 3) as! i32, fptr("Allow this?"), 0xFFFBBF24 as! u32)
 		if btn(c, x + 110, ay, 84, "Allow (Y)", 0xFF34D399 as! u32, true): g_ap = 2
-		if btn(c, x + 200, ay, 126, "Always allow (A)", acc, false): g_all = 1; g_ap = 2
-		if btn(c, x + 332, ay, 84, "Deny (N)", 0xFFE84855 as! u32, false): g_ap = 3
+		if btn(c, x + 200, ay, 147, "Always allow (A)", acc, false): g_all = 1; g_ap = 2
+		if btn(c, x + 353, ay, 84, "Deny (N)", 0xFFE84855 as! u32, false): g_ap = 3
 	fill_round(c, (x + 12) as! i32, by as! i32, (w - 24) as! i32, (10 + (ir * 18)) as! i32, 7 as! i32, 0xFF0E1422 as! u32, 15 as! u8); rect_round(c, (x + 12) as! i32, by as! i32, (w - 24) as! i32, (10 + (ir * 18)) as! i32, 7 as! i32, acc, 15 as! u8)
 	b u64 := bptr(g_in[..]); f0 int := (il - ir) * cols; msk bool := same(b, "/key ")
 	for i (g_inl - f0): if l1(at(b, f0 + i)) > 32: cell(c, (x + 24 + ((i % cols) * 9)) as! i32, (by + 5 + ((i / cols) * 18)) as! i32, (if msk && f0 + i > 4 { 42 } else { l1(at(b, f0 + i)) }) as! u32, 0xFFF2F6FF as! u32, 0xFF0E1422 as! u32)
-	if g_inl == 0: str_ui(c, (x + 24) as! i32, (by + 5) as! i32, fptr("Type a question and press Enter"), 0xFF7B8BA8 as! u32)
+	if g_inl == 0: str_ui(c, (x + 24) as! i32, (by + 2) as! i32, fptr("Type a question and press Enter"), 0xFF7B8BA8 as! u32)
 	else: e int := g_inl - f0; fill_round(c, (x + 24 + ((e % cols) * 9)) as! i32, (by + 6 + ((e / cols) * 18)) as! i32, 2 as! i32, 16 as! i32, 0 as! i32, acc, 0 as! u8)
 main(): return

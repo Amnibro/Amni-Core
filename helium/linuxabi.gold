@@ -11,3 +11,5 @@ Cooperative threads and CoW-forked child processes live in a 16-slot scheduler (
 ## What large runtimes need
 
 Signals are delivered with full register and vector state and return through the restorer. Processor faults inside a program become signals. The memory map file lists live mappings, clocks answer in real and monotonic time, helper processes started with vfork share memory until they start their own program, and the default environment names the installed shell and the certificate bundle.
+
+Every forked or spawned Linux program has a process record in `linuxproc`. `amni_linux_state`, `amni_vm_state`, `amni_fd_state`, `amni_exec_state` and `amni_home_state` store and load everything a process owns, `amni_linux_child` prepares the signal and thread tables of a new one, and the system call entry takes its kernel stack from `g_lx_kbase`.

@@ -1,0 +1,358 @@
+extern ld8(p u64) u64 = "hr_ld8"
+extern st8(p u64, v u64) = "hr_st8"
+extern st4(p u64, v u32) = "hr_st4"
+extern hcopy(d u64, s u64, n u64) = "hr_copy"
+extern hzero(d u64, n u64) = "hr_zero"
+extern bptr(b const byte[:]) u64 = "hr_ffi_ptr"
+extern rdcr3() u64 = "hr_rdcr3"
+extern wrcr3(v u64) = "hr_wrcr3"
+extern rdmsr(r u32) u64 = "hr_rdmsr"
+extern wrmsr(r u32, v u64) = "hr_wrmsr"
+extern lx_sym(k i32) u64 = "hr_lx_sym"
+extern setjmp(b u64) i32 = "amni_setjmp"
+extern longjmp_cr3(b u64, v i32, cr3 u64) = "amni_longjmp_cr3"
+extern lx_fork_resume() = "hr_lx_fork_resume"
+extern on_stack(f u64, top u64) = "hr_on_stack"
+extern mono_ns() u64 = "amni_mono_ns"
+extern keep(pages u64) u64 = "amni_vm_keep"
+extern unkeep(p u64, pages u64) = "amni_vm_unkeep"
+extern vm_state(b u64, d i32) = "amni_vm_state"
+extern vm_extents(e u64, n int) int = "amni_vm_extents"
+extern vm_lazies() i32 = "amni_vm_lazies"
+extern vm_hold(m i32) = "amni_vm_hold"
+extern vm_map() u64 = "amni_vm_own_map"
+extern fd_state(b u64, d i32) = "amni_fd_state"
+extern fd_child() = "amni_fd_child"
+extern fd_shut() = "amni_fd_shut"
+extern esys_cloexec() = "amni_efi_exec_cloexec"
+extern lx_state(b u64, d i32) = "amni_linux_state"
+extern lx_mt(b u64) = "amni_linux_mt_put"
+extern lx_pid() i64 = "amni_linux_next_pid"
+extern lx_send(sig u64) = "amni_linux_sg_raise"
+extern lx_sigs() u64 = "amni_linux_sg_ready"
+extern lx_down() = "amni_linux_down"
+extern exec_state(b u64, d i32) = "amni_exec_state"
+extern exec_extents(e u64, n int) int = "amni_exec_extents"
+extern exec_open(path u64, out u64) i32 = "amni_exec_open"
+extern exec_go(data u64, sz u64, args u64) i32 = "amni_exec_go"
+extern exec_drop(data u64) = "amni_exec_drop"
+extern home_state(b u64, d i32) = "amni_home_state"
+extern hcli() = "hr_cli"
+extern hsti() = "hr_sti"
+extern vm_child(ow u64, m i32) = "amni_vm_child"
+extern lx_child(pid i32, vf i32) = "amni_linux_child"
+extern win_table(p u64) = "amni_sub_window_table"
+extern lx_tid() i32 = "amni_linux_cur_tid"
+extern lx_yield() = "amni_linux_yield"
+extern exec_child() = "amni_exec_child"
+extern exec_down() = "amni_exec_down"
+g_px u64 ~= 0 as! u64
+g_cur int ~= 0
+g_np int ~= 0
+g_sl u64 ~= 0 as! u64
+g_tmp u64 ~= 0 as! u64
+export "amni_xs8" xs8(b u64, k int, v u64, d i32) u64:
+	p u64 := b + ((k as! u64) * (8 as! u64))
+	if d == (0 as! i32): st8(p, v)
+	ld8(p)
+export "amni_xsb" xsb(b u64, p u64, n u64, d i32):
+	if d == (0 as! i32): hcopy(b, p, n)
+	if d != (0 as! i32): hcopy(p, b, n)
+rp(i int) u64: g_px + ((i * 512) as! u64)
+rg(i int, k int) u64: ld8(rp(i) + ((k * 8) as! u64))
+rs(i int, k int, v u64): st8(rp(i) + ((k * 8) as! u64), v)
+gp(g int) u64: g_px + ((g * 16384) as! u64)
+lg(k int) u64: ld8(lx_sym(k as! i32))
+all(b u64, d i32): vm_state(b, d); fd_state(b + (16384 as! u64), d); lx_state(b + (65536 as! u64), d); exec_state(b + (81920 as! u64), d); home_state(b + (102400 as! u64), d)
+export "amni_px_cur" px_cur() i32: g_cur as! i32
+export "amni_px_others" px_others() i32: if g_np > 1 { (g_np - 1) as! i32 } else { 0 as! i32 }
+export "amni_px_era" px_era() i32: if g_px == (0 as! u64) { 0 as! i32 } else { rg(g_cur, 15) as! i32 }
+export "amni_px_files" px_files(i i32) u64: if g_px == (0 as! u64) || (i as! int) >= 32 || (i as! int) == g_cur || rg(i as! int, 0) == (0 as! u64) || rg(i as! int, 0) > (2 as! u64) { 0 as! u64 } else { rg(i as! int, 8) + (16704 as! u64) }
+export "amni_px_killed" px_killed(sig u64): if g_px != (0 as! u64): rs(g_cur, 23, sig)
+fresh(n int) bool:
+	if rg(n, 8) == (0 as! u64): rs(n, 8, keep(32 as! u64))
+	if n > 0 && rg(n, 9) == (0 as! u64): rs(n, 9, keep(272 as! u64))
+	if n > 0 && rg(n, 10) == (0 as! u64): rs(n, 10, keep(112 as! u64))
+	if n > 0 && rg(n, 11) == (0 as! u64): rs(n, 11, keep(20 as! u64))
+	rg(n, 8) != (0 as! u64) && (n == 0 || (rg(n, 9) != (0 as! u64) && rg(n, 10) != (0 as! u64) && rg(n, 11) != (0 as! u64)))
+start() bool:
+	if g_px == (0 as! u64):
+		g_px = keep(36 as! u64)
+		if g_px == (0 as! u64): return false
+		hzero(g_px, 147456 as! u64); g_tmp = keep(16 as! u64)
+	if g_np == 0:
+		if g_tmp == (0 as! u64) || !fresh(0): return false
+		g_cur = 0; g_np = 1; rs(0, 0, 1 as! u64); rs(0, 1, lx_tid() as! u64); rs(0, 2, 0 as! u64); rs(0, 3, lx_tid() as! u64); rs(0, 5, 0 as! u64); rs(0, 9, lg(47)); rs(0, 12, 0 as! u64); rs(0, 13, 0 as! u64); rs(0, 15, 0 as! u64); rs(0, 23, 0 as! u64)
+	true
+live(i int) bool: rg(i, 0) == (1 as! u64) || rg(i, 0) == (2 as! u64)
+members(g int) int:
+	n ~= 0
+	for i 32:
+		if live(i) && (rg(i, 12) as! int) == g: n = n + 1
+	n
+swap(g int, b u64):
+	e u64 := gp(g); o u64 ~= 0 as! u64
+	for i (ld8(e) as! int):
+		a u64 ~= ld8(e + ((16 + i * 16) as! u64)); l u64 ~= ld8(e + ((24 + i * 16) as! u64)) * (4096 as! u64)
+		while l > (0 as! u64):
+			n u64 := if l > (65536 as! u64) { 65536 as! u64 } else { l }
+			hcopy(g_tmp, a, n); hcopy(a, b + o, n); hcopy(b + o, g_tmp, n)
+			a = a + n; o = o + n; l = l - n
+bring(t int):
+	g := rg(t, 12) as! int; b u64 := rg(t, 13)
+	if g == 0 || b == (0 as! u64): return
+	swap(g, b); rs(t, 13, 0 as! u64)
+	for i 32:
+		if i != t && live(i) && (rg(i, 12) as! int) == g && rg(i, 13) == (0 as! u64): rs(i, 13, b); return
+save(c int): rs(c, 6, rdcr3()); rs(c, 7, rdmsr(0xC0000100 as! u32)); all(rg(c, 8), 0 as! i32)
+jump(t int):
+	wrcr3(lg(13)); bring(t); all(rg(t, 8), 1 as! i32); g_cur = t; st8(lx_sym(47 as! i32), rg(t, 9)); win_table(rg(t, 11)); wrmsr(0xC0000100 as! u32, rg(t, 7)); g_sl = mono_ns() + (7000000 as! u64)
+	longjmp_cr3(rp(t) + (256 as! u64), 1 as! i32, rg(t, 6))
+wake():
+	p u64 ~= rg(g_cur, 5); s u64 ~= 1 as! u64
+	rs(g_cur, 5, 0 as! u64)
+	while p != (0 as! u64):
+		if (p & (1 as! u64)) != (0 as! u64): lx_send(s)
+		p = p >> (1 as! u64); s = s + (1 as! u64)
+next() int:
+	for k 31:
+		j := (g_cur + 1 + k) % 32
+		if rg(j, 0) == (1 as! u64): return j
+	-1
+export "amni_px_step" px_step() i32:
+	if g_np < 2: return 0 as! i32
+	t := next()
+	if t < 0: return 0 as! i32
+	save(g_cur)
+	if setjmp(rp(g_cur) + (256 as! u64)) == (0 as! i32): jump(t)
+	wake()
+	1 as! i32
+export "amni_px_slice" px_slice(): if g_np > 1 && mono_ns() > g_sl: _ := px_step()
+export "amni_px_args" px_args() u64: if g_px == (0 as! u64) || g_cur == 0 { 0 as! u64 } else { rg(g_cur, 17) }
+export "amni_px_all" px_all(sig u64):
+	if g_np > 1:
+		for i 32:
+			if i != g_cur && live(i): rs(i, 5, rg(i, 5) | ((1 as! u64) << (sig - (1 as! u64))))
+ghosts(g int):
+	c := g_cur; save(c)
+	for i 32:
+		if rg(i, 0) == (4 as! u64) && (rg(i, 12) as! int) == g: all(rg(i, 8), 1 as! i32); lx_down(); exec_down(); rs(i, 16, vm_map()); rs(i, 0, 0 as! u64); rs(i, 12, 0 as! u64)
+	all(rg(c, 8), 1 as! i32)
+leave(c int):
+	g := rg(c, 12) as! int; rs(c, 12, 0 as! u64)
+	if g == 0: return
+	t ~= -1; n ~= 0
+	for i 32:
+		if live(i) && (rg(i, 12) as! int) == g: t = i; n = n + 1
+	if t >= 0 && rg(c, 13) == (0 as! u64): swap(g, rg(t, 13)); unkeep(rg(t, 13), rg(t, 24)); rs(t, 13, 0 as! u64)
+	if n < 2:
+		if t >= 0: rs(t, 12, 0 as! u64); rs(t, 22, 0 as! u64); st8(rg(t, 8) + (168 as! u64), 0 as! u64)
+		ghosts(g); st8(gp(g), 0 as! u64); st8(gp(g) + (8 as! u64), 0 as! u64)
+export "amni_px_ghost" px_ghost() i32:
+	if g_px == (0 as! u64): return 0 as! i32
+	c := g_cur
+	if rg(c, 12) == (0 as! u64) || rg(c, 22) == (0 as! u64) || members(rg(c, 12) as! int) < 2: return 0 as! i32
+	for i 31:
+		q := 31 - i
+		if rg(q, 0) == (0 as! u64):
+			b u64 := rg(q, 8); m u64 := rg(q, 16); save(c); rs(q, 8, rg(c, 8)); rs(q, 0, 4 as! u64); rs(q, 12, rg(c, 12)); rs(q, 13, 0 as! u64)
+			rs(c, 8, if b == (0 as! u64) { keep(32 as! u64) } else { b }); rs(c, 16, m); vm_child(m, 0 as! i32); exec_child(); lx_down(); return 1 as! i32
+	1 as! i32
+drop(c int):
+	wrcr3(lg(13))
+	if rg(c, 15) == (2 as! u64):
+		p := (rg(c, 14) as! int) - 1; vm_state(rg(p, 8), 0 as! i32); lx_mt(rg(p, 8) + (65536 as! u64)); rs(p, 0, 1 as! u64)
+	if rg(c, 15) == (1 as! u64):
+		if px_ghost() == (0 as! i32): lx_down(); exec_down(); rs(c, 16, vm_map())
+		leave(c)
+	rs(c, 15, 0 as! u64); rs(c, 14, 0 as! u64); rs(c, 22, 0 as! u64)
+owner(pid u64) int:
+	for i 32:
+		if live(i) && rg(i, 1) == pid: return i
+	-1
+finish(c int, st u64):
+	for i 32:
+		if i != c && rg(i, 0) != (0 as! u64) && rg(i, 2) == rg(c, 1): rs(i, 2, 0 as! u64); if rg(i, 0) == (3 as! u64): rs(i, 0, 0 as! u64)
+	p := owner(rg(c, 2)); rs(c, 4, st); rs(c, 0, if p < 0 { 0 as! u64 } else { 3 as! u64 }); g_np = g_np - 1
+	if p >= 0: rs(p, 5, rg(p, 5) | (0x10000 as! u64))
+	jump(next())
+status(c int, code u64) u64: if rg(c, 23) != (0 as! u64) { rg(c, 23) & (127 as! u64) } else { (code & (255 as! u64)) << (8 as! u64) }
+export "amni_px_die" px_die(code u64): fd_shut(); drop(g_cur); finish(g_cur, status(g_cur, code))
+main_run():
+	c := g_cur
+	hsti(); rc i32 := exec_go(rg(c, 19), rg(c, 20), rg(c, 17)); hcli()
+	exec_down(); fd_shut(); leave(c); exec_drop(rg(c, 21)); unkeep(rg(c, 17), rg(c, 18)); rs(c, 17, 0 as! u64); rs(c, 16, vm_map()); rs(c, 22, 0 as! u64)
+	finish(c, status(c, rc as! u64))
+held(g int, a u64) bool:
+	e u64 := gp(g)
+	for i (ld8(e) as! int):
+		s u64 := ld8(e + ((16 + i * 16) as! u64))
+		if a >= s && a < s + (ld8(e + ((24 + i * 16) as! u64)) * (4096 as! u64)): return true
+	false
+grow(g int) bool:
+	e u64 := gp(g); l u64 := keep(8 as! u64)
+	if l == (0 as! u64): return false
+	n ~= vm_extents(l, exec_extents(l, 0)); m ~= ld8(e) as! int; o := m; pg u64 ~= ld8(e + (8 as! u64))
+	for i n:
+		a u64 ~= ld8(l + ((i * 16) as! u64)); z u64 := a + (ld8(l + ((i * 16 + 8) as! u64)) * (4096 as! u64)); live ~= false
+		while a < z && m < 1023:
+			k := o > 0 && held(g, a)
+			if !k && live: q u64 := e + ((8 + m * 16) as! u64); st8(q, ld8(q) + (1 as! u64)); pg = pg + (1 as! u64)
+			if !k && !live: st8(e + ((16 + m * 16) as! u64), a); st8(e + ((24 + m * 16) as! u64), 1 as! u64); m = m + 1; pg = pg + (1 as! u64); st8(e, m as! u64)
+			live = !k; a = a + (4096 as! u64)
+	unkeep(l, 8 as! u64); st8(e, m as! u64); st8(e + (8 as! u64), pg)
+	n >= 0 && m < 1023
+grab(g int, b u64, from int):
+	e u64 := gp(g); o u64 ~= 0 as! u64
+	for i (ld8(e) as! int):
+		l u64 := ld8(e + ((24 + i * 16) as! u64)) * (4096 as! u64)
+		if i >= from: hcopy(b + o, ld8(e + ((16 + i * 16) as! u64)), l)
+		o = o + l
+split(c int, n int) bool:
+	g ~= rg(c, 12) as! int
+	if g == 0:
+		for i 8:
+			if g == 0 && ld8(gp(i + 1) + (8 as! u64)) == (0 as! u64): g = i + 1
+	if g == 0: return false
+	e u64 := gp(g); oc u64 := ld8(e); op u64 := ld8(e + (8 as! u64)); ok ~= grow(g); pg u64 := ld8(e + (8 as! u64)); b u64 := if ok { keep(pg) } else { 0 as! u64 }
+	if b == (0 as! u64): ok = false
+	for i 32:
+		if ok && i != c && rg(i, 13) != (0 as! u64) && (rg(i, 12) as! int) == g && pg > rg(i, 24):
+			x u64 := keep(pg)
+			if x == (0 as! u64): ok = false
+			if x != (0 as! u64): hcopy(x, rg(i, 13), rg(i, 24) * (4096 as! u64)); grab(g, x, oc as! int); unkeep(rg(i, 13), rg(i, 24)); rs(i, 13, x); rs(i, 24, pg)
+	if !ok:
+		unkeep(b, pg); st8(e, oc); st8(e + (8 as! u64), op); return false
+	grab(g, b, 0); rs(c, 12, g as! u64); rs(c, 13, b); rs(c, 24, pg); rs(c, 22, 1 as! u64); rs(n, 12, g as! u64); rs(n, 13, 0 as! u64); true
+fork(share bool, fl u64, stk u64, ptid u64, ctid u64, tls u64) i64:
+	if !start(): return -12 as! i64
+	c := g_cur; n ~= 0; sp u64 := lg(9)
+	if rg(c, 15) == (2 as! u64): return -11 as! i64
+	for i 24:
+		if n == 0 && rg(i + 1, 0) == (0 as! u64): n = i + 1
+	if n == 0: return -11 as! i64
+	if !fresh(n): return -12 as! i64
+	vf := share || vm_lazies() != (0 as! i32)
+	rs(n, 12, 0 as! u64); rs(n, 13, 0 as! u64)
+	cr u64 := rdcr3(); wrcr3(lg(13)); ok := vf || split(c, n); wrcr3(cr)
+	if !ok: return -12 as! i64
+	pid i64 := lx_pid()
+	rs(n, 1, pid as! u64); rs(n, 2, rg(c, 1)); rs(n, 3, rg(c, 3)); rs(n, 4, 0 as! u64); rs(n, 5, 0 as! u64); rs(n, 14, (c + 1) as! u64); rs(n, 15, if vf { 2 as! u64 } else { 1 as! u64 }); rs(n, 17, 0 as! u64); rs(n, 22, 0 as! u64); rs(n, 23, 0 as! u64)
+	if (fl & (0x100000 as! u64)) != (0 as! u64) && ptid != (0 as! u64): st4(ptid, pid as! u32)
+	hcopy(rp(c) + (320 as! u64), sp - (224 as! u64), 96 as! u64)
+	if !vf: vm_hold(1 as! i32)
+	save(c); rs(c, 0, if vf { 2 as! u64 } else { 1 as! u64 }); rs(n, 0, 1 as! u64); g_np = g_np + 1
+	if setjmp(rp(c) + (256 as! u64)) == (0 as! i32):
+		g_cur = n; st8(lx_sym(47 as! i32), rg(n, 9)); win_table(rg(n, 11)); fd_child(); lx_child(pid as! i32, if vf { 1 as! i32 } else { 0 as! i32 }); g_sl = mono_ns() + (7000000 as! u64)
+		if !vf: vm_child(rg(n, 16), 1 as! i32); exec_child()
+		if (fl & (0x1000000 as! u64)) != (0 as! u64) && ctid != (0 as! u64): st4(ctid, pid as! u32)
+		if (fl & (0x80000 as! u64)) != (0 as! u64): wrmsr(0xC0000100 as! u32, tls)
+		st8(lx_sym(18 as! i32), lg(7)); st8(lx_sym(19 as! i32), lg(8)); st8(lx_sym(20 as! i32), rdcr3()); st8(lx_sym(21 as! i32), if stk != (0 as! u64) { stk } else { sp }); st8(lx_sym(28 as! i32), sp); st8(lx_sym(29 as! i32), 0 as! u64)
+		for i 6: st8(lx_sym((22 + i) as! i32), lg(1 + i)); st8(lx_sym((30 + i) as! i32), ld8(sp - ((136 + i * 8) as! u64)))
+		lx_fork_resume()
+	hcopy(sp - (224 as! u64), rp(g_cur) + (320 as! u64), 96 as! u64); wake()
+	pid
+slen(p u64) u64:
+	n u64 ~= 0 as! u64
+	while (ld8(p + n) & (255 as! u64)) != (0 as! u64): n = n + (1 as! u64)
+	n + (1 as! u64)
+vlen(v u64) int:
+	n ~= 0
+	while v != (0 as! u64) && ld8(v + ((n * 8) as! u64)) != (0 as! u64): n = n + 1
+	n
+exec(path u64, argv u64, envp u64) i64:
+	db byte[48] ~= []; dp u64 := bptr(db[..]); hzero(dp, 48 as! u64); hb byte[256] ~= []; hp u64 := bptr(hb[..]); r i32 ~= exec_open(path, dp); hd ~= 0; pr byte[32] ~= []; pp u64 := bptr(pr[..]); st8(pp, path)
+	if r < (0 as! i32): return r as! i64
+	if r == (1 as! i32):
+		hcopy(hp, ld8(dp) + (2 as! u64), 254 as! u64); exec_drop(ld8(dp + (16 as! u64))); i ~= 0; w ~= false
+		while i < 254 && (ld8(hp + (i as! u64)) & (255 as! u64)) != (10 as! u64):
+			ch u64 := ld8(hp + (i as! u64)) & (255 as! u64); sp := ch == (32 as! u64) || ch == (9 as! u64) || ch == (13 as! u64)
+			if sp && hd < 2: hzero(hp + (i as! u64), 1 as! u64)
+			if !sp && !w && hd < 2: st8(pp + ((hd * 8) as! u64), hp + (i as! u64)); hd = hd + 1
+			w = !sp; i = i + 1
+		hzero(hp + (i as! u64), 1 as! u64); st8(pp + ((hd * 8) as! u64), path)
+		if hd == 0 || exec_open(ld8(pp), dp) != (0 as! i32): return -8 as! i64
+		hd = hd + 1
+	c := g_cur; ac ~= vlen(argv); ec := vlen(envp); sk := if hd > 0 && ac > 0 { 1 } else { 0 }; na := hd + ac - sk; sz u64 ~= ((na + ec + 8) * 8) as! u64
+	for i hd: sz = sz + slen(ld8(pp + ((i * 8) as! u64)))
+	for i (ac - sk): sz = sz + slen(ld8(argv + (((i + sk) * 8) as! u64)))
+	for i ec: sz = sz + slen(ld8(envp + ((i * 8) as! u64)))
+	pg u64 := (sz + (4096 as! u64) + slen(ld8(pp))) / (4096 as! u64) + (1 as! u64); b u64 := keep(pg)
+	if b == (0 as! u64): exec_drop(ld8(dp + (16 as! u64))); return -12 as! i64
+	at u64 ~= b + (((na + ec + 8) * 8) as! u64); st8(b, na as! u64); st8(b + (8 as! u64), ec as! u64); st8(b + (24 as! u64), b + (40 as! u64)); st8(b + (32 as! u64), b + ((48 + na * 8) as! u64)); hzero(b + (40 as! u64), ((na + ec + 2) * 8) as! u64)
+	for i (na + ec + 1):
+		s u64 := if i == na + ec { ld8(pp) } else { if i < hd { ld8(pp + ((i * 8) as! u64)) } else { if i < na { ld8(argv + (((i - hd + sk) * 8) as! u64)) } else { ld8(envp + (((i - na) * 8) as! u64)) } } }
+		l u64 := slen(s); hcopy(at, s, l); st8(if i == na + ec { b + (16 as! u64) } else { if i < na { b + ((40 + i * 8) as! u64) } else { b + ((48 + i * 8) as! u64) } }, at); at = at + l
+	esys_cloexec(); drop(c); rs(c, 17, b); rs(c, 18, pg); rs(c, 19, ld8(dp)); rs(c, 20, ld8(dp + (8 as! u64))); rs(c, 21, ld8(dp + (16 as! u64))); rs(c, 23, 0 as! u64)
+	vm_child(rg(c, 16), 0 as! i32); lx_child(rg(c, 1) as! i32, 0 as! i32); exec_child(); wrcr3(lg(13)); st8(lx_sym(12 as! i32), 0 as! u64); on_stack(c_callback(main_run), rg(c, 10) + (458752 as! u64))
+	0 as! i64
+wait(nr u64, a0 u64, a1 u64, a2 u64, a3 u64) i64:
+	w4 := nr == (61 as! u64); op u64 := if w4 { a2 } else { a3 }; id := if w4 { (a0 as! i32) as! int } else { a1 as! int }; me := g_cur; pg u64 := rg(me, 3)
+	kd := if w4 { if id > 0 { 1 } else { if id == -1 { 0 } else { 2 } } } else { a0 as! int }; gid u64 := if id == 0 { pg } else { if w4 { (0 - id) as! u64 } else { id as! u64 } }
+	while true:
+		any ~= false
+		for i 32:
+			s u64 := rg(i, 0)
+			if s == (0 as! u64) || s == (4 as! u64) || i == me || rg(i, 2) != rg(me, 1): continue
+			if (kd == 1 && rg(i, 1) != (id as! u64)) || (kd == 2 && rg(i, 3) != gid): continue
+			any = true
+			if s == (3 as! u64):
+				v u64 := rg(i, 4); sg u64 := v & (127 as! u64)
+				if w4 && a1 != (0 as! u64): st4(a1, v as! u32)
+				if !w4 && a2 != (0 as! u64): hzero(a2, 128 as! u64); st4(a2, 17 as! u32); st4(a2 + (8 as! u64), if sg != (0 as! u64) { 2 as! u32 } else { 1 as! u32 }); st4(a2 + (16 as! u64), rg(i, 1) as! u32); st4(a2 + (24 as! u64), (if sg != (0 as! u64) { sg } else { v >> (8 as! u64) }) as! u32)
+				if (op & (0x1000000 as! u64)) == (0 as! u64): rs(i, 0, 0 as! u64)
+				return if w4 { rg(i, 1) as! i64 } else { 0 as! i64 }
+		if !any: return -10 as! i64
+		if (op & (1 as! u64)) != (0 as! u64):
+			if !w4 && a2 != (0 as! u64): hzero(a2, 128 as! u64)
+			return 0 as! i64
+		if lx_sigs() != (0 as! u64): return -4 as! i64
+		lx_yield()
+	0 as! i64
+kill(a0 u64, sig u64) i64:
+	p := (a0 as! i32) as! int; g := rg(g_cur, 3) as! int; hit ~= p == (rg(g_cur, 1) as! int) || p == 0 || p == -1 || p == 0 - g
+	if sig > (64 as! u64): return -22 as! i64
+	if hit && sig != (0 as! u64): lx_send(sig)
+	for i 32:
+		s u64 := rg(i, 0); q := rg(i, 1) as! int; h := rg(i, 3) as! int
+		if i == g_cur || s == (0 as! u64) || s == (4 as! u64) || !(p == q || p == -1 || (p == 0 && h == g) || (p < -1 && h == 0 - p)): continue
+		hit = true
+		if s != (3 as! u64) && sig != (0 as! u64): rs(i, 5, rg(i, 5) | ((1 as! u64) << (sig - (1 as! u64))))
+	if hit { 0 as! i64 } else { -3 as! i64 }
+export "amni_px_new" px_new(nr u64, a0 u64) i32: if ((if nr == (56 as! u64) { a0 } else { ld8(a0) }) & (0x10000 as! u64)) == (0 as! u64) { 1 as! i32 } else { 0 as! i32 }
+export "amni_px_sys" px_sys(nr u64, a0 u64, a1 u64, a2 u64, a3 u64, a4 u64, out u64) i32:
+	n := nr as! int; r i64 ~= 0 as! i64
+	if n == 118 || n == 120: st4(a0, 0 as! u32); st4(a1, 0 as! u32); st4(a2, 0 as! u32)
+	elif n == 57 || n == 58: r = fork(n == 58, 0 as! u64, 0 as! u64, 0 as! u64, 0 as! u64, 0 as! u64)
+	elif n == 56: r = fork((a0 & (256 as! u64)) != (0 as! u64), a0, a1, a2, a3, a4)
+	elif n == 435: r = fork((ld8(a0) & (256 as! u64)) != (0 as! u64), ld8(a0), if ld8(a0 + (40 as! u64)) == (0 as! u64) { 0 as! u64 } else { ld8(a0 + (40 as! u64)) + ld8(a0 + (48 as! u64)) }, ld8(a0 + (24 as! u64)), ld8(a0 + (16 as! u64)), ld8(a0 + (56 as! u64)))
+	elif g_np == 0: return 0 as! i32
+	elif n == 59 && rg(g_cur, 15) != (0 as! u64): r = exec(a0, a1, a2)
+	elif n == 61 || n == 247: r = wait(nr, a0, a1, a2, a3)
+	elif n == 39: r = rg(g_cur, 1) as! i64
+	elif n == 110: r = rg(g_cur, 2) as! i64
+	elif n == 111 || (n == 121 && a0 == (0 as! u64)): r = rg(g_cur, 3) as! i64
+	elif n == 121 || n == 109:
+		i := if a0 == (0 as! u64) { g_cur } else { owner(a0) }; r = if i < 0 { -3 as! i64 } else { rg(i, 3) as! i64 }
+		if n == 109 && i >= 0: rs(i, 3, if a1 == (0 as! u64) { rg(i, 1) } else { a1 }); r = 0 as! i64
+	elif n == 112: rs(g_cur, 3, rg(g_cur, 1)); r = rg(g_cur, 1) as! i64
+	elif n == 62: r = kill(a0, a1)
+	else: return 0 as! i32
+	st8(out, r as! u64); 1 as! i32
+export "amni_px_fini" px_fini():
+	if g_np == 0 || g_cur != 0: return
+	save(0); rs(0, 0, 0 as! u64)
+	for i 31:
+		k := i + 1; s u64 := rg(k, 0)
+		if s == (1 as! u64) || s == (2 as! u64) || s == (4 as! u64):
+			all(rg(k, 8), 1 as! i32)
+			rs(k, 0, 0 as! u64)
+			if s != (4 as! u64): fd_shut()
+			if rg(k, 15) != (2 as! u64): lx_down(); exec_down(); rs(k, 16, vm_map())
+			if rg(k, 13) != (0 as! u64): unkeep(rg(k, 13), rg(k, 24)); rs(k, 13, 0 as! u64)
+			if rg(k, 17) != (0 as! u64): exec_drop(rg(k, 21)); unkeep(rg(k, 17), rg(k, 18)); rs(k, 17, 0 as! u64)
+		rs(k, 0, 0 as! u64); rs(k, 12, 0 as! u64); rs(k, 15, 0 as! u64)
+	if rg(0, 13) != (0 as! u64): unkeep(rg(0, 13), rg(0, 24)); rs(0, 13, 0 as! u64)
+	for g 8: st8(gp(g + 1), 0 as! u64); st8(gp(g + 1) + (8 as! u64), 0 as! u64)
+	all(rg(0, 8), 1 as! i32); g_np = 0; vm_hold(0 as! i32)
+main(): return

@@ -411,6 +411,7 @@ static inline uint64_t hr_esys_sym(int32_t k){
 	}
 }
 extern uint32_t g_lx_xs;
+extern uint64_t g_lx_kbase;
 extern uint32_t g_exc_vec;extern uint8_t g_die_top[];extern void amni_exc0_isr(void);extern void amni_exc6_isr(void);extern void amni_exc13_isr(void);extern void hr_lx_die(void);
 extern int32_t amni_linux_fault_die(uint64_t rp,uint64_t sig,uint64_t addr);
 static inline uint64_t hr_lx_sym(int32_t k){
@@ -452,6 +453,7 @@ static inline uint64_t hr_lx_sym(int32_t k){
 		case 34:return(uint64_t)(uintptr_t)&g_lx_fk_r14;
 		case 35:return(uint64_t)(uintptr_t)&g_lx_fk_r15;
 		case 37:return(uint64_t)(uintptr_t)&g_lx_xs;
+		case 47:return(uint64_t)(uintptr_t)&g_lx_kbase;
 case 38:return(uint64_t)(uintptr_t)&g_exc_vec;
 		default:return(uint64_t)(uintptr_t)&g_lx_debug_resume_arg;
 	}
@@ -895,6 +897,51 @@ extern void amni_vm_own_begin(uint64_t cr);
 extern void amni_vm_own_end(void);
 extern int32_t amni_vm_drop(uint64_t a,uint64_t n);
 extern int32_t amni_linux_kids(void);
+uint64_t amni_linux_self_path(void);
+uint64_t amni_xs8(uint64_t b,int64_t k,uint64_t v,int32_t d);
+void amni_xsb(uint64_t b,uint64_t p,uint64_t n,int32_t d);
+void amni_vm_state(uint64_t b,int32_t d);
+void amni_fd_state(uint64_t b,int32_t d);
+void amni_linux_state(uint64_t b,int32_t d);
+void amni_exec_state(uint64_t b,int32_t d);
+void amni_home_state(uint64_t b,int32_t d);
+int32_t amni_px_cur(void);
+int32_t amni_px_others(void);
+int32_t amni_px_era(void);
+uint64_t amni_px_files(int32_t i);
+void amni_px_killed(uint64_t sig);
+int32_t amni_px_step(void);
+void amni_px_slice(void);
+uint64_t amni_px_args(void);
+void amni_px_all(uint64_t sig);
+int32_t amni_px_ghost(void);
+void amni_px_die(uint64_t code);
+int32_t amni_px_new(uint64_t nr,uint64_t a0);
+int32_t amni_px_sys(uint64_t nr,uint64_t a0,uint64_t a1,uint64_t a2,uint64_t a3,uint64_t a4,uint64_t out);
+void amni_px_fini(void);
+void amni_vm_child(uint64_t ow,int32_t m);
+int64_t amni_vm_extents(uint64_t e,int64_t n);
+int32_t amni_vm_lazies(void);
+void amni_vm_hold(int32_t m);
+uint64_t amni_vm_own_map(void);
+void amni_lazy_drop(void);
+void amni_fd_child(void);
+void amni_fd_shut(void);
+void amni_linux_child(int32_t pid,int32_t vf);
+void amni_linux_mt_put(uint64_t b);
+int64_t amni_linux_next_pid(void);
+void amni_linux_sg_raise(uint64_t sig);
+uint64_t amni_linux_sg_ready(void);
+void amni_linux_down(void);
+void amni_linux_yield(void);
+int32_t amni_linux_forks(void);
+void amni_exec_child(void);
+void amni_exec_down(void);
+void amni_exec_drop(uint64_t data);
+int64_t amni_exec_extents(uint64_t e,int64_t n);
+int32_t amni_exec_open(uint64_t path,uint64_t out);
+int32_t amni_exec_go(uint64_t data,uint64_t sz,uint64_t args);
+void amni_sub_window_table(uint64_t p);
 extern void amni_lazy_pf_uninstall(void);
 extern int32_t efi_exec_wasm_file(uint64_t term,uint64_t path);
 extern int32_t efi_exec_linux_file(uint64_t term,uint64_t path,uint64_t args);

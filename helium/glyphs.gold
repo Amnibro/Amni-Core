@@ -7,6 +7,7 @@ extern ld1(p u64) u8 = "hr_ld1"
 extern fptr(s str) u64 = "hr_ffi_ptr"
 extern gfx_fill(c u64, x i32, y i32, w i32, h i32, col u32) = "gfx_fill"
 extern gfx_mono_w() i32 = "gfx_mono_w"
+extern gfx_char_mono(c u64, x i32, y i32, ch u8, fg u32) = "gfx_char_mono"
 extern gfx_glyph4(c u64, x i32, y i32, d u64, fg u32) = "gfx_glyph4"
 hx(p u64) int: v := ld1(p) as! int; if v > 96: v - 87 else: v - 48
 export "amni_glyph_ptr" glyph_ptr(cp u32) u64:
@@ -26,6 +27,9 @@ fill(c u64, x int, y int, w int, h int, k u32): gfx_fill(c, x as! i32, y as! i32
 export "amni_mix" mix(a u32, b u32) u32: (0xFF000000 as! u32) | (((a & (0xFEFEFE as! u32)) >> (1 as! u32)) + ((b & (0xFEFEFE as! u32)) >> (1 as! u32)) + (a & b & (0x10101 as! u32)))
 export "amni_con_cell" con_cell(c u64, x0 i32, y0 i32, cp0 u32, fg u32, bg u32):
 	x := x0 as! int; y := y0 as! int; cp := cp0 as! int; cw := gfx_mono_w() as! int
+	if cp <= 160:
+		if cp > 32 && cp < 127: gfx_char_mono(c, x0, y0 - (1 as! i32), cp as! u8, fg)
+		return
 	if cp >= 0x2500 && cp < 0x2580:
 		a := box_arms(cp0) as! int; mx := x + cw / 2 - 1
 		for i 4:

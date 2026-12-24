@@ -1,3 +1,9 @@
+extern lazy_drop() = "amni_lazy_drop"
+extern px_cur() i32 = "amni_px_cur"
+extern px_fini() = "amni_px_fini"
+extern px_ghost() i32 = "amni_px_ghost"
+extern xs8(b u64, k int, v u64, d i32) u64 = "amni_xs8"
+extern xsb(b u64, p u64, n u64, d i32) = "amni_xsb"
 extern lx_set_strace(on i32) = "amni_linux_strace"
 extern ld1(p u64) u8 = "hr_ld1"
 extern st1(p u64, v u8) = "hr_st1"
@@ -165,6 +171,7 @@ extern lx_set_execve(cb u64) = "amni_linux_set_execve"
 extern lx_exec(entry u64, sb u64, ssz u32, aux u64, argc i32, argv u64) = "amni_linux_exec"
 extern lx_forkstyle(entry u64, sb u64, ssz u32, argc i32, argv u64, env u64, aux u64) = "amni_linux_forkstyle_exec"
 extern lx_in_child() i32 = "amni_linux_in_cowfork_child"
+extern lx_self() u64 = "amni_linux_self_path"
 extern lx_auxv(elf u64, lb u64, entry u64, out u64) = "amni_linux_auxv_from_elf"
 extern lx_win_cr3(cr3 u64) = "amni_linux_set_win_cr3"
 extern lx_win_phys(vb u64, phys u64) = "amni_linux_set_win_phys"
@@ -2136,7 +2143,8 @@ exec_pe_buf(term u64, data u64, sz u64) i32:
 	win_begin(term, c_callback(exit64)); g_win_is32 = 0 as! i32
 	g_pe_gui = if ld2(data + pe + (92 as! u64)) == (2 as! u16) { 1 } else { 0 }
 	_ := pe_imports(img, data, sz as! u32, c_callback(efi_win_resolve)); win_start(img)
-lx_read(path u64, dp u64) i32:
+lx_read(path0 u64, dp u64) i32:
+	path u64 := if eq_lit(path0, "/proc/self/exe") { lx_self() } else { path0 }
 	hzero(dp, 16 as! u64)
 	m u64 := mfs_get(path, dp + (8 as! u64))
 	if m != (0 as! u64) && g4(dp, 8) != (0 as! u32):
@@ -2244,7 +2252,10 @@ exec_linux_buf(term u64, data0 u64, sz u64) i32:
 	if entry == (0 as! u64):
 		say(term, fptr("linux: missing loader ")); say(term, img + (4145 as! u64)); say(term, fptr("\n")); return -1 as! i32
 	if g4(img, 4264) != (0 as! u32): lx_stack_win(g8(img, 4248), g8(img, 4248))
-	g_lin_on = 1; pf_install(); own_begin(g_img_cr); rc = lx_run(entry, g8(img, 4248), g8(img, 4256) as! u32, aux, g_cmd_argc, av); pf_uninstall(); own_end(); g_lin_on = 0
+	g_lin_on = 1; pf_install(); own_begin(g_img_cr); rc = lx_run(entry, g8(img, 4248), g8(img, 4256) as! u32, aux, g_cmd_argc, av)
+	if px_cur() == (0 as! i32): px_fini(); pf_uninstall(); own_end()
+	if px_cur() != (0 as! i32) && px_ghost() == (0 as! i32): exec_down()
+	g_lin_on = 0
 	n i32 := lx_enosys_n()
 	if n > (0 as! i32):
 		say(term, fptr("linux: missing system calls"))
@@ -2358,4 +2369,31 @@ export "efi_exec_file" efi_exec_file(term u64, path u64, args u64) i32: exec_any
 export "efi_exec_start_file" efi_exec_start_file(term u64, path u64, args u64) i32:
 	w := g_gui_wait; g_gui_wait = 0
 	rc i32 := exec_any(term, path, args, 0 as! i32); g_gui_wait = w; rc
+export "amni_exec_state" exec_state(b u64, d i32):
+	g_run_n = xs8(b, 0, g_run_n as! u64, d) as! int
+	g_want_base = xs8(b, 1, g_want_base, d)
+	g_img_cr = xs8(b, 2, g_img_cr, d)
+	g_lin_on = xs8(b, 3, g_lin_on as! u64, d) as! int
+	xsb(b + (64 as! u64), g8(os_state(), 80) + (192 as! u64), 24 as! u64, d)
+	xsb(b + (128 as! u64), bptr(g_img[..]), 4272 as! u64, d)
+	xsb(b + (4400 as! u64), bptr(g_iimg[..]), 4272 as! u64, d)
+	xsb(b + (8672 as! u64), bptr(g_eimg[..]), 4272 as! u64, d)
+	xsb(b + (12944 as! u64), bptr(g_aux[..]), 40 as! u64, d)
+	xsb(b + (12984 as! u64), bptr(g_eaux[..]), 40 as! u64, d)
+	xsb(b + (13024 as! u64), bptr(g_selfp[..]), 256 as! u64, d)
+	xsb(b + (13280 as! u64), bptr(g_run_mem[..]), 4096 as! u64, d)
+export "amni_exec_child" exec_child(): g_run_n = 0; g_lin_on = 0; g_img_cr = 0 as! u64; g_want_base = 0 as! u64
+export "amni_exec_down" exec_down(): lazy_drop(); own_end(); run_free()
+export "amni_exec_drop" exec_drop(data u64): if data != (0 as! u64): file_free(g8(os_state(), 72), data)
+export "amni_exec_extents" exec_extents(e u64, n int) int: hcopy(e + ((n * 16) as! u64), bptr(g_run_mem[..]), (g_run_n * 16) as! u64); n + g_run_n
+export "amni_exec_open" exec_open(path u64, out u64) i32:
+	k i32 := if path == (0 as! u64) { 0 as! i32 } else { lx_read(path, out) }
+	if k == (0 as! i32): return -2 as! i32
+	d u64 := ld8(out); st8(out + (16 as! u64), if k == (1 as! i32) { d } else { 0 as! u64 })
+	if ld4(d) == (0x464C457F as! u32): return 0 as! i32
+	if ld2(d) == (0x2123 as! u16): return 1 as! i32
+	exec_drop(ld8(out + (16 as! u64))); -8 as! i32
+export "amni_exec_go" exec_go(data u64, sz u64, args u64) i32:
+	n u64 := if ld8(args) > (63 as! u64) { 63 as! u64 } else { ld8(args) }; av u64 := bptr(g_cmd_argv[..])
+	hzero(av, 512 as! u64); hcopy(av, ld8(args + (24 as! u64)), n * (8 as! u64)); st8(av, ld8(args + (16 as! u64))); g_cmd_argc = n as! i32; exec_linux_buf(g_exec_term, data, sz)
 main(): return

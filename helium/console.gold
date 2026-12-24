@@ -29,7 +29,6 @@ extern home_save() = "amni_home_save"
 extern lx_signal(sig u64) = "amni_linux_signal"
 extern term_putc(t u64, ch u8) = "efi_term_putc"
 extern gfx_fill(c u64, x i32, y i32, w i32, h i32, col u32) = "gfx_fill"
-extern gfx_char_mono(c u64, x i32, y i32, ch u8, fg u32) = "gfx_char_mono"
 extern gfx_mono_w() i32 = "gfx_mono_w"
 extern gfx_mono_lh() i32 = "gfx_mono_lh"
 extern con_cell(c u64, x i32, y i32, cp u32, fg u32, bg u32) = "amni_con_cell"
@@ -350,10 +349,8 @@ export "amni_con_draw" con_draw(c u64, x0 i32, y0 i32, w i32, h i32, foc i32):
 			b u32 := if inv { f0 } else { b0 }; f1 u32 := if inv { b0 } else { f0 }; f u32 := if (a & 4) != 0: mix(f1, b) else: f1
 			px := x + k * cw; py := y + r * 18
 			if b != (0xFF10131C as! u32): fill(c, px, py, cw, 18, b)
-			if cp > 32 && cp < 127:
-				gfx_char_mono(c, px as! i32, (py - 1) as! i32, cp as! u8, f)
-				if (a & 2) != 0: gfx_char_mono(c, px as! i32, (py - 1) as! i32, cp as! u8, f)
-			elif cp > 160: con_cell(c, px as! i32, py as! i32, cp as! u32, f, b)
+			con_cell(c, px as! i32, py as! i32, cp as! u32, f, b)
+			if (a & 2) != 0 && cp < 127: con_cell(c, px as! i32, py as! i32, cp as! u32, f, b)
 			if (a & 16) != 0: fill(c, px, py + 16, cw, 1, f)
 			if (a & 512) != 0: fill(c, px, py + 10, cw, 1, f)
 step():

@@ -1,3 +1,5 @@
+extern xs8(b u64, k int, v u64, d i32) u64 = "amni_xs8"
+extern xsb(b u64, p u64, n u64, d i32) = "amni_xsb"
 extern ld1(p u64) u8 = "hr_ld1"
 extern st1(p u64, v u8) = "hr_st1"
 extern ld2(p u64) u16 = "hr_ld2"
@@ -516,4 +518,5 @@ export "amni_home_begin" home_begin():
 export "amni_home_end" home_end():
 	if g_on == 0: return
 	g_on = 0; sweep(); home_save()
+export "amni_home_state" home_state(b u64, d i32): g_cwd = xs8(b, 0, g_cwd as! u64, d) as! int
 main(): return

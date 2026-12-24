@@ -272,6 +272,8 @@ g_lx_kstacks: .skip 1114112
 
 .data
 .balign 8
+.globl g_lx_kbase
+g_lx_kbase: .quad g_lx_kstacks
 .globl g_lx_ppvm_bump
 g_lx_ppvm_bump: .quad 0x40000000
 .globl g_lx_ppvm_hugebump
@@ -1246,7 +1248,7 @@ amni_linux_syscall_entry:
 	movslq g_lx_cur_idx(%rip), %rax
 	incq %rax
 	shlq $16, %rax
-	leaq g_lx_kstacks(%rip), %r11
+	movq g_lx_kbase(%rip), %r11
 	addq %rax, %r11
 	addq $65536, %r11
 	andq $-64, %r11

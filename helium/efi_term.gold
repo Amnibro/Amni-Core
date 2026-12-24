@@ -4,7 +4,7 @@ The Amni-Core terminal provides a freestanding monospace console emulator and in
 
 ## Console Buffer and Rendering
 
-Each terminal instance maintains a fixed text scrollback buffer, active command input line, working directory string, and sixteen-entry command history ring inside caller-owned memory. Output routines append characters, strings, decimal integers, hexadecimal values, and Base-17 representations while preserving line scrollback. Rendering draws a translucent dark console viewport, wraps visible text lines through the built-in monospace bitmap font, and overlays an active prompt cursor.
+Each terminal instance maintains a fixed text scrollback buffer, active command input line, working directory string, and sixteen-entry command history ring inside caller-owned memory. A command line and each history entry hold up to 250 characters. Output routines append characters, strings, decimal integers, hexadecimal values, and Base-17 representations while preserving line scrollback. Rendering draws a translucent dark console viewport, wraps visible text lines through the built-in monospace bitmap font, and overlays an active prompt cursor.
 
 ## Interactive Shell Commands
 

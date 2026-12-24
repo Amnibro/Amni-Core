@@ -18,4 +18,4 @@ A pipe starts as a 65536 byte ring inside its slot. A program that writes to a f
 
 ## Descriptor types and end of input
 
-A file status call reports the true type of a pipe, socket, device or anonymous handle. The descriptor paths under `/dev/fd` and `/proc/self/fd` open the handle they name. A pipe is at its end when every remaining reference to it across all programs belongs to a reader, so a program that holds two copies of the reading end still sees the end. Seeking on a pipe or socket is refused. The random devices and the random call draw from the processor hardware generator.
+A file status call reports the true type of a pipe, socket, device or anonymous handle. The descriptor paths under `/dev/fd` and `/proc/self/fd` open the handle they name. A pipe is at its end when every remaining reference to it across all programs belongs to a reader, so a program that holds two copies of the reading end still sees the end. Seeking on a pipe or socket is refused. The random devices and the random call draw from the processor hardware generator. Opening the terminal device with the nonblocking flag makes its reads return at once when no key is waiting.

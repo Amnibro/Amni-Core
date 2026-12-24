@@ -12,8 +12,12 @@ Cooperative threads and CoW-forked child processes live in a 16-slot scheduler (
 
 Signals are delivered with full register and vector state and return through the restorer. Processor faults inside a program become signals. The memory map file lists live mappings, clocks answer in real and monotonic time, helper processes started with vfork share memory until they start their own program, and the default environment names the installed shell and the certificate bundle.
 
-Every forked or spawned Linux program has a process record in `linuxproc`. `amni_linux_state`, `amni_vm_state`, `amni_fd_state`, `amni_exec_state` and `amni_home_state` store and load everything a process owns, `amni_linux_child` prepares the signal and thread tables of a new one, and the system call entry takes its kernel stack from `g_lx_kbase`.
+Every forked or spawned Linux program has a process record in `linuxproc`. `amni_linux_state`, `amni_vm_state`, `amni_fd_state`, `amni_exec_state` and `amni_home_state` store and load everything a process owns, `amni_linux_child` prepares the signal and thread tables of a new one, and the system call entry takes its kernel stack from `g_lx_kbase`. Threads and programs draw their numbers from one counter so a thread never shares a number with a program. The scheduler alternates between a switch to another program and a run of a waiting thread of the same program, and a thread keeps its turn after a program switch. The system call trace prints a line with `>` when a call that can wait begins and a second line with its result.
 
 ## Launch flags
 
-Calls that create a handle honor the nonblocking and close on launch flags they are given. A vectored read waits for its first bytes the way a plain read does. Copying a file straight to another handle is declined so programs fall back to reading and writing.
+Calls that create a handle honor the nonblocking and close on launch flags they are given. A vectored read waits for its first bytes the way a plain read does. Copying a file straight to another handle is declined so programs fall back to reading and writing. The versioned vectored read and write calls run as their plain forms, and a request that must not wait is declined so the caller polls first.
+
+## Swapping the main program
+
+When the program started from the terminal replaces itself, `linuxproc` starts the new program as its own process that takes over the number of the old one. The old record waits, collects the exit status and leaves with the same code, so the terminal sees one program from start to end.

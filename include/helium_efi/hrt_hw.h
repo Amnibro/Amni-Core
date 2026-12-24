@@ -511,6 +511,7 @@ extern uint64_t amni_sub_dup_window(uint64_t vb,uint64_t pp,uint64_t cp);
 extern uint64_t amni_sub_fork2_cr3n(int32_t idx,uint64_t vb1,uint64_t pp1,uint64_t cp1,uint64_t vb2,uint64_t pp2,uint64_t cp2);
 extern uint64_t amni_ud_near_null(uint64_t rip);
 extern int32_t amni_linux_cur_tid(void);
+extern int32_t amni_linux_cur_idx(void);
 extern int32_t amni_linux_kill_current_spawn(int32_t status);
 extern void amni_linux_pump_threads(void);
 extern void amni_lx_dbg_crashctx(void);

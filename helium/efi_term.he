@@ -284,7 +284,7 @@ export "efi_term_prompt" term_prompt(t u64):
 export "efi_term_init" term_init(t u64):
 	if t == (0 as! u64):
 		return
-	hzero(t, 6700 as! u64)
+	hzero(t, 8776 as! u64)
 	cwd u64 := fptr("\\EFI\\amni")
 	hcpy(t + (4376 as! u64), cwd, 10 as! u64)
 	st4(t + (4116 as! u64), 1 as! u32)
@@ -991,7 +991,7 @@ export "efi_term_key" term_key(t u64, sc u16, uc u16):
 		if hcnt > 0 && hpos > 0:
 			hpos = hpos - 1
 			st4(t + (4112 as! u64), hpos as! u32)
-			slot u64 := t + (4632 as! u64) + (((hpos % 16) * 128) as! u64)
+			slot u64 := t + (4632 as! u64) + (((hpos % 16) * 256) as! u64)
 			hl := c_len(slot)
 			hcpy(t + (4120 as! u64), slot, (hl + 1) as! u64)
 			st4(t + (4104 as! u64), hl as! u32)
@@ -1001,7 +1001,7 @@ export "efi_term_key" term_key(t u64, sc u16, uc u16):
 			hpos = hpos + 1
 			st4(t + (4112 as! u64), hpos as! u32)
 			if hpos < hcnt:
-				slot u64 := t + (4632 as! u64) + (((hpos % 16) * 128) as! u64)
+				slot u64 := t + (4632 as! u64) + (((hpos % 16) * 256) as! u64)
 				hl := c_len(slot)
 				hcpy(t + (4120 as! u64), slot, (hl + 1) as! u64)
 				st4(t + (4104 as! u64), hl as! u32)
@@ -1024,8 +1024,8 @@ export "efi_term_key" term_key(t u64, sc u16, uc u16):
 		term_puts(t, t + (4120 as! u64))
 		term_putc(t, 10 as! u8)
 		if clen > 0:
-			slot u64 := t + (4632 as! u64) + (((hcnt % 16) * 128) as! u64)
-			cp := if clen < 127: clen else: 127
+			slot u64 := t + (4632 as! u64) + (((hcnt % 16) * 256) as! u64)
+			cp := clen
 			hcpy(slot, t + (4120 as! u64), cp as! u64)
 			st1(slot + (cp as! u64), 0 as! u8)
 			hcnt = hcnt + 1

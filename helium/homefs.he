@@ -166,10 +166,18 @@ mine(fd u64) int:
 	if fd >= (128 as! u64): return -1
 	s u64 := fd_at(fd as! i32)
 	if ld4(s) != (0 as! u32) && l4(at(s, 12)) == 18 { l4(at(s, 20)) } else { -1 }
-look(dfd u64, path u64, follow bool, b u64, r u64) bool:
-	if path == (0 as! u64): return false
+via(p u64) int:
+	o int := if same(p, fptr("/proc/self/fd/"), 14) { 14 } elif same(p, fptr("/dev/fd/"), 8) { 8 } else { 0 }; v int ~= 0; q int ~= o
+	if o == 0: return -1
+	while v < 128 && ld1(at(p, q)) >= (48 as! u8) && ld1(at(p, q)) <= (57 as! u8): v = (v * 10) + ((ld1(at(p, q)) as! int) - 48); q = q + 1
+	k int := if q > o && (ld1(at(p, q)) == (0 as! u8) || ld1(at(p, q)) == (47 as! u8)) { mine(v as! u64) } else { -1 }
+	if k < 0 { -1 } else { (k * 4096) + q }
+look(dfd u64, link u64, follow bool, b u64, r u64) bool:
+	if link == (0 as! u64): return false
+	h int := via(link); thru := h >= 0 && (follow || ld1(at(link, h % 4096)) != (0 as! u8)); path u64 ~= if thru { at(link, h % 4096) } else { link }
+	while thru && ld1(path) == (47 as! u8): path = at(path, 1)
 	d int := (dfd as! u32) as! i32 as! int; k int := if d == -100 { -1 } else { mine(dfd) }
-	start int := if d == -100 { g_cwd } elif k >= 0 { l4(at(ofd(k), 4)) } else { -1 }
+	start int := if thru { l4(at(ofd(h / 4096), 4)) } else { if d == -100 { g_cwd } elif k >= 0 { l4(at(ofd(k), 4)) } else { -1 } }
 	if ld1(path) != (47 as! u8) && start < 0: return false
 	n int := clen(path)
 	if n > 4000:
@@ -276,12 +284,9 @@ rename(a u64, b u64, fl int) i64:
 	d int := l4(at(a, 4)); st8(key(l4(at(a, 28))), 0 as! u64); touch(d)
 	add(l4(at(b, 4)), ld8(at(b, 8)), l4(at(b, 16)), i) as! i64
 fdlink(p u64, b u64, n int) i64:
-	if !same(p, fptr("/proc/self/fd/"), 14): return -1 as! i64
-	v int ~= 0; q int ~= 14
-	while ld1(at(p, q)) >= (48 as! u8) && ld1(at(p, q)) <= (57 as! u8): v = (v * 10) + ((ld1(at(p, q)) as! int) - 48); q = q + 1
-	k int := if q > 14 && ld1(at(p, q)) == (0 as! u8) { mine(v as! u64) } else { -1 }
-	if k < 0: return -1 as! i64
-	t byte[4096] ~= []; tp u64 := bptr(t[..]); m int := pathof(l4(at(ofd(k), 4)), tp)
+	h int := via(p)
+	if h < 0 || ld1(at(p, h % 4096)) != (0 as! u8): return -1 as! i64
+	t byte[4096] ~= []; tp u64 := bptr(t[..]); m int := pathof(l4(at(ofd(h / 4096), 4)), tp)
 	if m < 0: return -2 as! i64
 	g int := if m > n { n } else { m }
 	hcopy(b, tp, g as! u64)
@@ -423,6 +428,8 @@ export "amni_home_sys" home_sys(nr u64, a0 u64, a1 u64, a2 u64, a3 u64, a4 u64, 
 		if n == 332: fo = (a2 & (0x100 as! u64)) == (0 as! u64); x1 = a4
 	if op >= 0:
 		if op == 83 || op == 84 || op == 87 || op == 88 || op == 89: fo = false
+		if op == 83 && p != (0 as! u64):
+			h int := via(p); fo = h >= 0 && ld1(at(p, h % 4096)) == (0 as! u8)
 		if op == 89 && p != (0 as! u64):
 			z i64 := fdlink(p, x1, x2 as! int)
 			if z != (-1 as! i64): st8(out, z as! u64); return 1 as! i32

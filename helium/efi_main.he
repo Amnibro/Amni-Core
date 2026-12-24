@@ -586,7 +586,7 @@ autorun_boot():
 	term u64 := apps_get_term()
 	ser_puts(fptr("AUTORUN: start\r\n"))
 	exec_gui_wait(1 as! i32)
-	line byte[128] ~= []
+	line byte[256] ~= []
 	i u64 := 0 as! u64
 	ran := 0
 	while i < asz && ran < 16:
@@ -595,7 +595,7 @@ autorun_boot():
 			b u8 := ld1(ad + i)
 			if b == (10 as! u8) || b == (13 as! u8):
 				break
-			if n < 127:
+			if n < 250:
 				st1(bptr(line) + (n as! u64), b)
 				n = n + 1
 			i = i + (1 as! u64)

@@ -3767,7 +3767,7 @@ efi_sys_open(path u64, flags i32, mode i32) i64:
 		fd i32 := efi_fd_alloc()
 		if fd < (0 as! i32): return fd as! i64
 		f u64 := fd_slot(fd)
-		st4(f + (12 as! u64), if con_on() != (0 as! i32) && (seqz_s(path, "/dev/tty") || seqz_s(path, "/dev/console")) { 17 as! u32 } else { 15 as! u32 }); st4(f + (20 as! u64), if seqz_s(path, "/dev/zero") { 1 as! u32 } else { if seqz_s(path, "/dev/full") { 2 as! u32 } else { 0 as! u32 } }); st8(f + (48 as! u64), 0 as! u64); st8(f + (56 as! u64), 0 as! u64)
+		st4(f + (12 as! u64), if con_on() != (0 as! i32) && (seqz_s(path, "/dev/tty") || seqz_s(path, "/dev/console")) { 17 as! u32 } else { 15 as! u32 }); st4(f + (20 as! u64), if seqz_s(path, "/dev/zero") { 1 as! u32 } else { if seqz_s(path, "/dev/full") { 2 as! u32 } else { 0 as! u32 } }); st8(f + (48 as! u64), 0 as! u64); st8(f + (56 as! u64), 0 as! u64); st4(f + (72 as! u64), if (flags & (0x800 as! i32)) != (0 as! i32) { 1 as! u32 } else { 0 as! u32 })
 		if g_trc != (0 as! i32): trc("[FKNULL="); trcx((fd as! u32) as! u64); trc("]")
 		return fd as! i64
 	if ld8(c + (192 as! u64)) != (0 as! u64):

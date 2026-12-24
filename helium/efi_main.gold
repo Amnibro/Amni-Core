@@ -4,7 +4,7 @@ Amni-Core boots directly from x86-64 UEFI firmware into pure freestanding Helium
 
 ## Boot Initialization
 
-Upon entry, the firmware image handle and system table pointers are published into the shared operating system state block together with the active boot page table base register. Serial diagnostics, text boot progress, system memory map probing, UEFI Graphics Output Protocol discovery, pointer protocol enumeration, PS/2 and USB input devices, EFI Simple File System mounting, networking, VirtIO-GPU probing, and the native Helium GPU tile compositor are brought online in sequence.
+Upon entry, the firmware image handle and system table pointers are published into the shared operating system state block together with the active boot page table base register. Serial diagnostics, text boot progress, system memory map probing, UEFI Graphics Output Protocol discovery, pointer protocol enumeration, PS/2 and USB input devices, EFI Simple File System mounting, networking, VirtIO-GPU probing, and the native Helium GPU tile compositor are brought online in sequence. A startup command file on the boot volume then runs up to 16 terminal lines of up to 250 characters each.
 
 ## Desktop Frame Pipeline
 

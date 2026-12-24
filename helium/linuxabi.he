@@ -4175,7 +4175,7 @@ export "amni_linux_syscall0" lx_syscall0(fx u64):
 lx_fill_default_env(envp u64) i32:
 	ct := con_on() != (0 as! i32)
 	st8(envp, fptr("PATH=/bin:/usr/bin:/EFI/amni/programs"))
-	st8(envp + (8 as! u64), fptr("HOME=/"))
+	st8(envp + (8 as! u64), if ct { fptr("HOME=/root") } else { fptr("HOME=/") })
 	st8(envp + (16 as! u64), if ct { fptr("TERM=xterm-256color") } else { fptr("TERM=amni") })
 	st8(envp + (24 as! u64), fptr("USER=root"))
 	st8(envp + (32 as! u64), if ct { fptr("PWD=/root/work") } else { fptr("PWD=/") })

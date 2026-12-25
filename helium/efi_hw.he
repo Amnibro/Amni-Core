@@ -83,6 +83,10 @@ g_kb_e0 u8 ~= 0 as! u8
 g_kb_cfg_orig u8 ~= 0 as! u8
 g_kb_layout int ~= 0
 g_kb_altgr int ~= 0
+g_kb_ctl int ~= 0
+g_kb_dir int ~= 0
+g_kb_wn int ~= 0
+g_kb_t0 u64 ~= 0 as! u64
 g_kb_ex u64 ~= 0 as! u64
 g_kb_ex_tried int ~= 0
 g_ps2_enabled i32 ~= 0 as! i32
@@ -522,11 +526,19 @@ export "efi_kb_load" kb_load():
 	hcopy(bptr(nb), ld8(bptr(od)), cn)
 	f_free(fs, ld8(bptr(od)))
 	_ := kb_apply(kb_find_name(bptr(nb)), 0 as! i32)
+kb_ours(st u8) int:
+	if (st & (1 as! u8)) == (0 as! u8): g_kb_wn = 0; return 0
+	if (st & (0x20 as! u8)) != (0 as! u8): return 0
+	if g_kb_wn == 0: g_kb_t0 = rdtsc()
+	g_kb_wn += 1
+	if g_kb_wn > 7 && rdtsc() - g_kb_t0 > (700000000 as! u64): g_kb_dir = 1
+	g_kb_dir
 kb_decode_byte(d u8):
 	if d == (0xE0 as! u8):
 		g_kb_e0 = 1 as! u8
 		return
 	code u8 := d & (0x7F as! u8)
+	if code == (0x1D as! u8): g_kb_ctl = if (d & (0x80 as! u8)) != (0 as! u8) { 0 } else { 1 }; g_kb_e0 = 0 as! u8; return
 	if g_kb_e0 != (0 as! u8) && code == (0x38 as! u8):
 		g_kb_altgr = if (d & (0x80 as! u8)) != (0 as! u8): 0 else: 1
 		g_kb_e0 = 0 as! u8
@@ -578,7 +590,7 @@ kb_decode_byte(d u8):
 			ch u8 := kb_map_letter(code, up)
 			if ch == (0 as! u8):
 				ch = kb_map_sym(code, sh)
-			uc = kb_lay(ch as! u16, g_kb_altgr)
+			uc = if g_kb_ctl != 0 && (ch | (0x20 as! u8)) >= (97 as! u8) && (ch | (0x20 as! u8)) <= (122 as! u8) { (ch & (0x1F as! u8)) as! u16 } else { kb_lay(ch as! u16, g_kb_altgr) }
 	if scn != (0 as! u16) || uc != (0 as! u16):
 		kb_push(scn, uc)
 ser_rx_poll():
@@ -622,6 +634,7 @@ uefi_kb_poll():
 		hzero(bptr(k), 16 as! u64)
 		rc u64 := if g_kb_ex != (0 as! u64): c_call<u64>(rks, g_kb_ex, bptr(k)) else: c_call<u64>(rks, con_in, bptr(k))
 		if rc != (0 as! u64): break
+		g_kb_dir = 0; g_kb_wn = 0
 		scn u16 := ld2(bptr(k))
 		uc0 u16 := ld2(bptr(k) + (2 as! u64))
 		ss u32 := ld4(bptr(k) + (4 as! u64))
@@ -655,15 +668,7 @@ export "efi_kb_init" efi_kb_init():
 	ser_lit("\r\n")
 export "efi_kb_poll" efi_kb_poll():
 	lim := 32
-	while lim > 0:
-		st u8 := inb(0x64 as! u16)
-		if (st & (1 as! u8)) == (0 as! u8):
-			break
-		if (st & (0x20 as! u8)) != (0 as! u8):
-			break
-		d u8 := inb(0x60 as! u16)
-		kb_decode_byte(d)
-		lim = lim - 1
+	while lim > 0 && kb_ours(inb(0x64 as! u16)) != 0: kb_decode_byte(inb(0x60 as! u16)); lim = lim - 1
 	ser_rx_poll()
 	uefi_kb_poll()
 export "efi_kb_read" efi_kb_read(out_key u64) i32:
@@ -802,8 +807,7 @@ ps2_poll(c u64):
 	h i32 := ld4(c + (28 as! u64)) as! i32
 	while lim > 0:
 		st u8 := inb(0x64 as! u16)
-		if (st & (1 as! u8)) == (0 as! u8):
-			break
+		if kb_ours(st) == 0 && (st & (0x21 as! u8)) != (0x21 as! u8): break
 		d u8 := inb(0x60 as! u16)
 		if (st & (0x20 as! u8)) != (0 as! u8):
 			if g_ps2_cycle == (0 as! i32) && (d == (0xFA as! u8) || d == (0xAA as! u8) || (d & (0x08 as! u8)) == (0 as! u8)):
